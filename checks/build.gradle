@@ -1,0 +1,9 @@
+allprojects{apply plugin:'java'
+repositories{ mavenCentral() }
+tasks.withType(JavaCompile){options.encoding="UTF-8"}
+buildDir=rootProject.file("build/"+project.name)
+}
+task cp{dependsOn ':ramus-core-demo:classes',':idef0-core:jar',':report-core:jar',':chart-core:jar'
+doLast{file("cp").text=project(':ramus-core-demo').sourceSets.main.runtimeClasspath.asPath}}
+task gui{dependsOn ':idef0-common:classes'
+doLast{file('gui.cp').text=project(':idef0-common').sourceSets.main.runtimeClasspath.asPath}}

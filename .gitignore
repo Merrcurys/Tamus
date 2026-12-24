@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.local/
+*.log
+test*.png
+test*.jpeg
+test*.rsf
+test*.tamus
+Tamus.exe
+src-tauri/target/
+src-tauri/gen/

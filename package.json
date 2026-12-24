@@ -1,0 +1,32 @@
+{
+  "name": "tamus",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "test": "node --test checks/model.test.mjs && node tests.mjs",
+    "dev": "vite --strictPort",
+    "build": "vite build",
+    "tauri": "tauri"
+  },
+  "description": "Tamus — редактор диаграмм IDEF0",
+  "dependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.1.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
+    "fflate": "^0.8.4",
+    "lucide-svelte": "^1.0.1",
+    "playwright": "^1.66.1",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^7.1.2",
+    "vite": "^6.4.6"
+  },
+  "type": "module",
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0"
+  }
+}

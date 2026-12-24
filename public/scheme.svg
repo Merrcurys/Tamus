@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 490 260">
+<defs>
+<pattern id="grid" width="54" height="32" patternUnits="userSpaceOnUse"><path d="M0 16L27 0L54 16L27 32Z" stroke="#90ffda" fill="none" stroke-opacity=".15" stroke-width=".8"/></pattern>
+<linearGradient id="top" x2="1" y2="1"><stop stop-color="#f0fff6"/><stop offset="1" stop-color="#6de6bd"/></linearGradient>
+<linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".45" stop-color="white"/></linearGradient>
+<mask id="m"><rect width="100%" height="100%" fill="url(#fade)"/></mask>
+<g id="box"><path d="M-54 0V17L0 49V32Z" fill="#43b99e"/><path d="M54 0V17L0 49V32Z" fill="#158a7c"/><path d="M-54 0L0 -32L54 0L0 32Z" fill="url(#top)" stroke="#d4fff0" stroke-width="1.3"/><path d="M-54 0V17L0 49 54 17V0M0 32V49" fill="none" stroke="#bcffe5" stroke-width=".8"/></g>
+<marker id="a" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#a2ffe1"/></marker>
+</defs>
+<g mask="url(#m)"><rect width="490" height="260" fill="url(#grid)"/>
+<g fill="none" stroke="#a2ffe1" stroke-width="1.8" marker-end="url(#a)" stroke-linejoin="round">
+<path d="M44 145L124 98"/><path d="M101 12L152 42"/><path d="M188 85L244 118"/><path d="M191 202L249 167"/><path d="M287 144L373 93"/><path d="M289 144L374 194"/><path d="M408 77L496 25"/><path d="M411 215L465 247"/>
+</g>
+<g stroke="#7ee1be" fill="none" stroke-dasharray="4 4"><path d="M107 74V110L161 142L215 110V74M236 144V188L290 220L344 188V144M344 80V115L398 147L452 115V80"/></g>
+<use href="#box" x="161" y="65"/><use href="#box" x="398" y="72"/><use href="#box" x="398" y="199"/>
+<g transform="translate(290 133) scale(1.16)"><use href="#box"/><path d="M-17 0L0 -10L17 0L0 10Z" fill="#168a76"/><path d="M-7 0L0 -4L7 0L0 4Z" fill="white"/></g>
+<g fill="#adffdf"><circle cx="191" cy="202" r="4"/><circle cx="101" cy="12" r="4"/><circle cx="465" cy="247" r="4"/></g>
+</g></svg>
