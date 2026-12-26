@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Build the native package on the destination OS. No signing or upload credentials.
 set -euo pipefail
+# All distribution directories and docs must be readable after installation,
+# even when the builder starts with a private umask (e.g. 0077).
+umask 022
 cd "$(dirname "$0")/.."
 system="$(uname -s)"
 arch="$(uname -m)"
@@ -15,9 +18,11 @@ work="$(mktemp -d "$PWD/target/package.XXXXXXXX")"
 
 copy_docs() {
     mkdir -p "$1"
-    cp LICENSE RUST.md "$1/"
-    cp rust/fonts/LICENSE.txt "$1/Liberation-OFL.txt"
+    install -m644 LICENSE "$1/LICENSE"
+    install -m644 RUST.md "$1/RUST.md"
+    install -m644 rust/fonts/LICENSE.txt "$1/Liberation-OFL.txt"
     target/release/tamus demo "$1/Example.rsf"
+    chmod 644 "$1/Example.rsf"
 }
 
 case "$system" in
@@ -51,7 +56,7 @@ CONTROL
         app="$work/Tamus.app"
         mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
         install -m755 target/release/tamus "$app/Contents/MacOS/tamus"
-        cp packaging/tamus.icns "$app/Contents/Resources/"
+        install -m644 packaging/tamus.icns "$app/Contents/Resources/tamus.icns"
         sed "s/@VERSION@/$version/g" packaging/macos.plist > "$app/Contents/Info.plist"
         plutil -lint "$app/Contents/Info.plist"
         copy_docs "$app/Contents/Resources"
@@ -64,4 +69,5 @@ CONTROL
         ;;
     *) echo "Use package.ps1 for Windows" >&2; exit 1 ;;
 esac
+chmod 644 "$out"/*
 ls -lh "$out"

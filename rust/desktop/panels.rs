@@ -307,8 +307,9 @@ impl Editor {
             ("Изображение · PNG", "png", false),
             ("Изображение · JPEG", "jpg", false),
             ("Диаграммы IDEF0 · Tamus", "tamus", false),
+            ("Каталог проекта · Ramus", "ramus", false),
         ] {
-            if menu(ui, name, "", self.doc.page().is_some()) {
+            if menu(ui, name, "", ext == "ramus" || self.doc.page().is_some()) {
                 self.file_task(FileTask::Export(ext, all));
             }
         }

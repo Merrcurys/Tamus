@@ -16,6 +16,7 @@ mod persist;
 pub mod project;
 pub use project::Project;
 pub mod catalog;
+pub mod directory;
 pub mod editing;
 mod exchange;
 pub mod render;

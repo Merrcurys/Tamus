@@ -11,7 +11,7 @@ use std::sync::{Arc, LazyLock};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 pub const MAX_BYTES: u64 = 128 * 1024 * 1024;
-const MAX_ENTRIES: usize = 8192;
+pub(crate) const MAX_ENTRIES: usize = 8192;
 const MAX_NODES: u32 = 2_500_000;
 pub const LIVE: Id = 2147483647;
 pub(crate) static BASE: LazyLock<Database> = LazyLock::new(|| {
@@ -144,10 +144,20 @@ impl Table {
                 ensure!(cell.has_tag_name("f"), "Неизвестное поле");
                 let field: usize = cell.attribute("id").context("Нет номера поля")?.parse()?;
                 let key = fields.get(field).context("Номер столбца вне диапазона")?;
-                if let Some(value) = cell.text() {
-                    ensure!(!r.contains(key), "Дважды указано поле {key}");
-                    r.set(key, value);
-                }
+                // TableToXML omits SQL NULL. A present, empty field is an
+                // empty string / blob and must survive another save.
+                ensure!(!r.contains(key), "Дважды указано поле {key}");
+                ensure!(
+                    !cell.children().any(|c| c.is_element()),
+                    "Вложенный тег в поле {key}"
+                );
+                r.set(
+                    key,
+                    cell.children()
+                        .filter(Node::is_text)
+                        .filter_map(|n| n.text())
+                        .collect::<String>(),
+                );
             }
             rows.push(r);
         }
@@ -175,6 +185,9 @@ impl Table {
         for r in self.rows.iter() {
             out.push_str("<row>");
             for (id, key) in self.fields.iter().enumerate() {
+                if !r.contains(key) {
+                    continue;
+                }
                 let v = r.get(key);
                 if v.is_empty() {
                     write!(out, "<f id=\"{id}\"/>")?;

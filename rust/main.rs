@@ -90,12 +90,27 @@ fn save(p: &Project, path: &Path) -> Result<()> {
         .as_str()
     {
         "rsf" => write_file(path, &p.rsf()?),
+        "ramus" => p.write_directory(path),
         "tamus" if p.models.len() == 1 => write_file(path, &p.tamus(0)?),
         "tamus" => bail!("Для экспорта .tamus нужна одна модель"),
-        _ => bail!("Укажите расширение .rsf или .tamus"),
+        _ => bail!("Укажите расширение .rsf, .ramus или .tamus"),
     }
 }
 fn main() -> Result<()> {
+    match run() {
+        Err(err)
+            if err
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::BrokenPipe) =>
+        {
+            Ok(())
+        }
+        result => result,
+    }
+}
+fn run() -> Result<()> {
+    use std::io::Write;
+    let mut output_stream = std::io::stdout();
     let cli = Cli::parse();
     match cli.cmd {
         Some(Command::Demo { output }) => save(&Project::demo(), &output),
@@ -106,7 +121,7 @@ fn main() -> Result<()> {
         Some(Command::Info { input }) => {
             let p = load(&input).with_context(|| format!("Ошибка в {}", input.display()))?;
             for m in &p.models {
-                println!("{} · {} · {}", m.name, m.project, m.author);
+                writeln!(output_stream, "{} · {} · {}", m.name, m.project, m.author)?;
                 for n in m.tree() {
                     let stats = m
                         .pages
@@ -120,46 +135,54 @@ fn main() -> Result<()> {
                             )
                         })
                         .unwrap_or_default();
-                    println!(
+                    writeln!(
+                        output_stream,
                         "{}{}  {}  {stats}",
                         "  ".repeat(n.depth.min(50)),
                         n.code,
                         n.name
-                    );
+                    )?;
                 }
             }
             for q in p.catalogs() {
-                println!(
+                writeln!(
+                    output_stream,
                     "Классификатор #{}  {}  ·  элементов {}",
                     q.qualifier(),
                     q.get("QUALIFIER_NAME"),
                     p.db.items(q.qualifier()).len()
-                );
+                )?;
             }
             for a in p.db.rows("attributes").iter().filter(|a| {
                 !a.flag("ATTRIBUTE_SYSTEM") && a.get("ATTRIBUTE_TYPE_NAME") == "ElementList"
             }) {
-                println!("Матрица #{}  {}", a.attr(), a.get("ATTRIBUTE_NAME"));
+                writeln!(
+                    output_stream,
+                    "Матрица #{}  {}",
+                    a.attr(),
+                    a.get("ATTRIBUTE_NAME")
+                )?;
             }
             let data = p.to_database()?;
-            println!(
+            writeln!(
+                output_stream,
                 "Моделей: {} · элементов: {} · вложенных файлов: {}",
                 p.models.len(),
                 data.rows("elements").len(),
                 data.files().count()
-            );
+            )?;
             Ok(())
         }
         Some(Command::Check { input, json }) => {
             let p = load(&input)?;
             let issues = p.models.iter().flat_map(|m| m.issues()).collect::<Vec<_>>();
             if json {
-                println!("{}", serde_json::to_string_pretty(&issues)?);
+                writeln!(output_stream, "{}", serde_json::to_string_pretty(&issues)?)?;
             } else {
                 for i in &issues {
-                    println!("Лист {} · {}", i.page, i.message);
+                    writeln!(output_stream, "Лист {} · {}", i.page, i.message)?;
                 }
-                println!("Замечаний: {}", issues.len());
+                writeln!(output_stream, "Замечаний: {}", issues.len())?;
             }
             Ok(())
         }

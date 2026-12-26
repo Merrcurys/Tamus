@@ -115,6 +115,9 @@ fn color(s: Option<&str>, default: u32) -> Result<u32> {
 
 impl Project {
     pub fn open(path: &Path) -> Result<Self> {
+        if path.is_dir() || path.file_name().is_some_and(|s| s == "project.ramus") {
+            return Self::open_directory(path);
+        }
         let bytes = read_file(path)?;
         if bytes.starts_with(b"PK") {
             Self::from_rsf(&bytes)

@@ -246,7 +246,7 @@ impl Database {
                 }
             }
             "Boolean" => row! {"VALUE":match v.to_lowercase().as_str(){
-            "да"|"true"|"1"=>1,"нет"|"false"|"0"=>0,_=>bail!("Укажите «Да» или «Нет»")}},
+            "да"|"истина"|"true"|"1"=>1,"нет"|"ложь"|"false"|"0"=>0,_=>bail!("Укажите «Да» или «Нет»")}},
             "Variant" => {
                 let n = if let Some(option) = self
                     .rows("variant_properties")

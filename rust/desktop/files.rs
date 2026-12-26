@@ -264,7 +264,7 @@ impl Editor {
             d = d.set_directory(dir);
         }
         let picked = if task == FileTask::Open {
-            d.add_filter("Ramus и Tamus", &["rsf", "tamus"])
+            d.add_filter("Ramus и Tamus", &["rsf", "ramus", "tamus"])
                 .add_filter("Все файлы", &["*"])
                 .pick_file()
         } else {
@@ -325,7 +325,7 @@ impl Editor {
                 )));
                 return false;
             }
-            if path.exists() && (!native || extended) {
+            if path.exists() && task.ext() != "ramus" && (!native || extended) {
                 self.dialog = Some(Dialog::Overwrite { task, path });
                 return false;
             }
@@ -335,6 +335,14 @@ impl Editor {
     fn execute(&mut self, task: FileTask, path: PathBuf) -> bool {
         if task == FileTask::Open {
             self.request(Request::Open(path));
+            return true;
+        }
+        if let FileTask::Export("ramus", _) = task {
+            let result = self.project().write_directory(&path);
+            if self.result(result).is_none() {
+                return false;
+            }
+            self.notify(format!("Сохранено · {}", path.display()));
             return true;
         }
         let result = match task {
