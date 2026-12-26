@@ -17,6 +17,7 @@ enum Location {
     Matrix(Id),
     Report(Id),
     Chart(Id),
+    Navigator(navigator::Place),
     Panel(View),
 }
 #[derive(Default)]
@@ -64,6 +65,7 @@ impl Editor {
             View::Matrix => Location::Matrix(self.catalog.projection),
             View::Reports => Location::Report(self.report.id),
             View::Charts => Location::Chart(self.charts.id),
+            View::Navigator => Location::Navigator(self.map.place),
             view => Location::Panel(view),
         }
     }
@@ -141,6 +143,7 @@ impl Editor {
                     self.report.preview(id);
                 }
             }
+            Location::Navigator(place) => return self.restore_map(place),
             Location::Panel(view) => self.switch(view),
         }
         true

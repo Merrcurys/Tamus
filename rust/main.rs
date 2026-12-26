@@ -132,6 +132,20 @@ enum Command {
         #[arg(long)]
         limit: Option<usize>,
     },
+    /// Показать связанные объекты или отыскать цепочку между ними
+    Links {
+        input: PathBuf,
+        /// Название, код или номер в кавычках
+        query: String,
+        /// Если задано, вывести кратчайшую цепочку до этого объекта
+        #[arg(long)]
+        to: Option<String>,
+        /// Разрешить поиск пути через общие листы и папки
+        #[arg(long, requires = "to")]
+        structure: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Проследить выбранную стрелку от источников до получателей
     Trace {
         input: PathBuf,
@@ -625,6 +639,51 @@ fn run() -> Result<()> {
             p.add_report(-1, &name, &form)?;
             save(&p, &output)
         }
+        Some(Command::Links {
+            input,
+            query,
+            to,
+            structure,
+            json,
+        }) => {
+            let p = load(&input)?;
+            let n = tamus::navigator::Navigator::new(&p);
+            let start = n.resolve(&query)?;
+            let from = n.entry(start).context("Нет исходного объекта")?;
+            let steps = if let Some(target) = to.as_deref() {
+                let end = n.resolve(target)?;
+                n.path(start, end, structure)
+                    .context("Цепочка связей не найдена")?
+            } else {
+                n.links(start).collect::<Vec<_>>()
+            };
+            if json {
+                let result = serde_json::json!({"origin":from,"path":to.is_some(),"links":steps.iter().map(|l|serde_json::json!({
+                    "relation":l.relation,"role":l.role,"inbound":l.inbound,"entry":n.entry(l.target),
+                })).collect::<Vec<_>>()});
+                writeln!(output_stream, "{}", serde_json::to_string_pretty(&result)?)?;
+            } else {
+                writeln!(output_stream, "{}  ·  {}", from.label(), from.context)?;
+                for (i, link) in steps.iter().enumerate() {
+                    if let Some(item) = n.entry(link.target) {
+                        let prefix = if to.is_some() {
+                            format!("{}.", i + 1)
+                        } else {
+                            if link.inbound { "←" } else { "→" }.to_owned()
+                        };
+                        writeln!(
+                            output_stream,
+                            "  {prefix}  {}  ·  {}  ·  {}",
+                            link.role,
+                            item.label(),
+                            item.context
+                        )?;
+                    }
+                }
+                writeln!(output_stream, "Связей {}", steps.len())?;
+            }
+            Ok(())
+        }
         Some(Command::Trace {
             input,
             model,
@@ -683,23 +742,7 @@ fn run() -> Result<()> {
                 writeln!(output_stream, "{}", serde_json::to_string_pretty(&results)?)?;
             } else {
                 for entry in results {
-                    let id = entry
-                        .target
-                        .id()
-                        .map(|n| format!(" #{n}"))
-                        .unwrap_or_default();
-                    let code = if entry.code.is_empty() {
-                        String::new()
-                    } else {
-                        format!("{}  ", entry.code)
-                    };
-                    writeln!(
-                        output_stream,
-                        "{}{id}  {code}{}  ·  {}",
-                        entry.target.kind(),
-                        entry.title.replace(['\n', '\r'], " "),
-                        entry.context
-                    )?;
+                    writeln!(output_stream, "{}  ·  {}", entry.label(), entry.context)?;
                 }
                 writeln!(output_stream, "Найдено {total}")?;
             }

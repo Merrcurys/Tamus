@@ -14,6 +14,7 @@ enum Action {
     Search,
     Checks,
     Diagrams,
+    Navigator,
     Catalogs,
     Matrix,
     Reports,
@@ -72,6 +73,14 @@ impl Command {
             "модель схема лист IDEF0 DFD",
             "",
             Glyph::Tree,
+        );
+        add(
+            true,
+            Navigator,
+            "Открыть навигатор",
+            "связи карточка карта путь ссылки зависимость links",
+            "F4",
+            Glyph::Links,
         );
         add(
             true,
@@ -215,7 +224,7 @@ impl ResultItem {
     }
 }
 
-fn glyph_for(target: Target) -> Glyph {
+pub(super) fn glyph_for(target: Target) -> Glyph {
     use Target::*;
     match target {
         Sheet { .. } => Glyph::Tree,
@@ -686,6 +695,9 @@ impl Editor {
             self.quick_open("");
         }
     }
+    pub(super) fn open_target(&mut self, t: Target, keep: bool) {
+        self.jump(Jump::Object(t), keep);
+    }
     fn jump(&mut self, jump: Jump, keep: bool) {
         let diagram = |editor: &mut Editor, page: Id, sel: Option<Selection>| {
             editor.go_tab(page, sel, keep);
@@ -742,6 +754,7 @@ impl Editor {
                 Action::Checks => self.switch(View::Issues),
                 Action::Diagrams => self.switch(View::Diagram),
                 Action::Catalogs => self.switch(View::Catalog),
+                Action::Navigator => self.switch(View::Navigator),
                 Action::Matrix => self.switch(View::Matrix),
                 Action::Reports => self.switch(View::Reports),
                 Action::Charts => self.switch(View::Charts),

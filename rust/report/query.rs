@@ -473,3 +473,41 @@ pub(crate) fn rename_qualifier(t: &mut Template, old: &str, new: &str) -> bool {
     }
     changed
 }
+
+/// Identify static references with the report parser itself. Literal text,
+/// escaped brackets and similarly named classifiers are not references.
+impl Template {
+    pub fn referenced_names(&self) -> BTreeSet<String> {
+        let mut result = BTreeSet::new();
+        let model = self.props.get("ReportFunction");
+        if !model.is_empty() {
+            result.insert(model.to_string());
+        }
+        let mut collect = |p: &Properties| {
+            if let Ok(path) = words(p.get("Quary"))
+                && let Some(s) = path.first()
+            {
+                result.insert(s.clone());
+            }
+            if let Ok(values) = parts(p.get("Text")) {
+                for part in values {
+                    if let Part::Field(path, _) = part
+                        && let Some(s) = path.first()
+                    {
+                        result.insert(s.clone());
+                    }
+                }
+            }
+        };
+        for s in &self.sections {
+            collect(s.props());
+            if let Section::Table { columns, .. } = s {
+                for column in columns {
+                    collect(&column.title);
+                    collect(&column.body);
+                }
+            }
+        }
+        result
+    }
+}

@@ -9,6 +9,7 @@ mod flow;
 mod formulas;
 mod hierarchy;
 mod navigation;
+mod navigator;
 mod organize;
 mod panels;
 mod properties;
@@ -90,6 +91,10 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "search" => app.test_search(),
                         "tabs" => app.test_tabs(),
                         "trace" => app.test_trace(),
+                        "map" | "path" | "map-tree" => {
+                            app.prefs.tree = view == "map-tree";
+                            app.map_test(view == "path");
+                        }
                         "stroke" => {
                             if let Some(a) = app.doc.page().and_then(|d| d.arrows.first()) {
                                 app.doc.select(Some(Selection::Arrow(a.id)));
@@ -122,6 +127,7 @@ enum View {
     Matrix,
     Reports,
     Charts,
+    Navigator,
     Issues,
     Search,
 }
@@ -143,6 +149,7 @@ struct Editor {
     canvas: Canvas,
     tabs: tabs::Tabs,
     visited: navigation::History,
+    map: navigator::State,
     clip: Option<Fragment>,
     paste_offset: u32,
     prefs: Preferences,
@@ -175,6 +182,7 @@ impl Editor {
             canvas: Canvas::default(),
             tabs: Default::default(),
             visited: Default::default(),
+            map: Default::default(),
             clip: None,
             paste_offset: 0,
             prefs,
@@ -230,6 +238,9 @@ impl Editor {
     fn switch(&mut self, view: View) {
         if self.view != view {
             self.remember_location();
+            if view == View::Navigator {
+                self.begin_map();
+            }
             self.tree_filter.clear();
         }
         self.canvas.stop();
@@ -443,6 +454,20 @@ impl Editor {
         }
         if mods.command && (pressed(Key::Z) || pressed(Key::Y)) {
             self.history(mods.shift || pressed(Key::Y));
+            return;
+        }
+        if mods.is_none() && pressed(Key::F4) {
+            if self.view == View::Navigator {
+                if let Some(target) = self.map.place.object {
+                    self.open_target(target, false);
+                }
+            } else {
+                self.switch(View::Navigator);
+            }
+            return;
+        }
+        if self.view == View::Navigator && pressed(Key::Escape) {
+            self.navigate_history(false);
             return;
         }
         if self.view != View::Diagram {
@@ -914,6 +939,51 @@ mod tests {
         key(&ctx, &mut app, Key::K, Modifiers::COMMAND);
         key(&ctx, &mut app, Key::Escape, mods);
         assert!(app.dialog.is_none());
+        assert!(!app.doc.dirty());
+    }
+
+    #[test]
+    fn navigator_follows_a_card_and_restores_the_selected_process() {
+        use tamus::search::Target;
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences {
+            tree: false,
+            ..Default::default()
+        });
+        app.request(Request::Example(tamus::templates::Example::Order));
+        let page = app.doc.page_id();
+        let process = &app.doc.page().unwrap().blocks[0];
+        let block = process.id;
+        let owner = process.owner;
+        let object = Target::Block { page, block };
+        app.doc.select(Some(Selection::Block(block)));
+        let mods = Modifiers::default();
+        run(&ctx, &mut app, vec![], mods);
+        key(&ctx, &mut app, Key::F4, mods);
+        assert_eq!(app.map.place.object, Some(object));
+        assert_eq!(app.view, View::Navigator);
+        // «Ответственный» is the top card to the right of the process.
+        click(&ctx, &mut app, pos2(970., 391.));
+        let selected = app.map.place.object;
+        assert!(
+            matches!(selected, Some(Target::Item{item,..}) if item==owner),
+            "{selected:?}"
+        );
+        key(&ctx, &mut app, Key::F4, mods);
+        assert_eq!(app.view, View::Catalog);
+        assert_eq!(app.catalog.item, owner);
+        key(&ctx, &mut app, Key::ArrowLeft, Modifiers::ALT);
+        assert_eq!(app.view, View::Navigator);
+        assert_eq!(app.map.place.object, selected);
+        key(&ctx, &mut app, Key::ArrowLeft, Modifiers::ALT);
+        assert_eq!(app.map.place.object, Some(object));
+        key(&ctx, &mut app, Key::ArrowRight, Modifiers::ALT);
+        assert_eq!(app.map.place.object, selected);
+        key(&ctx, &mut app, Key::Escape, mods);
+        key(&ctx, &mut app, Key::Escape, mods);
+        assert_eq!(app.view, View::Diagram);
+        assert_eq!(app.doc.selected(), Some(Selection::Block(block)));
         assert!(!app.doc.dirty());
     }
 

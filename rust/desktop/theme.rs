@@ -142,6 +142,7 @@ pub enum Glyph {
     Check,
     Rows,
     Matrix,
+    Links,
     Report,
     Chart,
     Expand,
@@ -180,6 +181,13 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
                     },
                 );
             }
+        }
+        Links => {
+            for (x, y) in [(5., 5.), (19., 5.), (5., 19.), (19., 19.)] {
+                line(&[(12., 12.), (x, y)]);
+                p.circle(pt(x, y), 2.6 * scale, PAPER, pen);
+            }
+            p.circle(pt(12., 12.), 3.8 * scale, PAPER, pen);
         }
         Folder => {
             line(&[

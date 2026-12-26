@@ -264,6 +264,9 @@ impl Editor {
                     if menu(ui, "Проверить проект", "", true) {
                         self.switch(View::Issues);
                     }
+                    if menu(ui, "Навигатор", "F4", true) {
+                        self.switch(View::Navigator);
+                    }
                     if menu(ui, "Классификаторы", "", true) {
                         self.switch(View::Catalog);
                     }
@@ -538,6 +541,7 @@ impl Editor {
             (View::Matrix, Glyph::Matrix, "Матрицы"),
             (View::Reports, Glyph::Report, "Отчёты"),
             (View::Charts, Glyph::Chart, "Графики"),
+            (View::Navigator, Glyph::Links, "Навигатор"),
         ] {
             if nav_item(ui, g, name, self.view == view).clicked() {
                 if view == View::Diagram
@@ -553,6 +557,10 @@ impl Editor {
         ui.add_space(8.);
         ui.separator();
         ui.add_space(4.);
+        if self.view == View::Navigator {
+            self.map_tree(ui);
+            return;
+        }
         ui.add(
             egui::TextEdit::singleline(&mut self.tree_filter)
                 .hint_text("Фильтр по дереву")
@@ -927,6 +935,7 @@ impl Editor {
                     self.sheet_tabs(ui);
                     self.diagram(ui);
                 }
+                View::Navigator => self.map_panel(ui),
                 View::Search => self.search_results(ui),
                 View::Issues => self.issues(ui),
                 View::Catalog => self.catalogue(ui),

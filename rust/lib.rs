@@ -8,6 +8,7 @@ pub mod storage;
 pub type Id = i64;
 pub use storage::{Database, Row};
 pub mod model;
+pub mod navigator;
 pub mod routing;
 pub use model::{Arrow, Block, End, Model, Notation, Page, Point, Rect, Side};
 mod import;

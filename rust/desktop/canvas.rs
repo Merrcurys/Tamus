@@ -1016,6 +1016,10 @@ impl Editor {
         self.overlay(&p, t, self.doc.page().unwrap());
         response.context_menu(|ui| {
             if self.doc.selected().is_some() {
+                if ui.button("Связи объекта    F4").clicked() {
+                    self.switch(View::Navigator);
+                    ui.close();
+                }
                 if ui.button("Свойства    F2").clicked() {
                     self.open_properties();
                     self.focus_name = true;

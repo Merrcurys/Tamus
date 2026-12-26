@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Target {
     Sheet { page: Id },
@@ -372,6 +372,25 @@ pub struct Entry {
     pub context: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub extra: String,
+}
+impl Entry {
+    pub fn label(&self) -> String {
+        let id = self
+            .target
+            .id()
+            .map(|n| format!(" #{n}"))
+            .unwrap_or_default();
+        let code = if self.code.is_empty() {
+            String::new()
+        } else {
+            format!("{}  ", self.code)
+        };
+        format!(
+            "{}{id}  {code}{}",
+            self.target.kind(),
+            self.title.replace(['\n', '\r'], " ")
+        )
+    }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Hit {
