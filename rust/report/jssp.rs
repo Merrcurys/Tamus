@@ -9,6 +9,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeMap, BTreeSet};
+mod include;
 mod table;
 
 const DATA: usize = 0;
@@ -25,6 +26,7 @@ struct Row {
 enum Object {
     Data,
     Output,
+    Report(Id),
     Qualifier(Id),
     Item(Row),
     Rows(usize),
@@ -56,6 +58,10 @@ struct View<'a> {
     tables: Vec<table::Table>,
     known: BTreeMap<Row, usize>,
     output: String,
+    reports: &'a BTreeMap<Id, include::Fragment>,
+    requested: Option<Id>,
+    inserts: Vec<(usize, Id)>,
+    inserted_bytes: usize,
     work: usize,
     reads: usize,
 }
@@ -251,6 +257,15 @@ impl View<'_> {
     }
     fn data(&mut self, name: &str, args: &[Val]) -> Result<Val> {
         match (name, args) {
+            ("getReport", [v]) => {
+                self.charge(self.db.rows("elements").len() + 1)?;
+                let id = self.db.report_id(&v.string()?)?;
+                if !self.reports.contains_key(&id) {
+                    self.requested = Some(id);
+                    bail!("Нужно сформировать вложенный отчёт");
+                }
+                self.save(Object::Report(id))
+            }
             ("setModelName", [v]) => {
                 let model = v.string()?;
                 if model != self.model {
@@ -444,6 +459,18 @@ impl Host for View<'_> {
                     matches!(name, "print" | "println" | "write" | "printText") && args.len() <= 1,
                     "Недопустимый вызов doc.{name}"
                 );
+                if let Some(Val::Host(k)) = args.first()
+                    && let Object::Report(id) = self.object(*k)?
+                {
+                    self.inserted_bytes += self.reports[&id].bytes;
+                    ensure!(
+                        self.output.len() + self.inserted_bytes <= PAGE_LIMIT
+                            && self.inserts.len() < 4096,
+                        "Слишком много вложенных отчётов"
+                    );
+                    self.inserts.push((self.output.len(), id));
+                    return Ok(Val::Null);
+                }
                 let mut s = match args.first() {
                     Some(Val::Host(k)) => self.member(*k, "toString", &[])?.string()?,
                     Some(v) => v.string()?,
@@ -456,7 +483,7 @@ impl Host for View<'_> {
                     s.push('\n');
                 }
                 ensure!(
-                    self.output.len() + s.len() <= PAGE_LIMIT,
+                    self.output.len() + s.len() + self.inserted_bytes <= PAGE_LIMIT,
                     "Вывод шаблона превышает 8 МиБ"
                 );
                 self.output.push_str(&s);
@@ -467,6 +494,7 @@ impl Host for View<'_> {
                 ("id" | "getId" | "getQualifierId", []) => Ok(numeric(q)),
                 _ => bail!("Недоступное свойство классификатора {name}"),
             },
+            Object::Report(_) => bail!("Выведите вложенный отчёт целиком"),
             Object::Item(row) => self.item(row, name, args),
             Object::Rows(i) => self.rows(i, name, args),
             Object::Table(i) => self.table(i, name, args),
@@ -563,29 +591,6 @@ impl Project {
         selection: &[Id],
     ) -> Result<Document> {
         let db = self.to_database()?;
-        let graph = Graph::new(self, &db, "")?;
-        ensure!(
-            selection.is_empty()
-                || base.is_some() && selection.iter().all(|&id| Some(graph.group(id)) == base),
-            "Выберите строки базового классификатора"
-        );
-        let mut view = View {
-            db: &db,
-            project: self,
-            model: String::new(),
-            model_changes: 0,
-            graph,
-            base,
-            selected: selection.iter().copied().collect(),
-            handles: vec![Object::Data, Object::Output],
-            collections: Vec::new(),
-            tables: Vec::new(),
-            known: BTreeMap::new(),
-            output: String::new(),
-            work: 2_000_000,
-            reads: 120_000,
-        };
-        script::run_template(source, &mut view)?;
-        markup::document(title, &view.output)
+        include::render(self, &db, title, source, base, selection)
     }
 }

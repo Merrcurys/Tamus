@@ -318,3 +318,130 @@ fn html_and_docbook_lists_keep_numbers_and_independent_nested_sequences() {
             .is_err()
     );
 }
+
+#[test]
+fn included_reports_use_their_own_base_and_preserve_typed_content() {
+    let (mut p, q, a, _) = source();
+    let t = p.standard_report(p.models[0].qualifier).unwrap();
+    let xml = p.add_report(-1, "Структура", &t).unwrap();
+    p.add_jssp(-1, "Товары", REPORT, Some(q), false).unwrap();
+    let intro = r#"<article><title>Отгрузки</title><%out.println(data.getReport("Товары"));%>
+      <style>bad CSS</style><script>external()</script></article>"#;
+    p.add_jssp(-1, "Раздел", intro, None, true).unwrap();
+    let body = r#"<h1>Сводка</h1><p>Выбрано <%=data.getBaseRows().size()%></p>
+        <%=data.getReport("Раздел")%><%=data.getReport("Структура")%><p>Конец</p>"#;
+    let id = p.add_jssp(-1, "Сводка", body, Some(q), false).unwrap();
+    let doc = p.generate_report(id, &[a]).unwrap();
+    assert_eq!(
+        &lines(&doc)[..5],
+        &["Сводка", "Выбрано 1", "Отгрузки", "Поставки", "Итого 11"]
+    );
+    assert_eq!(lines(&doc).last().unwrap(), &"Конец");
+    assert_eq!(
+        doc.blocks.len(),
+        7 + p.generate_report(xml, &[]).unwrap().blocks.len()
+    );
+    let Block::Table(t) = &doc.blocks[4] else {
+        panic!()
+    };
+    assert_eq!(t.rows[0][0], "Сплав <A> & B");
+    let html = doc.html();
+    assert!(html.contains("Сплав &lt;A&gt; &amp; B"));
+    assert!(!html.contains("external()") && !html.contains("bad CSS"));
+    assert!(doc.pdf().unwrap().starts_with(b"%PDF-"));
+    let saved = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    assert_eq!(saved.generate_report(id, &[a]).unwrap().html(), html);
+    let repeat = r#"<%var r=data.getReport("Раздел");%><%=r%><%doc.print(r);%>"#;
+    let result = p.preview_jssp("Дважды", repeat, None, &[]).unwrap();
+    assert_eq!(
+        lines(&result),
+        [
+            "Отгрузки",
+            "Поставки",
+            "Итого 11",
+            "Отгрузки",
+            "Поставки",
+            "Итого 11"
+        ]
+    );
+}
+
+#[test]
+fn report_inclusion_is_local_bounded_lazy_and_detects_cycles() {
+    let mut p = Project::demo();
+    let first = p
+        .add_jssp(
+            -1,
+            "Первый",
+            r#"<%=data.getReport("Второй")%>"#,
+            None,
+            false,
+        )
+        .unwrap();
+    assert!(
+        p.generate_report(first, &[])
+            .unwrap_err()
+            .root_cause()
+            .to_string()
+            .contains("Второй")
+    );
+    p.add_jssp(
+        -1,
+        "Второй",
+        r#"<%=data.getReport("Первый")%>"#,
+        None,
+        false,
+    )
+    .unwrap();
+    assert!(
+        p.generate_report(first, &[])
+            .unwrap_err()
+            .to_string()
+            .contains("Циклическая")
+    );
+    let lazy = r#"<%if(false){doc.print(data.getReport("Первый"));}%><p>Отдельно</p>"#;
+    let doc = p.preview_jssp("Заголовок", lazy, None, &[]).unwrap();
+    assert_eq!(lines(&doc), ["Отдельно"]);
+    p.add_jssp(-1, "Текст", "<p>Запись</p>", None, false)
+        .unwrap();
+    let before = p.rsf().unwrap();
+    for invalid in [
+        r#"<%=data.getReport("https://invalid.example/")%>"#,
+        r#"<table><tr><td><%=data.getReport("Текст")%></td></tr></table>"#,
+        r#"<%var r=data.getReport("Текст");for(var i=0;i<5000;i++){doc.print(r);}%>"#,
+    ] {
+        assert!(p.preview_jssp("Проверка", invalid, None, &[]).is_err());
+    }
+    assert_eq!(before, p.rsf().unwrap());
+}
+
+#[test]
+#[ignore = "needs upstream Ramus in ../ramus"]
+fn guide_sections_combine_in_project_order_without_resetting_process_codes() {
+    let p = Project::open(std::path::Path::new(
+        "../ramus/dest/doc/ru/Model example.rsf",
+    ))
+    .unwrap();
+    let source = r#"<html><head><style>p{font-size:11pt;}</style></head><body>
+      <h1>Единая проверка</h1>
+      <%=data.getReport("Паспорт процессов (JSSP)")%>
+      <h2>Обязанности</h2>
+      <%doc.print(data.getReport("Функциональные обязаности персонала"));%>
+      <p>Завершено</p></body></html>"#;
+    let combined = p.preview_jssp("Общий паспорт", source, None, &[]).unwrap();
+    let tables = combined
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Table(t) => Some(t),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(tables.len(), 47);
+    assert_eq!(tables.iter().map(|t| t.rows.len()).sum::<usize>(), 91);
+    assert_eq!(tables.iter().map(|t| t.headers.len()).sum::<usize>(), 128);
+    let all = tables.iter().flat_map(|t| &t.rows).collect::<Vec<_>>();
+    assert_eq!(all[67][0], "A111 Стратегическое планирование");
+    assert_eq!(all[67][1], "Устав");
+    assert_eq!(lines(&combined).last(), Some(&"Завершено"));
+}

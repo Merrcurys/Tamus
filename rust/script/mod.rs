@@ -281,6 +281,7 @@ fn report_member(s: &str) -> bool {
             | "write"
             | "printText"
             | "getRows"
+            | "getReport"
             | "getRowsByQuery"
             | "setModelName"
             | "getAttributeNames"
@@ -379,13 +380,12 @@ fn template_program(source: &str) -> Result<Module> {
 pub(crate) fn validate_template(source: &str) -> Result<()> {
     template_program(source).map(|_| ())
 }
-pub(crate) fn run_template(source: &str, host: &mut dyn Host) -> Result<()> {
+pub(crate) fn run_template(source: &str, host: &mut dyn Host, total: &Cell<usize>) -> Result<()> {
     let module = template_program(source)?;
-    let total = Cell::new(3_000_000);
     let mut engine = Engine {
         remaining: total.get(),
         host,
-        total: &total,
+        total,
     };
     engine.run(&module, &module.main, &[], 0)?;
     Ok(())

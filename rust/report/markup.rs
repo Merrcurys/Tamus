@@ -218,69 +218,100 @@ impl Sheet {
         Ok(())
     }
 }
-pub(super) fn document(title: &str, source: &str) -> Result<Document> {
+pub(super) fn document<'a>(
+    title: &str,
+    source: &str,
+    fragments: impl Iterator<Item = (usize, &'a Document)>,
+) -> Result<Document> {
     let mut sheet = Sheet::default();
     let mut skip = String::new();
-    for (number, token) in Tokenizer::new(source).enumerate() {
-        ensure!(
-            number < 1_000_000 && sheet.blocks.len() < 30_000,
-            "Слишком сложная разметка отчёта"
-        );
-        match token? {
-            Token::StartTag(tag) if skip.is_empty() => {
-                let name = String::from_utf8_lossy(&tag.name);
-                if matches!(
-                    name.as_ref(),
-                    "head"
-                        | "style"
-                        | "script"
-                        | "iframe"
-                        | "object"
-                        | "svg"
-                        | "template"
-                        | "noscript"
-                ) {
-                    if !tag.self_closing {
-                        skip = name.into_owned();
+    let mut total = 0;
+    let mut start = 0;
+    for (end, fragment) in fragments
+        .map(|(at, d)| (at, Some(d)))
+        .chain([(source.len(), None)])
+    {
+        for token in Tokenizer::new(&source[start..end]) {
+            total += 1;
+            ensure!(
+                total <= 1_000_000 && sheet.blocks.len() < 30_000,
+                "Слишком сложная разметка отчёта"
+            );
+            match token? {
+                Token::StartTag(tag) if skip.is_empty() => {
+                    let name = String::from_utf8_lossy(&tag.name);
+                    if matches!(
+                        name.as_ref(),
+                        "head"
+                            | "style"
+                            | "script"
+                            | "iframe"
+                            | "object"
+                            | "svg"
+                            | "template"
+                            | "noscript"
+                    ) {
+                        if !tag.self_closing {
+                            skip = name.into_owned();
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                if matches!(name.as_ref(), "td" | "th" | "entry") {
-                    for (key, value) in &tag.attributes {
-                        if matches!(key.as_ref(), b"colspan" | b"rowspan") {
-                            ensure!(
-                                &value[..] == b"1",
-                                "Объединённые ячейки пока не поддерживаются"
-                            );
+                    if matches!(name.as_ref(), "td" | "th" | "entry") {
+                        for (key, value) in &tag.attributes {
+                            if matches!(key.as_ref(), b"colspan" | b"rowspan") {
+                                ensure!(
+                                    &value[..] == b"1",
+                                    "Объединённые ячейки пока не поддерживаются"
+                                );
+                            }
                         }
                     }
-                }
-                let ordinal = tag.attributes.iter().find_map(|(key, value)| {
-                    if matches!(
-                        (name.as_ref(), key.as_ref()),
-                        ("ol", b"start") | ("li", b"value") | ("orderedlist", b"startingnumber")
-                    ) {
-                        std::str::from_utf8(value).ok()?.trim().parse::<u32>().ok()
-                    } else {
-                        None
+                    let ordinal = tag.attributes.iter().find_map(|(key, value)| {
+                        if matches!(
+                            (name.as_ref(), key.as_ref()),
+                            ("ol", b"start")
+                                | ("li", b"value")
+                                | ("orderedlist", b"startingnumber")
+                        ) {
+                            std::str::from_utf8(value).ok()?.trim().parse::<u32>().ok()
+                        } else {
+                            None
+                        }
+                    });
+                    sheet.tag(&name, true, ordinal)?;
+                    if tag.self_closing {
+                        sheet.tag(&name, false, None)?;
                     }
-                });
-                sheet.tag(&name, true, ordinal)?;
-                if tag.self_closing {
-                    sheet.tag(&name, false, None)?;
                 }
-            }
-            Token::EndTag(tag) => {
-                let name = String::from_utf8_lossy(&tag.name);
-                if skip.is_empty() {
-                    sheet.tag(&name, false, None)?;
-                } else if name == skip {
-                    skip.clear();
+                Token::EndTag(tag) => {
+                    let name = String::from_utf8_lossy(&tag.name);
+                    if skip.is_empty() {
+                        sheet.tag(&name, false, None)?;
+                    } else if name == skip {
+                        skip.clear();
+                    }
                 }
+                Token::String(s) if skip.is_empty() => sheet.text(&String::from_utf8_lossy(&s))?,
+                _ => {}
             }
-            Token::String(s) if skip.is_empty() => sheet.text(&String::from_utf8_lossy(&s))?,
-            _ => {}
         }
+        // A report insertion is an already validated sequence of blocks,
+        // never reinterpreted as HTML, JavaScript or a path to another file.
+        if let Some(fragment) = fragment
+            && skip.is_empty()
+        {
+            ensure!(
+                sheet.table.is_none(),
+                "Вставьте другой отчёт за пределами таблицы"
+            );
+            sheet.flush();
+            ensure!(
+                sheet.blocks.len() + fragment.blocks.len() <= 30_000,
+                "Слишком много разделов во вложенных отчётах"
+            );
+            sheet.blocks.extend_from_slice(&fragment.blocks);
+        }
+        start = end;
     }
     ensure!(skip.is_empty(), "Не закрыт элемент {skip}");
     if sheet.table.is_some() {
