@@ -86,6 +86,32 @@ impl Orientation {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum ColorMode {
+    #[default]
+    Color,
+    Monochrome,
+    Original,
+}
+impl ColorMode {
+    pub const ALL: [Self; 3] = [Self::Color, Self::Monochrome, Self::Original];
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Color => "Цветная",
+            Self::Monochrome => "Чёрно-белая",
+            Self::Original => "С фоном",
+        }
+    }
+    fn style(self) -> render::SheetStyle {
+        match self {
+            Self::Color => render::SheetStyle::Paper,
+            Self::Monochrome => render::SheetStyle::Monochrome,
+            Self::Original => render::SheetStyle::Original,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Margins {
     pub left: f32,
@@ -112,6 +138,7 @@ impl Default for Margins {
 pub struct Options {
     pub paper: Paper,
     pub orientation: Orientation,
+    pub color: ColorMode,
     pub margins: Margins,
 }
 
@@ -181,6 +208,10 @@ impl Options {
             self.margins,
         )
     }
+    fn diagram(self, m: &Model, id: Id) -> Result<String> {
+        let page = m.pages.get(&id).context("Нет листа для печати")?;
+        Ok(render::display_sheet(m, page, self.color.style())?.0)
+    }
     pub fn preview(self, m: &Model, id: Id) -> Result<String> {
         let page = m.pages.get(&id).context("Нет листа для печати")?;
         let Placement {
@@ -192,7 +223,7 @@ impl Options {
             ..
         } = self.placement(page)?;
         let scale = w / page.area().w as f32;
-        let diagram = render::svg(m, id)?;
+        let diagram = self.diagram(m, id)?;
         Ok(format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><rect width="100%" height="100%" fill="white"/><g transform="translate({x} {y}) scale({scale})">{diagram}</g></svg>"#
         ))
@@ -213,7 +244,7 @@ impl Options {
         }
         render::pdf_document(ids.len(), &labels, |i| {
             Ok((
-                render::svg(m, ids[i])?,
+                self.diagram(m, ids[i])?,
                 layouts[i].width,
                 layouts[i].height,
                 self.margins,

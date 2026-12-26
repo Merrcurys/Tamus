@@ -28,6 +28,9 @@ pub(super) struct Print {
     /// Ориентация бумаги
     #[arg(long,value_enum,default_value_t=Orientation::Landscape)]
     orientation: Orientation,
+    /// Цветная печать на белой бумаге, чёрно-белая или с кремовым фоном листа
+    #[arg(long, value_enum, default_value_t=printing::ColorMode::Color)]
+    color: printing::ColorMode,
     /// Все поля в миллиметрах
     #[arg(long, default_value_t = 10.)]
     margin: f32,
@@ -60,6 +63,7 @@ impl Print {
         let settings = Options {
             paper: self.paper,
             orientation: self.orientation,
+            color: self.color,
             margins: Margins {
                 left: self.left.unwrap_or(self.margin),
                 right: self.right.unwrap_or(self.margin),

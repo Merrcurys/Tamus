@@ -89,30 +89,37 @@ pub enum SheetStyle {
     #[default]
     Original,
     Dark,
+    /// White paper, keeping the model's colours.
+    Paper,
+    /// Black strokes and text with white fills.
+    Monochrome,
 }
 
 impl SheetStyle {
     fn sheet(self) -> &'static str {
         match self {
             Self::Original => "#ffffeb",
+            Self::Paper | Self::Monochrome => "#ffffff",
             Self::Dark => "#1a2738",
         }
     }
     fn line(self) -> &'static str {
         match self {
-            Self::Original => "black",
+            Self::Original | Self::Paper | Self::Monochrome => "black",
             Self::Dark => "#aabdd4",
         }
     }
     fn cutout(self) -> &'static str {
         match self {
-            Self::Original => "white",
+            Self::Original | Self::Paper | Self::Monochrome => "white",
             Self::Dark => self.sheet(),
         }
     }
     fn block(self, rgb: u32) -> u32 {
-        if self == Self::Original {
-            return rgb;
+        match self {
+            Self::Original | Self::Paper => return rgb,
+            Self::Monochrome => return 0xffffff,
+            Self::Dark => {}
         }
         if matches!(rgb, 0xffffff | 0xffffeb) {
             return 0x2d435f;
@@ -122,8 +129,10 @@ impl SheetStyle {
         u32::from_be_bytes([0, 17 + r / 4, 25 + g / 4, 34 + b / 4])
     }
     fn ink(self, rgb: u32) -> u32 {
-        if self == Self::Original {
-            return rgb;
+        match self {
+            Self::Original | Self::Paper => return rgb,
+            Self::Monochrome => return 0,
+            Self::Dark => {}
         }
         if rgb == 0 {
             return 0xe2edfc;
@@ -657,7 +666,7 @@ pub fn sheet_geometry(m: &Model, p: &Page) -> Result<(String, Vec<crate::layout:
 }
 
 /// The interactive canvas can adapt its colours without modifying any stored
-/// block, pen, caption or note. All file exports use the original palette.
+/// block, pen, caption or note. Printing can select a separate paper palette.
 pub fn display_sheet(
     m: &Model,
     p: &Page,

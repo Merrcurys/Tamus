@@ -17,6 +17,7 @@ fn margin_and_orientation_apply_to_physical_paper_not_the_model() {
     let options = Options {
         paper: Paper::A4,
         orientation: Orientation::Portrait,
+        color: printing::ColorMode::Color,
         margins: Margins {
             left: 28.,
             right: 7.,
@@ -101,4 +102,52 @@ fn printing_subtree_in_model_order_without_blank_sheets() {
     assert!(printing::select(model, &["A0".into()], Some("A0")).is_err());
     assert!(Options::default().pdf(model, &[]).is_err());
     assert!(Options::default().pdf(model, &[-1]).is_err());
+}
+
+#[test]
+fn three_print_palettes_preserve_geometry_and_original_colours() {
+    use printing::ColorMode;
+    let mut p = Project::demo();
+    let root = p.models[0].root;
+    let d = p.page_mut(root).unwrap();
+    d.blocks[0].fill = 0x11a833;
+    d.blocks[0].ink = 0x350d99;
+    d.arrows[0].color = 0xab3304;
+    d.arrows[1].transparent = false;
+    let before = p.rsf().unwrap();
+    let m = &p.models[0];
+    let regular = render::svg(m, root).unwrap();
+    let default = Options::default();
+    assert_eq!(default.color, ColorMode::Color);
+    let mut pdfs = Vec::new();
+    for color in ColorMode::ALL {
+        let options = Options { color, ..default };
+        let preview = options.preview(m, root).unwrap();
+        assert_eq!(preview.contains("#ffffeb"), color == ColorMode::Original);
+        for paint in ["#11a833", "#350d99", "#ab3304"] {
+            assert_eq!(
+                preview.contains(paint),
+                color != ColorMode::Monochrome,
+                "{color:?} {paint}"
+            );
+        }
+        let placement = options.placement(&m.pages[&root]).unwrap();
+        assert_eq!(placement, default.placement(&m.pages[&root]).unwrap());
+        if color == ColorMode::Monochrome {
+            let pixmap = render::pixmap(&preview, 1.).unwrap();
+            assert!(
+                pixmap
+                    .pixels()
+                    .iter()
+                    .all(|p| p.red() == p.green() && p.red() == p.blue())
+            );
+            assert!(pixmap.pixels().iter().any(|p| p.red() < 15));
+        }
+        let pdf = options.pdf(m, &[root]).unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        assert!(!pdfs.contains(&pdf));
+        pdfs.push(pdf);
+    }
+    assert_eq!(p.rsf().unwrap(), before);
+    assert_eq!(render::svg(m, root).unwrap(), regular);
 }

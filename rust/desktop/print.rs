@@ -445,6 +445,34 @@ impl Panel {
             ] {
                 ui.selectable_value(&mut self.mode, mode, txt);
             }
+            ui.separator();
+            let previous = self.options.color;
+            let narrow = ui.available_width() < 372.;
+            for (mode, compact, hint) in [
+                (
+                    printing::ColorMode::Color,
+                    "Цвет",
+                    "Цвета модели на белой бумаге",
+                ),
+                (
+                    printing::ColorMode::Monochrome,
+                    "Ч/б",
+                    "Чёрные линии и текст без цветных заливок",
+                ),
+                (
+                    printing::ColorMode::Original,
+                    "Фон",
+                    "Цвета модели на кремовом фоне редактора",
+                ),
+            ] {
+                let name = if narrow { compact } else { mode.title() };
+                ui.selectable_value(&mut self.options.color, mode, name)
+                    .on_hover_text(hint);
+            }
+            if self.options.color != previous {
+                self.release_preview();
+                self.error.clear();
+            }
             if self.mode == Mode::Grid {
                 return;
             }
