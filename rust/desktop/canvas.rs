@@ -181,7 +181,7 @@ struct Raster {
     texture: egui::TextureHandle,
     geometry: Vec<ArrowGeometry>,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Camera {
     scale: f32,
     pan: Vec2,
@@ -194,6 +194,8 @@ pub(super) struct Canvas {
     pan: Vec2,
     fit: bool,
     raster: Option<Raster>,
+    pending: Option<Selection>,
+    pulse: Option<(Rect, Instant)>,
     gesture: Option<Gesture>,
     start: Option<Target>,
 }
@@ -206,12 +208,50 @@ impl Default for Canvas {
             pan: Vec2::ZERO,
             fit: true,
             raster: None,
+            pending: None,
+            pulse: None,
             gesture: None,
             start: None,
         }
     }
 }
 impl Canvas {
+    pub fn locate(&mut self, object: Selection) {
+        self.pending = Some(object);
+    }
+    fn focus_target(&mut self, doc: &Session, viewport: Screen, t: Transform) -> Transform {
+        let Some(selection) = self.pending.take() else {
+            return t;
+        };
+        let Some(sheet) = doc.page() else { return t };
+        let mut r = selection.bounds_in(sheet, self.geometry(doc));
+        if let Selection::Arrow(id) = selection
+            && let Some(a) = sheet.arrow(id)
+            && (a.hidden || a.name.trim().is_empty())
+        {
+            r = sheet
+                .route(a)
+                .windows(2)
+                .max_by(|a, b| a[0].distance(a[1]).total_cmp(&b[0].distance(b[1])))
+                .map(|p| Rect::at((p[0] + p[1]) * 0.5, 32., 22.));
+        }
+        let Some(r) = r else { return t };
+        self.pulse = Some((r, Instant::now()));
+        let target = t.rect(r);
+        if viewport.shrink(18.).contains_rect(target) && t.scale >= 0.85 {
+            return t;
+        }
+        let room = viewport.size() - Vec2::splat(88.);
+        let scale = (room.x / (r.w as f32).max(1.))
+            .min(room.y / (r.h as f32).max(1.))
+            .clamp(0.035, 2.5);
+        let before = t.scale;
+        self.scale = before.max(1.3).min(scale);
+        self.fit = false;
+        self.pan = (t.sheet.center() - target.center()) * (self.scale / before);
+        self.transform(viewport, sheet.area())
+    }
+
     pub fn camera(&self) -> Camera {
         Camera {
             scale: self.scale,
@@ -229,6 +269,8 @@ impl Canvas {
         self.pan = Vec2::ZERO;
     }
     pub fn stop(&mut self) {
+        self.pending = None;
+        self.pulse = None;
         self.start = None;
         self.gesture = None;
     }
@@ -661,6 +703,15 @@ impl Editor {
                 }
             }
         }
+        if let Some((r, when)) = self.canvas.pulse {
+            let fraction = when.elapsed().as_secs_f32() / 1.25;
+            if fraction < 1. {
+                let b = t.rect(r).expand(5. + fraction * 12.);
+                let stroke = Stroke::new(2.4_f32, ACCENT.gamma_multiply(1. - fraction));
+                p.rect_stroke(b, 6., stroke, StrokeKind::Outside);
+                p.ctx().request_repaint_after(Duration::from_millis(32));
+            }
+        }
         for &s in self.doc.selection() {
             if let Selection::Arrow(id) = s
                 && let Some(a) = d.arrow(id)
@@ -815,6 +866,7 @@ impl Editor {
             }
         }
         let t = self.canvas.transform(viewport, d.area());
+        let t = self.canvas.focus_target(&self.doc, viewport, t);
         self.interact_sheet(&response, t, &ctx);
         if self.doc.page().is_none() {
             return;

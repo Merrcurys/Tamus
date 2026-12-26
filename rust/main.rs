@@ -122,6 +122,16 @@ enum Command {
     },
     /// Показать дерево и статистику
     Info { input: PathBuf },
+    /// Найти лист, блок, поток или данные по проекту
+    Find {
+        input: PathBuf,
+        query: String,
+        #[arg(long)]
+        json: bool,
+        /// Показать первые N совпадений
+        #[arg(long)]
+        limit: Option<usize>,
+    },
     /// Вывести замечания по всем диаграммам
     Check {
         input: PathBuf,
@@ -599,6 +609,47 @@ fn run() -> Result<()> {
             };
             p.add_report(-1, &name, &form)?;
             save(&p, &output)
+        }
+        Some(Command::Find {
+            input,
+            query,
+            json,
+            limit,
+        }) => {
+            let p = load(&input)?;
+            let index = tamus::search::Index::new(&p);
+            let hits = index.search(&query, None);
+            let total = hits.len();
+            let results = hits
+                .iter()
+                .take(limit.unwrap_or(total))
+                .map(|h| &index.entries[h.index])
+                .collect::<Vec<_>>();
+            if json {
+                writeln!(output_stream, "{}", serde_json::to_string_pretty(&results)?)?;
+            } else {
+                for entry in results {
+                    let id = entry
+                        .target
+                        .id()
+                        .map(|n| format!(" #{n}"))
+                        .unwrap_or_default();
+                    let code = if entry.code.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{}  ", entry.code)
+                    };
+                    writeln!(
+                        output_stream,
+                        "{}{id}  {code}{}  ·  {}",
+                        entry.target.kind(),
+                        entry.title.replace(['\n', '\r'], " "),
+                        entry.context
+                    )?;
+                }
+                writeln!(output_stream, "Найдено {total}")?;
+            }
+            Ok(())
         }
         Some(Command::Check { input, json }) => {
             let p = load(&input)?;

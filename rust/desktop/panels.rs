@@ -148,9 +148,11 @@ impl Editor {
             self.doc.select_many(Selection::all(d));
         }
         ui.separator();
+        if menu(ui, "Быстрый переход…", "Ctrl+K", true) {
+            self.quick_open("");
+        }
         if menu(ui, "Найти в проекте…", "Ctrl+F", true) {
-            self.switch(View::Search);
-            self.focus_name = true;
+            self.open_search();
         }
     }
     fn top(&mut self, ui: &mut Ui) {
@@ -161,11 +163,20 @@ impl Editor {
                 self.request(Request::Home);
             }
             ui.label(bold("Tamus", 18.));
-            ui.add_space(7.);
+            self.nav_buttons(ui);
+            ui.add_space(3.);
             MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("Файл", |ui| self.file_menu(ui));
                 ui.menu_button("Правка", |ui| self.edit_menu(ui));
                 ui.menu_button("Вид", |ui| {
+                    for (forward, title, key) in
+                        [(false, "Назад", "Alt+←"), (true, "Вперёд", "Alt+→")]
+                    {
+                        if menu(ui, title, key, self.visited.can(forward)) {
+                            self.navigate_history(forward);
+                        }
+                    }
+                    ui.separator();
                     let (mut tree, mut inspector) = self.visible_sides();
                     if ui.checkbox(&mut tree, "Дерево проекта").changed() {
                         self.set_side(false, tree)
@@ -274,6 +285,7 @@ impl Editor {
                         self.dialog = Some(Dialog::About);
                     }
                 });
+                self.quick_button(ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if tool(ui, Glyph::Save, "Сохранить  ·  Ctrl+S", false).clicked() {
                         self.save(false);
@@ -380,8 +392,7 @@ impl Editor {
                 )
                 .clicked()
                 {
-                    self.switch(View::Search);
-                    self.focus_name = true;
+                    self.open_search();
                 }
                 if tool(
                     ui,
@@ -813,108 +824,40 @@ impl Editor {
         });
     }
 
-    fn list(&mut self, ui: &mut Ui) {
-        let search = self.view == View::Search;
-        ui.heading(if search {
-            "Поиск в проекте"
-        } else {
-            "Проверка моделей"
-        });
-        if search {
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut self.search)
-                    .hint_text("Фраза, код или название")
-                    .desired_width(450.),
-            );
-            if self.focus_name {
-                field.request_focus();
-                self.focus_name = false;
-            }
-            if self.search.trim().is_empty() {
-                return;
-            }
-        }
-        let query = self.search.trim().to_lowercase();
+    fn issues(&mut self, ui: &mut Ui) {
+        ui.heading("Проверка моделей");
         let mut rows = vec![];
-        let mut items = vec![];
         for m in &self.project().models {
             let nodes = m.tree();
-            if search {
-                for n in nodes {
-                    let Some(page) = m.pages.get(&n.id) else {
-                        continue;
-                    };
-                    let mut add = |s: Option<Selection>, name: &str| {
-                        let label = format!("{} · {}   {}", m.name, n.code, name);
-                        if label.to_lowercase().contains(&query) {
-                            rows.push((label, n.id, s));
-                        }
-                    };
-                    if n.id == m.root {
-                        add(None, &m.description);
+            for issue in m.issues() {
+                let code = nodes
+                    .iter()
+                    .find(|n| n.id == issue.page)
+                    .map_or("", |n| &n.code);
+                let sel = issue.object.map(|id| {
+                    if m.pages[&issue.page].block(id).is_some() {
+                        Selection::Block(id)
+                    } else {
+                        Selection::Arrow(id)
                     }
-                    for b in &page.blocks {
-                        add(Some(Selection::Block(b.id)), &b.name);
-                    }
-                    for a in &page.arrows {
-                        add(Some(Selection::Arrow(a.id)), &a.name);
-                    }
-                    for (i, note) in page.notes.iter().enumerate() {
-                        add(Some(Selection::Note(i)), &note.text);
-                    }
-                }
-            } else {
-                for issue in m.issues() {
-                    let code = nodes
-                        .iter()
-                        .find(|n| n.id == issue.page)
-                        .map_or("", |n| &n.code);
-                    let sel = issue.object.map(|id| {
-                        if m.pages[&issue.page].block(id).is_some() {
-                            Selection::Block(id)
-                        } else {
-                            Selection::Arrow(id)
-                        }
-                    });
-                    rows.push((
-                        format!("{} · {code}   {}", m.name, issue.message),
-                        issue.page,
-                        sel,
-                    ));
-                }
+                });
+                rows.push((
+                    format!("{} · {code}   {}", m.name, issue.message),
+                    issue.page,
+                    sel,
+                ));
             }
         }
-        if search {
-            for q in self.project().catalogs() {
-                for row in self.project().db.items(q.qualifier()) {
-                    let label = format!(
-                        "{}   ·   {}",
-                        q.get("QUALIFIER_NAME"),
-                        row.get("ELEMENT_NAME")
-                    );
-                    if label.to_lowercase().contains(&query) {
-                        items.push((label, q.qualifier(), row.element()));
-                    }
-                }
-            }
-        }
-        if !search && rows.is_empty() {
+        if rows.is_empty() {
             ui.label(bold("Замечаний нет", 16.).color(OCEAN));
         } else {
-            ui.label(subtle(format!("Найдено {}", rows.len() + items.len())));
+            ui.label(subtle(format!("Найдено {}", rows.len())));
         }
         ui.separator();
-        ScrollArea::vertical().id_salt("results").show(ui, |ui| {
-            for (name, page, s) in rows {
+        ScrollArea::vertical().id_salt("issues").show(ui, |ui| {
+            for (name, page, sel) in rows {
                 if ui.selectable_label(false, name).clicked() {
-                    self.go(page, s);
-                }
-            }
-            for (name, q, id) in items {
-                if ui.selectable_label(false, name).clicked() {
-                    self.catalog.q = q;
-                    self.catalog.item = id;
-                    self.switch(View::Catalog);
+                    self.go(page, sel);
                 }
             }
         });
@@ -970,7 +913,8 @@ impl Editor {
                     self.sheet_tabs(ui);
                     self.diagram(ui);
                 }
-                View::Search | View::Issues => self.list(ui),
+                View::Search => self.search_results(ui),
+                View::Issues => self.issues(ui),
                 View::Catalog => self.catalogue(ui),
                 View::Matrix => self.matrix(ui),
                 View::Reports => self.reports(ui),

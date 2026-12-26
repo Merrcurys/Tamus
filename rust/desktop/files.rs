@@ -66,6 +66,7 @@ pub(super) enum Dialog {
     },
     Error(String),
     Help,
+    Quick,
     About,
     Data(catalog::Form),
     Formula(formulas::FormulaEditor),
@@ -283,6 +284,8 @@ impl Editor {
                 self.doc = Session::new(Project::empty(), true);
                 self.file = None;
                 self.view = View::Home;
+                self.finder = Default::default();
+                self.visited = Default::default();
                 return;
             }
             Request::Quit => {
@@ -305,7 +308,7 @@ impl Editor {
         self.status = None;
         self.clip = None;
         self.tree_filter.clear();
-        self.search.clear();
+        self.finder = Default::default();
         self.folded.clear();
         self.catalog = Default::default();
         self.report = Default::default();
@@ -326,6 +329,7 @@ impl Editor {
             }
             _ => {}
         }
+        self.visited = Default::default();
         self.backed_up = None;
         self.last_save = Instant::now();
     }
@@ -662,13 +666,14 @@ impl Editor {
                     egui::ScrollArea::vertical().max_height(280.).show(ui,|ui|{ui.label(e.as_str());});
                     if primary(ui,"Закрыть").clicked(){keep=false;}
                 }
+                Dialog::Quick=>{keep=self.quick_dialog(ui);}
                 Dialog::Help=>{
                     ui.heading("Работа с диаграммой");
                     ui.label("Перетащите блок или его маркер размера. Двойной щелчок по процессу открывает декомпозицию. В инструменте «Стрелка» укажите две точки. Щелчок по линии создаёт ветвление.");
                     egui::Grid::new("keys").spacing([18.,6.]).show(ui,|ui|{
                         for (key,help) in [("V  /  B  /  A  /  T","Выбор, блок, стрелка, текст"),("Shift + щелчок","Несколько объектов"),
                             ("Enter  /  Page Up","Вложенный лист, на уровень выше"),("Ctrl+Enter","Открыть дочерний лист во вкладке"),("Ctrl+Tab  /  Ctrl+W","Следующая вкладка, закрыть вкладку"),("F2  /  Delete","Название, удаление"),("H  /  Пробел","Панорамирование"),
-                            ("Колесо  /  Ctrl+0","Масштаб, весь лист"),("Ctrl+C  /  V  /  D","Копировать, вставить, дублировать"),("Ctrl+Z  /  Shift+Z","Отменить, повторить"),("Ctrl+F  /  S  /  P","Поиск, сохранение, PDF")]{ui.label(bold(key,13.));ui.label(help);ui.end_row();}
+                            ("Колесо  /  Ctrl+0","Масштаб, весь лист"),("Ctrl+C  /  V  /  D","Копировать, вставить, дублировать"),("Ctrl+Z  /  Shift+Z","Отменить, повторить"),("Ctrl+F  /  S  /  P","Поиск, сохранение, PDF"),("Ctrl+K","Переход к объекту или команде"),("Alt+←  /  →","Назад и вперёд")]{ui.label(bold(key,13.));ui.label(help);ui.end_row();}
                     });
                     ui.label(subtle("В macOS используйте Command вместо Ctrl."));
                     if primary(ui,"Понятно").clicked(){keep=false;}

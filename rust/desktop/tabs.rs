@@ -46,6 +46,9 @@ impl Editor {
         let current = self.doc.page_id();
         self.tabs.sync(&self.doc);
         if current != page {
+            if self.view == View::Diagram {
+                self.remember_location();
+            }
             let exists = self.tabs.pages.contains(&page);
             if self.doc.page().is_some() && (keep || exists) {
                 self.tabs.parked.insert(

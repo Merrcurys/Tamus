@@ -4,8 +4,10 @@ mod canvas;
 mod catalog;
 mod charts;
 mod files;
+mod find;
 mod formulas;
 mod hierarchy;
+mod navigation;
 mod organize;
 mod panels;
 mod properties;
@@ -82,6 +84,9 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.open_test_chart(&view);
                         }
                         "home-recent" => app.request(Request::Home),
+                        "quick" => app.quick_open("план"),
+                        "commands" => app.quick_open("> "),
+                        "search" => app.test_search(),
                         "tabs" => app.test_tabs(),
                         "branch" => app.copy_dialog(app.doc.page_id()),
                         "paste" => {
@@ -128,6 +133,7 @@ struct Editor {
     view: View,
     canvas: Canvas,
     tabs: tabs::Tabs,
+    visited: navigation::History,
     clip: Option<Fragment>,
     paste_offset: u32,
     prefs: Preferences,
@@ -138,7 +144,7 @@ struct Editor {
     report: reports::ReportUi,
     charts: charts::ChartUi,
     tree_filter: String,
-    search: String,
+    finder: find::Finder,
     folded: std::collections::BTreeSet<Id>,
     last_save: Instant,
     backed_up: Option<u64>,
@@ -158,6 +164,7 @@ impl Editor {
             view: View::Home,
             canvas: Canvas::default(),
             tabs: Default::default(),
+            visited: Default::default(),
             clip: None,
             paste_offset: 0,
             prefs,
@@ -168,7 +175,7 @@ impl Editor {
             report: Default::default(),
             charts: Default::default(),
             tree_filter: String::new(),
-            search: String::new(),
+            finder: Default::default(),
             folded: Default::default(),
             last_save: Instant::now(),
             backed_up: None,
@@ -211,6 +218,7 @@ impl Editor {
     }
     fn switch(&mut self, view: View) {
         if self.view != view {
+            self.remember_location();
             self.tree_filter.clear();
         }
         self.canvas.stop();
@@ -223,8 +231,17 @@ impl Editor {
         }
     }
     fn go(&mut self, page: Id, sel: Option<Selection>) {
-        if self.show_sheet(page, false) {
+        self.go_tab(page, sel, false);
+    }
+    fn go_tab(&mut self, page: Id, sel: Option<Selection>, keep: bool) {
+        if self.view == View::Diagram && self.doc.page_id() == page && self.doc.selected() != sel {
+            self.remember_location();
+        }
+        if self.show_sheet(page, keep) {
             self.doc.select(sel);
+            if let Some(target) = sel {
+                self.canvas.locate(target);
+            }
         }
     }
     fn reveal(&mut self, page: Id) {
@@ -340,6 +357,19 @@ impl Editor {
             return;
         }
         let pressed = |k| ctx.input(|i| i.key_pressed(k));
+        if self.view != View::Home {
+            for (forward, key, button) in [
+                (false, Key::ArrowLeft, egui::PointerButton::Extra1),
+                (true, Key::ArrowRight, egui::PointerButton::Extra2),
+            ] {
+                if (mods.alt && !ctx.wants_keyboard_input() && pressed(key))
+                    || ctx.input(|i| i.pointer.button_pressed(button))
+                {
+                    self.navigate_history(forward);
+                    return;
+                }
+            }
+        }
         if mods.command {
             if pressed(Key::O) {
                 self.file_task(FileTask::Open);
@@ -374,9 +404,12 @@ impl Editor {
                 self.save(mods.shift);
                 return;
             }
+            if pressed(Key::K) {
+                self.quick_open("");
+                return;
+            }
             if pressed(Key::F) {
-                self.switch(View::Search);
-                self.focus_name = true;
+                self.open_search();
                 return;
             }
             if pressed(Key::P) {
@@ -645,6 +678,11 @@ impl eframe::App for Editor {
                         matches!(self.dialog, Some(Dialog::Transfer(_))),
                         "Не открылись параметры переноса"
                     );
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("quick" | "commands")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::Quick)));
                 } else {
                     assert!(self.dialog.is_none(), "Вместо проекта открыт диалог");
                 }
@@ -757,6 +795,63 @@ mod tests {
         }
     }
 
+    #[test]
+    fn quick_jump_keyboard_layout_commands_and_back() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Example(tamus::templates::Example::Order));
+        let page = app.doc.page_id();
+        let first = app.doc.page().unwrap().blocks[0].id;
+        let mods = Modifiers::default();
+        run(&ctx, &mut app, vec![], mods);
+        let search = |app: &mut Editor, phrase: &str| {
+            key(&ctx, app, Key::K, Modifiers::COMMAND);
+            assert!(matches!(app.dialog, Some(Dialog::Quick)));
+            run(&ctx, app, vec![Event::Text(phrase.into())], mods);
+            key(&ctx, app, Key::Enter, mods);
+            assert!(app.dialog.is_none(), "Не выполнен запрос {phrase}");
+        };
+        search(&mut app, "А1");
+        assert_eq!(app.doc.selected(), Some(Selection::Block(first)));
+        search(&mut app, "оператор");
+        assert_eq!(app.view, View::Catalog);
+        assert_eq!(app.project().db.label(app.catalog.item), "Оператор");
+        key(&ctx, &mut app, Key::ArrowLeft, Modifiers::ALT);
+        assert_eq!(app.doc.selected(), Some(Selection::Block(first)));
+        assert_eq!(app.doc.page_id(), page);
+        assert_eq!(app.view, View::Diagram);
+        search(&mut app, "> отчеты");
+        assert_eq!(app.view, View::Reports);
+        assert!(!app.visited.can(true));
+        search(&mut app, "pfrfp");
+        assert!(matches!(app.doc.selected(), Some(Selection::Arrow(_))));
+        key(&ctx, &mut app, Key::K, Modifiers::COMMAND);
+        key(&ctx, &mut app, Key::Escape, mods);
+        assert!(app.dialog.is_none());
+        assert!(!app.doc.dirty());
+    }
+
+    #[test]
+    fn full_search_refreshes_after_undo_and_navigates_results() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let mods = Modifiers::default();
+        run(&ctx, &mut app, vec![], mods);
+        app.edit_page("Исправление", |page| {
+            page.blocks[0].name = "Уникальный объект".into()
+        });
+        key(&ctx, &mut app, Key::F, Modifiers::COMMAND);
+        run(&ctx, &mut app, vec![Event::Text("уникальный".into())], mods);
+        key(&ctx, &mut app, Key::Enter, mods);
+        assert_ne!(app.view, View::Search);
+        assert!(app.doc.undo());
+        key(&ctx, &mut app, Key::F, Modifiers::COMMAND);
+        key(&ctx, &mut app, Key::Enter, mods);
+        assert_eq!(app.view, View::Search);
+    }
     #[test]
     fn compact_diagram_keeps_large_window_preferences() {
         let ctx = Context::default();

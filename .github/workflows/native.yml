@@ -32,7 +32,9 @@ permissions:
 
 concurrency:
   group: native-${{ github.ref }}
-  cancel-in-progress: true
+  # Let a pushed build finish packaging even if the next commit arrives
+  # while a runner is still queued. A PR only needs its newest revision.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   native:
@@ -100,6 +102,11 @@ jobs:
         run: |
           cargo build --locked --features screenshot
           target/debug/tamus demo target/sample.rsf
+          target/debug/tamus find target/sample.rsf А1 --json --limit 1 >target/hits.json
+          grep -q '"kind": "block"' target/hits.json
+          grep -q '"code": "A1"' target/hits.json
+          target/debug/tamus reflow target/sample.rsf target/reflow.rsf --page A0
+          target/debug/tamus check target/reflow.rsf
           for example in order helpdesk team cost; do
             target/debug/tamus demo "target/$example.rsf" --example "$example"
             target/debug/tamus check "target/$example.rsf"
@@ -161,6 +168,13 @@ jobs:
             target/debug/tamus target/charts.rsf
           fi
           test -s target/window-chart.png
+          export TAMUS_TEST_VIEW=commands TAMUS_SCREENSHOT_TO=target/window-commands.png
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/sample.rsf
+          else
+            target/debug/tamus target/sample.rsf
+          fi
+          test -s target/window-commands.png
       - name: Open a Wayland window
         if: runner.os == 'Linux'
         timeout-minutes: 3
@@ -192,6 +206,25 @@ jobs:
         timeout-minutes: 3
         shell: pwsh
         run: ./packaging/test-installer.ps1
+      - name: Verify package checksums
+        shell: bash
+        working-directory: target/packages
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            checksum=(shasum -a 256)
+          else
+            checksum=(sha256sum)
+          fi
+          "${checksum[@]}" Tamus-* >SHA256SUMS
+          "${checksum[@]}" -c SHA256SUMS
+          {
+            echo "### Tamus · ${{ matrix.label }}"
+            echo
+            echo "Коммит \`${GITHUB_SHA}\`"
+            echo
+            echo '    SHA-256'
+            sed 's/^/    /' SHA256SUMS
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Archive
         uses: actions/upload-artifact@v7
         with:

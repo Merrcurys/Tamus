@@ -27,6 +27,7 @@ pub mod hierarchy;
 pub mod idl;
 pub mod render;
 pub mod report;
+pub mod search;
 pub mod tabular;
 pub mod templates;
 pub mod transfer;
