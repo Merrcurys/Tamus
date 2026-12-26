@@ -8,7 +8,7 @@
 
 | Система | Файлы | Действия |
 | --- | --- | --- |
-| Windows 10 и 11, x64 | EXE или ZIP | Откройте `*-setup.exe` для установки в профиль пользователя. Переносной вариант распакуйте и запустите `Tamus.exe`. В командной строке используйте `tamus-cli.exe`. |
+| Windows 10 и 11, x64, а также Windows 11 на ARM64 | EXE или ZIP | Выберите архитектуру своей системы. Откройте `*-setup.exe` для установки в профиль пользователя. Переносной вариант распакуйте и запустите `Tamus.exe`. В командной строке используйте `tamus-cli.exe`. |
 | macOS 11+, Apple Silicon или Intel | DMG для arm64 или x86_64 | Выберите архитектуру своего Mac и перенесите `Tamus.app` в «Программы». |
 | Linux, x86_64 и aarch64 | tar.gz или deb | Для переносного варианта распакуйте архив и запустите `usr/bin/tamus`. Пакет deb устанавливает редактор в системное меню. |
 
@@ -109,7 +109,7 @@ cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Консольная сборка `--no-default-features` работает на машине без рабочего стола. Для сборки пакетов выполните `bash packaging/package.sh` в Linux или macOS, либо `./packaging/package.ps1` в PowerShell на Windows. Для установщика EXE нужен NSIS 3, при его отсутствии локально создаётся только ZIP. Результаты окажутся в `target/packages/`. Значки из `packaging/tamus.svg` обновляются командой `cargo run --example icons`.
+Консольная сборка `--no-default-features` работает на машине без рабочего стола. Для сборки пакетов выполните `bash packaging/package.sh` в Linux или macOS, либо `./packaging/package.ps1` в PowerShell на Windows. Для установщика EXE нужен NSIS 3 с поддержкой проверки архитектуры ARM64, при его отсутствии локально создаётся только ZIP. Результаты окажутся в `target/packages/`. Значки из `packaging/tamus.svg` обновляются командой `cargo run --example icons`.
 
 Для дополнительных проверок совместимости нужен соседний каталог `../ramus` с [исходным Ramus](https://github.com/Vitaliy-Yakovchuk/ramus) версии `209dd812c4de75e429e65058ff3479a5eef48c1e`. Команда `cargo test --locked -- --include-ignored` читает учебные RSF и проверяет повторную запись в памяти. Оригиналы не изменяются.
 

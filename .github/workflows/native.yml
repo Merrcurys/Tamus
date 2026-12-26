@@ -44,7 +44,8 @@ jobs:
           - { os: ubuntu-22.04, label: linux-x86_64 }
           - { os: ubuntu-24.04-arm, label: linux-arm64 }
           - { os: windows-2022, label: windows-x64 }
-          - { os: macos-15, label: macos-arm64 }
+          - { os: windows-11-arm, label: windows-arm64 }
+          - { os: macos-26, label: macos-arm64 }
           - { os: macos-15-intel, label: macos-x86_64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
@@ -59,9 +60,18 @@ jobs:
         with:
           persist-credentials: false
       - name: Toolchain
+        if: matrix.label != 'windows-arm64'
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
+          rustc --version --verbose
+      - name: Windows 11 ARM64 toolchain
+        if: matrix.label == 'windows-arm64'
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
+          rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal --no-self-update
+          rustup default stable-aarch64-pc-windows-msvc
           rustc --version --verbose
       - name: Linux desktop dependencies
         if: runner.os == 'Linux'
@@ -84,6 +94,9 @@ jobs:
           target/debug/tamus convert target/sample.rsf target/sample.ramus
           target/debug/tamus export target/sample.ramus target/sheets.pdf --all
           test -s target/sheets.pdf
+          target/debug/tamus add-report target/sample.rsf target/book.rsf --name Report --catalog "Выполнить заказ"
+          target/debug/tamus report target/book.rsf target/report.pdf --name Report
+          test -s target/report.pdf
       - name: Open the converted project in a real window
         timeout-minutes: 3
         shell: bash
@@ -97,6 +110,13 @@ jobs:
             target/debug/tamus target/sample.ramus/project.ramus
           fi
           test -s target/window.png
+          export TAMUS_TEST_VIEW=report TAMUS_SCREENSHOT_TO=target/window-report.png
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1024x768x24 -nolisten tcp' target/debug/tamus target/book.rsf
+          else
+            target/debug/tamus target/book.rsf
+          fi
+          test -s target/window-report.png
       - name: Open a Wayland window
         if: runner.os == 'Linux'
         timeout-minutes: 3
@@ -111,6 +131,7 @@ jobs:
           path: |
             target/window*.png
             target/sheets.pdf
+            target/report.pdf
           if-no-files-found: error
           retention-days: 7
       - name: Package Linux and macOS

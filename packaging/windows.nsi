@@ -1,4 +1,4 @@
-; User-local x64 installation. Leave custom projects, preferences and
+; User-local x64 or ARM64 installation. Leave custom projects, preferences and
 ; other applications' default file handlers alone on install and removal.
 Unicode true
 RequestExecutionLevel user
@@ -33,12 +33,24 @@ VIAddVersionKey "LegalCopyright" "Ramus © Vitaliy Yakovchuk, Tamus contributors
 !insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "Russian"
 
+!ifndef ARCH
+  !define ARCH "x64"
+!endif
+
 Function .onInit
+!if "${ARCH}" == "arm64"
+  ${IfNot} ${IsNativeARM64}
+  ${OrIfNot} ${AtLeastWin10}
+    MessageBox MB_OK|MB_ICONSTOP "Этот установщик предназначен для Windows на ARM64." /SD IDOK
+    Abort
+  ${EndIf}
+!else
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastWin10}
     MessageBox MB_OK|MB_ICONSTOP "Для Tamus нужна 64-разрядная Windows 10 или 11." /SD IDOK
     Abort
   ${EndIf}
+!endif
   SetRegView 64
   SetShellVarContext current
 FunctionEnd
