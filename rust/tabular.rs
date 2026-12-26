@@ -182,6 +182,16 @@ impl Grid {
     }
 
     pub fn xlsx(tables: &[Self]) -> Result<Vec<u8>> {
+        Self::workbook(tables, &[])
+    }
+
+    /// The report title occupies the first spreadsheet row. Range offsets
+    /// start at the first data row in the exported grid.
+    pub(crate) fn report_xlsx(&self, spans: &[[usize; 4]]) -> Result<Vec<u8>> {
+        Self::workbook(std::slice::from_ref(self), spans)
+    }
+
+    fn workbook(tables: &[Self], spans: &[[usize; 4]]) -> Result<Vec<u8>> {
         ensure!(!tables.is_empty(), "Нет таблиц для экспорта");
         let mut wb = Workbook::new();
         let header = Format::new()
@@ -245,12 +255,37 @@ impl Grid {
                     }
                 }
             }
-            sheet.autofilter(
-                0,
-                0,
-                table.rows.len().try_into()?,
-                (table.headers.len() - 1).try_into()?,
-            )?;
+            if spans.is_empty() {
+                sheet.autofilter(
+                    0,
+                    0,
+                    table.rows.len().try_into()?,
+                    (table.headers.len() - 1).try_into()?,
+                )?;
+            } else {
+                // A filter can hide some rows of a vertical merge.
+                let format = Format::new()
+                    .set_text_wrap()
+                    .set_align(rust_xlsxwriter::FormatAlign::Top);
+                for &[r, c, end, last] in spans {
+                    ensure!(
+                        r <= end
+                            && c <= last
+                            && end < table.rows.len()
+                            && last < table.headers.len(),
+                        "Некорректная область объединения"
+                    );
+                    let text = table.rows[r].get(c).context("Не хватает столбцов")?;
+                    sheet.merge_range(
+                        (r + 1).try_into()?,
+                        c.try_into()?,
+                        (end + 1).try_into()?,
+                        last.try_into()?,
+                        text,
+                        &format,
+                    )?;
+                }
+            }
         }
         Ok(wb.save_to_buffer()?)
     }

@@ -11,7 +11,7 @@ pub(crate) use query::rename_qualifier;
 mod template;
 use crate::{Database, Id, Project, Row};
 use anyhow::{Context, Result, ensure};
-pub use output::{Block, Document, Line, Table};
+pub use output::{Block, Document, Line, MergedCell, Table};
 pub use template::{Column, Properties, Section, Template};
 
 const GROUP: &str = "F_REPORTS_QUALIFIER";

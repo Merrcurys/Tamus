@@ -7,6 +7,7 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 
+mod spans;
 const LEFT: f64 = 34.;
 const RIGHT: f64 = 561.;
 const WIDTH: f64 = RIGHT - LEFT;
@@ -87,7 +88,8 @@ impl<'a> PageSet<'a> {
     }
     fn paragraph(&mut self, text: &str, props: &Properties, next_table: bool) -> Result<()> {
         let size = props.size();
-        let lines = wrap(text, WIDTH, size, props.style());
+        let indent = props.indent();
+        let lines = wrap(text, WIDTH - indent, size, props.style());
         let h = lines.len() as f64 * size * 1.25 + 10. + if next_table { 65. } else { 0. };
         if self.y + h > BOTTOM && self.y > TOP && h < BOTTOM - TOP {
             self.advance()?;
@@ -97,7 +99,14 @@ impl<'a> PageSet<'a> {
             if self.y + size * 1.25 > BOTTOM {
                 self.advance()?;
             }
-            self.line(LEFT, WIDTH, self.y + size, &line, props, INK);
+            self.line(
+                LEFT + indent,
+                WIDTH - indent,
+                self.y + size,
+                &line,
+                props,
+                INK,
+            );
             self.y += size * 1.25;
         }
         self.y += 6.;
@@ -148,6 +157,9 @@ impl<'a> PageSet<'a> {
 
     fn table(&mut self, t: &Table) -> Result<()> {
         let widths = t.widths();
+        if t.header_rows != 1 || !t.merged.is_empty() || t.rows.is_empty() {
+            return spans::table(self, t, &widths);
+        }
         let header = WrappedRow::new(&t.headers, t.columns.iter().map(|c| &c.title), &widths);
         let hh = header.height(header.lines);
         let border = t.props.border() > 0;

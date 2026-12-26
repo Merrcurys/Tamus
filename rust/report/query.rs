@@ -286,6 +286,8 @@ impl Run<'_> {
             columns: columns.to_vec(),
             headers,
             rows,
+            header_rows: 1,
+            merged: Vec::new(),
         }))
     }
 

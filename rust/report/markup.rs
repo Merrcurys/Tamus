@@ -1,6 +1,6 @@
 //! Interpret the report's presentation, never its active HTML. The tokenizer
 //! decodes character references. Imported tags and attributes are not copied.
-use super::{Block, Column, Document, Line, Properties, Table};
+use super::{Block, Document, Line, Properties};
 use anyhow::{Result, bail, ensure};
 use html5gum::{Token, Tokenizer};
 
@@ -11,20 +11,15 @@ struct Sheet {
     blocks: Vec<Block>,
     table: Option<PendingTable>,
     in_cell: bool,
+    in_caption: bool,
     header: bool,
     cells: usize,
     pre: bool,
     lists: Vec<Option<u32>>,
     marker: Option<String>,
 }
-#[derive(Default)]
-struct PendingTable {
-    row: Vec<String>,
-    headers: Vec<String>,
-    rows: Vec<Vec<String>>,
-    heading: bool,
-    count: usize,
-}
+mod table;
+use table::PendingTable;
 impl Sheet {
     fn flush(&mut self) {
         if self.table.is_some() {
@@ -36,6 +31,9 @@ impl Sheet {
                 Some(marker) => format!("{marker} {text}"),
                 None => text.to_owned(),
             };
+            if self.lists.len() > 1 {
+                self.props.set("ListDepth", self.lists.len());
+            }
             self.blocks.push(Block::Line(Line {
                 text: label,
                 props: std::mem::take(&mut self.props),
@@ -45,7 +43,7 @@ impl Sheet {
         self.props = Properties::default();
     }
     fn text(&mut self, s: &str) -> Result<()> {
-        if self.table.is_some() && !self.in_cell {
+        if self.table.is_some() && !self.in_cell && !self.in_caption {
             return Ok(());
         }
         if self.pre {
@@ -71,10 +69,7 @@ impl Sheet {
         if self.in_cell
             && let Some(t) = &mut self.table
         {
-            ensure!(t.row.len() < 128, "В таблице больше 128 столбцов");
-            self.cells += 1;
-            ensure!(self.cells <= 200_000, "Слишком много ячеек в отчёте");
-            t.row.push(self.text.trim().to_owned());
+            t.push(&self.text)?;
         }
         self.in_cell = false;
         self.text.clear();
@@ -82,46 +77,20 @@ impl Sheet {
     }
     fn end_row(&mut self) -> Result<()> {
         self.end_cell()?;
-        if let Some(t) = &mut self.table
-            && !t.row.is_empty()
-        {
-            let row = std::mem::take(&mut t.row);
-            t.count = t.count.max(row.len());
-            ensure!(
-                t.count * (t.rows.len() + 1) <= 200_000,
-                "Слишком большая таблица в отчёте"
-            );
-            if (t.heading || self.header) && t.headers.is_empty() && t.rows.is_empty() {
-                t.headers = row;
-            } else {
-                t.rows.push(row);
-            }
-            t.heading = false;
+        if let Some(t) = &mut self.table {
+            t.end_row(self.header, self.cells)?;
         }
         Ok(())
     }
     fn end_table(&mut self) -> Result<()> {
         self.end_row()?;
         self.header = false;
-        let Some(mut t) = self.table.take() else {
-            return Ok(());
-        };
-        if t.count == 0 {
-            return Ok(());
+        self.in_caption = false;
+        if let Some(table) = self.table.take()
+            && let Some(t) = table.finish(&mut self.cells)?
+        {
+            self.blocks.push(Block::Table(t));
         }
-        t.headers.resize(t.count, String::new());
-        for row in &mut t.rows {
-            row.resize(t.count, String::new());
-        }
-        let columns = t.headers.iter().map(|name| Column::new(name, "")).collect();
-        let mut props = Properties::default();
-        props.set("Border", 1);
-        self.blocks.push(Block::Table(Table {
-            props,
-            columns,
-            headers: t.headers,
-            rows: t.rows,
-        }));
         Ok(())
     }
     fn tag(&mut self, tag: &str, opening: bool, number: Option<u32>) -> Result<()> {
@@ -152,6 +121,8 @@ impl Sheet {
                     if !self.text.trim().is_empty() && !self.text.ends_with('\n') {
                         self.text.push('\n');
                     }
+                    self.text
+                        .push_str(&"  ".repeat(self.lists.len().saturating_sub(1)));
                     self.text.push_str(&marker);
                     self.text.push(' ');
                 } else {
@@ -166,17 +137,34 @@ impl Sheet {
                     bail!("Вложенные таблицы пока не поддерживаются")
                 }
                 ("table" | "informaltable", false) => self.end_table()?,
-                ("tr" | "row", _) => self.end_row()?,
-                ("thead", start) => {
+                ("tr" | "row", start) => {
                     self.end_row()?;
-                    self.header = start;
+                    self.table.as_mut().unwrap().started = start;
+                }
+                ("thead" | "tbody" | "tfoot", start) => {
+                    self.end_row()?;
+                    self.header = start && tag == "thead";
+                    let table = self.table.as_mut().unwrap();
+                    table.end_group()?;
+                    table.body = start && !self.header;
                 }
                 ("td" | "th" | "entry", start) => {
                     self.end_cell()?;
                     self.in_cell = start;
-                    if start && tag == "th" {
-                        self.table.as_mut().unwrap().heading = true;
+                }
+                ("caption" | "title", start) if !self.in_cell => {
+                    if start {
+                        self.text.clear();
+                    } else if self.in_caption && !self.text.trim().is_empty() {
+                        let mut props = Properties::default();
+                        props.set("FontType", 1);
+                        self.blocks.push(Block::Line(Line {
+                            text: self.text.trim().to_owned(),
+                            props,
+                        }));
+                        self.text.clear();
                     }
+                    self.in_caption = start;
                 }
                 ("br", true) | ("p" | "para", false) if self.in_cell => self.text.push('\n'),
                 _ => {}
@@ -256,16 +244,6 @@ pub(super) fn document<'a>(
                         }
                         continue;
                     }
-                    if matches!(name.as_ref(), "td" | "th" | "entry") {
-                        for (key, value) in &tag.attributes {
-                            if matches!(key.as_ref(), b"colspan" | b"rowspan") {
-                                ensure!(
-                                    &value[..] == b"1",
-                                    "Объединённые ячейки пока не поддерживаются"
-                                );
-                            }
-                        }
-                    }
                     let ordinal = tag.attributes.iter().find_map(|(key, value)| {
                         if matches!(
                             (name.as_ref(), key.as_ref()),
@@ -279,6 +257,14 @@ pub(super) fn document<'a>(
                         }
                     });
                     sheet.tag(&name, true, ordinal)?;
+                    if let Some(table) = &mut sheet.table {
+                        table.configure(&name, |key| {
+                            tag.attributes
+                                .iter()
+                                .find(|(k, _)| &k[..] == key.as_bytes())
+                                .and_then(|(_, v)| std::str::from_utf8(v).ok())
+                        })?;
+                    }
                     if tag.self_closing {
                         sheet.tag(&name, false, None)?;
                     }

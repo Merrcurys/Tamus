@@ -17,7 +17,7 @@ fn weight(doc: &Document) -> usize {
         match block {
             Block::Line(line) => bytes += line.text.len() + line.props.weight(),
             Block::Table(table) => {
-                bytes += table.props.weight();
+                bytes += table.props.weight() + 32 * table.merged.len();
                 for col in &table.columns {
                     bytes += col.title.weight() + col.body.weight();
                 }
