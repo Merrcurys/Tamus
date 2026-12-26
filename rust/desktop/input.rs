@@ -57,20 +57,34 @@ impl OrderedInput {
             self.pending.append(&mut input.events);
             std::mem::swap(&mut self.pending, &mut input.events);
         }
-        if !ctx.wants_keyboard_input() {
-            return;
-        }
-        let Some(first) = input.events.iter().position(changes_text) else {
-            return;
-        };
-        if let Some(submit) = input
-            .events
-            .iter()
-            .skip(first + 1)
-            .position(changes_focus_or_submits)
-        {
-            self.pending = input.events.split_off(first + 1 + submit);
-            ctx.request_repaint();
+        // egui resolves all controls at one pointer position per frame. A
+        // motion after release must not move that click to a different button.
+        // Leave the entire press/drag/release in order, even on a slow frame.
+        let writing = ctx.wants_keyboard_input();
+        let mut edited = false;
+        let mut released = None;
+        for (index, event) in input.events.iter().enumerate() {
+            if (edited && changes_focus_or_submits(event))
+                || released.is_some_and(|end| match event {
+                    Event::PointerMoved(pos) => *pos != end,
+                    Event::PointerButton { pressed: true, .. }
+                    | Event::Key { pressed: true, .. } => true,
+                    _ => changes_text(event),
+                })
+            {
+                self.pending = input.events.split_off(index);
+                ctx.request_repaint();
+                break;
+            }
+            if let Event::PointerButton {
+                pos,
+                pressed: false,
+                ..
+            } = event
+            {
+                released = Some(*pos);
+            }
+            edited |= writing && changes_text(event);
         }
     }
 
@@ -180,6 +194,47 @@ mod tests {
             &input.events[..],
             [Event::Key { key: Key::Tab, .. }]
         ));
+        assert!(!order.has_pending());
+    }
+
+    #[test]
+    fn fast_clicks_on_adjacent_buttons_are_applied_in_order() {
+        let ctx = Context::default();
+        let mut order = OrderedInput::default();
+        let mut hits = vec![];
+        let mut positions = [Pos2::ZERO; 2];
+        let mut events = vec![];
+        for frame in 0..=3 {
+            let mut input = RawInput {
+                events: std::mem::take(&mut events),
+                focused: true,
+                ..Default::default()
+            };
+            order.prepare(&ctx, &mut input);
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        for (i, pos) in positions.iter_mut().enumerate() {
+                            let b = ui.button(if i == 0 { "6" } else { "Сетка" });
+                            *pos = b.rect.center();
+                            if b.clicked() {
+                                hits.push(i);
+                            }
+                        }
+                    });
+                });
+            });
+            if frame == 0 {
+                for pos in positions {
+                    events.extend([
+                        Event::PointerMoved(pos),
+                        button(pos, true),
+                        button(pos, false),
+                    ]);
+                }
+            }
+        }
+        assert_eq!(hits, [0, 1]);
         assert!(!order.has_pending());
     }
 

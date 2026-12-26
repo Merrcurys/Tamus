@@ -1,4 +1,5 @@
 use super::*;
+mod activation;
 mod guides;
 use egui::{CursorIcon, Painter, PointerButton, Rect as Screen, Sense};
 use tamus::{layout::ArrowGeometry, routing::nearest_segment};
@@ -222,6 +223,7 @@ pub(super) struct Canvas {
     pending: Option<(Selection, Option<Rect>)>,
     pulse: Option<(Rect, Instant)>,
     gesture: Option<Gesture>,
+    last_click: Option<activation::Click>,
     start: Option<Target>,
 }
 impl Default for Canvas {
@@ -237,6 +239,7 @@ impl Default for Canvas {
             pending: None,
             pulse: None,
             gesture: None,
+            last_click: None,
             start: None,
         }
     }
@@ -305,6 +308,7 @@ impl Canvas {
         self.pan = Vec2::ZERO;
     }
     pub fn stop(&mut self) {
+        self.last_click = None;
         self.live = None;
         self.pending = None;
         self.pulse = None;
@@ -617,6 +621,7 @@ impl Editor {
 
     fn interact_sheet(&mut self, response: &egui::Response, t: Transform, ctx: &Context) {
         let Some(d) = self.doc.page() else { return };
+        self.canvas.track_click(response);
         let (origin, mods, space, mouse) = ctx.input(|i| {
             (
                 i.pointer.press_origin(),
@@ -747,7 +752,7 @@ impl Editor {
             }
             return;
         }
-        if response.clicked() || response.double_clicked() {
+        if response.clicked() {
             let d = self.doc.page().unwrap();
             match tool {
                 Tool::Select => {
@@ -767,6 +772,11 @@ impl Editor {
                         self.trace_arrow(id);
                         return;
                     }
+                    let repeated = mods.is_none()
+                        && response.clicked_by(PointerButton::Primary)
+                        && self
+                            .canvas
+                            .repeated_click(&self.doc, s, pos, ctx.input(|i| i.time));
                     if (mods.shift || mods.command)
                         && let Some(s) = s
                     {
@@ -774,7 +784,7 @@ impl Editor {
                     } else {
                         self.doc.select(s);
                     }
-                    if response.double_clicked() && s.is_some() {
+                    if repeated {
                         self.activate();
                     }
                 }
