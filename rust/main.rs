@@ -1,0 +1,280 @@
+#![forbid(unsafe_code)]
+#![cfg_attr(all(windows, feature = "windowed"), windows_subsystem = "windows")]
+#[cfg(feature = "desktop")]
+mod desktop;
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand};
+use std::path::{Path, PathBuf};
+use tamus::{
+    Notation, Project,
+    storage::write_file,
+    tabular::{Grid, extension},
+};
+
+#[derive(Parser)]
+#[command(version, about = "Tamus · редактор моделей IDEF0 и DFD")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Option<Command>,
+    /// Открыть проект в редакторе
+    file: Option<PathBuf>,
+}
+#[derive(Subcommand)]
+enum Command {
+    /// Создать учебный проект
+    Demo { output: PathBuf },
+    /// Создать пустую модель
+    New {
+        output: PathBuf,
+        #[arg(long, default_value = "Новая модель")]
+        name: String,
+        #[arg(long)]
+        dfd: bool,
+    },
+    /// Показать дерево и статистику
+    Info { input: PathBuf },
+    /// Вывести замечания по всем диаграммам
+    Check {
+        input: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Вывести лист или все заполненные листы модели (--all, PDF)
+    Export {
+        input: PathBuf,
+        output: PathBuf,
+        #[arg(long, default_value_t = 1)]
+        model: usize,
+        #[arg(long)]
+        page: Option<String>,
+        #[arg(long, conflicts_with = "page")]
+        all: bool,
+        #[arg(long, default_value_t = 3.)]
+        scale: f32,
+    },
+    /// Импортировать таблицу в новый классификатор
+    Import {
+        input: PathBuf,
+        output: PathBuf,
+        #[arg(long)]
+        project: Option<PathBuf>,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long, default_value_t = 1)]
+        sheet: usize,
+    },
+    /// Вывести классификатор или матрицу в Excel/CSV
+    Table {
+        input: PathBuf,
+        output: PathBuf,
+        #[arg(long, conflicts_with = "matrix")]
+        catalog: Option<String>,
+        #[arg(long)]
+        matrix: Option<i64>,
+    },
+    /// Преобразовать формат проекта или сохранить новую копию
+    Convert { input: PathBuf, output: PathBuf },
+}
+fn load(path: &Path) -> Result<Project> {
+    Project::open(path)
+}
+fn save(p: &Project, path: &Path) -> Result<()> {
+    if path.exists() {
+        bail!("Файл уже существует: {}", path.display())
+    }
+    match path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_lowercase()
+        .as_str()
+    {
+        "rsf" => write_file(path, &p.rsf()?),
+        "tamus" if p.models.len() == 1 => write_file(path, &p.tamus(0)?),
+        "tamus" => bail!("Для экспорта .tamus нужна одна модель"),
+        _ => bail!("Укажите расширение .rsf или .tamus"),
+    }
+}
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.cmd {
+        Some(Command::Demo { output }) => save(&Project::demo(), &output),
+        Some(Command::New { output, name, dfd }) => save(
+            &Project::new(&name, if dfd { Notation::Dfd } else { Notation::Idef0 }),
+            &output,
+        ),
+        Some(Command::Info { input }) => {
+            let p = load(&input).with_context(|| format!("Ошибка в {}", input.display()))?;
+            for m in &p.models {
+                println!("{} · {} · {}", m.name, m.project, m.author);
+                for n in m.tree() {
+                    let stats = m
+                        .pages
+                        .get(&n.id)
+                        .map(|p| {
+                            format!(
+                                "{} · блоков {} · стрелок {}",
+                                p.notation.title(),
+                                p.blocks.len(),
+                                p.arrows.len()
+                            )
+                        })
+                        .unwrap_or_default();
+                    println!(
+                        "{}{}  {}  {stats}",
+                        "  ".repeat(n.depth.min(50)),
+                        n.code,
+                        n.name
+                    );
+                }
+            }
+            for q in p.catalogs() {
+                println!(
+                    "Классификатор #{}  {}  ·  элементов {}",
+                    q.qualifier(),
+                    q.get("QUALIFIER_NAME"),
+                    p.db.items(q.qualifier()).len()
+                );
+            }
+            for a in p.db.rows("attributes").iter().filter(|a| {
+                !a.flag("ATTRIBUTE_SYSTEM") && a.get("ATTRIBUTE_TYPE_NAME") == "ElementList"
+            }) {
+                println!("Матрица #{}  {}", a.attr(), a.get("ATTRIBUTE_NAME"));
+            }
+            let data = p.to_database()?;
+            println!(
+                "Моделей: {} · элементов: {} · вложенных файлов: {}",
+                p.models.len(),
+                data.rows("elements").len(),
+                data.files().count()
+            );
+            Ok(())
+        }
+        Some(Command::Check { input, json }) => {
+            let p = load(&input)?;
+            let issues = p.models.iter().flat_map(|m| m.issues()).collect::<Vec<_>>();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&issues)?);
+            } else {
+                for i in &issues {
+                    println!("Лист {} · {}", i.page, i.message);
+                }
+                println!("Замечаний: {}", issues.len());
+            }
+            Ok(())
+        }
+        Some(Command::Export {
+            input,
+            output,
+            model,
+            page,
+            all,
+            scale,
+        }) => {
+            let p = load(&input)?;
+            let m = p
+                .models
+                .get(model.wrapping_sub(1))
+                .context("Нет такой модели")?;
+            let ext = output
+                .extension()
+                .and_then(|v| v.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if output.exists() {
+                bail!("Файл уже существует: {}", output.display())
+            }
+            let bytes = if all {
+                if ext != "pdf" {
+                    bail!("Для --all выберите PDF")
+                }
+                let ids = m
+                    .tree()
+                    .into_iter()
+                    .filter(|n| {
+                        n.id == m.root || m.pages.get(&n.id).is_some_and(|d| d.has_content())
+                    })
+                    .map(|n| n.id)
+                    .collect::<Vec<_>>();
+                tamus::render::pdf(m, &ids)?
+            } else {
+                let id = match page {
+                    None => m.root,
+                    Some(code) => {
+                        m.tree()
+                            .into_iter()
+                            .find(|n| n.code == code)
+                            .context("Нет такого листа")?
+                            .id
+                    }
+                };
+                tamus::render::export(m, id, &ext, scale)?
+            };
+            write_file(&output, &bytes)
+        }
+        Some(Command::Import {
+            input,
+            output,
+            project,
+            name,
+            sheet,
+        }) => {
+            let mut p = project
+                .as_deref()
+                .map(load)
+                .transpose()?
+                .unwrap_or_else(Project::empty);
+            let table = Grid::open(
+                &input,
+                sheet
+                    .checked_sub(1)
+                    .context("Нумерация листов начинается с 1")?,
+            )?;
+            p.import_grid(&table, name.as_deref().unwrap_or(&table.title))?;
+            save(&p, &output)
+        }
+        Some(Command::Table {
+            input,
+            output,
+            catalog,
+            matrix,
+        }) => {
+            if output.exists() {
+                bail!("Файл уже существует: {}", output.display())
+            }
+            let p = load(&input)?;
+            let ext = extension(&output);
+            let bytes = if let Some(attr) = matrix {
+                Grid::matrix(&p.db, attr)?.bytes(&ext)?
+            } else if let Some(name) = catalog {
+                let q = p
+                    .catalogs()
+                    .into_iter()
+                    .find(|q| {
+                        q.get("QUALIFIER_NAME") == name || format!("#{}", q.qualifier()) == name
+                    })
+                    .context("Нет классификатора с таким именем")?;
+                Grid::catalog(&p.db, q.qualifier())?.bytes(&ext)?
+            } else if ext == "xlsx" {
+                let tables = p
+                    .catalogs()
+                    .into_iter()
+                    .map(|q| Grid::catalog(&p.db, q.qualifier()))
+                    .collect::<Result<Vec<_>>>()?;
+                Grid::xlsx(&tables)?
+            } else {
+                bail!("Укажите --catalog или книгу .xlsx для всех классификаторов")
+            };
+            write_file(&output, &bytes)
+        }
+        Some(Command::Convert { input, output }) => save(&load(&input)?, &output),
+        #[cfg(feature = "desktop")]
+        None => desktop::run(cli.file),
+        #[cfg(not(feature = "desktop"))]
+        None => {
+            use clap::CommandFactory;
+            Cli::command().print_help()?;
+            Ok(())
+        }
+    }
+}

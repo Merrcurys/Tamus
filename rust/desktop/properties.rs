@@ -1,0 +1,577 @@
+use super::*;
+use egui::{CollapsingHeader, ComboBox, DragValue, TextEdit};
+
+fn color(ui: &mut Ui, label: &str, rgb: &mut u32) {
+    let mut bytes = [(*rgb >> 16) as u8, (*rgb >> 8) as u8, *rgb as u8];
+    ui.horizontal(|ui| {
+        if ui.color_edit_button_srgb(&mut bytes).changed() {
+            *rgb = u32::from_be_bytes([0, bytes[0], bytes[1], bytes[2]]);
+        }
+        ui.label(label);
+    });
+}
+
+fn font(ui: &mut Ui, font: &mut model::Font, ink: &mut u32) {
+    section(ui, "Текст");
+    ui.horizontal(|ui| {
+        ui.add(DragValue::new(&mut font.size).range(5..=120).suffix(" пт"));
+        if ui
+            .selectable_label(font.style & 1 != 0, bold("Ж", 14.))
+            .on_hover_text("Полужирный")
+            .clicked()
+        {
+            font.style ^= 1;
+        }
+        if ui
+            .selectable_label(font.style & 2 != 0, RichText::new("К").italics())
+            .on_hover_text("Курсив")
+            .clicked()
+        {
+            font.style ^= 2;
+        }
+        color(ui, "", ink);
+    });
+}
+fn coordinates(ui: &mut Ui, r: &mut Rect, area: Rect) {
+    section(ui, "Положение и размер");
+    let before = *r;
+    egui::Grid::new("bounds")
+        .num_columns(4)
+        .spacing([8., 5.])
+        .show(ui, |ui| {
+            for (x, y, x_label, y_label, lo) in [
+                (&mut r.x, &mut r.y, "X", "Y", 0.),
+                (&mut r.w, &mut r.h, "Ш", "В", 8.),
+            ] {
+                ui.label(subtle(x_label));
+                ui.add(
+                    DragValue::new(x)
+                        .range(lo..=area.w)
+                        .speed(0.5)
+                        .max_decimals(2),
+                );
+                ui.label(subtle(y_label));
+                ui.add(
+                    DragValue::new(y)
+                        .range(lo..=area.h)
+                        .speed(0.5)
+                        .max_decimals(2),
+                );
+                ui.end_row();
+            }
+        });
+    if *r != before {
+        *r = r.inside(area);
+    }
+}
+fn caption(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool, rows: usize) {
+    ui.label(subtle(label));
+    let field = if rows == 1 {
+        TextEdit::singleline(name)
+    } else {
+        TextEdit::multiline(name).desired_rows(rows)
+    };
+    let mut output = field.desired_width(f32::INFINITY).show(ui);
+    if *focus {
+        use egui::text::{CCursor, CCursorRange};
+        output.response.request_focus();
+        output.state.cursor.set_char_range(Some(CCursorRange::two(
+            CCursor::new(0),
+            CCursor::new(name.chars().count()),
+        )));
+        output.state.store(ui.ctx(), output.response.id);
+        *focus = false;
+    }
+}
+
+fn property_group(ui: &Ui) -> Option<u64> {
+    ui.memory(|m| m.focused())
+        .map(|id| id.value())
+        .or_else(|| ui.ctx().input(|i| i.pointer.primary_down().then_some(4)))
+}
+
+impl Editor {
+    fn relation(&self, ui: &mut Ui, label: &str, target: &mut Id) {
+        ui.label(subtle(label));
+        let db = &self.project().db;
+        let name = if *target < 0 {
+            "Не задано"
+        } else {
+            db.label(*target)
+        };
+        ComboBox::from_id_salt(label)
+            .width(ui.available_width())
+            .selected_text(name)
+            .truncate()
+            .show_ui(ui, |ui| {
+                ui.selectable_value(target, -1, "Не задано");
+                for q in self.project().catalogs() {
+                    let group = q.qualifier();
+                    ui.label(bold(q.get("QUALIFIER_NAME"), 13.).color(MUTED));
+                    for (id, depth) in db.item_tree(group) {
+                        ui.selectable_value(
+                            target,
+                            id,
+                            format!("{}{}", "  ".repeat(depth.min(6)), db.label(id)),
+                        );
+                    }
+                }
+            });
+    }
+    fn block_props(&mut self, ui: &mut Ui, id: Id) {
+        let Some(d) = self.doc.page() else { return };
+        let Some(old) = d.block(id).cloned() else {
+            return;
+        };
+        let mut b = old.clone();
+        let process = b.process();
+        let has_child = self.project().page(id).is_some_and(Page::has_content);
+        let sheet = d.id;
+        let pos = d.blocks.iter().position(|v| v.id == id).unwrap();
+        let mut rank = pos + 1;
+        let notation = d.notation;
+        ui.heading(if process {
+            "Блок"
+        } else {
+            "Объект DFD"
+        });
+        caption(ui, &mut b.name, "Название", &mut self.focus_name, 2);
+        ui.label(subtle("Тип блока"));
+        ComboBox::from_id_salt("kind")
+            .width(ui.available_width())
+            .selected_text(
+                model::TYPES
+                    .iter()
+                    .find(|t| t.0 == b.kind)
+                    .map_or("Другой", |t| t.1),
+            )
+            .show_ui(ui, |ui| {
+                for (n, title) in model::TYPES {
+                    if n < 1001 || notation != Notation::Idef0 && !has_child {
+                        ui.selectable_value(&mut b.kind, n, title);
+                    }
+                }
+            });
+        if d.blocks.len() > 1 {
+            ui.horizontal(|ui| {
+                ui.label("Порядок");
+                ui.add(DragValue::new(&mut rank).range(1..=d.blocks.len()));
+            });
+        }
+        coordinates(ui, &mut b.rect, d.area());
+        font(ui, &mut b.font, &mut b.ink);
+        color(ui, "Заливка", &mut b.fill);
+        ui.separator();
+        if !self.project().catalogs().is_empty() {
+            self.relation(ui, "Ответственный", &mut b.owner);
+            self.relation(ui, "Связанный элемент", &mut b.link);
+        }
+        if b != old || rank != pos + 1 {
+            let result =
+                self.doc
+                    .edit_group("Свойства блока", property_group(ui), |p| {
+                        let d = p.page_mut(sheet).unwrap();
+                        let rect = b.rect;
+                        d.blocks.remove(pos);
+                        d.blocks.insert(rank - 1, b);
+                        if old.rect != rect {
+                            d.place(id, rect);
+                        }
+                        Ok(())
+                    });
+            self.result(result);
+        }
+        if process {
+            ui.add_space(5.);
+            if has_child {
+                if primary(ui, "Открыть декомпозицию").clicked() {
+                    self.go(id, None);
+                }
+            } else {
+                ui.menu_button("Создать декомпозицию…", |ui| {
+                    for n in [Notation::Idef0, Notation::Dfd, Notation::Dfds] {
+                        if ui.button(n.title()).clicked() {
+                            self.descend(id, n);
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        }
+    }
+    fn arrow_props(&mut self, ui: &mut Ui, id: Id) {
+        let Some(d) = self.doc.page() else { return };
+        let Some(old) = d.arrow(id).cloned() else {
+            return;
+        };
+        let mut a = old.clone();
+        let sheet = d.id;
+        let count = self
+            .project()
+            .models
+            .iter()
+            .flat_map(|m| m.pages.values())
+            .flat_map(|p| &p.arrows)
+            .filter(|e| e.stream == a.stream && e.stream >= 0)
+            .count();
+        ui.heading("Стрелка");
+        caption(
+            ui,
+            &mut a.name,
+            if a.alternative {
+                "Локальная подпись"
+            } else {
+                "Название потока"
+            },
+            &mut self.focus_name,
+            2,
+        );
+        if count > 1 {
+            ui.label(subtle(format!("Сегментов потока в проекте  ·  {count}")));
+            ui.checkbox(&mut a.alternative, "Отдельное название");
+        }
+        if a.stream >= 0 && ui.button("Состав потока…").clicked() {
+            self.dialog = Some(Dialog::Stream {
+                stream: a.stream,
+                items: self.project().db.stream_items(a.stream),
+                automatic: a.derived,
+                filter: String::new(),
+            });
+        }
+        section(ui, "Подпись");
+        let mut visible = !a.hidden;
+        if ui.checkbox(&mut visible, "Показывать название").changed() {
+            a.hidden = !visible;
+        }
+        ui.checkbox(&mut a.transparent, "Прозрачный фон");
+        if ui.checkbox(&mut a.leader, "Выноска").changed() && a.leader && a.leader_at == 0. {
+            a.leader_at = 0.5;
+        }
+        if a.leader {
+            ui.add(
+                egui::Slider::new(&mut a.leader_at, 0. ..=1.)
+                    .show_value(false)
+                    .text("Позиция"),
+            );
+        }
+        if a.label.is_some() && ui.button("Автопозиция подписи").clicked() {
+            a.label = None;
+        }
+        section(ui, "Линия");
+        ui.horizontal(|ui| {
+            ui.add(
+                DragValue::new(&mut a.width)
+                    .range(0.1..=10.)
+                    .speed(0.1)
+                    .suffix(" пт"),
+            );
+            let options = [
+                ("", "Сплошная"),
+                ("8,5", "Штриховая"),
+                ("2,3", "Точки"),
+                ("10,4,2,4", "Штрихпунктир"),
+            ];
+            ComboBox::from_id_salt("dash")
+                .width(ui.available_width())
+                .selected_text(
+                    options
+                        .iter()
+                        .find(|opt| opt.0 == a.dash)
+                        .map_or("Другая", |o| o.1),
+                )
+                .show_ui(ui, |ui| {
+                    for (value, title) in options {
+                        ui.selectable_value(&mut a.dash, value.into(), title);
+                    }
+                });
+        });
+        font(ui, &mut a.font, &mut a.color);
+        section(ui, "Туннели");
+        for (idx, anchor) in a.ends().into_iter().enumerate() {
+            if matches!(anchor, End::Joint(..)) {
+                continue;
+            }
+            let mut active = a.tunnel[idx] != 0;
+            if ui
+                .checkbox(
+                    &mut active,
+                    if idx == 0 {
+                        "В начале"
+                    } else {
+                        "В конце"
+                    },
+                )
+                .changed()
+            {
+                a.tunnel[idx] = i64::from(active);
+            }
+        }
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Автомаршрут").clicked() {
+                a.points.clear();
+            }
+            if ui.button("Развернуть").clicked() {
+                a.reversed();
+            }
+        });
+        if a != old {
+            let result =
+                self.doc
+                    .edit_group("Свойства стрелки", property_group(ui), |p| {
+                        if !a.alternative && old.alternative {
+                            if let Some(other) = p
+                                .models
+                                .iter()
+                                .flat_map(|m| m.pages.values())
+                                .flat_map(|d| &d.arrows)
+                                .find(|e| e.stream == a.stream && e.id != id && !e.alternative)
+                            {
+                                a.name.clone_from(&other.name);
+                                a.derived = other.derived;
+                            } else {
+                                a.name = p.db.label(a.stream).into();
+                            }
+                        } else if a.name != old.name && !a.alternative && a.stream >= 0 {
+                            a.derived = false;
+                            p.rename_stream(a.stream, &a.name);
+                        }
+                        if a.alternative {
+                            a.derived = false;
+                        }
+                        *p.page_mut(sheet)
+                            .unwrap()
+                            .arrows
+                            .iter_mut()
+                            .find(|e| e.id == id)
+                            .unwrap() = a;
+                        Ok(())
+                    });
+            self.result(result);
+        }
+    }
+    fn note_props(&mut self, ui: &mut Ui, i: usize) {
+        let Some(d) = self.doc.page() else { return };
+        let Some(old) = d.notes.get(i) else { return };
+        let mut note = old.clone();
+        ui.heading("Надпись");
+        caption(
+            ui,
+            &mut note.text,
+            "Текст на листе",
+            &mut self.focus_name,
+            4,
+        );
+        coordinates(ui, &mut note.rect, d.area());
+        font(ui, &mut note.font, &mut note.color);
+        let id = d.id;
+        if note != *old {
+            let r = self.doc.edit_group("Надпись", property_group(ui), |p| {
+                p.page_mut(id).unwrap().notes[i] = note;
+                Ok(())
+            });
+            self.result(r);
+        }
+    }
+
+    fn page_props(&mut self, ui: &mut Ui) {
+        let Some(d) = self.doc.page() else { return };
+        let m = self.doc.model().unwrap();
+        let id = d.id;
+        let root = m.root;
+        let mut name = m.name.clone();
+        let mut project = m.project.clone();
+        let mut author = m.author.clone();
+        let mut used = m.used_at.clone();
+        let mut desc = m.description.clone();
+        let mut prefix = m.letter.clone();
+        let mut size = d.size.clone();
+        let mut status = d.status;
+        let mut custom = d.other_status.clone();
+        let mut page_author = d.author.clone();
+        let mut readers = d.readers.clone();
+        let mut notation = d.notation;
+        ui.heading("Свойства модели");
+        caption(ui, &mut name, "Модель", &mut self.focus_name, 1);
+        caption(ui, &mut project, "Проект", &mut false, 1);
+        caption(ui, &mut author, "Автор", &mut false, 1);
+        caption(ui, &mut used, "Используется в", &mut false, 1);
+        CollapsingHeader::new("Описание и нумерация").show(ui, |ui| {
+            caption(ui, &mut desc, "Описание", &mut false, 4);
+            ui.horizontal(|ui| {
+                ui.label("Префикс");
+                ui.add(
+                    TextEdit::singleline(&mut prefix)
+                        .char_limit(4)
+                        .desired_width(65.),
+                );
+            });
+        });
+        ui.separator();
+        section(ui, "Лист");
+        ui.horizontal(|ui| {
+            ComboBox::from_id_salt("notation")
+                .width(85.)
+                .selected_text(notation.title())
+                .show_ui(ui, |ui| {
+                    for n in [Notation::Idef0, Notation::Dfd, Notation::Dfds] {
+                        if n != Notation::Idef0 || d.blocks.iter().all(|b| b.process()) {
+                            ui.selectable_value(&mut notation, n, n.title());
+                        }
+                    }
+                });
+            ComboBox::from_id_salt("size")
+                .width(85.)
+                .selected_text(&size)
+                .show_ui(ui, |ui| {
+                    for n in ["A4", "A4x2", "A4x3", "A3", "A3x2", "A3x3"] {
+                        ui.selectable_value(&mut size, n.into(), n);
+                    }
+                });
+        });
+        ui.label(subtle("Статус"));
+        ComboBox::from_id_salt("status")
+            .width(ui.available_width())
+            .selected_text(model::STATUSES[status.clamp(0, 4) as usize])
+            .show_ui(ui, |ui| {
+                for (n, label) in model::STATUSES.iter().enumerate() {
+                    ui.selectable_value(&mut status, n as i32, *label);
+                }
+            });
+        if status == 4 {
+            caption(ui, &mut custom, "Свой статус", &mut false, 1);
+        }
+        CollapsingHeader::new(format!("Читатели  ·  {}", readers.len())).show(ui, |ui| {
+            caption(ui, &mut page_author, "Автор листа", &mut false, 1);
+            let mut remove = None;
+            for (i, r) in readers.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        TextEdit::singleline(&mut r.name)
+                            .hint_text("Имя")
+                            .desired_width((ui.available_width() - 122.).max(40.)),
+                    );
+                    ui.add(
+                        TextEdit::singleline(&mut r.date)
+                            .desired_width(78.)
+                            .char_limit(10),
+                    );
+                    if ui.small_button("×").clicked() {
+                        remove = Some(i);
+                    }
+                });
+                if chrono::NaiveDate::parse_from_str(&r.date, "%Y-%m-%d").is_err() {
+                    ui.colored_label(DANGER, "Дата в формате ГГГГ-ММ-ДД");
+                }
+            }
+            if let Some(i) = remove {
+                readers.remove(i);
+            }
+            if ui.button("+  Читатель").clicked() {
+                readers.push(model::Reader {
+                    name: String::new(),
+                    date: chrono::Local::now().date_naive().to_string(),
+                });
+            }
+        });
+        let changed = name != m.name
+            || project != m.project
+            || author != m.author
+            || used != m.used_at
+            || desc != m.description
+            || prefix != m.letter
+            || size != d.size
+            || status != d.status
+            || custom != d.other_status
+            || page_author != d.author
+            || readers != d.readers
+            || notation != d.notation;
+        if changed {
+            let r = self
+                .doc
+                .edit_group("Свойства модели", property_group(ui), |p| {
+                    let m = p.model_mut(root).unwrap();
+                    m.author = author;
+                    m.project = project;
+                    m.name = name;
+                    m.used_at = used;
+                    m.letter = prefix;
+                    m.description = desc;
+                    let d = m.pages.get_mut(&id).unwrap();
+                    d.status = status;
+                    d.other_status = custom;
+                    d.readers = readers;
+                    d.author = page_author;
+                    d.notation = notation;
+                    if d.size != size {
+                        d.resize_sheet(&size);
+                    }
+                    Ok(())
+                });
+            self.result(r);
+        }
+        ui.add_space(9.);
+        ui.separator();
+        ui.add_space(3.);
+        if ui.button("Проверить модель").clicked() {
+            self.switch(View::Issues);
+        }
+        if self.doc.page().is_some_and(|p| !p.has_content()) {
+            ui.add_space(6.);
+            ui.label(subtle("Начните с блока. Выберите прямоугольник на панели инструментов или нажмите B и щёлкните на листе."));
+        }
+    }
+    pub(super) fn properties(&mut self, ui: &mut Ui) {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.;
+        let selected = self.doc.selected();
+        ui.push_id((self.doc.page_id(), format!("{selected:?}")), |ui| {
+            if self.doc.selection().len() > 1 {
+                ui.heading(format!("Выбрано  ·  {}", self.doc.selection().len()));
+                section(ui, "Выравнивание блоков");
+                ui.horizontal_wrapped(|ui| {
+                    for (axis, name) in [
+                        (Alignment::Left, "Слева"),
+                        (Alignment::CenterX, "По вертикали"),
+                        (Alignment::Right, "Справа"),
+                        (Alignment::Top, "Сверху"),
+                        (Alignment::CenterY, "По горизонтали"),
+                        (Alignment::Bottom, "Снизу"),
+                        (Alignment::DistributeX, "Распределить по X"),
+                        (Alignment::DistributeY, "По Y"),
+                        (Alignment::Size, "Одинаковый размер"),
+                    ] {
+                        if ui.button(name).clicked() {
+                            let r = self.doc.align(axis);
+                            self.result(r);
+                        }
+                    }
+                });
+            } else {
+                match selected {
+                    Some(Selection::Block(id)) => self.block_props(ui, id),
+                    Some(Selection::Arrow(id)) => self.arrow_props(ui, id),
+                    Some(Selection::Note(i)) => self.note_props(ui, i),
+                    None => self.page_props(ui),
+                }
+            }
+            if selected.is_some() {
+                ui.add_space(7.);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if tool(ui, Glyph::Copy, "Дублировать  ·  Ctrl+D", false).clicked()
+                    {
+                        self.copy();
+                        self.paste();
+                    }
+                    if tool(ui, Glyph::Remove, "Удалить  ·  Del", false).clicked() {
+                        self.delete();
+                    }
+                    if ui.button("Снять выделение").clicked() {
+                        self.doc.select(None);
+                    }
+                });
+            }
+        });
+    }
+}

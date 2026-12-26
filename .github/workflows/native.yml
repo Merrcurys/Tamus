@@ -1,0 +1,101 @@
+name: Native Tamus
+
+on:
+  push:
+    branches: [main, sareff/ramus-rust]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - rust/**
+      - tests/**
+      - packaging/**
+      - examples/**
+      - src/base.rsf
+      - .github/workflows/native.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - rust/**
+      - tests/**
+      - packaging/**
+      - examples/**
+      - src/base.rsf
+      - .github/workflows/native.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, label: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, label: linux-arm64 }
+          - { os: windows-2022, label: windows-x64 }
+          - { os: macos-15, label: macos-arm64 }
+          - { os: macos-15-intel, label: macos-x86_64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version --verbose
+      - name: Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxinerama1 xvfb xauth
+      - name: Check formatting and lint
+        if: matrix.label == 'linux-x86_64'
+        run: |
+          rustup component add clippy rustfmt
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Native tests
+        run: cargo test --locked
+      - name: Launch Linux window
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          cargo build --locked --features screenshot
+          target/debug/tamus demo target/sample.rsf
+          EFRAME_SCREENSHOT_TO=target/window.png timeout 60 xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' target/debug/tamus target/sample.rsf
+          test -s target/window.png
+      - name: Package Linux and macOS
+        if: runner.os != 'Windows'
+        run: bash packaging/package.sh
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/package.ps1
+      - name: Archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tamus-${{ matrix.label }}
+          path: target/packages/*
+          if-no-files-found: error
+          retention-days: 14

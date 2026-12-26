@@ -1,0 +1,23 @@
+//! Native Tamus engine. RSF tables are the source of truth, including plugin
+//! fields which the editor does not understand.
+#![forbid(unsafe_code)]
+
+#[macro_use]
+pub mod storage;
+
+pub type Id = i64;
+pub use storage::{Database, Row};
+pub mod model;
+pub mod routing;
+pub use model::{Arrow, Block, End, Model, Notation, Page, Point, Rect, Side};
+mod import;
+mod legacy;
+mod persist;
+pub mod project;
+pub use project::Project;
+pub mod catalog;
+pub mod editing;
+mod exchange;
+pub mod render;
+pub mod tabular;
+pub mod validate;

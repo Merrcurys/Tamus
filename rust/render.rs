@@ -1,0 +1,621 @@
+//! The desktop viewport, SVG, raster export and PDF printer share this scene.
+//! All text metrics and rasterization use the bundled OFL font on every OS.
+use crate::{Id, model::*, storage::escape};
+use anyhow::{Context, Result, bail, ensure};
+use resvg::usvg;
+use std::fmt::Write as _;
+use std::sync::{Arc, LazyLock};
+
+pub const REGULAR: &[u8] = include_bytes!("fonts/LiberationSans-Regular.ttf");
+pub const BOLD: &[u8] = include_bytes!("fonts/LiberationSans-Bold.ttf");
+const FONT_DATA: [&[u8]; 4] = [
+    REGULAR,
+    BOLD,
+    include_bytes!("fonts/LiberationSans-Italic.ttf"),
+    include_bytes!("fonts/LiberationSans-BoldItalic.ttf"),
+];
+static FACES: LazyLock<[ttf_parser::Face<'static>; 4]> =
+    LazyLock::new(|| FONT_DATA.map(|data| ttf_parser::Face::parse(data, 0).unwrap()));
+static FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
+    let mut db = usvg::fontdb::Database::new();
+    for data in FONT_DATA {
+        db.load_font_data(data.to_vec());
+    }
+    db.set_sans_serif_family("Liberation Sans");
+    Arc::new(db)
+});
+
+fn measure(s: &str, size: f64, style: i32) -> f64 {
+    let face = &FACES[(style & 3) as usize];
+    let units = f64::from(face.units_per_em());
+    s.chars()
+        .map(|c| {
+            face.glyph_index(c)
+                .and_then(|i| face.glyph_hor_advance(i))
+                .map_or(units / 2., f64::from)
+        })
+        .sum::<f64>()
+        * size
+        / units
+}
+
+fn wrap(s: &str, width: f64, size: f64, style: i32) -> Vec<String> {
+    let mut lines = vec![];
+    let space = measure(" ", size, style);
+    for line in s.lines() {
+        let mut current = String::new();
+        let mut x = 0.;
+        for word in line.split_whitespace() {
+            let w = measure(word, size, style);
+            if !current.is_empty() && x + w + space > width {
+                lines.push(std::mem::take(&mut current));
+                x = 0.;
+            }
+            if !current.is_empty() {
+                current.push(' ');
+                x += space;
+            }
+            if w <= width {
+                x += w;
+                current.push_str(word);
+            } else {
+                for c in word.chars() {
+                    let cw = measure(&c.to_string(), size, style);
+                    if !current.is_empty() && x + cw > width {
+                        lines.push(std::mem::take(&mut current));
+                        x = 0.;
+                    }
+                    current.push(c);
+                    x += cw;
+                }
+            }
+        }
+        lines.push(current);
+    }
+    lines
+}
+
+#[derive(Default)]
+struct Svg(String);
+impl Svg {
+    fn rect(&mut self, r: Rect, fill: &str, stroke: &str, radius: f64) {
+        write!(self.0,"<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{radius}\" fill=\"{fill}\" stroke=\"{stroke}\"/>",r.x,r.y,r.w,r.h).unwrap();
+    }
+    fn line(&mut self, a: Point, b: Point) {
+        write!(self.0, "<path d=\"M{} {}L{} {}\"/>", a.x, a.y, b.x, b.y).unwrap();
+    }
+    fn text(&mut self, p: Point, anchor: &str, text: &str, size: f64, style: i32, color: u32) {
+        let weight = if style & 1 != 0 { "bold" } else { "normal" };
+        let slant = if style & 2 != 0 { "italic" } else { "normal" };
+        write!(self.0,"<text x=\"{}\" y=\"{}\" text-anchor=\"{anchor}\" font-size=\"{size}\" font-weight=\"{weight}\" font-style=\"{slant}\" stroke=\"none\" fill=\"#{color:06x}\">{}</text>",p.x,p.y,escape(text)).unwrap();
+    }
+    fn field(&mut self, x: f64, y: f64, w: f64, anchor: &str, text: &str) {
+        let size = 9.35;
+        let mut s = String::new();
+        let mut used = 0.;
+        for c in text.chars() {
+            used += measure(&c.to_string(), size, 0);
+            if used > w {
+                while measure(&s, size, 0) + size > w && !s.is_empty() {
+                    s.pop();
+                }
+                s.push('…');
+                break;
+            }
+            s.push(c);
+        }
+        self.text(Point::new(x, y), anchor, &s, size, 0, 0);
+    }
+    fn paragraph(&mut self, r: Rect, text: &str, font: &Font, color: u32, center: bool) {
+        if !r.valid() {
+            return;
+        }
+        let mut size = f64::from(font.size.clamp(4, 240));
+        let width = (r.w - 3.).max(1.);
+        let mut lines = wrap(text, width, size, font.style);
+        if center {
+            while lines.len() as f64 * size * 1.22 > r.h && size > 6. {
+                size = (size * 0.9).max(6.);
+                lines = wrap(text, width, size, font.style);
+            }
+        }
+        let line_h = (size * 1.45)
+            .min(r.h / lines.len().max(1) as f64)
+            .max(size * 1.02);
+        let y = if center {
+            r.center().y - (lines.len() as f64 - 1.) * line_h / 2. + size * 0.34
+        } else {
+            r.y + size
+        };
+        for (i, s) in lines.iter().enumerate() {
+            let pos = Point::new(
+                if center { r.center().x } else { r.x + 1. },
+                y + i as f64 * line_h,
+            );
+            if pos.y > r.max().y + size * 0.4 {
+                break;
+            }
+            self.text(
+                pos,
+                if center { "middle" } else { "start" },
+                s,
+                size,
+                font.style,
+                color,
+            );
+        }
+    }
+
+    fn frame(&mut self, m: &Model, p: &Page, node: &TreeNode, number: usize) {
+        let w = p.area().w;
+        let y = TOP + p.area().h;
+        let sx = w / 800.;
+        self.rect(Rect::new(0., 0., w, y + BOTTOM), "#ffffeb", "none", 0.);
+        self.rect(
+            Rect::new(0.35, 0.35, w - 0.7, y + BOTTOM - 0.7),
+            "none",
+            "black",
+            0.,
+        );
+        for top in [TOP, y] {
+            self.line(Point::new(0., top), Point::new(w, top));
+        }
+        for x in [133.33, 400., 416.65, 551., 686.] {
+            self.line(Point::new(x * sx, 0.), Point::new(x * sx, TOP));
+        }
+        for (i, end) in [(1, 686.), (2, 551.), (3, 551.)] {
+            let z = TOP / 4. * i as f64;
+            self.line(Point::new(400. * sx, z), Point::new(end * sx, z));
+        }
+        for x in [160. * sx, 640. * sx] {
+            self.line(Point::new(x, y), Point::new(x, y + BOTTOM));
+        }
+        let show_other = p.status == 4;
+        let mark = p.status.clamp(0, 3) as f64;
+        self.rect(
+            Rect::new(400. * sx, mark * TOP / 4., 16.65 * sx, TOP / 4.),
+            "black",
+            "none",
+            0.,
+        );
+        let author = if p.author.is_empty() {
+            &m.author
+        } else {
+            &p.author
+        };
+        let stamp = |page: &str, project: &str| {
+            let date = if page.is_empty() { project } else { page };
+            date.get(..10)
+                .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+                .map_or_else(|| date.to_owned(), |d| d.format("%d.%m.%Y").to_string())
+        };
+        self.field(3., 14., 127. * sx, "start", "ИСПОЛЬЗУЕТСЯ В:");
+        self.field(66. * sx, 43., 128. * sx, "middle", &m.used_at);
+        self.field(
+            135. * sx,
+            14.,
+            162. * sx,
+            "start",
+            &format!("АВТОР: {author}"),
+        );
+        self.field(
+            135. * sx,
+            31.,
+            162. * sx,
+            "start",
+            &format!("ПРОЕКТ: {}", m.project),
+        );
+        self.field(
+            135. * sx,
+            64.,
+            263. * sx,
+            "start",
+            "ЗАМЕЧАНИЯ:  1  2  3  4  5  6  7  8  9  10",
+        );
+        self.field(299. * sx, 14., 45. * sx, "start", "ДАТА:");
+        self.field(299. * sx, 31., 46. * sx, "start", "РЕВ.:");
+        self.field(
+            398. * sx,
+            14.,
+            54. * sx,
+            "end",
+            &stamp(&p.created, &m.created),
+        );
+        self.field(
+            398. * sx,
+            31.,
+            54. * sx,
+            "end",
+            &stamp(&p.revised, &m.updated),
+        );
+        for (i, s) in STATUSES[..4].iter().enumerate() {
+            let label = if i == 3 && show_other {
+                p.other_status.to_uppercase()
+            } else {
+                s.to_uppercase()
+            };
+            self.field(
+                418. * sx,
+                13.7 + 16.65 * i as f64,
+                131. * sx,
+                "start",
+                &label,
+            );
+        }
+        self.field(553. * sx, 14., 83. * sx, "start", "ЧИТАТЕЛЬ");
+        self.field(684. * sx, 14., 49. * sx, "end", "ДАТА");
+        let mut readers = p.readers.iter().collect::<Vec<_>>();
+        readers.sort_by_key(|r| &r.date);
+        for (i, r) in readers
+            .iter()
+            .skip(readers.len().saturating_sub(3))
+            .enumerate()
+        {
+            let yy = 30. + i as f64 * 16.65;
+            self.field(553. * sx, yy, 79. * sx, "start", &r.name);
+            self.field(684. * sx, yy, 51. * sx, "end", &stamp(&r.date, ""));
+        }
+        self.field(689. * sx, 14., 108. * sx, "start", "КОНТЕКСТ:");
+        if let Some(parent) = m.pages.get(&node.parent) {
+            let a = parent.area();
+            for b in &parent.blocks {
+                let r = b.rect;
+                self.rect(
+                    Rect::new(
+                        (691. + r.x * 103. / a.w) * sx,
+                        17. + r.y * 46. / a.h,
+                        r.w * 103. * sx / a.w,
+                        r.h * 46. / a.h,
+                    ),
+                    if b.id == node.id { "black" } else { "none" },
+                    "black",
+                    0.,
+                );
+            }
+        } else {
+            self.field(743. * sx, 40., 105. * sx, "middle", "ВЕРХ");
+        }
+        self.field(
+            3.,
+            y + 18.,
+            153. * sx,
+            "start",
+            &format!("Ветка: {}", node.code),
+        );
+        self.field(163. * sx, y + 18., 72. * sx, "start", "Название:");
+        self.field(414. * sx, y + 30., 426. * sx, "middle", &node.name);
+        self.field(
+            644. * sx,
+            y + 18.,
+            149. * sx,
+            "start",
+            &format!("Номер: {number}"),
+        );
+    }
+
+    fn block(&mut self, b: &Block, notation: Notation, leaf: bool, code: &str) {
+        let r = b.rect;
+        let fill = format!("#{:06x}", b.fill);
+        let ink = format!("#{:06x}", b.ink);
+        let mut name_rect = r.expand(-3.);
+        let dfd = notation != Notation::Idef0;
+        write!(self.0, "<g stroke=\"{ink}\" stroke-width=\"0.7\">").unwrap();
+        match b.kind {
+            1001 => {
+                self.rect(r, &fill, &ink, 0.);
+                self.line(r.min() + Point::new(4., 4.), r.min() + Point::new(4., r.h));
+                self.line(r.min() + Point::new(4., 4.), r.min() + Point::new(r.w, 4.));
+            }
+            1002 => {
+                self.rect(r, &fill, "none", 0.);
+                for y in [r.y, r.y + r.h] {
+                    self.line(Point::new(r.x, y), Point::new(r.x + r.w, y));
+                }
+                for x in [r.x, r.x + 20.] {
+                    self.line(Point::new(x, r.y), Point::new(x, r.y + r.h));
+                }
+                name_rect.x += 20.;
+                name_rect.w -= 20.;
+                self.text(
+                    Point::new(r.x + 10., r.center().y + 4.),
+                    "middle",
+                    code,
+                    10.,
+                    0,
+                    b.ink,
+                );
+            }
+            1003 => {
+                self.rect(r, &fill, &ink, 4.);
+                self.line(Point::new(r.x, r.y + 16.), Point::new(r.x + r.w, r.y + 16.));
+            }
+            _ => {
+                self.rect(r, &fill, &ink, if dfd { 10. } else { 0. });
+                if leaf {
+                    let k = if dfd { 15. } else { 5. };
+                    self.line(Point::new(r.x + k, r.y), Point::new(r.x, r.y + k));
+                }
+                self.text(
+                    r.max() - Point::new(if dfd { 6. } else { 2. }, 2.),
+                    "end",
+                    code,
+                    11.,
+                    0,
+                    b.ink,
+                );
+                name_rect.h -= 8.;
+                name_rect.y += 4.;
+            }
+        }
+        self.paragraph(name_rect, &b.name, &b.font, b.ink, true);
+        self.0.push_str("</g>");
+    }
+
+    fn arrow(&mut self, e: &Arrow, pts: &[Point]) {
+        let Some(first) = pts.first() else { return };
+        let mut path = format!("M{} {}", first.x, first.y);
+        for points in pts.windows(3) {
+            let (before, p, after) = (points[0], points[1], points[2]);
+            let len = p.distance(before).min(p.distance(after));
+            let r = 5_f64.min(len / 2.);
+            let near = |q: Point| p + (q - p) * (r / p.distance(q).max(1e-8));
+            let (a, b) = (near(before), near(after));
+            write!(path, " L{} {} Q{} {} {} {}", a.x, a.y, p.x, p.y, b.x, b.y).unwrap();
+        }
+        let last = *pts.last().unwrap();
+        write!(path, " L{} {}", last.x, last.y).unwrap();
+        let dash = e
+            .dash
+            .split([',', ' '])
+            .filter_map(|s| s.parse::<f64>().ok())
+            .filter(|v| *v > 0. && *v < 1e5)
+            .map(|v| v.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let dash = if dash.is_empty() {
+            String::new()
+        } else {
+            format!(" stroke-dasharray=\"{dash}\"")
+        };
+        write!(
+            self.0,
+            "<g stroke=\"#{:06x}\"><path d=\"{path}\" stroke-width=\"{}\"{dash}/>",
+            e.color, e.width
+        )
+        .unwrap();
+        if !matches!(e.b, End::Joint(..))
+            && let Some(&v) = pts.iter().rev().find(|p| p.distance(last) > 0.01)
+        {
+            let vector = (last - v) * (1. / last.distance(v));
+            let n = Point::new(vector.y, -vector.x) * (3. + e.width * 0.25);
+            let base = last - vector * (7. + e.width);
+            let (a, b) = (base + n, base - n);
+            write!(
+                self.0,
+                "<path d=\"M{} {}L{} {}L{} {}Z\" fill=\"#{:06x}\" stroke=\"none\"/>",
+                last.x, last.y, a.x, a.y, b.x, b.y, e.color
+            )
+            .unwrap();
+        }
+        for (i, end) in e.ends().into_iter().enumerate() {
+            let p = if i == 0 { *first } else { last };
+            if e.tunnel[i] != 0 {
+                let v = end.normal();
+                let n = Point::new(-v.y, v.x);
+                for k in [-1., 1.] {
+                    let a = p + n * (5. * k);
+                    let b = a - v * 4.;
+                    let c = a + v * 4.;
+                    let ctrl = a + n * (4. * k);
+                    write!(
+                        self.0,
+                        "<path d=\"M{} {}Q{} {} {} {}\"/>",
+                        b.x, b.y, ctrl.x, ctrl.y, c.x, c.y
+                    )
+                    .unwrap();
+                }
+            } else if matches!(end, End::Joint(..)) {
+                write!(
+                    self.0,
+                    "<circle cx=\"{}\" cy=\"{}\" r=\"1.3\" fill=\"#{:06x}\"/>",
+                    p.x, p.y, e.color
+                )
+                .unwrap();
+            }
+        }
+        self.0.push_str("</g>");
+    }
+
+    fn label(&mut self, e: &Arrow, points: &[Point], area: Rect) {
+        if e.hidden || e.name.is_empty() {
+            return;
+        }
+        let r = e.label_box(points, area);
+        if !e.transparent {
+            self.rect(r, "#ffffeb", "none", 0.);
+        }
+        if e.leader && points.len() >= 2 {
+            let mut pos = points.windows(2).map(|p| p[0].distance(p[1])).sum::<f64>()
+                * e.leader_at.clamp(0., 1.);
+            let mut anchor = points[0];
+            for v in points.windows(2) {
+                let len = v[0].distance(v[1]);
+                if pos <= len {
+                    anchor = v[0] + (v[1] - v[0]) * (pos / len.max(0.0001));
+                    break;
+                }
+                pos -= len;
+            }
+            let (side, t, _) = r.nearest(anchor);
+            let edge = r.at_side(side, t);
+            let mid = (anchor + edge) * 0.5;
+            let v = anchor - edge;
+            let n = Point::new(-v.y, v.x) * (2.5 / anchor.distance(edge).max(1.));
+            let (a, b) = (mid + n, mid - n);
+            write!(
+                self.0,
+                "<path stroke=\"#{:06x}\" stroke-width=\"0.45\" d=\"M{} {}L{} {}L{} {}L{} {}\"/>",
+                e.color, anchor.x, anchor.y, a.x, a.y, b.x, b.y, edge.x, edge.y
+            )
+            .unwrap();
+        }
+        self.paragraph(
+            r,
+            &e.name,
+            &e.font,
+            e.color,
+            e.name.lines().count() == 1 && measure(&e.name, e.font.size as f64, e.font.style) < r.w,
+        );
+    }
+}
+
+pub fn svg(m: &Model, page: Id) -> Result<String> {
+    let p = m.pages.get(&page).context("Нет листа для вывода")?;
+    let nodes = m.tree();
+    let node = nodes
+        .iter()
+        .find(|n| n.id == page)
+        .context("Диаграмма вне дерева")?;
+    let number = nodes
+        .iter()
+        .take_while(|n| n.id != page)
+        .filter(|n| m.pages.get(&n.id).is_some_and(Page::has_content))
+        .count()
+        + 1;
+    let (w, h) = (p.area().w, p.area().h + TOP + BOTTOM);
+    let mut s = Svg(format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"Liberation Sans, Arial, sans-serif\" stroke=\"black\" stroke-width=\"0.6\" fill=\"none\"><title>{}</title>",
+        escape(&node.name)
+    ));
+    s.frame(m, p, node, number);
+    write!(s.0, "<g transform=\"translate(0 {TOP})\">").unwrap();
+    let lines = p.arrows.iter().map(|e| p.route(e)).collect::<Vec<_>>();
+    for (a, path) in p.arrows.iter().zip(&lines) {
+        s.arrow(a, path);
+    }
+    let mut stores = 0;
+    for b in &p.blocks {
+        let code = if b.kind == 1002 {
+            stores += 1;
+            format!("D{stores}")
+        } else {
+            nodes
+                .iter()
+                .find(|n| n.id == b.id)
+                .map_or_else(String::new, |n| n.code.clone())
+        };
+        let leaf = m.pages.get(&b.id).is_none_or(|d| d.blocks.is_empty());
+        s.block(b, p.notation, leaf, &code);
+    }
+    for (a, path) in p.arrows.iter().zip(&lines) {
+        s.label(a, path, p.area());
+    }
+    for note in &p.notes {
+        s.paragraph(note.rect, &note.text, &note.font, note.color, false);
+    }
+    s.0.push_str("</g></svg>");
+    Ok(s.0)
+}
+
+fn tree(svg: &str) -> Result<usvg::Tree> {
+    let options = usvg::Options {
+        font_family: "Liberation Sans".to_string(),
+        fontdb: FONT_DB.clone(),
+        ..Default::default()
+    };
+    usvg::Tree::from_str(svg, &options).context("Ошибка построения SVG")
+}
+
+pub fn pixmap(svg: &str, scale: f32) -> Result<resvg::tiny_skia::Pixmap> {
+    let t = tree(svg)?;
+    let w = (t.size().width() * scale).round() as u32;
+    let h = (t.size().height() * scale).round() as u32;
+    ensure!(
+        w > 0 && h > 0 && u64::from(w) * u64::from(h) <= 50_000_000,
+        "Недопустимый размер изображения {w}×{h}"
+    );
+    let mut map = resvg::tiny_skia::Pixmap::new(w, h).context("Не удалось создать изображение")?;
+    resvg::render(
+        &t,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut map.as_mut(),
+    );
+    Ok(map)
+}
+
+pub fn export(m: &Model, id: Id, ext: &str, scale: f32) -> Result<Vec<u8>> {
+    let s = svg(m, id)?;
+    match ext {
+        "svg" => Ok(s.into_bytes()),
+        "png" => Ok(pixmap(&s, scale)?.encode_png()?),
+        "jpg" | "jpeg" => {
+            let img = pixmap(&s, scale)?;
+            let rgb = img
+                .data()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2]])
+                .collect::<Vec<_>>();
+            let mut data = vec![];
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, 96).encode(
+                &rgb,
+                img.width(),
+                img.height(),
+                image::ExtendedColorType::Rgb8,
+            )?;
+            Ok(data)
+        }
+        "pdf" => pdf(m, &[id]),
+        _ => bail!("Выберите .svg, .png, .jpg или .pdf"),
+    }
+}
+
+pub fn pdf(model: &Model, ids: &[Id]) -> Result<Vec<u8>> {
+    use pdf_writer::{Content, Finish, Name, Pdf, Ref};
+    use std::collections::HashMap;
+    ensure!(!ids.is_empty(), "Нет листов для печати");
+    let mut doc = Pdf::new();
+    let mut remap = Ref::new(1);
+    let catalog = remap.bump();
+    let pages = remap.bump();
+    let kids = ids.iter().map(|_| remap.bump()).collect::<Vec<_>>();
+    doc.catalog(catalog).pages(pages);
+    doc.pages(pages)
+        .kids(kids.iter().copied())
+        .count(ids.len() as i32);
+    for (&id, &kid) in ids.iter().zip(&kids) {
+        let scene = tree(&svg(model, id)?)?;
+        let (chunk, drawing) = svg2pdf::to_chunk(&scene, Default::default())
+            .map_err(|e| anyhow::anyhow!("Преобразование в PDF: {e:?}"))?;
+        let mut map = HashMap::new();
+        let data = chunk.renumber(|old| *map.entry(old).or_insert_with(|| remap.bump()));
+        let object = map[&drawing];
+        let name = Name(b"Diagram");
+        let stream = remap.bump();
+        let a3 = model.pages[&id].size.starts_with("A3");
+        let (w, h) = if a3 {
+            (1190.55, 841.89)
+        } else {
+            (841.89, 595.28)
+        };
+        let factor = ((w - 24.) / scene.size().width()).min((h - 24.) / scene.size().height());
+        let (sw, sh) = (
+            scene.size().width() * factor,
+            scene.size().height() * factor,
+        );
+        let mut page = doc.page(kid);
+        page.media_box(pdf_writer::Rect::new(0., 0., w, h))
+            .parent(pages)
+            .contents(stream);
+        page.resources().x_objects().pair(name, object);
+        page.finish();
+        let mut content = Content::new();
+        content
+            .transform([sw, 0., 0., sh, (w - sw) / 2., (h - sh) / 2.])
+            .x_object(name);
+        doc.stream(stream, &content.finish());
+        doc.extend(&data);
+    }
+    Ok(doc.finish())
+}

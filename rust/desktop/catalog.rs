@@ -1,0 +1,1080 @@
+use super::*;
+use egui::{ComboBox, ScrollArea, TextEdit};
+use tamus::catalog::KINDS;
+use tamus::storage::{read_file, write_file};
+use tamus::tabular::Grid;
+
+#[derive(Default)]
+pub(super) struct CatalogUi {
+    pub q: Id,
+    pub item: Id,
+    filter: String,
+    projection: Id,
+    connection: String,
+    as_list: bool,
+    nested: Option<(Id, Id)>,
+}
+
+pub(super) enum Form {
+    Catalog {
+        q: Option<Id>,
+        name: String,
+    },
+    Item {
+        q: Id,
+        parent: Id,
+        name: String,
+    },
+    Column {
+        q: Id,
+        name: String,
+        kind: usize,
+        target: Id,
+        existing: Id,
+    },
+    Attribute {
+        q: Id,
+        attr: Id,
+        name: String,
+        rank: usize,
+    },
+    Cell {
+        id: Id,
+        a: Id,
+        text: String,
+        date: String,
+    },
+    Remove(Id),
+    Parent {
+        id: Id,
+        parent: Id,
+    },
+    Import {
+        path: String,
+        name: String,
+        sheet: usize,
+    },
+}
+fn groups(p: &Project) -> Vec<(Id, String)> {
+    p.catalogs()
+        .into_iter()
+        .map(|q| (q.qualifier(), q.get("QUALIFIER_NAME").to_string()))
+        .collect()
+}
+fn combo(ui: &mut Ui, id: &str, value: &mut Id, options: &[(Id, String)], width: f32) -> bool {
+    let before = *value;
+    let selected = options
+        .iter()
+        .find(|r| r.0 == *value)
+        .map_or("Выберите…", |r| r.1.as_str());
+    ComboBox::from_id_salt(id)
+        .width(width)
+        .truncate()
+        .selected_text(selected)
+        .show_ui(ui, |ui| {
+            for (n, title) in options {
+                ui.selectable_value(value, *n, title);
+            }
+        });
+    before != *value
+}
+fn cell(
+    ui: &mut Ui,
+    text: &str,
+    width: f32,
+    depth: usize,
+    active: bool,
+    header: bool,
+) -> egui::Response {
+    let (r, s) = ui.allocate_exact_size(vec2(width, 30.), egui::Sense::click());
+    if ui.is_rect_visible(r) {
+        ui.painter().rect_filled(
+            r,
+            0.,
+            if header {
+                BOARD
+            } else if active {
+                SELECT
+            } else if s.hovered() {
+                BASE
+            } else {
+                PAPER
+            },
+        );
+        ui.painter()
+            .line_segment([r.right_top(), r.right_bottom()], Stroke::new(1_f32, LINE));
+        ui.painter().line_segment(
+            [r.left_bottom(), r.right_bottom()],
+            Stroke::new(1_f32, LINE),
+        );
+        let offset = depth.min(9) as f32 * 12.;
+        if offset > 0. {
+            ui.painter()
+                .circle_filled(r.left_center() + vec2(offset, 0.), 2., MUTED);
+        }
+        label_at(
+            ui,
+            r.left_center() + vec2(9. + offset, 0.),
+            r.right() - 6.,
+            text.lines().next().unwrap_or_default(),
+            13.5,
+            header,
+            if active { ACCENT } else { INK },
+        );
+    }
+    s.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(text)
+}
+fn input(ui: &mut Ui, label: &str, text: &mut String) -> egui::Response {
+    ui.label(subtle(label));
+    ui.add(TextEdit::singleline(text).desired_width(f32::INFINITY))
+}
+fn save_to(title: &str, ext: &str) -> Option<PathBuf> {
+    let safe = title.replace(['\\', '/', ':', '?', '*', '|', '"', '<', '>'], "_");
+    rfd::FileDialog::new()
+        .set_title("Экспорт таблицы")
+        .set_file_name(format!("{safe}.{ext}"))
+        .add_filter(ext.to_uppercase(), &[ext])
+        .save_file()
+}
+impl Editor {
+    pub(super) fn sync_catalog(&mut self) {
+        let list = groups(self.project());
+        if !list.iter().any(|r| r.0 == self.catalog.q) {
+            self.catalog.q = list.first().map_or(-1, |e| e.0);
+            self.catalog.item = -1;
+        }
+        if !self
+            .project()
+            .db
+            .element(self.catalog.item)
+            .is_some_and(|r| r.qualifier() == self.catalog.q)
+        {
+            self.catalog.item = -1;
+        }
+        if self.catalog.nested.is_some_and(|(id, a)| {
+            self.project().db.element(id).is_none() || self.project().db.table_group(a) < 0
+        }) {
+            self.catalog.nested = None;
+        }
+        let matrices = self.projections();
+        if !matrices.iter().any(|r| r.0 == self.catalog.projection) {
+            self.catalog.projection = matrices.first().map_or(-1, |r| r.0);
+        }
+    }
+    fn projections(&self) -> Vec<(Id, String)> {
+        self.project()
+            .db
+            .rows("element_list_properties")
+            .iter()
+            .filter_map(|r| {
+                let a = self.project().db.attribute(r.attr())?;
+                (!a.flag("ATTRIBUTE_SYSTEM"))
+                    .then(|| (a.attr(), a.get("ATTRIBUTE_NAME").to_owned()))
+            })
+            .collect()
+    }
+    fn new_catalog(&mut self) {
+        self.dialog = Some(Dialog::Data(Form::Catalog {
+            q: None,
+            name: String::new(),
+        }));
+    }
+    fn new_item(&mut self, parent: Id) {
+        self.dialog = Some(Dialog::Data(Form::Item {
+            q: self.catalog.q,
+            parent,
+            name: String::new(),
+        }));
+    }
+    fn new_column(&mut self, q: Id, kind: usize) {
+        let target = groups(self.project())
+            .iter()
+            .find(|r| r.0 != q)
+            .map_or(q, |r| r.0);
+        self.dialog = Some(Dialog::Data(Form::Column {
+            q,
+            name: String::new(),
+            kind,
+            target,
+            existing: -1,
+        }));
+    }
+    fn export_grid(&mut self, q: Id, projection: bool, ext: &str) {
+        let db = &self.project().db;
+        let result = if projection {
+            Grid::matrix(db, q)
+        } else {
+            Grid::catalog(db, q)
+        };
+        let Some(grid) = self.result(result) else {
+            return;
+        };
+        if let Some(path) = save_to(&grid.title, ext) {
+            let path = if path.extension().is_none() {
+                path.with_extension(ext)
+            } else {
+                path
+            };
+            let result = grid.bytes(ext).and_then(|b| write_file(&path, &b));
+            if self.result(result).is_some() {
+                self.notify(format!("Сохранено · {}", path.display()));
+            }
+        }
+    }
+    pub(super) fn edit_cell(&mut self, id: Id, a: Id) {
+        let db = &self.project().db;
+        match db.kind(a) {
+            "ElementList" => {
+                self.catalog.projection = a;
+                self.switch(View::Matrix);
+            }
+            "Table" => {
+                self.catalog.nested = Some((id, a));
+                self.switch(View::Catalog);
+            }
+            _ => {
+                self.dialog = Some(Dialog::Data(Form::Cell {
+                    id,
+                    a,
+                    text: db.cell(id, a),
+                    date: chrono::Local::now().date_naive().to_string(),
+                }))
+            }
+        }
+    }
+
+    pub(super) fn data_form(&mut self, ui: &mut Ui, form: &mut Form) -> bool {
+        let mut submit = false;
+        let mut close = false;
+        let mut enter = true;
+        match form {
+            Form::Catalog { q, name } => {
+                ui.heading(if q.is_some() {
+                    "Переименовать классификатор"
+                } else {
+                    "Новый классификатор"
+                });
+                input(ui, "Название", name).request_focus();
+            }
+            Form::Item { name, parent, .. } => {
+                ui.heading("Новый элемент");
+                if *parent >= 0 {
+                    ui.label(subtle(format!(
+                        "Вложен в «{}»",
+                        self.project().db.label(*parent)
+                    )));
+                }
+                input(ui, "Название", name).request_focus();
+            }
+            Form::Parent { id, parent } => {
+                ui.heading("Переместить элемент");
+                let db = &self.project().db;
+                let Some(row) = db.element(*id) else {
+                    return false;
+                };
+                let mut options = vec![(-1, "В корень".to_owned())];
+                options.extend(
+                    db.item_tree(row.qualifier())
+                        .into_iter()
+                        .filter(|(n, _)| n != id)
+                        .map(|(n, depth)| {
+                            (n, format!("{}{}", "  ".repeat(depth.min(8)), db.label(n)))
+                        }),
+                );
+                combo(ui, "parent", parent, &options, ui.available_width());
+            }
+            Form::Remove(id) => {
+                ui.heading("Удалить элемент?");
+                ui.label(format!(
+                    "«{}» и его связи будут удалены. Действие можно отменить.",
+                    self.project().db.label(*id)
+                ));
+            }
+            Form::Attribute { name, rank, q, .. } => {
+                ui.heading("Параметры атрибута");
+                input(ui, "Название во всех классификаторах", name);
+                ui.horizontal(|ui| {
+                    ui.label("Порядок в этом классификаторе");
+                    ui.add(
+                        egui::DragValue::new(rank)
+                            .range(1..=self.project().db.columns(*q).len().max(1)),
+                    );
+                });
+            }
+            Form::Column {
+                q,
+                name,
+                kind,
+                target,
+                existing,
+            } => {
+                ui.heading("Добавить атрибут");
+                let db = &self.project().db;
+                let mut choices = vec![(-1, "Создать новый".to_owned())];
+                let used = db.columns(*q);
+                for a in db.rows("attributes") {
+                    if a.live()
+                        && !a.flag("ATTRIBUTE_SYSTEM")
+                        && !matches!(db.kind(a.attr()), "Table" | "ElementList")
+                        && !used.iter().any(|r| r.attr() == a.attr())
+                    {
+                        choices.push((a.attr(), a.get("ATTRIBUTE_NAME").to_owned()));
+                    }
+                }
+                let nested = db.qualifier(*q).is_some_and(|r| r.flag("QUALIFIER_SYSTEM"));
+                if nested {
+                    choices.remove(0);
+                    if *existing < 0
+                        && let Some(opt) = choices.first()
+                    {
+                        *existing = opt.0;
+                    }
+                }
+                if nested && choices.is_empty() {
+                    ui.label(
+                        "Создайте атрибут в основном классификаторе, затем добавьте его в таблицу.",
+                    );
+                    return !ui.button("Закрыть").clicked();
+                }
+                if choices.len() > 1 || nested {
+                    combo(ui, "reuse", existing, &choices, ui.available_width());
+                }
+                if *existing < 0 {
+                    input(ui, "Название", name);
+                    ui.label(subtle("Тип данных"));
+                    ComboBox::from_id_salt("column-kind")
+                        .width(ui.available_width())
+                        .selected_text(KINDS[*kind].1)
+                        .show_ui(ui, |ui| {
+                            for (i, t) in KINDS.iter().enumerate() {
+                                ui.selectable_value(kind, i, t.1);
+                            }
+                        });
+                    if matches!(KINDS[*kind].0, "ElementList" | "OtherElement") {
+                        ui.label(subtle("Связанный классификатор"));
+                        combo(
+                            ui,
+                            "target",
+                            target,
+                            &groups(self.project()),
+                            ui.available_width(),
+                        );
+                    }
+                }
+            }
+            Form::Cell { id, a, text, date } => {
+                let db = &self.project().db;
+                let Some(col) = db.attribute(*a) else {
+                    return false;
+                };
+                ui.heading(col.get("ATTRIBUTE_NAME"));
+                ui.label(subtle(db.label(*id)));
+                match db.kind(*a) {
+                    "Boolean" => {
+                        ui.horizontal(|ui| {
+                            for s in ["Да", "Нет", ""] {
+                                ui.selectable_value(
+                                    text,
+                                    s.to_owned(),
+                                    if s.is_empty() { "Не задано" } else { s },
+                                );
+                            }
+                        });
+                    }
+                    "File" => {
+                        ui.label(if text.is_empty() {
+                            "Нет вложения"
+                        } else {
+                            text.as_str()
+                        });
+                        ui.horizontal(|ui| {
+                            if ui.button("Прикрепить…").clicked()
+                                && let Some(path) = rfd::FileDialog::new().pick_file()
+                            {
+                                close = self
+                                    .edit("Вложение", |p| {
+                                        p.db.attach_file(
+                                            *id,
+                                            *a,
+                                            &path.file_name().unwrap_or_default().to_string_lossy(),
+                                            read_file(&path)?,
+                                        )
+                                    })
+                                    .is_some();
+                            }
+                            if !text.is_empty() && ui.button("Сохранить копию…").clicked()
+                            {
+                                if let Some(path) = rfd::FileDialog::new()
+                                    .set_file_name(text.as_str())
+                                    .save_file()
+                                {
+                                    let result = self
+                                        .project()
+                                        .db
+                                        .file(&format!("elements/{id}/{a}/Core/file"))
+                                        .context("Вложение не найдено")
+                                        .and_then(|data| write_file(&path, data));
+                                    self.result(result);
+                                }
+                                close = true;
+                            }
+                            if !text.is_empty() && ui.button("Убрать").clicked() {
+                                text.clear();
+                            }
+                        });
+                    }
+                    "OtherElement" => {
+                        let group = db
+                            .rows("other_element_properties")
+                            .iter()
+                            .find(|r| r.id("ATTRIBUTE") == *a)
+                            .map_or(-1, |r| r.id("QUALIFIER"));
+                        let mut choices = vec![(-1, "Нет связи".to_string())];
+                        choices.extend(db.items(group).into_iter().map(|e| {
+                            (
+                                e.element(),
+                                format!("{}   #{}", e.get("ELEMENT_NAME"), e.element()),
+                            )
+                        }));
+                        let mut current = text
+                            .strip_prefix('#')
+                            .and_then(|v| v.parse().ok())
+                            .or_else(|| {
+                                db.value("other_elements", *id, *a)
+                                    .map(|r| r.id("OTHER_ELEMENT"))
+                            })
+                            .unwrap_or(-1);
+                        if text.is_empty() {
+                            current = -1;
+                        }
+                        if combo(
+                            ui,
+                            "reference",
+                            &mut current,
+                            &choices,
+                            ui.available_width(),
+                        ) {
+                            *text = if current < 0 {
+                                String::new()
+                            } else {
+                                format!("#{current}")
+                            };
+                        }
+                    }
+                    "Variant" => {
+                        input(ui, "Значение", text);
+                        ScrollArea::vertical().max_height(150.).show(ui, |ui| {
+                            for v in db
+                                .rows("variant_properties")
+                                .iter()
+                                .filter(|r| r.id("ATTRIBUTE") == *a)
+                            {
+                                ui.selectable_value(
+                                    text,
+                                    v.get("VALUE").to_owned(),
+                                    v.get("VALUE"),
+                                );
+                            }
+                        });
+                    }
+                    "Price" => {
+                        input(ui, "Цена", text);
+                        input(ui, "Действует с (ГГГГ-ММ-ДД)", date);
+                        ScrollArea::vertical().max_height(140.).show(ui, |ui| {
+                            for row in db
+                                .rows("prices")
+                                .iter()
+                                .filter(|r| r.element() == *id && r.attr() == *a)
+                            {
+                                let day =
+                                    row.get("START_DATE").chars().take(10).collect::<String>();
+                                if ui
+                                    .link(format!("{}    {}", day, row.get("VALUE")))
+                                    .clicked()
+                                {
+                                    *date = day;
+                                    *text = row.get("VALUE").to_owned();
+                                }
+                            }
+                        });
+                    }
+                    "HTMLText" | "Text" => {
+                        enter = false;
+                        ui.add(
+                            TextEdit::multiline(text)
+                                .desired_rows(if db.kind(*a) == "HTMLText" { 10 } else { 3 })
+                                .desired_width(f32::INFINITY),
+                        )
+                        .request_focus();
+                    }
+                    t => {
+                        let hint = if t == "Date" {
+                            "Дата (ГГГГ-ММ-ДД)"
+                        } else {
+                            "Значение"
+                        };
+                        input(ui, hint, text).request_focus();
+                    }
+                }
+            }
+            Form::Import { path, name, sheet } => {
+                ui.heading("Импорт таблицы");
+                input(ui, "CSV, TSV, Excel или ODS", path);
+                if ui.button("Выбрать файл…").clicked()
+                    && let Some(p) = rfd::FileDialog::new()
+                        .add_filter("Таблица", &["xlsx", "xls", "xlsb", "ods", "csv", "tsv"])
+                        .pick_file()
+                {
+                    *path = p.display().to_string();
+                    *name = p
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string();
+                }
+                input(ui, "Новый классификатор", name);
+                ui.horizontal(|ui| {
+                    ui.label("Номер листа");
+                    ui.add(egui::DragValue::new(sheet).range(1..=10000));
+                });
+                ui.label(subtle(
+                    "Первая строка содержит заголовки. Первый столбец задаёт названия элементов.",
+                ));
+            }
+        }
+        if close {
+            return false;
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            let title = if matches!(form, Form::Remove(_)) {
+                "Удалить"
+            } else {
+                "Применить"
+            };
+            submit = primary(ui, title).clicked()
+                || ui.input(|i| i.key_pressed(Key::Enter) && (enter || i.modifiers.command));
+            close = ui.button("Отмена").clicked();
+        });
+        if submit {
+            self.apply_data(form);
+            return false;
+        }
+        !close
+    }
+
+    fn apply_data(&mut self, form: &Form) {
+        match form {
+            Form::Catalog { q, name } => {
+                if let Some(q) = q {
+                    self.edit("Название классификатора", |p| {
+                        p.rename_catalog(*q, name)
+                    });
+                } else if let Some(q) = self.edit("Новый классификатор", |p| {
+                    p.add_catalog(name)
+                }) {
+                    self.catalog.q = q;
+                    self.catalog.item = -1;
+                    self.catalog.filter.clear();
+                    self.catalog.nested = None;
+                }
+            }
+            Form::Item { q, parent, name } => {
+                if let Some(id) = self.edit("Новый элемент", |p| {
+                    p.add_item(*q, *parent, name)
+                }) {
+                    self.catalog.item = id;
+                    self.catalog.filter.clear();
+                }
+            }
+            Form::Attribute {
+                attr,
+                name,
+                q,
+                rank,
+            } => {
+                self.edit("Настройка атрибута", |p| {
+                    p.db.rename_attribute(*attr, name)?;
+                    let mut order =
+                        p.db.columns(*q)
+                            .iter()
+                            .map(|v| v.attr())
+                            .filter(|a| a != attr)
+                            .collect::<Vec<_>>();
+                    order.insert(rank.saturating_sub(1).min(order.len()), *attr);
+                    p.db.set_column_order(*q, &order)
+                });
+            }
+            Form::Column {
+                q,
+                name,
+                kind,
+                target,
+                existing,
+            } => {
+                let new = self.edit("Добавление атрибута", |p| {
+                    if *existing >= 0 {
+                        p.db.attach_column(*q, *existing)?;
+                        Ok(*existing)
+                    } else {
+                        p.add_column(*q, name, KINDS[*kind].0, *target)
+                    }
+                });
+                if let Some(a) = new
+                    && self.project().db.kind(a) == "ElementList"
+                {
+                    self.catalog.projection = a;
+                }
+            }
+            Form::Parent { id, parent } => {
+                self.edit("Перемещение элемента", |p| {
+                    p.db.move_item(*id, *parent, usize::MAX)
+                });
+            }
+            Form::Remove(id) => {
+                self.edit("Удаление элемента", |p| p.delete_item(*id));
+            }
+            Form::Cell { id, a, text, date } => {
+                self.edit("Значение атрибута", |p| {
+                    match p.db.kind(*a) {
+                        "Price" if !text.is_empty() => p.db.set_price(
+                            *id,
+                            *a,
+                            date,
+                            text.trim().replace(',', ".").parse::<f64>()?,
+                        )?,
+                        "File" if !text.is_empty() => return Ok(()),
+                        _ => p.db.set_cell(*id, *a, text)?,
+                    }
+                    p.refresh_titles();
+                    Ok(())
+                });
+            }
+            Form::Import { path, name, sheet } => {
+                if let Some(q) = self.edit("Импорт таблицы", |p| {
+                    let grid = Grid::open(Path::new(path), sheet.saturating_sub(1))?;
+                    p.import_grid(
+                        &grid,
+                        if name.trim().is_empty() {
+                            &grid.title
+                        } else {
+                            name
+                        },
+                    )
+                }) {
+                    self.catalog.q = q;
+                    self.catalog.item = -1;
+                    self.catalog.nested = None;
+                }
+            }
+        }
+        self.sync_catalog();
+    }
+
+    pub(super) fn catalogue(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Классификаторы");
+            ui.add_space(12.);
+            if primary(ui, "+  Классификатор").clicked() {
+                self.new_catalog();
+            }
+            if ui.button("Импорт…").clicked() {
+                self.dialog = Some(Dialog::Data(Form::Import {
+                    path: String::new(),
+                    name: String::new(),
+                    sheet: 1,
+                }));
+            }
+        });
+        let groups = groups(self.project());
+        if groups.is_empty() {
+            ui.add_space(20.);
+            ui.label("Создайте первый классификатор или импортируйте таблицу.");
+            ui.label(subtle(
+                "Элементы можно назначать ответственными за блоки и включать в состав потоков.",
+            ));
+            return;
+        }
+        let nested = self.catalog.nested;
+        if let Some((id, a)) = nested {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("←  К классификатору").clicked() {
+                    self.catalog.nested = None;
+                }
+                ui.label(bold(
+                    format!(
+                        "{}   /   {}",
+                        self.project().db.label(id),
+                        self.project()
+                            .db
+                            .attribute(a)
+                            .map_or("", |r| r.get("ATTRIBUTE_NAME"))
+                    ),
+                    15.,
+                ));
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                if combo(ui, "catalog", &mut self.catalog.q, &groups, 265.) {
+                    self.catalog.item = -1;
+                    self.catalog.filter.clear();
+                }
+                if ui.button("Переименовать…").clicked() {
+                    let name = self
+                        .project()
+                        .db
+                        .qualifier(self.catalog.q)
+                        .map_or("", |r| r.get("QUALIFIER_NAME"))
+                        .to_string();
+                    self.dialog = Some(Dialog::Data(Form::Catalog {
+                        q: Some(self.catalog.q),
+                        name,
+                    }));
+                }
+                ui.menu_button("Экспорт", |ui| {
+                    for ext in ["xlsx", "csv", "tsv"] {
+                        if ui.button(ext.to_uppercase()).clicked() {
+                            self.export_grid(self.catalog.q, false, ext);
+                            ui.close();
+                        }
+                    }
+                });
+            });
+        }
+        let q = nested.map_or(self.catalog.q, |(_, a)| self.project().db.table_group(a));
+        let item = self.catalog.item;
+        ui.horizontal_wrapped(|ui| {
+            if let Some((id, a)) = nested {
+                if ui.button("+  Строка").clicked() {
+                    self.edit("Добавление строки", |p| {
+                        p.add_table_row(id, a)
+                    });
+                }
+            } else {
+                if ui.button("+  Элемент").clicked() {
+                    self.new_item(-1);
+                }
+                if ui
+                    .add_enabled(item >= 0, egui::Button::new("+  Дочерний"))
+                    .clicked()
+                {
+                    self.new_item(item);
+                }
+            }
+            if ui.button("+  Атрибут").clicked() {
+                self.new_column(q, 0);
+            }
+            if nested.is_none() {
+                ui.menu_button("Порядок", |ui| {
+                    if ui.button("По алфавиту на каждом уровне").clicked() {
+                        self.edit("Сортировка", |p| {
+                            p.db.sort_children(q);
+                            Ok(())
+                        });
+                        ui.close();
+                    }
+                    if item >= 0 {
+                        let parent = self.project().db.parent(item);
+                        let children = self.project().db.children(q, parent);
+                        let pos = children.iter().position(|v| *v == item).unwrap_or_default();
+                        for (title, index) in [("Выше", pos.saturating_sub(1)), ("Ниже", pos + 1)]
+                        {
+                            if ui.button(title).clicked() {
+                                self.edit("Порядок", |p| {
+                                    p.db.move_item(item, parent, index)
+                                });
+                                ui.close();
+                            }
+                        }
+                        if ui.button("Другой родитель…").clicked() {
+                            self.dialog = Some(Dialog::Data(Form::Parent { id: item, parent }));
+                            ui.close();
+                        }
+                    }
+                });
+                if item >= 0
+                    && tool(ui, Glyph::Remove, "Удалить выбранный элемент", false).clicked()
+                {
+                    self.dialog = Some(Dialog::Data(Form::Remove(item)));
+                }
+            }
+            ui.add(
+                TextEdit::singleline(&mut self.catalog.filter)
+                    .hint_text("Фильтр")
+                    .desired_width(140.),
+            );
+        });
+        let db = &self.doc.project().db;
+        let mut rows = nested.map_or_else(
+            || db.item_tree(q),
+            |(id, a)| db.table_rows(id, a).into_iter().map(|n| (n, 0)).collect(),
+        );
+        let columns = db.columns(q);
+        if !self.catalog.filter.trim().is_empty() {
+            let filter = self.catalog.filter.to_lowercase();
+            rows.retain(|(id, _)| {
+                columns
+                    .iter()
+                    .any(|a| db.cell(*id, a.attr()).to_lowercase().contains(&filter))
+            });
+        }
+        ui.label(subtle(format!(
+            "Строк {}     Нажмите на ячейку для редактирования или на заголовок для настройки",
+            rows.len()
+        )));
+        ui.separator();
+        let mut select = None;
+        let mut settings = None;
+        let mut delete = None;
+        let original_spacing = ui.spacing().item_spacing;
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        ScrollArea::both()
+            .id_salt(("items", q))
+            .auto_shrink([false, false])
+            .show_rows(ui, 30., rows.len() + 1, |ui, range| {
+                for n in range {
+                    ui.horizontal(|ui| {
+                        if n == 0 {
+                            cell(ui, "№", 49., 0, false, true);
+                            for (k, a) in columns.iter().enumerate() {
+                                let title = a.get("ATTRIBUTE_NAME");
+                                if cell(ui, title, if k == 0 { 255. } else { 166. }, 0, false, true)
+                                    .clicked()
+                                {
+                                    settings = Some(Form::Attribute {
+                                        attr: a.attr(),
+                                        name: title.into(),
+                                        q,
+                                        rank: k + 1,
+                                    });
+                                }
+                            }
+                        } else {
+                            let (id, depth) = rows[n - 1];
+                            if cell(ui, &n.to_string(), 49., 0, id == self.catalog.item, false)
+                                .clicked()
+                                && nested.is_none()
+                            {
+                                self.catalog.item = id;
+                            }
+                            for (k, a) in columns.iter().enumerate() {
+                                let data = db.cell(id, a.attr());
+                                let visible = if data.is_empty() { "—" } else { &data };
+                                if cell(
+                                    ui,
+                                    visible,
+                                    if k == 0 { 255. } else { 166. },
+                                    if k == 0 { depth } else { 0 },
+                                    id == self.catalog.item,
+                                    false,
+                                )
+                                .clicked()
+                                {
+                                    select = Some((id, a.attr()));
+                                }
+                            }
+                            if nested.is_some()
+                                && tool(ui, Glyph::Remove, "Удалить строку", false).clicked()
+                            {
+                                delete = Some(id);
+                            }
+                        }
+                    });
+                }
+            });
+        ui.spacing_mut().item_spacing = original_spacing;
+        if let Some((id, a)) = select {
+            if nested.is_none() {
+                self.catalog.item = id;
+            }
+            self.edit_cell(id, a);
+        }
+        if let Some(form) = settings {
+            self.dialog = Some(Dialog::Data(form));
+        }
+        if let (Some((id, a)), Some(row)) = (nested, delete) {
+            self.edit("Удаление строки", |p| {
+                p.delete_table_row(id, a, row)
+            });
+        }
+    }
+
+    pub(super) fn matrix(&mut self, ui: &mut Ui) {
+        let groups = groups(self.project());
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Матричные проекции");
+            if groups.is_empty() {
+                if ui.button("Добавить классификатор").clicked() {
+                    self.switch(View::Catalog);
+                    self.new_catalog();
+                }
+            } else if ui
+                .menu_button("+  Матрица", |ui| {
+                    ui.label(subtle("Классификатор строк"));
+                    for (id, title) in &groups {
+                        if ui.button(title).clicked() {
+                            self.new_column(*id, 10);
+                            ui.close();
+                        }
+                    }
+                })
+                .response
+                .clicked()
+            {
+                self.doc.end_group();
+            }
+        });
+        let options = self.projections();
+        if options.is_empty() {
+            ui.add_space(15.);
+            ui.label("Матрица показывает связи между двумя классификаторами.");
+            ui.label(subtle(
+                "Создайте атрибут «Матричная проекция» и укажите классификатор столбцов.",
+            ));
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            combo(
+                ui,
+                "projection",
+                &mut self.catalog.projection,
+                &options,
+                235.,
+            );
+            ui.selectable_value(&mut self.catalog.as_list, false, "Матрица");
+            ui.selectable_value(&mut self.catalog.as_list, true, "Список связей");
+            if ui.button("Excel…").clicked() {
+                self.export_grid(self.catalog.projection, true, "xlsx");
+            }
+        });
+        let a = self.catalog.projection;
+        let db = &self.doc.project().db;
+        let Some(config) = db
+            .rows("element_list_properties")
+            .iter()
+            .find(|r| r.attr() == a)
+        else {
+            return;
+        };
+        let left = config.id("QUALIFIER1");
+        let right = config.id("QUALIFIER2");
+        let group = |q| db.qualifier(q).map_or("—", |r| r.get("QUALIFIER_NAME"));
+        ui.horizontal_wrapped(|ui| {
+            ui.label(bold(format!("{} × {}", group(left), group(right)), 14.));
+            ui.add(
+                TextEdit::singleline(&mut self.catalog.connection)
+                    .hint_text("Метка связи")
+                    .desired_width(130.),
+            );
+            ui.label(subtle("Щелчок добавляет или удаляет связь"));
+        });
+        ui.separator();
+        let links = db
+            .rows("element_lists")
+            .iter()
+            .filter(|r| r.attr() == a)
+            .map(|r| {
+                (
+                    (r.id("ELEMENT1_ID"), r.id("ELEMENT2_ID")),
+                    r.get("CONNECTION_TYPE"),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut change = None;
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        if self.catalog.as_list {
+            ScrollArea::both().id_salt("links").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    cell(ui, group(left), 240., 0, false, true);
+                    cell(ui, group(right), 240., 0, false, true);
+                    cell(ui, "Тип", 140., 0, false, true);
+                });
+                for (&(x, y), &t) in &links {
+                    ui.horizontal(|ui| {
+                        cell(ui, db.label(x), 240., 0, false, false);
+                        cell(ui, db.label(y), 240., 0, false, false);
+                        cell(ui, t, 140., 0, false, false);
+                        if tool(ui, Glyph::Remove, "Удалить связь", false).clicked() {
+                            change = Some((x, y, None));
+                        }
+                    });
+                }
+            });
+        } else {
+            let rows = db.item_tree(left);
+            let cols = db.item_tree(right);
+            ScrollArea::both().id_salt("projection-body").show_rows(
+                ui,
+                30.,
+                rows.len() + 1,
+                |ui, range| {
+                    for i in range {
+                        ui.horizontal(|ui| {
+                            if i == 0 {
+                                cell(ui, "", 205., 0, false, true);
+                                for (y, _) in &cols {
+                                    cell(ui, db.label(*y), 110., 0, false, true);
+                                }
+                            } else {
+                                let (x, depth) = rows[i - 1];
+                                cell(ui, db.label(x), 205., depth, false, true);
+                                for (y, _) in &cols {
+                                    let value = links.get(&(x, *y));
+                                    let mark =
+                                        value.map_or("", |v| if v.is_empty() { "×" } else { *v });
+                                    if cell(ui, mark, 110., 0, value.is_some(), false).clicked() {
+                                        change = Some((
+                                            x,
+                                            *y,
+                                            if value.is_some() {
+                                                None
+                                            } else {
+                                                Some(self.catalog.connection.clone())
+                                            },
+                                        ));
+                                    }
+                                }
+                            }
+                        });
+                    }
+                },
+            );
+        }
+        if let Some((x, y, value)) = change {
+            self.edit("Матричная связь", |p| {
+                p.db.link(a, x, y, value.as_deref())
+            });
+        }
+    }
+
+    pub(super) fn reports(&mut self, ui: &mut Ui) {
+        ui.heading("Отчёты");
+        if ui.button("Классификаторы в Excel…").clicked()
+            && let Some(path) = save_to("Классификаторы", "xlsx")
+        {
+            let result = self
+                .project()
+                .catalogs()
+                .iter()
+                .map(|q| Grid::catalog(&self.project().db, q.qualifier()))
+                .collect::<Result<Vec<_>>>()
+                .and_then(|tables| Grid::xlsx(&tables))
+                .and_then(|bytes| write_file(&path, &bytes));
+            self.result(result);
+        }
+        ui.separator();
+        for m in &self.project().models {
+            ui.label(bold(&m.name, 16.));
+            ui.label(subtle(format!("{}   ·   {}", m.author, m.project)));
+            for n in m.tree() {
+                ui.label(format!(
+                    "{}{}   {}",
+                    "    ".repeat(n.depth.min(8)),
+                    n.code,
+                    n.name
+                ));
+            }
+        }
+    }
+}

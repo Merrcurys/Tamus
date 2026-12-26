@@ -1,0 +1,753 @@
+//! Ramus storage. Keep untouched streams byte-for-byte, including unknown
+//! plugins. Snapshots share large tables and blobs until the first edit.
+use crate::Id;
+use anyhow::{Context, Result, bail, ensure};
+use roxmltree::{Document, Node, ParsingOptions};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::io::{Cursor, Read, Write};
+use std::path::Path;
+use std::sync::{Arc, LazyLock};
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+pub const MAX_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_ENTRIES: usize = 8192;
+const MAX_NODES: u32 = 2_500_000;
+pub const LIVE: Id = 2147483647;
+pub(crate) static BASE: LazyLock<Database> = LazyLock::new(|| {
+    Database::decode(include_bytes!("../src/base.rsf")).expect("invalid bundled Ramus schema")
+});
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Row(Arc<BTreeMap<String, String>>);
+
+macro_rules! row {
+    ($($name:literal : $val:expr),* $(,)?) => {{
+        let mut row = $crate::Row::default();
+        $(row.set($name, $val);)*
+        row
+    }};
+}
+
+impl Row {
+    pub fn get(&self, field: &str) -> &str {
+        self.0.get(field).map(String::as_str).unwrap_or_default()
+    }
+
+    pub fn contains(&self, field: &str) -> bool {
+        self.0.contains_key(field)
+    }
+
+    pub fn id(&self, field: &str) -> Id {
+        self.get(field).parse().unwrap_or(-1)
+    }
+
+    pub fn num(&self, field: &str) -> f64 {
+        self.get(field)
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .unwrap_or_default()
+    }
+
+    pub fn flag(&self, field: &str) -> bool {
+        self.get(field) == "1" || self.get(field).eq_ignore_ascii_case("true")
+    }
+
+    pub fn element(&self) -> Id {
+        self.id("ELEMENT_ID")
+    }
+    pub fn attr(&self) -> Id {
+        self.id("ATTRIBUTE_ID")
+    }
+    pub fn qualifier(&self) -> Id {
+        self.id("QUALIFIER_ID")
+    }
+    pub fn live(&self) -> bool {
+        matches!(self.id("REMOVED_BRANCH_ID"), -1 | LIVE)
+    }
+
+    pub fn set(&mut self, field: &str, value: impl ToString) {
+        let s = value.to_string();
+        if self.0.get(field) != Some(&s) {
+            Arc::make_mut(&mut self.0).insert(field.to_string(), s);
+        }
+    }
+
+    pub fn clear(&mut self, field: &str) {
+        Arc::make_mut(&mut self.0).remove(field);
+    }
+
+    pub fn fields(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    pub(crate) fn merge(&mut self, update: &Row) {
+        for (k, v) in update.fields() {
+            self.set(k, v);
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Table {
+    pub path: String,
+    header: Arc<str>,
+    pub fields: Arc<Vec<String>>,
+    rows: Arc<Vec<Row>>,
+    dirty: bool,
+}
+
+impl Table {
+    fn parse(path: &str, xml: &str, nodes: &mut u32) -> Result<Option<Self>> {
+        let doc = Document::parse_with_options(
+            xml,
+            ParsingOptions {
+                nodes_limit: *nodes,
+                ..Default::default()
+            },
+        )?;
+        *nodes = nodes.saturating_sub(doc.descendants().count() as u32);
+        let root = doc.root_element();
+        if !root.has_tag_name("table") {
+            return Ok(None);
+        }
+        let fields_node = child(root, "fields")?;
+        let data = child(root, "data")?;
+        let mut columns = BTreeMap::new();
+        for field in fields_node.children().filter(|n| n.has_tag_name("field")) {
+            let id: usize = field
+                .attribute("id")
+                .context("Нет номера столбца")?
+                .parse()?;
+            let key = field
+                .attribute("name")
+                .context("Нет имени столбца")?
+                .to_ascii_uppercase();
+            ensure!(
+                columns.insert(id, key).is_none(),
+                "Повторяется номер столбца {id}"
+            );
+        }
+        let fields: Vec<_> = (0..columns.len())
+            .map(|i| columns.remove(&i).context("Пропуск в номерах столбцов"))
+            .collect::<Result<_>>()?;
+        ensure!(
+            fields.iter().collect::<BTreeSet<_>>().len() == fields.len(),
+            "Повтор столбца"
+        );
+        let mut rows = vec![];
+        for item in data.children().filter(Node::is_element) {
+            ensure!(item.has_tag_name("row"), "Неизвестный тег в таблице");
+            let mut r = Row::default();
+            for cell in item.children().filter(Node::is_element) {
+                ensure!(cell.has_tag_name("f"), "Неизвестное поле");
+                let field: usize = cell.attribute("id").context("Нет номера поля")?.parse()?;
+                let key = fields.get(field).context("Номер столбца вне диапазона")?;
+                if let Some(value) = cell.text() {
+                    ensure!(!r.contains(key), "Дважды указано поле {key}");
+                    r.set(key, value);
+                }
+            }
+            rows.push(r);
+        }
+        Ok(Some(Self {
+            path: path.to_owned(),
+            header: Arc::from(&xml[..data.range().start]),
+            fields: Arc::new(fields),
+            rows: Arc::new(rows),
+            dirty: false,
+        }))
+    }
+
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    fn edit(&mut self) -> &mut Vec<Row> {
+        self.dirty = true;
+        Arc::make_mut(&mut self.rows)
+    }
+
+    fn xml(&self) -> Result<Vec<u8>> {
+        let mut out = self.header.to_string();
+        out.push_str("<data>");
+        for r in self.rows.iter() {
+            out.push_str("<row>");
+            for (id, key) in self.fields.iter().enumerate() {
+                let v = r.get(key);
+                if v.is_empty() {
+                    write!(out, "<f id=\"{id}\"/>")?;
+                } else {
+                    ensure!(
+                        v.chars().all(xml_char),
+                        "Недопустимый символ в {} / {key}",
+                        self.path
+                    );
+                    write!(out, "<f id=\"{id}\">{}</f>", escape(v))?;
+                }
+            }
+            out.push_str("</row>");
+        }
+        out.push_str("</data></table>");
+        Ok(out.into_bytes())
+    }
+}
+
+fn child<'a, 'b>(node: Node<'a, 'b>, name: &str) -> Result<Node<'a, 'b>> {
+    node.children()
+        .find(|c| c.has_tag_name(name))
+        .with_context(|| format!("Нет узла {name}"))
+}
+
+fn xml_char(c: char) -> bool {
+    matches!(c, '\t'|'\n'|'\r'|' '..='\u{d7ff}'|'\u{e000}'..='\u{fffd}'|'\u{10000}'..)
+}
+
+pub fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+        .replace('\r', "&#13;")
+}
+
+type Properties = BTreeMap<String, String>;
+fn properties(xml: &str) -> Result<Properties> {
+    // Ramus writes java.util.Properties with an external DTD. Never fetch it.
+    let start = xml.find("<properties").context("Нет элемента properties")?;
+    let doc = Document::parse_with_options(
+        &xml[start..],
+        ParsingOptions {
+            nodes_limit: 65536,
+            ..Default::default()
+        },
+    )?;
+    let mut keys = BTreeMap::new();
+    for e in doc
+        .root_element()
+        .children()
+        .filter(|n| n.has_tag_name("entry"))
+    {
+        let k = e.attribute("key").context("Не задан ключ настройки")?;
+        keys.insert(k.to_owned(), e.text().unwrap_or_default().to_owned());
+    }
+    Ok(keys)
+}
+
+fn properties_xml(props: &Properties) -> Vec<u8> {
+    let mut xml = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!DOCTYPE properties SYSTEM \"http://java.sun.com/dtd/properties.dtd\">\n<properties>\n",
+    );
+    for (key, value) in props {
+        writeln!(
+            xml,
+            "<entry key=\"{}\">{}</entry>",
+            escape(key),
+            escape(value)
+        )
+        .unwrap();
+    }
+    xml.push_str("</properties>\n");
+    xml.into_bytes()
+}
+
+pub fn safe_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 4096
+        && !path.contains(['\\', ':', '\0'])
+        && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Database {
+    pub(crate) tables: BTreeMap<String, Table>,
+    pub(crate) streams: BTreeMap<String, Arc<[u8]>>,
+    pub(crate) sequences: Properties,
+    pub(crate) metadata: Properties,
+}
+
+impl Database {
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        ensure!(bytes.len() as u64 <= MAX_BYTES, "Архив RSF слишком большой");
+        let mut zip = ZipArchive::new(Cursor::new(bytes)).context("Ожидался файл Ramus (.rsf)")?;
+        ensure!(zip.len() <= MAX_ENTRIES, "Слишком много файлов в RSF");
+        let mut remaining = MAX_BYTES;
+        let mut nodes = MAX_NODES;
+        let mut db = Self::default();
+        for i in 0..zip.len() {
+            let mut f = zip.by_index(i)?;
+            if f.is_dir() {
+                continue;
+            }
+            let path = f.name().to_owned();
+            ensure!(
+                safe_path(&path) && !f.is_symlink(),
+                "Небезопасный путь в RSF: {path}"
+            );
+            ensure!(!db.streams.contains_key(&path), "Повторный файл {path}");
+            ensure!(f.size() <= remaining, "Слишком большой объём данных RSF");
+            let mut buf = Vec::new();
+            (&mut f).take(remaining + 1).read_to_end(&mut buf)?;
+            ensure!(buf.len() as u64 == f.size(), "Некорректная длина {path}");
+            remaining -= buf.len() as u64;
+            if path.starts_with("data/") && path.ends_with(".xml") {
+                let xml = std::str::from_utf8(&buf)
+                    .with_context(|| format!("Ожидался UTF-8 в {path}"))?;
+                match path.as_str() {
+                    "data/sequences.xml" => db.sequences = properties(xml)?,
+                    "data/application_metadata.xml" => db.metadata = properties(xml)?,
+                    _ => {
+                        if let Some(table) = Table::parse(&path, xml, &mut nodes)
+                            .with_context(|| format!("Ошибка в {path}"))?
+                        {
+                            let name = path.rsplit('/').next().unwrap().trim_end_matches(".xml");
+                            let key = name.strip_prefix("attribute_").unwrap_or(name);
+                            ensure!(
+                                db.tables.insert(key.to_owned(), table).is_none(),
+                                "Повторяется таблица {key}"
+                            );
+                        }
+                    }
+                }
+            }
+            db.streams.insert(path, buf.into());
+        }
+        for (table, col) in [
+            ("elements", "ELEMENT_ID"),
+            ("qualifiers", "QUALIFIER_ID"),
+            ("attributes", "ATTRIBUTE_ID"),
+        ] {
+            let t = db
+                .tables
+                .get(table)
+                .with_context(|| format!("В файле нет таблицы {table}"))?;
+            let mut ids = BTreeSet::new();
+            for row in t.rows().iter().filter(|r| r.live()) {
+                let id = row.id(col);
+                ensure!(
+                    (0..i64::MAX).contains(&id) && ids.insert(id),
+                    "Некорректный или повторный {col} в {table}: {id}"
+                );
+            }
+        }
+        Ok(db)
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let mut entries = self.streams.clone();
+        for table in self.tables.values() {
+            if table.dirty || !entries.contains_key(&table.path) {
+                entries.insert(table.path.clone(), table.xml()?.into());
+            }
+        }
+        for (path, props) in [
+            ("data/sequences.xml", &self.sequences),
+            ("data/application_metadata.xml", &self.metadata),
+        ] {
+            if !props.is_empty()
+                && !entries.get(path).is_some_and(|b| {
+                    properties(std::str::from_utf8(b).unwrap_or("")).is_ok_and(|v| v == *props)
+                })
+            {
+                entries.insert(path.into(), properties_xml(props).into());
+            }
+        }
+        ensure!(
+            entries.len() <= MAX_ENTRIES
+                && entries.values().map(|v| v.len() as u64).sum::<u64>() <= MAX_BYTES,
+            "Превышен допустимый размер RSF"
+        );
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        for (path, data) in entries {
+            ensure!(safe_path(&path), "Некорректный путь: {path}");
+            zip.start_file(
+                path,
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
+            )?;
+            zip.write_all(&data)?;
+        }
+        Ok(zip.finish()?.into_inner())
+    }
+
+    pub fn rows(&self, key: &str) -> &[Row] {
+        self.tables.get(key).map(Table::rows).unwrap_or_default()
+    }
+
+    pub fn table_names(&self) -> impl Iterator<Item = &str> {
+        self.tables.keys().map(String::as_str)
+    }
+
+    pub fn files(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        self.streams
+            .iter()
+            .filter(|(k, _)| !k.starts_with("data/"))
+            .map(|(k, v)| (k.as_str(), v.as_ref()))
+    }
+
+    pub fn file(&self, name: &str) -> Option<&[u8]> {
+        self.streams
+            .get(name.trim_start_matches('/'))
+            .map(Arc::as_ref)
+    }
+
+    pub fn put_file(&mut self, path: &str, data: Vec<u8>) -> Result<()> {
+        let name = path.trim_start_matches('/');
+        ensure!(
+            safe_path(name) && !name.starts_with("data/"),
+            "Недопустимый путь потока"
+        );
+        ensure!(data.len() as u64 <= MAX_BYTES, "Слишком большое вложение");
+        self.streams.insert(name.into(), data.into());
+        let id = format!("/{name}");
+        self.upsert("streams", &["STREAM_ID"], row! {"STREAM_ID":id});
+        Ok(())
+    }
+
+    pub fn remove_file(&mut self, path: &str) -> Result<()> {
+        let name = path.trim_start_matches('/');
+        ensure!(
+            safe_path(name) && !name.starts_with("data/"),
+            "Недопустимый путь потока"
+        );
+        self.streams.remove(name);
+        self.edit("streams")
+            .retain(|r| r.get("STREAM_ID").trim_start_matches('/') != name);
+        Ok(())
+    }
+
+    // Only called with internal schema constants. Missing tables occur in
+    // older archives; initialise their layout from the bundled Java database.
+    pub(crate) fn edit(&mut self, key: &str) -> &mut Vec<Row> {
+        if !self.tables.contains_key(key) {
+            let mut t = BASE.tables[key].clone();
+            t.rows = Arc::default();
+            self.tables.insert(key.to_owned(), t);
+        }
+        self.tables.get_mut(key).unwrap().edit()
+    }
+
+    pub(crate) fn push(&mut self, key: &str, mut row: Row) {
+        let rows = self.edit(key);
+        for col in ["CREATED_BRANCH_ID", "VALUE_BRANCH_ID", "REMOVED_BRANCH_ID"] {
+            if !row.contains(col) {
+                row.set(col, if col == "REMOVED_BRANCH_ID" { LIVE } else { 0 });
+            }
+        }
+        rows.push(row);
+    }
+
+    pub(crate) fn upsert(&mut self, key: &str, fields: &[&str], row: Row) {
+        if let Some(r) = self
+            .edit(key)
+            .iter_mut()
+            .find(|r| r.live() && fields.iter().all(|k| r.get(k) == row.get(k)))
+        {
+            r.merge(&row);
+        } else {
+            self.push(key, row);
+        }
+    }
+
+    pub(crate) fn next(&self, key: &str, field: &str) -> Id {
+        self.rows(key)
+            .iter()
+            .map(|r| r.id(field))
+            .max()
+            .unwrap_or(0)
+            .max(0)
+            .saturating_add(1)
+    }
+
+    pub fn next_element(&self) -> Id {
+        self.next("elements", "ELEMENT_ID")
+    }
+
+    pub fn element(&self, id: Id) -> Option<&Row> {
+        self.rows("elements")
+            .iter()
+            .find(|r| r.element() == id && r.live())
+    }
+
+    pub fn qualifier(&self, id: Id) -> Option<&Row> {
+        self.rows("qualifiers")
+            .iter()
+            .find(|r| r.qualifier() == id && r.live())
+    }
+
+    pub fn attr(&self, name: &str) -> Id {
+        self.rows("attributes")
+            .iter()
+            .find(|r| r.live() && r.flag("ATTRIBUTE_SYSTEM") && r.get("ATTRIBUTE_NAME") == name)
+            .map_or(-1, Row::attr)
+    }
+
+    pub fn system(&self, name: &str) -> Id {
+        self.rows("qualifiers")
+            .iter()
+            .find(|r| r.live() && r.flag("QUALIFIER_SYSTEM") && r.get("QUALIFIER_NAME") == name)
+            .map_or(-1, Row::qualifier)
+    }
+
+    pub fn value(&self, table: &str, element: Id, attribute: Id) -> Option<&Row> {
+        self.rows(table)
+            .iter()
+            .find(|r| r.element() == element && r.attr() == attribute)
+    }
+
+    pub fn sequence(&mut self, name: &str) -> Result<Id> {
+        let id = self
+            .sequences
+            .get(name)
+            .and_then(|v| v.parse::<Id>().ok())
+            .unwrap_or(1)
+            .max(1);
+        let next = id
+            .checked_add(1)
+            .context("Исчерпан диапазон идентификаторов")?;
+        self.sequences.insert(name.to_owned(), next.to_string());
+        Ok(id)
+    }
+}
+
+pub fn read_file(path: &Path) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .with_context(|| format!("Не удалось открыть {}", path.display()))?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_BYTES {
+        bail!("Файл слишком большой")
+    }
+    Ok(bytes)
+}
+
+/// Write beside the target so a failed save never truncates the previous copy.
+pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)
+        .with_context(|| format!("Не удалось сохранить {}", path.display()))?;
+    Ok(())
+}
+
+impl Database {
+    pub(crate) fn expand_schema(&mut self) -> Result<()> {
+        // Old RSF files have the same relational keys but fewer columns.
+        // Match columns by name. Never discard unknown extensions on upgrade.
+        for (name, template) in &BASE.tables {
+            if let Some(old) = self.tables.get_mut(name) {
+                if template.fields.iter().all(|f| old.fields.contains(f)) {
+                    continue;
+                }
+                ensure!(
+                    old.fields.iter().all(|f| template.fields.contains(f)),
+                    "Для таблицы {name} нужен неизвестный модуль Ramus"
+                );
+                old.fields = template.fields.clone();
+                old.header = template.header.clone();
+                let fields = old.fields.clone();
+                for row in old.edit() {
+                    for key in [
+                        "VALUE_BRANCH_ID",
+                        "CREATED_BRANCH_ID",
+                        "REMOVED_BRANCH_ID",
+                        "TUNNEL_SOFT",
+                    ] {
+                        if fields.iter().any(|k| k == key) && !row.contains(key) {
+                            row.set(key, if key == "REMOVED_BRANCH_ID" { LIVE } else { 0 });
+                        }
+                    }
+                }
+            } else {
+                self.edit(name);
+            }
+        }
+        let mut attrs = BTreeMap::new();
+        for r in BASE.rows("attributes") {
+            let name = r.get("ATTRIBUTE_NAME");
+            let mut id = self.attr(name);
+            if id < 0 {
+                id = self.next("attributes", "ATTRIBUTE_ID");
+                let mut row = r.clone();
+                row.set("ATTRIBUTE_ID", id);
+                self.push("attributes", row);
+            }
+            attrs.insert(r.attr(), id);
+        }
+        let mut groups = BTreeMap::new();
+        for r in BASE
+            .rows("qualifiers")
+            .iter()
+            .filter(|r| r.flag("QUALIFIER_SYSTEM"))
+        {
+            let name = r.get("QUALIFIER_NAME");
+            let mut id = self.system(name);
+            if id < 0 {
+                id = self.next("qualifiers", "QUALIFIER_ID");
+                let mut row = r.clone();
+                row.set("QUALIFIER_ID", id);
+                if let Some(&attr) = attrs.get(&r.id("ATTRIBUTE_FOR_NAME")) {
+                    row.set("ATTRIBUTE_FOR_NAME", attr);
+                }
+                self.push("qualifiers", row);
+            }
+            groups.insert(r.qualifier(), id);
+        }
+        for r in BASE.rows("qualifiers_attributes") {
+            if let Some(&qid) = groups.get(&r.qualifier()) {
+                self.associate(qid, attrs[&r.attr()], r.flag("ATTRIBUTE_SYSTEM"));
+            }
+        }
+        // Keep plugin-specific persistent IDs. Only add definitions missing
+        // from the original schema, matching their owning table by name.
+        for template in BASE.rows("persistents") {
+            let name = template.get("TABLE_NAME");
+            let pid = if let Some(row) = self
+                .rows("persistents")
+                .iter()
+                .find(|r| r.get("TABLE_NAME") == name)
+            {
+                row.id("PERSISTENT_ID")
+            } else {
+                let id = self.next("persistents", "PERSISTENT_ID");
+                let mut p = template.clone();
+                p.set("PERSISTENT_ID", id);
+                self.push("persistents", p);
+                id
+            };
+            for field in BASE
+                .rows("persistent_fields")
+                .iter()
+                .filter(|r| r.id("PERSISTENT_ID") == template.id("PERSISTENT_ID"))
+            {
+                if self.rows("persistent_fields").iter().any(|r| {
+                    r.id("PERSISTENT_ID") == pid && r.get("FIELD_NAME") == field.get("FIELD_NAME")
+                }) {
+                    continue;
+                }
+                let mut new = field.clone();
+                new.set("PERSISTENT_ID", pid);
+                new.set(
+                    "PERSISTENT_FIELD_ID",
+                    self.next("persistent_fields", "PERSISTENT_FIELD_ID"),
+                );
+                self.push("persistent_fields", new);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn associate(&mut self, q: Id, attr: Id, system: bool) {
+        if self
+            .rows("qualifiers_attributes")
+            .iter()
+            .any(|r| r.qualifier() == q && r.attr() == attr)
+        {
+            return;
+        }
+        let pos = self
+            .rows("qualifiers_attributes")
+            .iter()
+            .filter(|r| r.qualifier() == q && r.flag("ATTRIBUTE_SYSTEM") == system)
+            .map(|r| r.id("ATTRIBUTE_POSITION"))
+            .max()
+            .unwrap_or(-1)
+            + 1;
+        self.push(
+            "qualifiers_attributes",
+            row! {"QUALIFIER_ID":q,"ATTRIBUTE_ID":attr,
+            "ATTRIBUTE_SYSTEM":if system{"TRUE"}else{"FALSE"},"ATTRIBUTE_POSITION":pos},
+        );
+    }
+
+    pub(crate) fn attach_function_attrs(&mut self, q: Id) {
+        for row in BASE
+            .rows("qualifiers_attributes")
+            .iter()
+            .filter(|r| r.qualifier() == 14)
+        {
+            let name = BASE
+                .rows("attributes")
+                .iter()
+                .find(|r| r.attr() == row.attr())
+                .unwrap()
+                .get("ATTRIBUTE_NAME");
+            self.associate(q, self.attr(name), true);
+        }
+    }
+
+    pub(crate) fn put_value(&mut self, table: &str, id: Id, attr: Id, mut row: Row) {
+        row.set("ELEMENT_ID", id);
+        row.set("ATTRIBUTE_ID", attr);
+        self.upsert(table, &["ELEMENT_ID", "ATTRIBUTE_ID"], row);
+    }
+
+    pub(crate) fn set_simple(&mut self, table: &str, id: Id, name: &str, value: impl ToString) {
+        self.put_value(table, id, self.attr(name), row! {"VALUE":value});
+    }
+
+    pub(crate) fn put_element(&mut self, id: Id, q: Id, name: &str, parent: Id, prev: Id) {
+        self.upsert(
+            "elements",
+            &["ELEMENT_ID"],
+            row! {"ELEMENT_ID":id,"ELEMENT_NAME":name,"QUALIFIER_ID":q},
+        );
+        let attr = self.attr("HierarchicalAttribute");
+        let icon = self
+            .value("hierarchicals", id, attr)
+            .map_or(-1, |r| r.id("ICON_ID"));
+        self.put_value(
+            "hierarchicals",
+            id,
+            attr,
+            row! {"PARENT_ELEMENT_ID":parent,"PREVIOUS_ELEMENT_ID":prev,"ICON_ID":icon},
+        );
+        let a = self.qualifier(q).map_or(-1, |r| r.id("ATTRIBUTE_FOR_NAME"));
+        if a >= 0 {
+            self.put_value("texts", id, a, row! {"VALUE":name});
+        }
+    }
+
+    pub(crate) fn remove_elements(&mut self, ids: &BTreeSet<Id>) {
+        if ids.is_empty() {
+            return;
+        }
+        for (key, t) in &mut self.tables {
+            if t.fields.iter().any(|f| f == "ELEMENT_ID") {
+                t.edit().retain(|r| !ids.contains(&r.element()));
+            }
+            match key.as_str() {
+                "other_elements" | "any_to_any_elements" => {
+                    t.edit().retain(|r| !ids.contains(&r.id("OTHER_ELEMENT")))
+                }
+                "element_lists" => t.edit().retain(|r| {
+                    !ids.contains(&r.id("ELEMENT1_ID")) && !ids.contains(&r.id("ELEMENT2_ID"))
+                }),
+                "formula_dependences" => t
+                    .edit()
+                    .retain(|r| !ids.contains(&r.id("SOURCE_ELEMENT_ID"))),
+                "function_ouners" => t.edit().retain(|r| !ids.contains(&r.id("OUNER_ID"))),
+                "chart_links" | "table_charts" => t
+                    .edit()
+                    .retain(|r| !ids.contains(&r.id("OTHER_ELEMENT_ID"))),
+                _ => {}
+            }
+        }
+        let belongs = |name: &str| {
+            name.trim_start_matches('/')
+                .strip_prefix("elements/")
+                .and_then(|s| s.split('/').next()?.parse().ok())
+                .is_some_and(|id: Id| ids.contains(&id))
+        };
+        self.streams.retain(|name, _| !belongs(name));
+        self.edit("streams")
+            .retain(|r| !belongs(r.get("STREAM_ID")));
+    }
+}

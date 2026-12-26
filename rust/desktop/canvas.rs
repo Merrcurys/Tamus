@@ -1,0 +1,838 @@
+use super::*;
+use egui::{CursorIcon, Painter, PointerButton, Rect as Screen, Sense};
+use tamus::routing::nearest_segment;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Target {
+    Port(End),
+    Split(Id, Point),
+}
+impl Target {
+    fn at(d: &Page, p: Point, skip: Option<Id>, distance: f64) -> Self {
+        let anchor = d.snap(p);
+        if matches!(anchor, End::Block(..)) {
+            return Self::Port(anchor);
+        }
+        if let Some((id, q, _)) = d
+            .arrows
+            .iter()
+            .filter(|e| Some(e.id) != skip)
+            .filter_map(|e| nearest_segment(&d.route(e), p).map(|(_, q, dist)| (e.id, q, dist)))
+            .filter(|t| t.2 < distance)
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+        {
+            if let Some(end) = d
+                .arrow(id)
+                .unwrap()
+                .ends()
+                .into_iter()
+                .find(|e| matches!(e, End::Joint(..)) && d.pos(*e).distance(q) < distance)
+            {
+                return Self::Port(end);
+            }
+            if !d
+                .arrow(id)
+                .unwrap()
+                .ends()
+                .iter()
+                .any(|e| d.pos(*e).distance(q) < 1.)
+            {
+                return Self::Split(id, q);
+            }
+        }
+        Self::Port(anchor)
+    }
+    fn preview(self) -> End {
+        match self {
+            Self::Port(e) => e,
+            Self::Split(_, p) => End::Free(p),
+        }
+    }
+    fn resolve(self, p: &mut Project, id: Id) -> Result<End> {
+        match self {
+            Self::Port(e) => Ok(e),
+            Self::Split(a, point) => p.split(id, a, point),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Hit {
+    Move(Selection),
+    Resize(Selection),
+    End(Id, usize),
+    Line(Id, usize),
+    Empty,
+}
+impl Hit {
+    fn selection(self) -> Option<Selection> {
+        match self {
+            Self::Move(s) | Self::Resize(s) => Some(s),
+            Self::End(id, _) | Self::Line(id, _) => Some(Selection::Arrow(id)),
+            Self::Empty => None,
+        }
+    }
+    fn cursor(self, d: &Page) -> CursorIcon {
+        match self {
+            Self::Move(_) => CursorIcon::Move,
+            Self::Resize(_) => CursorIcon::ResizeNwSe,
+            Self::End(..) => CursorIcon::Crosshair,
+            Self::Line(id, i) => {
+                let pts = d.route(d.arrow(id).unwrap());
+                if (pts[i].x - pts[i + 1].x).abs() < 0.1 {
+                    CursorIcon::ResizeHorizontal
+                } else {
+                    CursorIcon::ResizeVertical
+                }
+            }
+            Self::Empty => CursorIcon::Default,
+        }
+    }
+}
+
+fn hit(d: &Page, p: Point, sel: &[Selection], dist: f64) -> Hit {
+    for &s in sel.iter().rev() {
+        if let Selection::Arrow(id) = s
+            && let Some(a) = d.arrow(id)
+        {
+            let path = d.route(a);
+            for (i, q) in [path.first(), path.last()].into_iter().enumerate() {
+                if q.is_some_and(|q| q.distance(p) < dist * 1.55) {
+                    return Hit::End(id, i);
+                }
+            }
+            if a.hidden || a.name.is_empty() {
+                continue;
+            }
+        }
+        if s.bounds(d)
+            .is_some_and(|r| r.max().distance(p) < dist * 1.4)
+        {
+            return Hit::Resize(s);
+        }
+    }
+    for (i, n) in d.notes.iter().enumerate().rev() {
+        if n.rect.contains(p) {
+            return Hit::Move(Selection::Note(i));
+        }
+    }
+    for b in d.blocks.iter().rev() {
+        if b.rect.contains(p) {
+            return Hit::Move(Selection::Block(b.id));
+        }
+    }
+    let mut line = None;
+    for a in d.arrows.iter().rev() {
+        let pts = d.route(a);
+        if !a.hidden && !a.name.is_empty() && a.label_box(&pts, d.area()).contains(p) {
+            return Hit::Move(Selection::Arrow(a.id));
+        }
+        if let Some((i, _, distance)) = nearest_segment(&pts, p)
+            && distance <= dist
+            && line.is_none_or(|(_, _, old)| distance < old)
+        {
+            line = Some((a.id, i, distance));
+        }
+    }
+    line.map_or(Hit::Empty, |(id, i, _)| Hit::Line(id, i))
+}
+
+#[derive(Clone, Copy)]
+enum Gesture {
+    Pan,
+    Arrow(Target),
+    Drag(Hit, Point),
+    New(Tool, Point),
+}
+#[derive(Clone, Copy, Debug)]
+struct Transform {
+    sheet: Screen,
+    scale: f32,
+}
+impl Transform {
+    fn point(self, q: Point) -> Pos2 {
+        self.sheet.min + vec2(q.x as f32, (model::TOP + q.y) as f32) * self.scale
+    }
+    fn doc(self, q: Pos2) -> Point {
+        let v = (q - self.sheet.min) / self.scale;
+        Point::new(v.x as f64, v.y as f64 - model::TOP)
+    }
+    fn rect(self, r: Rect) -> Screen {
+        Screen::from_min_max(self.point(r.min()), self.point(r.max()))
+    }
+    fn threshold(self) -> f64 {
+        (5.5 / self.scale as f64).clamp(2., 16.)
+    }
+    fn path(self, p: &Painter, pts: Vec<Point>, stroke: Stroke) {
+        p.line(pts.into_iter().map(|q| self.point(q)).collect(), stroke);
+    }
+}
+struct Raster {
+    page: Id,
+    revision: u64,
+    scale: f32,
+    texture: egui::TextureHandle,
+}
+pub(super) struct Canvas {
+    pub tool: Tool,
+    pub cursor: Option<Point>,
+    pub scale: f32,
+    pan: Vec2,
+    fit: bool,
+    raster: Option<Raster>,
+    gesture: Option<Gesture>,
+    start: Option<Target>,
+}
+impl Default for Canvas {
+    fn default() -> Self {
+        Self {
+            tool: Tool::Select,
+            cursor: None,
+            scale: 1.,
+            pan: Vec2::ZERO,
+            fit: true,
+            raster: None,
+            gesture: None,
+            start: None,
+        }
+    }
+}
+impl Canvas {
+    pub fn fit(&mut self) {
+        self.fit = true;
+        self.pan = Vec2::ZERO;
+    }
+    pub fn stop(&mut self) {
+        self.start = None;
+        self.gesture = None;
+    }
+    pub fn select_tool(&mut self, t: Tool) {
+        self.stop();
+        self.tool = t;
+    }
+    pub fn zoom(&mut self, factor: f32) {
+        self.zoom_at(factor, Vec2::ZERO);
+    }
+    fn zoom_at(&mut self, factor: f32, pos: Vec2) {
+        let before = self.scale;
+        self.scale = (self.scale * factor).clamp(0.035, 6.);
+        self.fit = false;
+        self.pan = pos + (self.pan - pos) * (self.scale / before);
+    }
+    fn transform(&mut self, viewport: Screen, area: Rect) -> Transform {
+        let size = vec2(area.w as f32, (area.h + model::TOP + model::BOTTOM) as f32);
+        if self.fit {
+            let available = (viewport.size() - Vec2::splat(44.)).max(Vec2::splat(20.));
+            self.scale = (available.x / size.x).min(available.y / size.y).min(3.);
+        }
+        let bound = (viewport.size() + size * self.scale) * 0.5 - Vec2::splat(25.);
+        self.pan = self
+            .pan
+            .clamp(-bound.max(Vec2::ZERO), bound.max(Vec2::ZERO));
+        Transform {
+            sheet: Screen::from_center_size(viewport.center() + self.pan, size * self.scale),
+            scale: self.scale,
+        }
+    }
+    fn image(&mut self, ctx: &Context, doc: &Session, t: Transform) -> Result<egui::TextureId> {
+        let id = doc.page_id();
+        let limit = (ctx.input(|i| i.max_texture_side) as f32).min(6000.);
+        let w = t.sheet.width() / t.scale;
+        let h = t.sheet.height() / t.scale;
+        let scale = ((t.scale * ctx.pixels_per_point() * 1.25)
+            .ceil()
+            .clamp(1.5, 4.))
+        .min(limit / w.max(h))
+        .min((12_000_000. / (w * h)).sqrt());
+        if let Some(cache) = &self.raster
+            && cache.page == id
+            && cache.revision == doc.revision()
+            && cache.scale >= scale - 0.01
+        {
+            return Ok(cache.texture.id());
+        }
+        let scene = render::svg(doc.model().context("Нет модели")?, id)?;
+        let map = render::pixmap(&scene, scale)?;
+        let image = egui::ColorImage::from_rgba_premultiplied(
+            [map.width() as usize, map.height() as usize],
+            map.data(),
+        );
+        let texture = ctx.load_texture("Лист", image, egui::TextureOptions::LINEAR);
+        let texture_id = texture.id();
+        self.raster = Some(Raster {
+            page: id,
+            revision: doc.revision(),
+            scale,
+            texture,
+        });
+        Ok(texture_id)
+    }
+    pub fn hint(&self) -> &'static str {
+        match self.tool {
+            Tool::Select => "Двойной щелчок по процессу открывает декомпозицию",
+            Tool::Block(_) => "Щёлкните на листе или растяните прямоугольник",
+            Tool::Note => "Укажите место для текста",
+            Tool::Pan => "Перетащите лист. Esc завершает перемещение",
+            Tool::Arrow if self.start.is_some() => "Укажите конец стрелки. Esc для отмены",
+            Tool::Arrow => "Укажите начало на блоке, рамке или другой стрелке",
+        }
+    }
+}
+fn box_between(a: Point, b: Point) -> Rect {
+    Rect::new(
+        a.x.min(b.x),
+        a.y.min(b.y),
+        (a.x - b.x).abs(),
+        (a.y - b.y).abs(),
+    )
+}
+fn scaled(r: Rect, delta: Point, area: Rect) -> Rect {
+    Rect::new(r.x, r.y, (r.w + delta.x).max(24.), (r.h + delta.y).max(14.)).inside(area)
+}
+
+impl Editor {
+    fn connect(&mut self, from: Target, to: Target) {
+        let page = self.doc.page_id();
+        let id = self.edit("Новая стрелка", |p| {
+            ensure!(
+                !matches!((from,to),(Target::Split(a,_),Target::Split(b,_)) if a==b),
+                "Выберите разные стрелки"
+            );
+            let a = from.resolve(p, page)?;
+            let b = to.resolve(p, page)?;
+            p.connect(page, a, b, "Поток")
+        });
+        self.canvas.stop();
+        if let Some(id) = id {
+            self.new_object(Selection::Arrow(id));
+        }
+    }
+    fn new_object(&mut self, s: Selection) {
+        self.doc.select(Some(s));
+        self.prefs.inspector = true;
+        self.focus_name = true;
+        self.canvas.select_tool(Tool::Select);
+    }
+    fn place_object(&mut self, tool: Tool, at: Point, size: Option<Rect>) {
+        let page = self.doc.page_id();
+        let at = if self.prefs.snap { at.grid(5.) } else { at };
+        if let Tool::Block(kind) = tool {
+            let title = match kind {
+                1001 => "Внешняя сущность",
+                1002 => "Хранилище",
+                1003 => "Роль",
+                _ => "Новый процесс",
+            };
+            if let Some(id) = self.edit("Добавление блока", |p| {
+                let id = p.add_block(page, at, title, kind)?;
+                if let Some(r) = size {
+                    p.page_mut(page).unwrap().place(id, r);
+                }
+                Ok(id)
+            }) {
+                self.new_object(Selection::Block(id));
+            }
+        } else if tool == Tool::Note {
+            let index = self.doc.page().unwrap().notes.len();
+            self.edit_page("Надпись", |d| {
+                d.notes.push(Note {
+                    rect: size
+                        .unwrap_or(Rect::new(at.x, at.y, 132., 28.))
+                        .inside(d.area()),
+                    text: "Надпись".into(),
+                    font: Default::default(),
+                    color: 0,
+                });
+            });
+            self.new_object(Selection::Note(index));
+        }
+    }
+    fn finish_drag(&mut self, h: Hit, start: Point, q: Point, t: Transform, snap: bool) {
+        let page = self.doc.page_id();
+        let Some(d) = self.doc.page() else { return };
+        let delta = if snap {
+            (q - start).grid(5.)
+        } else {
+            q - start
+        };
+        let dest = start + delta;
+        match h {
+            Hit::Empty => {
+                let r = box_between(start, q);
+                let s = Selection::all(d)
+                    .into_iter()
+                    .filter(|s| s.bounds(d).is_some_and(|b| r.overlaps(b)))
+                    .collect();
+                self.doc.select_many(s);
+            }
+            Hit::Move(_) => {
+                let r = self.doc.shift(delta, None);
+                self.result(r);
+            }
+            Hit::Resize(s) => {
+                let Some(r) = s.bounds(d) else { return };
+                let rect = scaled(r, delta, d.area());
+                self.edit_page("Размер", |d| match s {
+                    Selection::Block(id) => d.place(id, rect),
+                    Selection::Note(i) => d.notes[i].rect = rect,
+                    Selection::Arrow(id) => {
+                        d.arrows.iter_mut().find(|a| a.id == id).unwrap().label = Some(rect)
+                    }
+                });
+            }
+            Hit::End(id, idx) => {
+                let Some(a) = d.arrow(id) else { return };
+                let end = a.ends()[idx];
+                if let End::Joint(n, _) = end {
+                    let p = Point::new(dest.x.clamp(0., d.area().w), dest.y.clamp(0., d.area().h));
+                    self.edit_page("Перенос узла", |d| d.move_joint(n, p));
+                } else {
+                    let target = Target::at(d, q, Some(id), t.threshold());
+                    self.edit("Переподключение", |p| {
+                        let end = target.resolve(p, page)?;
+                        let d = p.page_mut(page).unwrap();
+                        let prev = d.arrow(id).unwrap().ends()[1 - idx];
+                        ensure!(
+                            d.pos(prev).distance(d.pos(end)) > 0.1,
+                            "Концы стрелки совпадают"
+                        );
+                        let a = d.arrows.iter_mut().find(|a| a.id == id).unwrap();
+                        if idx == 0 {
+                            a.a = end;
+                        } else {
+                            a.b = end;
+                        }
+                        a.cross[idx] = if let End::Joint(n, _) = end { n } else { -1 };
+                        a.points.clear();
+                        Ok(())
+                    });
+                }
+            }
+            Hit::Line(id, i) => {
+                let Some(a) = d.arrow(id) else { return };
+                let route = routing::move_segment(&d.route(a), i, dest);
+                self.edit_page("Маршрут", |d| {
+                    d.arrows.iter_mut().find(|a| a.id == id).unwrap().points = route
+                });
+            }
+        }
+    }
+
+    fn interact_sheet(&mut self, response: &egui::Response, t: Transform, ctx: &Context) {
+        let Some(d) = self.doc.page() else { return };
+        let (origin, mods, space, mouse) = ctx.input(|i| {
+            (
+                i.pointer.press_origin(),
+                i.modifiers,
+                i.key_down(Key::Space),
+                i.pointer.latest_pos(),
+            )
+        });
+        let Some(pos) = response
+            .interact_pointer_pos()
+            .or(response.hover_pos())
+            .or(mouse.filter(|_| response.drag_stopped()))
+        else {
+            self.canvas.cursor = None;
+            return;
+        };
+        let q = t.doc(pos);
+        let in_area = d.area().expand(6.).contains(q);
+        self.canvas.cursor = in_area.then_some(q);
+        let tool = if space || response.dragged_by(PointerButton::Middle) {
+            Tool::Pan
+        } else {
+            self.canvas.tool
+        };
+        let start = origin.map(|p| t.doc(p)).unwrap_or(q);
+        let threshold = t.threshold();
+        if (response.clicked() || response.secondary_clicked() || response.drag_started())
+            && let Some(focus) = ctx.memory(|m| m.focused())
+        {
+            ctx.memory_mut(|m| m.surrender_focus(focus));
+        }
+        if response.secondary_clicked() {
+            self.canvas.select_tool(Tool::Select);
+            self.doc
+                .select(hit(d, q, self.doc.selection(), threshold).selection());
+            return;
+        }
+        if response.drag_started() {
+            let h = hit(d, start, self.doc.selection(), threshold);
+            self.canvas.gesture = match tool {
+                Tool::Pan => Some(Gesture::Pan),
+                Tool::Arrow if d.area().expand(8.).contains(start) => Some(Gesture::Arrow(
+                    self.canvas
+                        .start
+                        .unwrap_or_else(|| Target::at(d, start, None, threshold)),
+                )),
+                Tool::Select => {
+                    if let Some(s) = h.selection()
+                        && !self.doc.selection().contains(&s)
+                    {
+                        self.doc.select(Some(s));
+                    }
+                    Some(Gesture::Drag(h, start))
+                }
+                Tool::Block(_) | Tool::Note if d.area().contains(start) => {
+                    Some(Gesture::New(tool, start))
+                }
+                _ => None,
+            };
+        }
+        if response.dragged() && matches!(self.canvas.gesture, Some(Gesture::Pan)) {
+            self.canvas.pan += response.drag_delta();
+            ctx.set_cursor_icon(CursorIcon::Grabbing);
+        }
+        if response.drag_stopped() {
+            let Some(g) = self.canvas.gesture.take() else {
+                return;
+            };
+            match g {
+                Gesture::Pan => {}
+                Gesture::Arrow(start) if in_area => self.connect(
+                    start,
+                    Target::at(self.doc.page().unwrap(), q, None, threshold),
+                ),
+                Gesture::Arrow(_) => self.canvas.stop(),
+                Gesture::Drag(h, from) => {
+                    self.finish_drag(h, from, q, t, self.prefs.snap && !mods.alt)
+                }
+                Gesture::New(tool, from) => {
+                    let r = box_between(from, q);
+                    self.place_object(tool, from, (r.w >= 25. && r.h >= 15.).then_some(r));
+                }
+            }
+            return;
+        }
+        if response.clicked() || response.double_clicked() {
+            let d = self.doc.page().unwrap();
+            match tool {
+                Tool::Select => {
+                    let s = hit(d, q, self.doc.selection(), threshold).selection();
+                    if (mods.shift || mods.command)
+                        && let Some(s) = s
+                    {
+                        self.doc.toggle(s);
+                    } else {
+                        self.doc.select(s);
+                    }
+                    if response.double_clicked() && s.is_some() {
+                        self.activate();
+                    }
+                }
+                Tool::Arrow if in_area => {
+                    let target = Target::at(d, q, None, threshold);
+                    if let Some(start) = self.canvas.start.take() {
+                        self.connect(start, target);
+                    } else {
+                        self.canvas.start = Some(target);
+                    }
+                }
+                Tool::Block(_) | Tool::Note if in_area => self.place_object(tool, q, None),
+                _ => {}
+            }
+        }
+        if response.hovered()
+            && let Some(d) = self.doc.page()
+        {
+            ctx.set_cursor_icon(match tool {
+                Tool::Pan => CursorIcon::Grab,
+                Tool::Select => hit(d, q, self.doc.selection(), threshold).cursor(d),
+                _ if in_area => CursorIcon::Crosshair,
+                _ => CursorIcon::Default,
+            });
+        }
+    }
+
+    fn overlay(&self, p: &Painter, t: Transform, d: &Page) {
+        let pen = Stroke::new(1.7_f32, ACCENT);
+        let fill = Color::from_rgba_unmultiplied(35, 97, 212, 24);
+        let highlight = |r: Screen| {
+            p.rect(r, 2., fill, pen, StrokeKind::Middle);
+            p.rect(
+                Screen::from_center_size(r.max, Vec2::splat(8.)),
+                1.,
+                PAPER,
+                pen,
+                StrokeKind::Middle,
+            );
+        };
+        let dot = |q: Point, c: Color| {
+            p.circle(t.point(q), 4.3, PAPER, Stroke::new(2_f32, c));
+        };
+        if self.prefs.grid && t.scale > 0.42 {
+            let area = t.rect(d.area()).intersect(p.clip_rect());
+            if area.is_positive() {
+                let step = if t.scale < 1. { 20. } else { 10. };
+                let start = t.doc(area.min);
+                let end = t.doc(area.max);
+                for i in (start.x / step).ceil() as i32..=(end.x / step).floor() as i32 {
+                    for j in (start.y / step).ceil() as i32..=(end.y / step).floor() as i32 {
+                        p.circle_filled(
+                            t.point(Point::new(f64::from(i) * step, f64::from(j) * step)),
+                            0.85,
+                            Color::from_black_alpha(53),
+                        );
+                    }
+                }
+            }
+        }
+        for &s in self.doc.selection() {
+            if let Selection::Arrow(id) = s
+                && let Some(a) = d.arrow(id)
+            {
+                let pts = d.route(a);
+                if let (Some(first), Some(last)) = (pts.first(), pts.last()) {
+                    t.path(
+                        p,
+                        pts.clone(),
+                        Stroke::new(3_f32, ACCENT.gamma_multiply(0.7)),
+                    );
+                    dot(*first, ACCENT);
+                    dot(*last, ACCENT);
+                }
+                if a.hidden || a.name.is_empty() {
+                    continue;
+                }
+            }
+            if let Some(r) = s.bounds(d) {
+                highlight(t.rect(r));
+            }
+        }
+        let Some(q) = self.canvas.cursor else { return };
+        if self.canvas.tool == Tool::Arrow {
+            let target = Target::at(d, q, None, t.threshold());
+            let start = match self.canvas.gesture {
+                Some(Gesture::Arrow(s)) => Some(s),
+                _ => self.canvas.start,
+            };
+            for b in &d.blocks {
+                if b.rect.expand(24.).contains(q) {
+                    p.rect_stroke(t.rect(b.rect), 1., pen, StrokeKind::Outside);
+                    for side in Side::ALL {
+                        dot(b.rect.at_side(side, 0.5), ACCENT);
+                    }
+                }
+            }
+            let point = d.pos(target.preview());
+            let col = match target {
+                Target::Split(..) => AMBER,
+                Target::Port(End::Free(_)) => MUTED,
+                _ => OCEAN,
+            };
+            if let Some(from) = start {
+                let (a, b) = End::directed(from.preview(), target.preview(), d.notation);
+                let pts = routing::route(d, a, b);
+                if pts.len() > 1 {
+                    let n = pts.len();
+                    let delta = t.point(pts[n - 1]) - t.point(pts[n - 2]);
+                    let v = delta.normalized() * 10.;
+                    p.arrow(t.point(pts[n - 1]) - v, v, pen);
+                }
+                t.path(p, pts, pen);
+                dot(d.pos(from.preview()), ACCENT);
+            }
+            dot(point, col);
+            let text = match target {
+                Target::Split(..) => "Ветвление",
+                Target::Port(End::Joint(..)) => "Общий узел",
+                Target::Port(End::Block(_, s, _) | End::Border(s, _))
+                    if d.notation == Notation::Idef0 =>
+                {
+                    s.role()
+                }
+                Target::Port(End::Block(..)) => "Блок",
+                Target::Port(End::Border(..)) => "Граница",
+                _ => "Свободная точка",
+            };
+            let r = Screen::from_min_size(t.point(point) + vec2(12., -29.), vec2(130., 24.));
+            p.rect_filled(r, 5., col);
+            p.text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                text,
+                bold_font(12.5),
+                PAPER,
+            );
+        }
+        match self.canvas.gesture {
+            Some(Gesture::Drag(h, from)) => {
+                let delta = if self.prefs.snap && !p.ctx().input(|i| i.modifiers.alt) {
+                    (q - from).grid(5.)
+                } else {
+                    q - from
+                };
+                match h {
+                    Hit::Move(_) => {
+                        for &s in self.doc.selection() {
+                            if let Some(r) = s.bounds(d) {
+                                highlight(t.rect(r.moved(delta).inside(d.area())));
+                            }
+                        }
+                    }
+                    Hit::Empty => {
+                        p.rect(
+                            t.rect(box_between(from, q)),
+                            0.,
+                            fill,
+                            pen,
+                            StrokeKind::Inside,
+                        );
+                    }
+                    Hit::Resize(s) => {
+                        if let Some(r) = s.bounds(d) {
+                            highlight(t.rect(scaled(r, delta, d.area())));
+                        }
+                    }
+                    Hit::Line(id, i) => {
+                        if let Some(a) = d.arrow(id) {
+                            t.path(p, routing::move_segment(&d.route(a), i, from + delta), pen);
+                        }
+                    }
+                    Hit::End(id, idx) => {
+                        if let Some(a) = d.arrow(id) {
+                            let mut ends = a.ends();
+                            ends[idx] = Target::at(d, q, Some(id), t.threshold()).preview();
+                            t.path(p, routing::route(d, ends[0], ends[1]), pen);
+                            dot(d.pos(ends[idx]), OCEAN);
+                        }
+                    }
+                }
+            }
+            Some(Gesture::New(_, from)) => highlight(t.rect(box_between(from, q))),
+            _ => {}
+        }
+    }
+
+    pub(super) fn diagram(&mut self, ui: &mut Ui) {
+        let Some(d) = self.doc.page() else {
+            ui.centered_and_justified(|ui| {
+                ui.label("Создайте или выберите модель");
+            });
+            return;
+        };
+        let ctx = ui.ctx().clone();
+        let (viewport, response) =
+            ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        if response.hovered() {
+            let (zoom, wheel, hover) =
+                ctx.input(|i| (i.zoom_delta(), i.raw_scroll_delta, i.pointer.hover_pos()));
+            if zoom != 1. || wheel.y.abs() + wheel.x.abs() > 0. {
+                let factor = if zoom != 1. {
+                    zoom
+                } else {
+                    (wheel.y * 0.0025).exp()
+                };
+                self.canvas.zoom_at(
+                    factor,
+                    hover.unwrap_or(viewport.center()) - viewport.center(),
+                );
+                self.canvas.pan.x += wheel.x;
+            }
+        }
+        let t = self.canvas.transform(viewport, d.area());
+        self.interact_sheet(&response, t, &ctx);
+        if self.doc.page().is_none() {
+            return;
+        }
+        let p = ui.painter_at(viewport);
+        p.rect_filled(viewport, 0., BOARD);
+        for i in (1..=5).rev() {
+            let r = t.sheet.expand(i as f32).translate(vec2(0., 2.));
+            p.rect_filled(r, i as f32, Color::from_black_alpha(6));
+        }
+        match self.canvas.image(&ctx, &self.doc, t) {
+            Ok(texture) => {
+                p.image(
+                    texture,
+                    t.sheet,
+                    Screen::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                    PAPER,
+                );
+            }
+            Err(e) => {
+                p.text(
+                    viewport.center(),
+                    egui::Align2::CENTER_CENTER,
+                    e.to_string(),
+                    FontId::proportional(14.),
+                    DANGER,
+                );
+            }
+        }
+        self.overlay(&p, t, self.doc.page().unwrap());
+        response.context_menu(|ui| {
+            if self.doc.selected().is_some() {
+                if ui.button("Свойства    F2").clicked() {
+                    self.prefs.inspector = true;
+                    self.focus_name = true;
+                    ui.close();
+                }
+                if let Some(Selection::Block(id)) = self.doc.selected()
+                    && self
+                        .doc
+                        .page()
+                        .is_some_and(|d| d.block(id).is_some_and(|b| b.process()))
+                    && ui.button("Декомпозиция").clicked()
+                {
+                    self.activate();
+                    ui.close();
+                }
+                if ui.button("Дублировать").clicked() {
+                    self.copy();
+                    self.paste();
+                    ui.close();
+                }
+                if ui.button(RichText::new("Удалить").color(DANGER)).clicked() {
+                    self.delete();
+                    ui.close();
+                }
+            } else {
+                if ui.button("Добавить блок").clicked() {
+                    self.canvas.select_tool(Tool::Block(3));
+                    ui.close();
+                }
+                if ui.button("Вставить надпись").clicked() {
+                    self.canvas.select_tool(Tool::Note);
+                    ui.close();
+                }
+                if ui.button("Весь лист").clicked() {
+                    self.canvas.fit();
+                    ui.close();
+                }
+            }
+        });
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cursor_zoom_and_geometry() {
+        let mut c = Canvas::default();
+        let a = Rect::new(0., 0., 800., 444.);
+        let vp = Screen::from_min_max(pos2(0., 0.), pos2(920., 620.));
+        let t = c.transform(vp, a);
+        let q = Point::new(183., 218.);
+        let pos = t.point(q);
+        assert!(t.doc(pos).distance(q) < 0.001);
+        c.zoom_at(1.8, pos - vp.center());
+        assert!(c.transform(vp, a).point(q).distance(pos) < 0.001);
+    }
+    #[test]
+    fn cancel_does_not_split_flow() {
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let d = app.doc.page().unwrap();
+        let route = d.route(&d.arrows[0]);
+        let target = Target::at(d, (route[0] + route[1]) * 0.5, None, 5.);
+        assert!(matches!(target, Target::Split(..)));
+        app.canvas.start = Some(target);
+        app.canvas.stop();
+        assert_eq!(app.doc.page().unwrap().arrows.len(), 4);
+        app.connect(target, Target::Port(End::Free(Point::new(132., 356.))));
+        assert_eq!(app.doc.page().unwrap().arrows.len(), 6);
+        assert!(app.doc.undo() && !app.doc.dirty());
+    }
+}

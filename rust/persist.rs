@@ -1,0 +1,432 @@
+//! Save only changed models into the source schema, retaining user-defined
+//! attributes of existing blocks, sectors, streams and classifiers.
+use crate::{Database, Id, Project, Row, model::*};
+use anyhow::{Context, Result, ensure};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn rgb(color: u32) -> i32 {
+    (color | 0xff000000) as i32
+}
+fn iso(value: &str) -> String {
+    if value.len() == 10 && value.as_bytes()[4] == b'-' {
+        format!("{value}T00:00:00.000Z")
+    } else {
+        value.to_string()
+    }
+}
+
+impl Project {
+    pub fn to_database(&self) -> Result<Database> {
+        let mut db = self.db.clone();
+        let changed: Vec<_> = self
+            .models
+            .iter()
+            .filter(|m| !self.original.iter().any(|o| o == *m))
+            .collect();
+        if changed.is_empty() && self.original.len() == self.models.len() {
+            return Ok(db);
+        }
+        db.expand_schema()?;
+        let mut retired = BTreeSet::new();
+        let mut still_used = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut highest_cross = self.next_cross;
+        for m in &self.models {
+            ensure!(seen.insert(m.root), "Совпадают номера моделей");
+            m.ensure_consistent()?;
+            for d in m.pages.values() {
+                for b in &d.blocks {
+                    ensure!(seen.insert(b.id), "Повтор блока {}", b.id);
+                }
+                for a in &d.arrows {
+                    ensure!(seen.insert(a.id), "Повтор стрелки {}", a.id);
+                    if a.stream >= 0 {
+                        still_used.insert(a.stream);
+                    }
+                    for id in a
+                        .cross
+                        .into_iter()
+                        .chain(a.ends().into_iter().filter_map(|e| {
+                            if let End::Joint(id, _) = e {
+                                Some(id)
+                            } else {
+                                None
+                            }
+                        }))
+                    {
+                        highest_cross = highest_cross
+                            .max(id.checked_add(1).context("Слишком большой номер узла")?);
+                    }
+                }
+            }
+        }
+        let max_ord = db
+            .rows("sector_points")
+            .iter()
+            .map(|r| r.id("X_ORDINATE_ID").max(r.id("Y_ORDINATE_ID")))
+            .max()
+            .unwrap_or(0);
+        for (key, next) in [
+            ("crosspoint_sequence", highest_cross),
+            (
+                "ordinates__sequence",
+                max_ord
+                    .checked_add(1)
+                    .context("Слишком большой номер ординаты")?,
+            ),
+        ] {
+            if db
+                .sequences
+                .get(key)
+                .and_then(|v| v.parse::<Id>().ok())
+                .unwrap_or(0)
+                < next
+            {
+                db.sequences.insert(key.into(), next.to_string());
+            }
+        }
+        for old in self.original.iter() {
+            if !seen.contains(&old.root) {
+                retired.insert(old.root);
+                let node = db.qualifier_node("F_MODEL_TREE", old.qualifier);
+                if let Some(node) = node {
+                    retired.insert(node);
+                }
+                for key in ["qualifiers_attributes", "qualifiers"] {
+                    db.edit(key).retain(|q| q.qualifier() != old.qualifier);
+                }
+            }
+            for d in old.pages.values() {
+                retired.extend(
+                    d.blocks
+                        .iter()
+                        .map(|b| b.id)
+                        .filter(|id| !seen.contains(id)),
+                );
+                for e in &d.arrows {
+                    if !seen.contains(&e.id) {
+                        retired.insert(e.id);
+                    }
+                    if e.stream >= 0
+                        && !still_used.contains(&e.stream)
+                        && !seen.contains(&e.id)
+                        && !db
+                            .rows("any_to_any_elements")
+                            .iter()
+                            .any(|r| r.element() == e.stream)
+                    {
+                        retired.insert(e.stream);
+                    }
+                }
+            }
+        }
+        db.remove_elements(&retired);
+        for m in changed {
+            let previous = self.original.iter().find(|old| old.root == m.root);
+            db.store_model(m, previous)?;
+        }
+        Ok(db)
+    }
+
+    pub fn rsf(&self) -> Result<Vec<u8>> {
+        self.to_database()?.encode()
+    }
+    pub fn from_rsf(bytes: &[u8]) -> Result<Self> {
+        Self::from_database(Database::decode(bytes)?)
+    }
+}
+
+impl Database {
+    pub(crate) fn qualifier_node(&self, tree: &str, q: Id) -> Option<Id> {
+        let group = self.system(tree);
+        let id = self.attr("QualifierId");
+        self.rows("longs")
+            .iter()
+            .find(|r| {
+                r.attr() == id
+                    && r.id("VALUE") == q
+                    && self
+                        .element(r.element())
+                        .is_some_and(|e| e.qualifier() == group)
+            })
+            .map(Row::element)
+    }
+
+    pub(crate) fn rename_element(&mut self, id: Id, name: &str) {
+        let Some(row) = self.edit("elements").iter_mut().find(|e| e.element() == id) else {
+            return;
+        };
+        row.set("ELEMENT_NAME", name);
+        let q = row.qualifier();
+        if let Some(a) = self
+            .qualifier(q)
+            .map(|r| r.id("ATTRIBUTE_FOR_NAME"))
+            .filter(|a| *a >= 0)
+        {
+            self.put_value("texts", id, a, row! {"VALUE":name});
+        }
+    }
+
+    fn store_model(&mut self, m: &Model, previous: Option<&Model>) -> Result<()> {
+        self.attach_function_attrs(m.qualifier);
+        let node = self.qualifier_node("F_MODEL_TREE", m.qualifier);
+        let q = self
+            .edit("qualifiers")
+            .iter_mut()
+            .find(|r| r.qualifier() == m.qualifier)
+            .context("Отсутствует классификатор модели")?;
+        q.set("QUALIFIER_NAME", &m.name);
+        if let Some(id) = node {
+            self.rename_element(id, &m.name);
+        }
+        let attr = self.attr("F_PROJECT_PREFERENCES");
+        let term = self
+            .value("model_preferences", m.root, attr)
+            .map_or(-1, |r| r.id("TERM_ATTRIBUTE"));
+        self.put_value(
+            "model_preferences",
+            m.root,
+            attr,
+            row! {
+                "PROJECT_NAME":&m.project,"PROJECT_AUTOR":&m.author,"DEFINITION":&m.description,
+                "USED_AT":&m.used_at,"CREATE_DATE":iso(&m.created),"CHANGE_DATE":iso(&m.updated),
+                "MODEL_LETTER":&m.letter,"TERM_ATTRIBUTE":term,"DIAGRAM_SIZE":&m.pages[&m.root].size
+            },
+        );
+        for (&page_id, d) in &m.pages {
+            let original = previous.and_then(|m| m.pages.get(&page_id));
+            if original == Some(d) {
+                continue;
+            }
+            self.store_page(m, d, original)?;
+        }
+        Ok(())
+    }
+
+    fn store_page(&mut self, m: &Model, page: &Page, original: Option<&Page>) -> Result<()> {
+        let id = page.id;
+        self.put_value(
+            "visual_datas",
+            id,
+            self.attr("F_VISUAL_DATA"),
+            row! {"DATA":"83808080"},
+        );
+        self.put_value(
+            "statuses",
+            id,
+            self.attr("F_STATUS"),
+            row! {"TYPE":page.status,"OTHER_NAME":&page.other_status},
+        );
+        self.put_value(
+            "decomposition_types",
+            id,
+            self.attr("F_DECOMPOSITION_TYPE"),
+            row! {"TYPE":page.notation as i32},
+        );
+        for (table, name, v) in [
+            ("texts", "F_PAGE_SIZE", &page.size),
+            ("texts", "F_AUTHOR", &page.author),
+            ("dates", "F_CREATE_DATE", &page.created),
+            ("dates", "F_REV_DATE", &page.revised),
+        ] {
+            if v.is_empty() {
+                let attr = self.attr(name);
+                self.edit(table)
+                    .retain(|r| r.element() != id || r.attr() != attr);
+            } else {
+                self.set_simple(
+                    table,
+                    id,
+                    name,
+                    if table == "dates" { iso(v) } else { v.clone() },
+                );
+            }
+        }
+        if original.is_none_or(|p| p.readers != page.readers) {
+            self.edit("readers").retain(|r| r.element() != id);
+            let mut days = BTreeMap::new();
+            for reader in &page.readers {
+                let n = days.entry(&reader.date).or_insert(0);
+                let date = chrono::NaiveDate::parse_from_str(&reader.date, "%Y-%m-%d")
+                    .context("Некорректная дата читателя")?;
+                let time = date
+                    .and_hms_milli_opt(0, 0, 0, *n)
+                    .context("Слишком много читателей в один день")?;
+                self.push(
+                    "readers",
+                    row! {"ATTRIBUTE_ID":self.attr("F_PROJECT_PREFERENCES"),"ELEMENT_ID":id,
+                    "READER":&reader.name,"DATE":time.format("%Y-%m-%dT%H:%M:%S%.3fZ")},
+                );
+                *n += 1;
+            }
+        }
+        self.edit("text_labels").retain(|r| r.element() != id);
+        for (i, n) in page.notes.iter().enumerate() {
+            self.push("text_labels",row!{"ATTRIBUTE_ID":self.attr("F_TEXT_LABELS"),"ELEMENT_ID":id,"POSITION":i,
+                "TEXT":&n.text,"X":n.rect.x,"Y":n.rect.y,"WIDTH":n.rect.w,"HEIGHT":n.rect.h,
+                "COLOR":rgb(n.color),"FONT_SIZE":n.font.size,"FONT_NAME":&n.font.name,"FONT_STYLE":n.font.style});
+        }
+        let parent = if id == m.root { -1 } else { id };
+        let mut prev = -1;
+        for block in &page.blocks {
+            let b = block.id;
+            self.put_element(b, m.qualifier, &block.name, parent, prev);
+            prev = b;
+            self.put_value(
+                "rectangles",
+                b,
+                self.attr("F_BOUNDS"),
+                row! {"X":block.rect.x,"Y":block.rect.y,
+                "WIDTH":block.rect.w,"HEIGHT":block.rect.h},
+            );
+            self.put_value(
+                "function_types",
+                b,
+                self.attr("F_TYPE"),
+                row! {"TYPE":block.kind},
+            );
+            for (name, value) in [("F_FOREGROUND", block.ink), ("F_BACKGROUND", block.fill)] {
+                self.put_value("colors", b, self.attr(name), row! {"COLOR":rgb(value)});
+            }
+            self.put_value(
+                "fonts",
+                b,
+                self.attr("F_FONT"),
+                row! {"SIZE":block.font.size,"NAME":&block.font.name,"STYLE":block.font.style},
+            );
+            if block.owner >= 0 {
+                self.put_value(
+                    "function_ouners",
+                    b,
+                    self.attr("F_OUNER_ID"),
+                    row! {"OUNER_ID":block.owner},
+                );
+            } else {
+                self.edit("function_ouners").retain(|r| r.element() != b);
+            }
+            if block.link >= 0 {
+                self.set_simple("longs", b, "F_LINK", block.link);
+            } else {
+                let link = self.attr("F_LINK");
+                self.edit("longs")
+                    .retain(|r| r.element() != b || r.attr() != link);
+            }
+        }
+        // A v1 page had no point table and must be promoted as a whole.
+        let mut coords = BTreeMap::new();
+        for e in &page.arrows {
+            self.store_arrow(page, e, &mut coords)?;
+        }
+        Ok(())
+    }
+
+    fn store_arrow(
+        &mut self,
+        page: &Page,
+        e: &Arrow,
+        coords: &mut BTreeMap<(Id, usize), Id>,
+    ) -> Result<()> {
+        let id = e.id;
+        if self.element(id).is_none() {
+            self.put_element(id, self.system("F_SECTORS"), "", -1, -1);
+        }
+        self.put_value(
+            "other_elements",
+            id,
+            self.attr("F_FUNCTION_SECTOR"),
+            row! {"OTHER_ELEMENT":page.id},
+        );
+        if e.stream >= 0 {
+            let raw_name = if e.derived { "" } else { &e.name };
+            if self.element(e.stream).is_none() {
+                self.put_element(e.stream, self.system("F_STREAMS"), raw_name, -1, -1);
+            } else if !e.alternative {
+                self.rename_element(e.stream, raw_name);
+            }
+            self.put_value(
+                "other_elements",
+                id,
+                self.attr("F_SECTOR_STREAM"),
+                row! {"OTHER_ELEMENT":e.stream},
+            );
+        }
+        let show = i32::from(!e.name.is_empty() && !e.hidden);
+        let mut style = row! {
+            "ALTERNATIVE_TEXT":if e.alternative||e.stream<0{&e.name}else{""},
+            "COLOR":rgb(e.color),"CREATE_STATE":-1,"CREATE_POS":0,
+            "FONT_NAME":&e.font.name,"FONT_SIZE":e.font.size,"FONT_STYLE":e.font.style,
+            "SHOW_TEXT":show,"STROKE_DASH":&e.dash,"STROKE_WIDTH":e.width
+        };
+        let attr = self.attr("F_SECTOR_ATTRIBUTE");
+        if self
+            .value("sectors", id, attr)
+            .is_none_or(|r| r.get("STROKE_KIND").is_empty())
+        {
+            style.merge(
+                &row! {"STROKE_DASH_PHASE":0,"STROKE_END_CAP":2,"STROKE_KIND":"basic",
+                "STROKE_LINE_JOIN":0,"STROKE_MITER_LIMIT":10,"STROKE_TYPE":0,"TEXT_ALIGMENT":0},
+            );
+        }
+        self.put_value("sectors", id, attr, style);
+        let pts = page.route(e);
+        ensure!(pts.len() >= 2, "Не задан путь стрелки {id}");
+        let l = e.label_box(&pts, page.area());
+        self.put_value("sector_properties",id,self.attr("F_SECTOR_PROPERTIES"),row!{
+            "SHOW_TEXT":show,"SHOW_TILDA":i32::from(e.leader),"TILDA_POS":e.leader_at,"TRANSPARENT":i32::from(e.transparent),
+            "TEXT_X":l.x,"TEXT_Y":l.y,"TEXT_WIDTH":l.w,"TEXT_HIEGHT":l.h
+        });
+        let mut ends = [-1; 2];
+        for (i, anchor) in e.ends().into_iter().enumerate() {
+            let (block, side, border) = match anchor {
+                End::Block(id, s, _) => (id, s as Id, -1),
+                End::Border(s, _) => (-1, -1, s as Id),
+                _ => (-1, -1, -1),
+            };
+            let cross = match anchor {
+                End::Joint(j, _) => j,
+                _ if e.cross[i] >= 0 => e.cross[i],
+                _ => self.sequence("crosspoint_sequence")?,
+            };
+            if matches!(anchor, End::Joint(..)) {
+                ends[i] = cross;
+            }
+            let key = ["F_SECTOR_BORDER_START", "F_SECTOR_BORDER_END"][i];
+            self.put_value(
+                "sector_borders",
+                id,
+                self.attr(key),
+                row! {"FUNCTION":block,"FUNCTION_TYPE":side,"BORDER_TYPE":border,
+                "CROSSPOINT":cross,"TUNNEL_SOFT":e.tunnel[i]},
+            );
+        }
+        self.edit("sector_points").retain(|r| r.element() != id);
+        let mut xy = [-1; 2];
+        for (i, p) in pts.iter().enumerate() {
+            let n = if i + 1 == pts.len() {
+                pts[i - 1]
+            } else {
+                pts[i + 1]
+            };
+            for (axis, value) in xy.iter_mut().enumerate() {
+                let ordinate = |p: Point| if axis == 0 { p.x } else { p.y };
+                if i == 0 || ordinate(pts[i - 1]) != ordinate(*p) {
+                    *value = self.sequence("ordinates__sequence")?;
+                }
+                let joint = if i == 0 {
+                    ends[0]
+                } else if i + 1 == pts.len() {
+                    ends[1]
+                } else {
+                    -1
+                };
+                if joint >= 0 {
+                    *value = *coords.entry((joint, axis)).or_insert(*value);
+                }
+            }
+            self.push("sector_points",row!{"ATTRIBUTE_ID":self.attr("F_SECTOR_POINTS"),"ELEMENT_ID":id,
+                "POINT_TYPE":i32::from(n.x==p.x),"POSITION":i,"X_ORDINATE_ID":xy[0],"X_POSITION":p.x,
+                "Y_ORDINATE_ID":xy[1],"Y_POSITION":p.y});
+        }
+        Ok(())
+    }
+}

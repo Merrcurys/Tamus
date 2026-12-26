@@ -1,0 +1,53 @@
+[package]
+name = "tamus"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.92"
+license = "GPL-3.0-only"
+description = "Native IDEF0 and DFD modeller for Ramus projects"
+repository = "https://github.com/Merrcurys/Tamus"
+default-run = "tamus"
+
+[lib]
+path = "rust/lib.rs"
+
+[[bin]]
+name = "tamus"
+path = "rust/main.rs"
+
+[features]
+default = ["desktop"]
+screenshot = ["desktop","eframe/__screenshot"]
+windowed = ["desktop"]
+desktop = ["dep:eframe", "dep:rfd", "dep:directories"]
+
+[dependencies]
+anyhow = "1"
+ttf-parser = "0.25"
+pdf-writer = "0.12"
+base64 = "0.22"
+unicode-normalization = "0.1"
+csv = "1"
+calamine = "0.31"
+rust_xlsxwriter = "0.92"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+tempfile = "3"
+zip = { version = "6", default-features = false, features = ["deflate"] }
+resvg = "0.45"
+svg2pdf = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+eframe = { version = "0.32.3", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+rfd = { version = "0.15", optional = true }
+directories = { version = "6", optional = true }
+
+[build-dependencies]
+winresource = {version = "0.1", default-features = false}
+
+[profile.release]
+strip = true
+lto = "thin"

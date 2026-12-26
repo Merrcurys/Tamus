@@ -1,0 +1,592 @@
+//! Native graphical shell. The same document and renderer back all operating
+//! systems, the test harness and the command-line exports.
+mod canvas;
+mod catalog;
+mod files;
+mod panels;
+mod properties;
+mod theme;
+
+use anyhow::{Context as _, Result, ensure};
+use canvas::Canvas;
+use eframe::egui::{
+    self, Color32 as Color, Context, FontId, Key, Pos2, RichText, Stroke, StrokeKind, Ui, Vec2,
+    pos2, vec2,
+};
+use files::{Dialog, FileTask, Preferences, Request};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use tamus::{
+    End, Id, Notation, Page, Point, Project, Rect, Side,
+    editing::{Alignment, Fragment, Selection, Session},
+    model::{self, Note},
+    render, routing,
+};
+use theme::*;
+
+pub fn run(file: Option<PathBuf>) -> Result<()> {
+    let opts = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Tamus")
+            .with_inner_size([1390., 872.])
+            .with_min_inner_size([820., 560.])
+            .with_app_id("org.tamus.Tamus")
+            .with_icon(icon_data()),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Tamus",
+        opts,
+        Box::new(move |cc| {
+            theme::install(&cc.egui_ctx);
+            let mut app = Editor::new(Preferences::load());
+            if let Some(path) = file {
+                app.request(Request::Open(path));
+            }
+            Ok(Box::new(app))
+        }),
+    )
+    .map_err(|e| anyhow::anyhow!("Не удалось открыть окно Tamus: {e}"))
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum View {
+    Home,
+    Diagram,
+    Catalog,
+    Matrix,
+    Reports,
+    Issues,
+    Search,
+}
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum Tool {
+    #[default]
+    Select,
+    Block(Id),
+    Arrow,
+    Note,
+    Pan,
+}
+
+struct Editor {
+    doc: Session,
+    file: Option<PathBuf>,
+    modified: Option<std::time::SystemTime>,
+    view: View,
+    canvas: Canvas,
+    clip: Option<Fragment>,
+    paste_offset: u32,
+    prefs: Preferences,
+    dialog: Option<Dialog>,
+    catalog: catalog::CatalogUi,
+    tree_filter: String,
+    search: String,
+    folded: std::collections::BTreeSet<Id>,
+    last_save: Instant,
+    backed_up: Option<u64>,
+    quitting: bool,
+    focus_name: bool,
+    status: Option<(String, Instant)>,
+    title: String,
+    after_save: Option<Request>,
+}
+
+impl Editor {
+    fn new(prefs: Preferences) -> Self {
+        Self {
+            doc: Session::new(Project::empty(), true),
+            file: None,
+            modified: None,
+            view: View::Home,
+            canvas: Canvas::default(),
+            clip: None,
+            paste_offset: 0,
+            prefs,
+            dialog: None,
+            catalog: Default::default(),
+            tree_filter: String::new(),
+            search: String::new(),
+            folded: Default::default(),
+            last_save: Instant::now(),
+            backed_up: None,
+            quitting: false,
+            focus_name: false,
+            status: None,
+            title: String::new(),
+            after_save: None,
+        }
+    }
+    fn notify(&mut self, text: impl Into<String>) {
+        self.status = Some((text.into(), Instant::now()));
+    }
+    fn result<T>(&mut self, result: Result<T>) -> Option<T> {
+        match result {
+            Ok(v) => Some(v),
+            Err(e) => {
+                self.dialog = Some(Dialog::Error(format!("{e:#}")));
+                None
+            }
+        }
+    }
+    fn project(&self) -> &Project {
+        self.doc.project()
+    }
+    fn edit<T>(
+        &mut self,
+        name: &'static str,
+        action: impl FnOnce(&mut Project) -> Result<T>,
+    ) -> Option<T> {
+        let r = self.doc.edit(name, action);
+        self.result(r)
+    }
+    fn edit_page(&mut self, name: &'static str, action: impl FnOnce(&mut Page)) {
+        let id = self.doc.page_id();
+        self.edit(name, |p| {
+            action(p.page_mut(id).context("Нет листа")?);
+            Ok(())
+        });
+    }
+    fn switch(&mut self, view: View) {
+        self.canvas.stop();
+        self.view = view;
+        self.doc.end_group();
+        if view == View::Catalog || view == View::Matrix {
+            self.sync_catalog();
+        }
+    }
+    fn go(&mut self, page: Id, sel: Option<Selection>) {
+        if self.doc.navigate(page) {
+            self.switch(View::Diagram);
+            self.doc.select(sel);
+            self.canvas.fit();
+            self.canvas.tool = Tool::Select;
+            if let Some(m) = self.doc.model() {
+                let nodes = m.tree();
+                let mut id = page;
+                while let Some(node) = nodes.iter().find(|r| r.id == id) {
+                    self.folded.remove(&node.parent);
+                    if node.id == m.root {
+                        break;
+                    }
+                    id = node.parent;
+                }
+            }
+        }
+    }
+    fn up(&mut self) {
+        let page = self.doc.page_id();
+        if let Some(node) = self
+            .doc
+            .model()
+            .and_then(|m| m.tree().into_iter().find(|n| n.id == page))
+            && node.parent >= 0
+        {
+            self.go(node.parent, Some(Selection::Block(page)));
+        }
+    }
+    fn descend(&mut self, id: Id, notation: Notation) {
+        let page = self.doc.page_id();
+        if self.project().page(id).is_some_and(Page::has_content)
+            || self
+                .edit("Декомпозиция", |p| {
+                    p.decompose(page, id, notation)
+                })
+                .is_some()
+        {
+            self.go(id, None);
+        }
+    }
+    fn activate(&mut self) {
+        if let Some(page) = self.doc.page()
+            && let Some(Selection::Block(id)) = self.doc.selected()
+            && page.block(id).is_some_and(|b| b.process())
+        {
+            self.descend(id, page.notation);
+        } else {
+            self.focus_name = true;
+            self.prefs.inspector = true;
+        }
+    }
+    fn delete(&mut self) {
+        if self.doc.selection().is_empty() {
+            return;
+        }
+        if self.doc.selection().iter().any(|s|matches!(s,Selection::Block(id) if self.project().page(*id).is_some_and(Page::has_content))){
+            self.dialog=Some(Dialog::DeleteTree);
+        }else {let result=self.doc.remove();self.result(result);}
+    }
+    fn history(&mut self, redo: bool) {
+        let label = if redo {
+            self.doc.can_redo()
+        } else {
+            self.doc.can_undo()
+        };
+        if let Some(name) = label {
+            let prev = self.doc.page_id();
+            if redo {
+                self.doc.redo();
+            } else {
+                self.doc.undo();
+            }
+            if self.doc.page_id() != prev {
+                self.canvas.fit();
+            }
+            self.canvas.stop();
+            if self.doc.page().is_none() && self.view == View::Diagram {
+                self.switch(View::Catalog);
+            }
+            self.sync_catalog();
+            self.notify(format!(
+                "{} · {name}",
+                if redo { "Повтор" } else { "Отмена" }
+            ));
+        }
+    }
+    fn copy(&mut self) {
+        if let Some(f) = self.doc.copy() {
+            self.clip = Some(f);
+            self.paste_offset = 0;
+            self.notify("Выделение скопировано");
+        }
+    }
+    fn paste(&mut self) {
+        if let Some(f) = &self.clip {
+            self.paste_offset = self.paste_offset % 8 + 1;
+            let delta = 20. * f64::from(self.paste_offset);
+            let r = self.doc.paste(f, Point::new(delta, delta));
+            self.result(r);
+        }
+    }
+    fn keys(&mut self, ctx: &Context) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let (mods, focused) = ctx.input(|i| (i.modifiers, i.focused));
+        if !focused {
+            return;
+        }
+        let pressed = |k| ctx.input(|i| i.key_pressed(k));
+        if mods.command {
+            if pressed(Key::O) {
+                self.file_task(FileTask::Open);
+                return;
+            }
+            if pressed(Key::N) {
+                self.dialog = Some(Dialog::model(true));
+                return;
+            }
+            if pressed(Key::L) {
+                self.path_dialog(FileTask::Open);
+                return;
+            }
+            if self.view == View::Home {
+                return;
+            }
+            if pressed(Key::S) {
+                self.save(mods.shift);
+                return;
+            }
+            if pressed(Key::F) {
+                self.switch(View::Search);
+                self.focus_name = true;
+                return;
+            }
+            if pressed(Key::P) {
+                self.file_task(FileTask::Export("pdf", true));
+                return;
+            }
+        }
+        if ctx.wants_keyboard_input() || self.view == View::Home {
+            return;
+        }
+        if mods.command && (pressed(Key::Z) || pressed(Key::Y)) {
+            self.history(mods.shift || pressed(Key::Y));
+            return;
+        }
+        if self.view != View::Diagram {
+            return;
+        }
+        if mods.command {
+            if pressed(Key::A)
+                && let Some(p) = self.doc.page()
+            {
+                self.doc.select_many(Selection::all(p));
+            }
+            if pressed(Key::C)
+                || pressed(Key::X)
+                || ctx.input(|i| {
+                    i.events
+                        .iter()
+                        .any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut))
+                })
+            {
+                self.copy();
+                if pressed(Key::X)
+                    || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Cut)))
+                {
+                    self.delete();
+                }
+            }
+            if pressed(Key::V)
+                || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))))
+            {
+                self.paste();
+            }
+            if pressed(Key::D) {
+                self.copy();
+                self.paste();
+            }
+            if pressed(Key::Num0) {
+                self.canvas.fit();
+            }
+            if pressed(Key::Plus) || pressed(Key::Equals) {
+                self.canvas.zoom(1.2);
+            }
+            if pressed(Key::Minus) {
+                self.canvas.zoom(1. / 1.2);
+            }
+            return;
+        }
+        if pressed(Key::Escape) {
+            self.canvas.select_tool(Tool::Select);
+            self.doc.select(None);
+        }
+        if pressed(Key::Delete) || pressed(Key::Backspace) {
+            self.delete();
+        }
+        if pressed(Key::Enter) && self.doc.selected().is_some() {
+            self.activate();
+        }
+        if pressed(Key::F2) {
+            self.focus_name = true;
+            self.prefs.inspector = true;
+        }
+        if pressed(Key::PageUp) || mods.alt && pressed(Key::ArrowUp) {
+            self.up();
+            return;
+        }
+        if pressed(Key::G) {
+            self.prefs.grid = !self.prefs.grid;
+        }
+        for (k, t) in [
+            (Key::V, Tool::Select),
+            (Key::B, Tool::Block(3)),
+            (Key::A, Tool::Arrow),
+            (Key::T, Tool::Note),
+            (Key::H, Tool::Pan),
+        ] {
+            if pressed(k) {
+                self.canvas.select_tool(t);
+            }
+        }
+        let step = if mods.shift { 10. } else { 1. };
+        if !self.doc.selection().is_empty() {
+            for (k, x, y) in [
+                (Key::ArrowUp, 0., -step),
+                (Key::ArrowDown, 0., step),
+                (Key::ArrowLeft, -step, 0.),
+                (Key::ArrowRight, step, 0.),
+            ] {
+                if pressed(k) {
+                    let result = self.doc.shift(Point::new(x, y), Some(1));
+                    self.result(result);
+                }
+            }
+        }
+    }
+
+    fn frame(&mut self, ctx: &Context) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.doc.dirty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.request(Request::Quit);
+        }
+        if self.quitting {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        if self.dialog.is_none()
+            && let Some(file) =
+                ctx.input(|i| i.raw.dropped_files.iter().find_map(|f| f.path.clone()))
+        {
+            self.request(Request::Open(file));
+        }
+        if ctx.input(|i| {
+            i.pointer.any_pressed()
+                || i.keys_down.is_empty()
+                    && i.events.iter().any(|e| {
+                        matches!(
+                            e,
+                            egui::Event::Key {
+                                key: Key::ArrowDown
+                                    | Key::ArrowUp
+                                    | Key::ArrowLeft
+                                    | Key::ArrowRight,
+                                pressed: false,
+                                ..
+                            }
+                        )
+                    })
+        }) {
+            self.doc.end_group();
+        }
+        self.keys(ctx);
+        let title = if self.view == View::Home {
+            "Tamus".to_owned()
+        } else {
+            format!(
+                "{}{}  —  Tamus",
+                if self.doc.dirty() { "• " } else { "" },
+                self.display_name()
+            )
+        };
+        if self.title != title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+        if self.view == View::Home {
+            self.home(ctx);
+        } else {
+            self.workspace(ctx);
+        }
+        self.show_dialog(ctx);
+        self.autosave(ctx);
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            let p = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                "file-target".into(),
+            ));
+            p.rect_filled(ctx.screen_rect(), 0., Color::from_black_alpha(150));
+            p.text(
+                ctx.screen_rect().center(),
+                egui::Align2::CENTER_CENTER,
+                "Отпустите файл, чтобы открыть проект",
+                bold_font(23.),
+                PAPER,
+            );
+        }
+    }
+}
+impl eframe::App for Editor {
+    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.frame(ctx);
+    }
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.prefs.persist();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, Modifiers, PointerButton, RawInput};
+    fn run(ctx: &Context, app: &mut Editor, events: Vec<Event>, mods: Modifiers) {
+        let input = RawInput {
+            predicted_dt: 0.11,
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1250., 780.))),
+            events,
+            modifiers: mods,
+            focused: true,
+            ..Default::default()
+        };
+        let output = ctx.run(input, |ctx| app.frame(ctx));
+        assert!(!output.shapes.is_empty());
+    }
+    fn key(ctx: &Context, app: &mut Editor, key: Key, mods: Modifiers) {
+        for pressed in [true, false] {
+            run(
+                ctx,
+                app,
+                vec![Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed,
+                    repeat: false,
+                    modifiers: mods,
+                }],
+                mods,
+            );
+        }
+    }
+    fn click(ctx: &Context, app: &mut Editor, pos: Pos2) {
+        let modifiers = Modifiers::default();
+        for pressed in [true, false] {
+            run(
+                ctx,
+                app,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers,
+                    },
+                ],
+                modifiers,
+            );
+        }
+    }
+
+    #[test]
+    fn editor_keyboard_pointer_and_navigation() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::New("Демо".into(), Notation::Idef0));
+        let root = app.doc.page_id();
+        let mods = Modifiers::default();
+        run(&ctx, &mut app, vec![], mods);
+        key(&ctx, &mut app, Key::B, mods);
+        assert_eq!(app.canvas.tool, Tool::Block(3));
+        click(&ctx, &mut app, pos2(600., 405.));
+        assert_eq!(app.doc.page().unwrap().blocks.len(), 1);
+        run(&ctx, &mut app, vec![], mods);
+        run(
+            &ctx,
+            &mut app,
+            vec![Event::Text("Собрать заказ".into())],
+            mods,
+        );
+        let block = &app.doc.page().unwrap().blocks[0];
+        let id = block.id;
+        assert_eq!(block.name, "Собрать заказ");
+        click(&ctx, &mut app, pos2(600., 405.));
+        assert_eq!(app.doc.page_id(), root);
+        key(&ctx, &mut app, Key::Enter, mods);
+        assert_eq!(app.doc.page_id(), id);
+        key(&ctx, &mut app, Key::PageUp, mods);
+        assert_eq!(app.doc.page_id(), root);
+        key(&ctx, &mut app, Key::A, mods);
+        click(&ctx, &mut app, pos2(387., 405.));
+        click(&ctx, &mut app, pos2(541., 405.));
+        assert_eq!(app.doc.page().unwrap().arrows.len(), 1);
+        assert_eq!(app.doc.page().unwrap().arrows[0].b.block(), Some(id));
+        click(&ctx, &mut app, pos2(680., 550.));
+        assert!(
+            !ctx.wants_keyboard_input(),
+            "Фокус остался после щелчка по холсту"
+        );
+        assert_eq!(app.doc.can_undo(), Some("Новая стрелка"));
+        key(&ctx, &mut app, Key::Z, Modifiers::COMMAND);
+        assert!(
+            app.doc.page().unwrap().arrows.is_empty(),
+            "Последняя операция {:?}, возврат {:?}",
+            app.doc.can_undo(),
+            app.doc.can_redo()
+        );
+        key(&ctx, &mut app, Key::Y, Modifiers::COMMAND);
+        assert_eq!(app.doc.page().unwrap().arrows.len(), 1);
+        for view in [
+            View::Catalog,
+            View::Matrix,
+            View::Reports,
+            View::Search,
+            View::Issues,
+            View::Diagram,
+        ] {
+            app.switch(view);
+            run(&ctx, &mut app, vec![], mods);
+        }
+    }
+}

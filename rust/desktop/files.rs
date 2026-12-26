@@ -1,0 +1,596 @@
+use super::*;
+use directories::ProjectDirs;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use tamus::storage::write_file;
+
+#[derive(Clone, Debug)]
+pub(super) enum Request {
+    Open(PathBuf),
+    Recover(PathBuf),
+    New(String, Notation),
+    Demo,
+    Home,
+    Quit,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum FileTask {
+    Open,
+    Save,
+    Export(&'static str, bool),
+}
+impl FileTask {
+    fn ext(self) -> &'static str {
+        match self {
+            Self::Open | Self::Save => "rsf",
+            Self::Export(ext, _) => ext,
+        }
+    }
+    fn title(self) -> &'static str {
+        match self {
+            Self::Open => "Открыть проект",
+            Self::Save => "Сохранить проект",
+            Self::Export(_, _) => "Экспортировать",
+        }
+    }
+}
+
+pub(super) enum Dialog {
+    Model {
+        create: bool,
+        name: String,
+        notation: Notation,
+    },
+    Confirm(Request),
+    DeleteTree,
+    Path {
+        task: FileTask,
+        text: String,
+    },
+    Overwrite {
+        task: FileTask,
+        path: PathBuf,
+    },
+    Error(String),
+    Help,
+    About,
+    Data(catalog::Form),
+    Stream {
+        stream: Id,
+        items: Vec<(Id, String)>,
+        automatic: bool,
+        filter: String,
+    },
+}
+
+impl Dialog {
+    pub fn model(create: bool) -> Self {
+        Self::Model {
+            create,
+            name: String::new(),
+            notation: Notation::Idef0,
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(default)]
+pub(super) struct Preferences {
+    pub tree: bool,
+    pub inspector: bool,
+    pub grid: bool,
+    pub snap: bool,
+    pub recent: Vec<PathBuf>,
+    pub author: String,
+    #[serde(skip)]
+    pub dir: Option<PathBuf>,
+    #[serde(skip)]
+    pub recovery: Vec<PathBuf>,
+}
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            tree: true,
+            inspector: true,
+            grid: false,
+            snap: true,
+            recent: vec![],
+            author: String::new(),
+            dir: None,
+            recovery: vec![],
+        }
+    }
+}
+impl Preferences {
+    pub fn load() -> Self {
+        let Some(dirs) = ProjectDirs::from("org", "Tamus", "Tamus") else {
+            return Self::default();
+        };
+        Self::from_dir(dirs.data_local_dir().to_owned())
+    }
+    fn from_dir(dir: PathBuf) -> Self {
+        let mut prefs = fs::read(dir.join("preferences.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
+            .unwrap_or_default();
+        if fs::create_dir_all(&dir).is_ok() {
+            prefs.recovery = fs::read_dir(&dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(|s| s.starts_with("recovery-") && s.ends_with(".rsf"))
+                })
+                .collect();
+            prefs
+                .recovery
+                .sort_by_key(|p| std::cmp::Reverse(modified(p)));
+            prefs.dir = Some(dir);
+        }
+        prefs
+    }
+    fn remember(&mut self, path: &Path) {
+        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        self.recent.retain(|p| p != &canonical);
+        self.recent.insert(0, canonical);
+        self.recent.truncate(12);
+        self.persist();
+    }
+    pub fn persist(&self) {
+        if let Some(dir) = &self.dir
+            && let Ok(data) = serde_json::to_vec_pretty(self)
+        {
+            let _ = write_file(&dir.join("preferences.json"), &data);
+        }
+    }
+    fn backup(&self) -> Option<PathBuf> {
+        self.dir
+            .as_ref()
+            .map(|d| d.join(format!("recovery-{}.rsf", std::process::id())))
+    }
+    fn clear_backup(&self) {
+        if let Some(file) = self.backup()
+            && !self.recovery.contains(&file)
+        {
+            let _ = fs::remove_file(file);
+        }
+    }
+}
+fn modified(path: &Path) -> Option<std::time::SystemTime> {
+    fs::metadata(path).ok()?.modified().ok()
+}
+fn is_rsf(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("rsf"))
+}
+
+impl Editor {
+    pub(super) fn display_name(&self) -> String {
+        self.file
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().to_string())
+            .or_else(|| self.doc.model().map(|m| m.name.clone()))
+            .unwrap_or_else(|| "Новый проект".into())
+    }
+    pub(super) fn request(&mut self, action: Request) {
+        if self.doc.dirty() {
+            self.dialog = Some(Dialog::Confirm(action));
+        } else {
+            self.accept(action);
+        }
+    }
+    fn accept(&mut self, action: Request) {
+        let (project, path, clean) = match action {
+            Request::Open(path) => {
+                let Some(p) = self.result(
+                    Project::open(&path)
+                        .with_context(|| format!("Не удалось открыть {}", path.display())),
+                ) else {
+                    return;
+                };
+                self.prefs.remember(&path);
+                let rsf = is_rsf(&path);
+                (p, rsf.then_some(path), true)
+            }
+            Request::Recover(path) => {
+                let Some(p) = self.result(Project::open(&path)) else {
+                    return;
+                };
+                (p, None, false)
+            }
+            Request::New(name, kind) => {
+                let mut p = Project::new(&name, kind);
+                p.models[0].author = self.prefs.author.clone();
+                (p, None, false)
+            }
+            Request::Demo => (Project::demo(), None, true),
+            Request::Home => {
+                self.prefs.clear_backup();
+                self.doc = Session::new(Project::empty(), true);
+                self.file = None;
+                self.view = View::Home;
+                return;
+            }
+            Request::Quit => {
+                self.prefs.clear_backup();
+                self.quitting = true;
+                return;
+            }
+        };
+        self.prefs.clear_backup();
+        self.doc = Session::new(project, clean);
+        self.file = path;
+        self.modified = self.file.as_deref().and_then(modified);
+        self.view = if self.doc.page().is_some() {
+            View::Diagram
+        } else {
+            View::Catalog
+        };
+        self.canvas = Canvas::default();
+        self.status = None;
+        self.clip = None;
+        self.tree_filter.clear();
+        self.search.clear();
+        self.folded.clear();
+        self.catalog = Default::default();
+        self.sync_catalog();
+        self.backed_up = None;
+        self.last_save = Instant::now();
+    }
+    pub(super) fn save(&mut self, save_as: bool) -> bool {
+        if !save_as && let Some(path) = self.file.clone() {
+            if self.modified != modified(&path) {
+                self.dialog=Some(Dialog::Error("Файл изменился на диске. Чтобы сохранить обе версии, используйте «Сохранить как…».".into()));
+                return false;
+            }
+            return self.execute(FileTask::Save, path);
+        }
+        self.file_task(FileTask::Save)
+    }
+    pub(super) fn file_task(&mut self, task: FileTask) -> bool {
+        // XDG portals need a desktop bus. Headless/minimal desktops still
+        // get a usable path entry, also available via Ctrl+L.
+        #[cfg(target_os = "linux")]
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+            self.path_dialog(task);
+            return false;
+        }
+        let mut d = rfd::FileDialog::new().set_title(task.title());
+        if let Some(dir) = self.file.as_deref().and_then(Path::parent) {
+            d = d.set_directory(dir);
+        }
+        let picked = if task == FileTask::Open {
+            d.add_filter("Ramus и Tamus", &["rsf", "tamus"])
+                .add_filter("Все файлы", &["*"])
+                .pick_file()
+        } else {
+            d.set_file_name(self.default_name(task))
+                .add_filter(task.ext().to_uppercase(), &[task.ext()])
+                .save_file()
+        };
+        if let Some(path) = picked {
+            self.choose_path(task, path, true)
+        } else {
+            false
+        }
+    }
+    fn default_name(&self, task: FileTask) -> String {
+        let mut stem = self
+            .file
+            .as_ref()
+            .and_then(|f| f.file_stem())
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.display_name());
+        stem.retain(|c| !c.is_control() && !"\\/:*?\"<>|".contains(c));
+        if stem.trim().is_empty() {
+            stem = "Проект".into();
+        }
+        format!("{stem}.{}", task.ext())
+    }
+    pub(super) fn path_dialog(&mut self, task: FileTask) {
+        let mut dir = self
+            .file
+            .as_ref()
+            .and_then(|f| f.parent().map(PathBuf::from))
+            .or_else(|| {
+                directories::UserDirs::new()
+                    .map(|u| u.document_dir().unwrap_or(u.home_dir()).to_owned())
+            })
+            .unwrap_or_default();
+        if task != FileTask::Open {
+            dir.push(self.default_name(task));
+        }
+        self.dialog = Some(Dialog::Path {
+            task,
+            text: dir.to_string_lossy().into(),
+        });
+    }
+    fn choose_path(&mut self, task: FileTask, mut path: PathBuf, native: bool) -> bool {
+        if task != FileTask::Open {
+            let extended = path.extension().is_none();
+            if extended {
+                path.set_extension(task.ext());
+            }
+            if !path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case(task.ext()))
+            {
+                self.dialog = Some(Dialog::Error(format!(
+                    "Требуется расширение .{}",
+                    task.ext()
+                )));
+                return false;
+            }
+            if path.exists() && (!native || extended) {
+                self.dialog = Some(Dialog::Overwrite { task, path });
+                return false;
+            }
+        }
+        self.execute(task, path)
+    }
+    fn execute(&mut self, task: FileTask, path: PathBuf) -> bool {
+        if task == FileTask::Open {
+            self.request(Request::Open(path));
+            return true;
+        }
+        let result = match task {
+            FileTask::Save => self.project().rsf(),
+            FileTask::Export(ext, all) => self.export(ext, all),
+            _ => unreachable!(),
+        }
+        .and_then(|b| write_file(&path, &b));
+        if self.result(result).is_none() {
+            return false;
+        }
+        if task == FileTask::Save {
+            self.doc.mark_saved();
+            self.modified = modified(&path);
+            self.file = Some(path.clone());
+            self.prefs.remember(&path);
+            self.prefs.clear_backup();
+            self.backed_up = None;
+        }
+        self.notify(format!("Сохранено · {}", path.display()));
+        true
+    }
+    fn export(&self, ext: &str, all: bool) -> Result<Vec<u8>> {
+        let m = self
+            .doc
+            .model()
+            .context("Выберите диаграмму для экспорта")?;
+        if ext == "tamus" {
+            return self.project().tamus(
+                self.project()
+                    .models
+                    .iter()
+                    .position(|v| v.root == m.root)
+                    .unwrap(),
+            );
+        }
+        if all {
+            let ids = m
+                .tree()
+                .iter()
+                .filter(|n| n.id == m.root || m.pages.get(&n.id).is_some_and(Page::has_content))
+                .map(|n| n.id)
+                .collect::<Vec<_>>();
+            return render::pdf(m, &ids);
+        }
+        render::export(m, self.doc.page_id(), ext, 3.)
+    }
+    pub(super) fn autosave(&mut self, ctx: &Context) {
+        if !self.doc.dirty() || self.backed_up == Some(self.doc.revision()) {
+            return;
+        }
+        let Some(file) = self.prefs.backup() else {
+            return;
+        };
+        let every = Duration::from_secs(60);
+        if self.last_save.elapsed() >= every {
+            let result = self
+                .project()
+                .rsf()
+                .and_then(|data| write_file(&file, &data));
+            match result {
+                Ok(()) => self.backed_up = Some(self.doc.revision()),
+                Err(e) => self.notify(format!("Ошибка автосохранения · {e}")),
+            }
+            self.last_save = Instant::now();
+        }
+        ctx.request_repaint_after(every.saturating_sub(self.last_save.elapsed()));
+    }
+    pub(super) fn show_dialog(&mut self, ctx: &Context) {
+        let Some(mut dialog) = self.dialog.take() else {
+            return;
+        };
+        let mut keep = true;
+        let modal=egui::Modal::new("dialog".into()).show(ctx,|ui|{
+            ui.set_width(420.);
+            ui.style_mut().spacing.item_spacing.y=9.;
+            match &mut dialog{
+                Dialog::Model{create,name,notation}=>{
+                    ui.heading(if *create{"Новый проект"}else{"Добавить модель"});
+                    ui.label("Название модели");
+                    let field=ui.add(egui::TextEdit::singleline(name).hint_text("Например, обработка заказа").desired_width(f32::INFINITY));
+                    field.request_focus();
+                    ui.horizontal(|ui|{
+                        ui.label("Нотация");
+                        for n in [Notation::Idef0,Notation::Dfd,Notation::Dfds]{ui.selectable_value(notation,n,n.title());}
+                    });
+                    ui.horizontal(|ui|{
+                        if primary(ui,"Создать").clicked()||ctx.input(|i|i.key_pressed(Key::Enter)){
+                            let name=if name.trim().is_empty(){"Новая модель"}else{name.trim()};
+                            if *create {self.request(Request::New(name.to_owned(),*notation));}
+                            else if let Some(id)=self.edit("Добавление модели",|p|p.add_model(name,*notation)){self.go(id,None);}
+                            keep=false;
+                        }
+                        if ui.button("Отмена").clicked(){keep=false;}
+                    });
+                }
+                Dialog::Confirm(request)=>{
+                    ui.heading("Сохранить изменения?");
+                    ui.label(format!("В проекте «{}» есть несохранённые изменения.",self.display_name()));
+                    ui.horizontal(|ui|{
+                        if primary(ui,"Сохранить").clicked(){
+                            // With the fallback path modal the next action is
+                            // deliberately deferred until a successful save.
+                            if self.save(false){self.accept(request.clone());keep=false;}
+                            else if matches!(self.dialog,Some(Dialog::Path{task:FileTask::Save,..})|Some(Dialog::Overwrite{task:FileTask::Save,..})){
+                                self.after_save=Some(request.clone());keep=false;
+                            }
+                        }
+                        if ui.button(RichText::new("Не сохранять").color(DANGER)).clicked(){self.accept(request.clone());keep=false;}
+                        if ui.button("Отмена").clicked(){keep=false;}
+                    });
+                }
+                Dialog::DeleteTree=>{
+                    ui.heading("Удалить блок с декомпозицией?");
+                    ui.label("Выбранные блоки, их дочерние листы и связанные стрелки будут удалены. Действие можно отменить.");
+                    ui.horizontal(|ui|{
+                        if ui.button(RichText::new("Удалить").color(DANGER)).clicked(){let r=self.doc.remove();self.result(r);keep=false;}
+                        if ui.button("Отмена").clicked(){keep=false;}
+                    });
+                }
+                Dialog::Path{task,text}=>{
+                    ui.heading(task.title());
+                    ui.label("Путь к файлу");
+                    let field=ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));field.request_focus();
+                    ui.horizontal(|ui|{
+                        if primary(ui,task.title()).clicked()||ctx.input(|i|i.key_pressed(Key::Enter)){
+                            self.choose_path(*task,PathBuf::from(text.trim()),false);keep=false;
+                        }
+                        if ui.button("Отмена").clicked(){keep=false;}
+                    });
+                }
+                Dialog::Overwrite{task,path}=>{
+                    ui.heading("Заменить существующий файл?");
+                    ui.label(path.display().to_string());
+                    ui.horizontal(|ui|{
+                        if primary(ui,"Заменить").clicked(){self.execute(*task,path.clone());keep=false;}
+                        if ui.button("Отмена").clicked(){keep=false;}
+                    });
+                }
+                Dialog::Data(form)=>{keep=self.data_form(ui,form);}
+                Dialog::Error(e)=>{
+                    ui.heading(RichText::new("Не удалось выполнить действие").color(DANGER));
+                    egui::ScrollArea::vertical().max_height(280.).show(ui,|ui|{ui.label(e.as_str());});
+                    if primary(ui,"Закрыть").clicked(){keep=false;}
+                }
+                Dialog::Help=>{
+                    ui.heading("Работа с диаграммой");
+                    ui.label("Перетащите блок или его маркер размера. Двойной щелчок по процессу открывает декомпозицию. В инструменте «Стрелка» укажите две точки. Щелчок по линии создаёт ветвление.");
+                    egui::Grid::new("keys").spacing([18.,6.]).show(ui,|ui|{
+                        for (key,help) in [("V  /  B  /  A  /  T","Выбор, блок, стрелка, текст"),("Shift + щелчок","Несколько объектов"),
+                            ("Enter  /  Page Up","Вложенный лист, на уровень выше"),("F2  /  Delete","Название, удаление"),("H  /  Пробел","Панорамирование"),
+                            ("Колесо  /  Ctrl+0","Масштаб, весь лист"),("Ctrl+C  /  V  /  D","Копировать, вставить, дублировать"),("Ctrl+Z  /  Shift+Z","Отменить, повторить"),("Ctrl+F  /  S  /  P","Поиск, сохранение, PDF")]{ui.label(bold(key,13.));ui.label(help);ui.end_row();}
+                    });
+                    ui.label(subtle("В macOS используйте Command вместо Ctrl."));
+                    if primary(ui,"Понятно").clicked(){keep=false;}
+                }
+                Dialog::About=>{
+                    ui.heading(concat!("Tamus  ",env!("CARGO_PKG_VERSION")));
+                    ui.label("Редактор моделей IDEF0 и DFD на Rust. Совместимость с Ramus основана на работе Виталия Яковчука и участников проекта.");
+                    ui.label("GNU GPL v3 · Liberation Sans, SIL OFL 1.1");
+                    if primary(ui,"Закрыть").clicked(){keep=false;}
+                }
+                Dialog::Stream{stream,items,automatic,filter}=>{
+                    ui.heading("Состав потока");
+                    ui.checkbox(automatic,"Собирать название из элементов");
+                    let mut remove=None;
+                    egui::ScrollArea::vertical().id_salt("attached").max_height(160.).show(ui,|ui|{
+                        for (i,(id,value)) in items.iter_mut().enumerate(){
+                            ui.horizontal(|ui|{
+                                ui.label(self.project().db.label(*id));
+                                ui.add(egui::TextEdit::singleline(value).hint_text("Статус").desired_width(110.));
+                                if ui.small_button("×").clicked(){remove=Some(i);}
+                            });
+                        }
+                    });
+                    if let Some(i)=remove{items.remove(i);}
+                    ui.separator();ui.add(egui::TextEdit::singleline(filter).hint_text("Найти элемент").desired_width(f32::INFINITY));
+                    egui::ScrollArea::vertical().id_salt("available").max_height(205.).show(ui,|ui|{
+                        for q in self.project().catalogs(){
+                            ui.label(bold(q.get("QUALIFIER_NAME"),13.).color(MUTED));
+                            for e in self.project().db.items(q.qualifier()){
+                                if !items.iter().any(|i|i.0==e.element())&&e.get("ELEMENT_NAME").to_lowercase().contains(&filter.to_lowercase())
+                                    &&ui.selectable_label(false,format!("+  {}",e.get("ELEMENT_NAME"))).clicked(){items.push((e.element(),String::new()));}
+                            }
+                        }
+                    });
+                    ui.horizontal(|ui|{
+                        if primary(ui,"Применить").clicked(){self.edit("Состав потока",|p|p.set_stream_items(*stream,items,*automatic));keep=false;}
+                        if ui.button("Отмена").clicked(){keep=false;}
+                    });
+                }
+            }
+        });
+        if keep && !modal.should_close() && self.dialog.is_none() {
+            self.dialog = Some(dialog);
+        }
+        if !matches!(
+            self.dialog,
+            Some(Dialog::Path {
+                task: FileTask::Save,
+                ..
+            }) | Some(Dialog::Overwrite {
+                task: FileTask::Save,
+                ..
+            })
+        ) && let Some(request) = self.after_save.take()
+            && !self.doc.dirty()
+        {
+            self.accept(request);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lost_update_conflict_and_recovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
+        editor.request(Request::Demo);
+        let path = dir.path().join("Пример.rsf");
+        assert!(editor.choose_path(FileTask::Save, path.clone(), false));
+        assert!(editor.file.as_ref() == Some(&path) && !editor.doc.dirty());
+        editor.edit_page("Черновик", |d| d.status = 1);
+        editor.last_save = Instant::now() - Duration::from_secs(90);
+        editor.autosave(&Context::default());
+        let again = Preferences::from_dir(dir.path().into());
+        let backup = Project::open(&again.recovery[0]).unwrap();
+        assert_eq!(backup.page(editor.doc.page_id()).unwrap().status, 1);
+        editor.request(Request::Home);
+        assert!(matches!(
+            editor.dialog,
+            Some(Dialog::Confirm(Request::Home))
+        ));
+        editor.modified = None;
+        assert!(!editor.save(false));
+        assert!(matches!(editor.dialog, Some(Dialog::Error(_))));
+        assert_eq!(
+            Project::open(&path)
+                .unwrap()
+                .page(editor.doc.page_id())
+                .unwrap()
+                .status,
+            0
+        );
+        editor.modified = modified(&path);
+        assert!(editor.save(false) && !editor.doc.dirty());
+        assert!(!again.recovery[0].exists());
+        assert_eq!(
+            Project::open(&path)
+                .unwrap()
+                .page(editor.doc.page_id())
+                .unwrap()
+                .status,
+            1
+        );
+    }
+}
