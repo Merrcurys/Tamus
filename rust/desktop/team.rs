@@ -514,8 +514,7 @@ impl Editor {
                     link.info.head = r.clone();
                     if self.working.is_none() && self.doc.revision() == rev {
                         self.doc.mark_saved();
-                        self.prefs.clear_backup();
-                        self.backed_up = None;
+                        self.clear_backup();
                     }
                     self.team.message.clear();
                     self.notify(format!("Опубликована версия №{} · {}", r.number, r.author));
@@ -540,8 +539,7 @@ impl Editor {
         }
         if self.working.is_none() {
             self.doc.mark_saved();
-            self.prefs.clear_backup();
-            self.backed_up = None;
+            self.clear_backup();
         }
         self.versions = Default::default();
         self.notify(format!("Открыта версия №{} · Ctrl+Z для отмены", r.number));

@@ -2,6 +2,7 @@
 //! systems, the test harness and the command-line exports.
 #[cfg(target_os = "linux")]
 mod appearance;
+mod autosave;
 mod canvas;
 mod catalog;
 mod charts;
@@ -236,7 +237,7 @@ struct Editor {
     folded: std::collections::BTreeSet<Id>,
     ordered: input::OrderedInput,
     last_save: Instant,
-    backed_up: Option<u64>,
+    recovery: autosave::Recovery,
     quitting: bool,
     focus_name: bool,
     status: Option<(String, Instant)>,
@@ -278,7 +279,7 @@ impl Editor {
             folded: Default::default(),
             ordered: Default::default(),
             last_save: Instant::now(),
-            backed_up: None,
+            recovery: Default::default(),
             quitting: false,
             focus_name: false,
             status: None,

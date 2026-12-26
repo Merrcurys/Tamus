@@ -688,11 +688,10 @@ impl Editor {
                 }
             });
         });
-        for path in self.prefs.recovery.clone() {
+        for entry in self.prefs.recovery.clone() {
             ui.add_space(8.);
-            let time = std::fs::metadata(&path)
-                .ok()
-                .and_then(|m| m.modified().ok())
+            let time = entry
+                .modified
                 .map(chrono::DateTime::<chrono::Local>::from)
                 .map(|d| d.timestamp());
             Frame::NONE
@@ -702,11 +701,37 @@ impl Editor {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.label(bold("Найдена несохранённая копия", 14.).color(palette().amber));
-                        ui.label(subtle(stamp(time)));
+                        let w = (ui.available_width() - 264.).max(90.);
+                        ui.allocate_ui_with_layout(
+                            vec2(w, 42.),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(w);
+                                ui.add(
+                                    egui::Label::new(bold(&entry.name, 14.).color(palette().amber))
+                                        .truncate(),
+                                )
+                                .on_hover_text(&entry.name);
+                                ui.add(
+                                    egui::Label::new(subtle(format!(
+                                        "Несохранённые изменения · {} · {}",
+                                        stamp(time),
+                                        entry.size()
+                                    )))
+                                    .truncate(),
+                                );
+                            },
+                        );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.button("Восстановить копию").clicked() {
-                                self.request(Request::Recover(path));
+                            if ui
+                                .button("Восстановить копию")
+                                .on_hover_text("Открыть отдельно от исходного файла")
+                                .clicked()
+                            {
+                                self.request(Request::Recover(entry.path.clone()));
+                            }
+                            if ui.button("Удалить…").clicked() {
+                                self.dialog = Some(Dialog::DiscardCopy(entry));
                             }
                         });
                     });

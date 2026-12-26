@@ -59,6 +59,7 @@ pub(super) enum Dialog {
         notation: Notation,
     },
     Confirm(Request),
+    DiscardCopy(autosave::Candidate),
     DeleteTree,
     Decompose(decompose::Form),
     Readers(readers::Form),
@@ -135,7 +136,12 @@ pub(super) struct Preferences {
     #[serde(skip)]
     pub dir: Option<PathBuf>,
     #[serde(skip)]
-    pub recovery: Vec<PathBuf>,
+    pub recovery: Vec<autosave::Candidate>,
+    #[serde(skip, default = "nonce")]
+    pub(super) recovery_id: u64,
+}
+fn nonce() -> u64 {
+    fastrand::u64(..)
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -154,6 +160,7 @@ impl Default for Preferences {
             keep_versions: true,
             dir: None,
             recovery: vec![],
+            recovery_id: nonce(),
         }
     }
 }
@@ -164,29 +171,29 @@ impl Preferences {
         };
         Self::from_dir(dirs.data_local_dir().to_owned())
     }
-    fn from_dir(dir: PathBuf) -> Self {
+    pub(super) fn from_dir(dir: PathBuf) -> Self {
         let mut prefs = fs::read(dir.join("preferences.json"))
             .ok()
             .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
             .unwrap_or_default();
         if fs::create_dir_all(&dir).is_ok() {
-            prefs.recovery = fs::read_dir(&dir)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.file_name()
-                        .and_then(|s| s.to_str())
-                        .is_some_and(|s| s.starts_with("recovery-") && s.ends_with(".rsf"))
-                })
-                .collect();
-            prefs
-                .recovery
-                .sort_by_key(|p| std::cmp::Reverse(modified(p)));
             prefs.dir = Some(dir);
+            prefs.refresh_copies();
         }
         prefs
+    }
+    pub(super) fn refresh_copies(&mut self) {
+        let Some(dir) = self.dir.as_ref() else {
+            return;
+        };
+        self.recovery = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter_map(autosave::Candidate::read)
+            .collect();
+        self.recovery.sort_by_key(|p| std::cmp::Reverse(p.modified));
     }
     fn remember(&mut self, path: &Path) {
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
@@ -238,22 +245,15 @@ impl Preferences {
             let _ = write_file(&dir.join("preferences.json"), &data);
         }
     }
-    fn backup(&self) -> Option<PathBuf> {
+    pub(super) fn backup(&self) -> Option<PathBuf> {
         self.dir.as_ref().map(|d| {
-            static RUN: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| fastrand::u64(..));
-            d.join(format!("recovery-{}-{:016x}.rsf", std::process::id(), *RUN))
+            d.join(format!(
+                "recovery-{}-{:016x}.rsf",
+                std::process::id(),
+                self.recovery_id
+            ))
         })
     }
-    pub(super) fn clear_backup(&self) {
-        if let Some(file) = self.backup()
-            && !self.recovery.contains(&file)
-        {
-            let _ = fs::remove_file(file);
-        }
-    }
-}
-fn modified(path: &Path) -> Option<std::time::SystemTime> {
-    fs::metadata(path).ok()?.modified().ok()
 }
 
 impl Editor {
@@ -320,7 +320,8 @@ impl Editor {
                 (p, None, true)
             }
             Request::Home => {
-                self.prefs.clear_backup();
+                self.clear_backup();
+                self.prefs.refresh_copies();
                 self.doc = Session::new(Project::empty(), true);
                 self.file = None;
                 self.working = None;
@@ -334,12 +335,12 @@ impl Editor {
                 return;
             }
             Request::Quit => {
-                self.prefs.clear_backup();
+                self.clear_backup();
                 self.quitting = true;
                 return;
             }
         };
-        self.prefs.clear_backup();
+        self.clear_backup();
         if !shared {
             self.team = Default::default();
         }
@@ -386,7 +387,6 @@ impl Editor {
         }
         self.visited = Default::default();
         self.map = Default::default();
-        self.backed_up = None;
         self.last_save = Instant::now();
     }
     pub(super) fn save(&mut self, save_as: bool) -> bool {
@@ -435,8 +435,7 @@ impl Editor {
         self.doc.mark_saved();
         self.prefs.remember(&path);
         self.file = Some(path);
-        self.prefs.clear_backup();
-        self.backed_up = None;
+        self.clear_backup();
         self.versions = Default::default();
         if self.view == View::Versions {
             self.open_versions();
@@ -637,27 +636,6 @@ impl Editor {
         }
         render::export(m, self.doc.page_id(), ext, 3.)
     }
-    pub(super) fn autosave(&mut self, ctx: &Context) {
-        if !self.doc.dirty() || self.backed_up == Some(self.doc.revision()) {
-            return;
-        }
-        let Some(file) = self.prefs.backup() else {
-            return;
-        };
-        let every = Duration::from_secs(60);
-        if self.last_save.elapsed() >= every {
-            let result = self
-                .project()
-                .rsf()
-                .and_then(|data| write_file(&file, &data));
-            match result {
-                Ok(()) => self.backed_up = Some(self.doc.revision()),
-                Err(e) => self.notify(format!("Ошибка автосохранения · {e}")),
-            }
-            self.last_save = Instant::now();
-        }
-        ctx.request_repaint_after(every.saturating_sub(self.last_save.elapsed()));
-    }
     pub(super) fn show_dialog(&mut self, ctx: &Context) {
         let Some(mut dialog) = self.dialog.take() else {
             return;
@@ -686,6 +664,19 @@ impl Editor {
                                 if *parent>=0{p.move_model_entry(id,*parent,usize::MAX)?;}
                                 Ok(id)
                             }){self.go(id,None);}
+                            keep=false;
+                        }
+                        if ui.button("Отмена").clicked(){keep=false;}
+                    });
+                }
+                Dialog::DiscardCopy(entry)=>{
+                    ui.heading("Удалить копию восстановления?");
+                    ui.label(format!("{} · {}",entry.name,entry.size()));
+                    ui.label("Исходный проект и история сохранений останутся на месте. Несохранённые изменения в этой копии будут потеряны.");
+                    ui.horizontal(|ui|{
+                        if ui.button(RichText::new("Удалить копию").color(palette().danger)).clicked(){
+                            let result=self.prefs.discard_copy(entry);
+                            self.result(result);
                             keep=false;
                         }
                         if ui.button("Отмена").clicked(){keep=false;}
@@ -1045,8 +1036,10 @@ mod tests {
         editor.edit_page("Черновик", |d| d.status = 1);
         editor.last_save = Instant::now() - Duration::from_secs(90);
         editor.autosave(&Context::default());
-        let again = Preferences::from_dir(dir.path().into());
-        let backup = Project::open(&again.recovery[0]).unwrap();
+        editor.complete_backup();
+        let recovered = editor.prefs.backup().unwrap();
+        assert!(Preferences::from_dir(dir.path().into()).recovery.is_empty());
+        let backup = Project::open(&recovered).unwrap();
         assert_eq!(backup.page(editor.doc.page_id()).unwrap().status, 1);
         editor.request(Request::Home);
         assert!(matches!(
@@ -1075,7 +1068,7 @@ mod tests {
         fs::write(&path, original).unwrap();
         editor.dialog = None;
         assert!(editor.save(false) && !editor.doc.dirty());
-        assert!(!again.recovery[0].exists());
+        assert!(!recovered.exists());
         assert_eq!(
             Project::open(&path)
                 .unwrap()

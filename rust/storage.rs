@@ -778,7 +778,9 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
 pub fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     publish_file(path, bytes, false)
 }
-fn publish_file(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
+/// Stage and sync in the target directory. The caller may publish by
+/// persisting, or cancel the operation by simply dropping the returned file.
+pub fn stage_file(path: &Path, bytes: &[u8]) -> Result<tempfile::NamedTempFile> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -786,6 +788,10 @@ fn publish_file(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
+    Ok(tmp)
+}
+fn publish_file(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
+    let tmp = stage_file(path, bytes)?;
     if replace {
         tmp.persist(path)
             .with_context(|| format!("Не удалось сохранить {}", path.display()))?;
