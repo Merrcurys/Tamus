@@ -12,6 +12,7 @@ mod find;
 mod flow;
 mod formulas;
 mod hierarchy;
+mod input;
 mod navigation;
 mod navigator;
 mod organize;
@@ -233,6 +234,7 @@ struct Editor {
     finder: find::Finder,
     flow: Option<flow::Flow>,
     folded: std::collections::BTreeSet<Id>,
+    ordered: input::OrderedInput,
     last_save: Instant,
     backed_up: Option<u64>,
     quitting: bool,
@@ -274,6 +276,7 @@ impl Editor {
             finder: Default::default(),
             flow: None,
             folded: Default::default(),
+            ordered: Default::default(),
             last_save: Instant::now(),
             backed_up: None,
             quitting: false,
@@ -816,8 +819,14 @@ impl Editor {
     }
 }
 impl eframe::App for Editor {
+    fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
+        self.ordered.prepare(ctx, input);
+    }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.frame(ctx);
+        if self.ordered.has_pending() {
+            ctx.request_repaint();
+        }
         #[cfg(feature = "screenshot")]
         if !self.quitting
             && let Some(path) = std::env::var_os("TAMUS_SCREENSHOT_TO")
