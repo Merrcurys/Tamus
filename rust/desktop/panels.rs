@@ -138,20 +138,22 @@ impl Editor {
             }
         }
         ui.separator();
+        if menu(ui, "Перенести на другой лист", "Ctrl+X", has) {
+            self.cut(ui.ctx());
+        }
         if menu(ui, "Копировать", "Ctrl+C", has) {
-            self.copy();
+            self.copy(ui.ctx());
         }
         if menu(
             ui,
             "Вставить",
             "Ctrl+V",
-            self.clip.is_some() && self.view == View::Diagram,
+            (self.pending_move.is_some() || self.clip.is_some()) && self.view == View::Diagram,
         ) {
             self.paste();
         }
         if menu(ui, "Дублировать", "Ctrl+D", has) {
-            self.copy();
-            self.paste();
+            self.duplicate();
         }
         if menu(ui, "Удалить", "Del", has) {
             self.delete();
@@ -859,6 +861,22 @@ impl Editor {
                 self.checks.refresh(&self.doc);
                 self.checks.badge(ui);
                 ui.separator();
+            }
+            if self.view == View::Diagram
+                && let Some(pending) = &self.pending_move
+            {
+                let on_source = pending.source() == self.doc.page_id();
+                let n = pending.selection().len();
+                ui.label(bold(format!("Перенос · {n}"), 13.).color(palette().accent));
+                if on_source {
+                    ui.label("Выберите другой лист");
+                } else if ui.button("Перенести сюда   Ctrl+V").clicked() {
+                    self.paste();
+                }
+                if ui.button("Отмена   Esc").clicked() {
+                    self.cancel_move();
+                }
+                return;
             }
             if let Some(label) = self.team.badge(self.doc.revision()) {
                 if ui

@@ -246,7 +246,7 @@ fn free_position(page: &Page, entry: End) -> Point {
         free
     }
 }
-fn free_slot(page: &Page, block: Option<Id>, side: Side, preferred: f64) -> f64 {
+pub(crate) fn free_slot(page: &Page, block: Option<Id>, side: Side, preferred: f64) -> f64 {
     let mut slots = vec![0., 1.];
     for a in &page.arrows {
         for anchor in a.ends() {

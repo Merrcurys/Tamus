@@ -5,7 +5,7 @@ use crate::{Id, Page, Point, Project, Rect};
 use anyhow::{Context, Result, ensure};
 use std::{collections::VecDeque, sync::Arc};
 mod clipboard;
-pub use clipboard::Fragment;
+pub use clipboard::{Fragment, MoveReport, PendingMove};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Selection {

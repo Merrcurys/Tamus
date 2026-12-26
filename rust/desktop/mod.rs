@@ -7,6 +7,7 @@ mod canvas;
 mod catalog;
 mod charts;
 mod checks;
+mod clipboard;
 mod decompose;
 mod files;
 mod find;
@@ -45,7 +46,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tamus::{
     End, Id, Notation, Page, Point, Project, Rect, Side,
-    editing::{Alignment, Fragment, Selection, Session},
+    editing::{Alignment, Fragment, PendingMove, Selection, Session},
     model::{self, Note},
     render, routing,
 };
@@ -223,6 +224,7 @@ struct Editor {
     visited: navigation::History,
     map: navigator::State,
     clip: Option<Fragment>,
+    pending_move: Option<PendingMove>,
     paste_offset: u32,
     prefs: Preferences,
     compact: bool,
@@ -265,6 +267,7 @@ impl Editor {
             visited: Default::default(),
             map: Default::default(),
             clip: None,
+            pending_move: None,
             paste_offset: 0,
             prefs,
             compact: false,
@@ -428,24 +431,8 @@ impl Editor {
             ));
         }
     }
-    fn copy(&mut self) {
-        if let Some(f) = self.doc.copy() {
-            self.clip = Some(f);
-            self.paste_offset = 0;
-            self.notify("Выделение скопировано");
-        }
-    }
-    fn paste(&mut self) {
-        if let Some(f) = &self.clip {
-            self.paste_offset = self.paste_offset % 8 + 1;
-            let delta = 20. * f64::from(self.paste_offset);
-            let r = self.doc.paste_near(f, Point::new(delta, delta));
-            if self.result(r) == Some(false) {
-                self.notify("Мало места. Передвиньте выделенную копию или отмените вставку");
-            }
-        }
-    }
     fn keys(&mut self, ctx: &Context) {
+        let empty_paste = self.ordered.released_paste(ctx);
         if self.dialog.is_some() {
             return;
         }
@@ -470,6 +457,10 @@ impl Editor {
             return;
         }
         let pressed = |k| ctx.input(|i| i.key_pressed(k));
+        if empty_paste && self.view == View::Diagram && !ctx.wants_keyboard_input() {
+            self.paste();
+            return;
+        }
         if self.view != View::Home {
             for (forward, key, button) in [
                 (false, Key::ArrowLeft, egui::PointerButton::Extra1),
@@ -586,11 +577,12 @@ impl Editor {
                         .any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut))
                 })
             {
-                self.copy();
                 if pressed(Key::X)
                     || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Cut)))
                 {
-                    self.delete();
+                    self.cut(ctx);
+                } else {
+                    self.copy(ctx);
                 }
             }
             if pressed(Key::V)
@@ -599,8 +591,7 @@ impl Editor {
                 self.paste();
             }
             if pressed(Key::D) {
-                self.copy();
-                self.paste();
+                self.duplicate();
             }
             if pressed(Key::Num0) {
                 self.canvas.fit();
@@ -622,6 +613,9 @@ impl Editor {
             return;
         }
         if pressed(Key::Escape) {
+            if self.cancel_move() {
+                return;
+            }
             if self.flow.take().is_some() {
                 return;
             }
@@ -735,6 +729,13 @@ impl Editor {
         }
         self.compact = compact;
         self.check_team(ctx);
+        if self
+            .pending_move
+            .as_ref()
+            .is_some_and(|p| !p.current(&self.doc))
+        {
+            self.cancel_move();
+        }
         let close = ctx.input(|i| i.viewport().close_requested()) && !self.quitting;
         if close
             && (self.team.writing()
@@ -1000,6 +1001,93 @@ mod tests {
                 modifiers,
             );
         }
+    }
+
+    #[test]
+    fn paste_without_system_text_works_and_a_real_paste_is_not_doubled_on_key_release() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let page = app.doc.page().unwrap().blocks[0].id;
+        app.go(page, None);
+        let first = app.doc.page().unwrap().blocks[0].id;
+        app.doc.select(Some(Selection::Block(first)));
+        run(&ctx, &mut app, vec![Event::Copy], Modifiers::NONE);
+        let release = Event::Key {
+            key: Key::V,
+            physical_key: Some(Key::V),
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        };
+        run(&ctx, &mut app, vec![release.clone()], Modifiers::NONE);
+        assert_eq!(app.doc.page().unwrap().blocks.len(), 4);
+        run(
+            &ctx,
+            &mut app,
+            vec![Event::Paste("Текст".into())],
+            Modifiers::NONE,
+        );
+        run(&ctx, &mut app, vec![release], Modifiers::NONE);
+        assert_eq!(app.doc.page().unwrap().blocks.len(), 5);
+        key(&ctx, &mut app, Key::V, Modifiers::COMMAND);
+        assert_eq!(app.doc.page().unwrap().blocks.len(), 6);
+    }
+
+    #[test]
+    fn cancel_cut_preserves_the_original_process_and_its_child_sheet() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let before = app.doc.project().rsf().unwrap();
+        let process = app.doc.page().unwrap().blocks[0].id;
+        app.doc.select(Some(Selection::Block(process)));
+        run(&ctx, &mut app, vec![Event::Cut], Modifiers::NONE);
+        assert!(app.pending_move.is_some() && app.dialog.is_none());
+        assert_eq!(app.doc.project().rsf().unwrap(), before);
+        key(&ctx, &mut app, Key::Escape, Modifiers::NONE);
+        assert!(app.pending_move.is_none());
+        assert_eq!(app.doc.project().rsf().unwrap(), before);
+        assert!(app.doc.can_undo().is_none());
+    }
+
+    #[test]
+    fn duplicate_without_a_selection_is_idle_and_does_not_replace_the_clipboard() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let page = app.doc.page().unwrap().blocks[0].id;
+        app.go(page, None);
+        let original = app.doc.page().unwrap().clone();
+        let select = |i: usize| Some(Selection::Block(original.blocks[i].id));
+        app.doc
+            .select_many(vec![select(1).unwrap(), select(0).unwrap()]);
+        assert_eq!(
+            app.selection_text(),
+            format!("{}\n{}", original.blocks[1].name, original.blocks[0].name)
+        );
+        app.doc.select(select(0));
+        app.copy(&ctx);
+        app.doc.select(None);
+        let before = app.doc.revision();
+        key(&ctx, &mut app, Key::D, Modifiers::COMMAND);
+        assert_eq!(app.doc.revision(), before);
+        app.doc.select(select(1));
+        key(&ctx, &mut app, Key::D, Modifiers::COMMAND);
+        assert_eq!(
+            app.doc.page().unwrap().blocks.last().unwrap().name,
+            original.blocks[1].name
+        );
+        app.paste();
+        assert_eq!(
+            app.doc.page().unwrap().blocks.last().unwrap().name,
+            original.blocks[0].name
+        );
+        assert!(app.doc.undo() && app.doc.undo());
+        assert_eq!(app.doc.page().unwrap(), &original);
     }
 
     #[test]

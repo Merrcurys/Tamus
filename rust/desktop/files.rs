@@ -362,6 +362,7 @@ impl Editor {
         self.tabs = Default::default();
         self.status = None;
         self.clip = None;
+        self.pending_move = None;
         self.tree_filter.clear();
         self.finder = Default::default();
         self.flow = None;

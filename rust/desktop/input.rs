@@ -6,6 +6,7 @@ use eframe::egui::{Context, Event, ImeEvent, Key, RawInput};
 #[derive(Default)]
 pub(super) struct OrderedInput {
     pending: Vec<Event>,
+    paste_seen: bool,
 }
 
 fn changes_text(event: &Event) -> bool {
@@ -86,6 +87,37 @@ impl OrderedInput {
             }
             edited |= writing && changes_text(event);
         }
+    }
+
+    /// egui-winit consumes a Ctrl/Command+V press even with no clipboard
+    /// text. Its release still arrives. If the system clipboard is cleared
+    /// afterwards, we can still use the internal selection for this shortcut.
+    pub fn released_paste(&mut self, ctx: &Context) -> bool {
+        ctx.input(|input| {
+            let mut missing = false;
+            for e in &input.events {
+                match e {
+                    Event::Paste(_)
+                    | Event::Key {
+                        key: Key::V,
+                        pressed: true,
+                        ..
+                    } => self.paste_seen = true,
+                    Event::Key {
+                        key: Key::V,
+                        pressed: false,
+                        modifiers,
+                        ..
+                    } => {
+                        missing |= !self.paste_seen && modifiers.command && !modifiers.alt;
+                        self.paste_seen = false;
+                    }
+                    Event::WindowFocused(false) => self.paste_seen = false,
+                    _ => {}
+                }
+            }
+            missing
+        })
     }
 
     pub fn has_pending(&self) -> bool {

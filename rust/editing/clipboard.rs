@@ -8,6 +8,8 @@ use std::{
     sync::{Arc, Weak},
 };
 
+mod relocation;
+pub use relocation::{MoveReport, PendingMove};
 mod placement;
 
 #[derive(Clone, Default)]

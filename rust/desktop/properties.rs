@@ -739,8 +739,7 @@ impl Editor {
                 ui.horizontal(|ui| {
                     if tool(ui, Glyph::Copy, "Дублировать  ·  Ctrl+D", false).clicked()
                     {
-                        self.copy();
-                        self.paste();
+                        self.duplicate();
                     }
                     if tool(ui, Glyph::Remove, "Удалить  ·  Del", false).clicked() {
                         self.delete();

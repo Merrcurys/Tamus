@@ -473,3 +473,48 @@ fn standalone_segment_labels_remain_distinct_without_the_original_stream_head() 
         .collect::<Vec<_>>();
     assert_eq!(labels, ["Ветка 1", "Ветка 2"]);
 }
+
+#[test]
+fn moving_part_of_a_branch_between_levels_keeps_the_fork_and_external_destination() {
+    use tamus::hierarchy::{Interface, Interfaces, Port};
+    let (mut p, root, [a, b, c], joint, external) = branched();
+    let dest = p
+        .add_block(root, Point::new(560., 355.), "Новый уровень", 3)
+        .unwrap();
+    p.decompose(root, dest, Notation::Idef0).unwrap();
+    p.add_block(dest, Point::new(115., 342.), "Начало", 3)
+        .unwrap();
+    let mut doc = Session::new(p, true);
+    doc.select_many(vec![Selection::Block(a), Selection::Block(b)]);
+    let cut = doc.prepare_move().unwrap();
+    doc.navigate(dest);
+    let r = doc.move_here(&cut).unwrap();
+    assert_eq!((r.moved, r.continued), (2, 1));
+    let p = Project::from_rsf(&doc.project().rsf().unwrap()).unwrap();
+    let parent = p.page(root).unwrap();
+    let child = p.page(dest).unwrap();
+    assert_eq!(child.arrows.len(), 3);
+    assert_eq!(parent.arrows.len(), 1);
+    let arrow = parent.arrow(external).unwrap();
+    assert_eq!(arrow.a.block(), Some(dest));
+    assert_eq!(arrow.b.block(), Some(c));
+    let index = Interfaces::new(p.model(root).unwrap());
+    let Interface::Linked(port) = index.state(Port::new(root, external, 0)) else {
+        panic!()
+    };
+    let tip = child.arrow(port.arrow).unwrap();
+    assert_eq!(tip.name, "Копия");
+    assert_eq!(tip.stream, arrow.stream);
+    let pts = child
+        .arrows
+        .iter()
+        .flat_map(|e| e.ends())
+        .filter_map(|anchor| match anchor {
+            End::Joint(id, pos) if id == joint => Some(pos),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(pts.len(), 3);
+    assert!(pts.iter().all(|pt| pt.distance(pts[0]) < 0.0001));
+    assert!(child.block(a).is_some() && child.block(b).is_some());
+}

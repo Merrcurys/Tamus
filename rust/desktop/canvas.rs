@@ -1215,9 +1215,12 @@ impl Editor {
                         self.port_actions(ui, id)
                     });
                 }
+                if ui.button("Перенести на другой лист    Ctrl+X").clicked() {
+                    self.cut(ui.ctx());
+                    ui.close();
+                }
                 if ui.button("Дублировать").clicked() {
-                    self.copy();
-                    self.paste();
+                    self.duplicate();
                     ui.close();
                 }
                 if ui
@@ -1228,6 +1231,15 @@ impl Editor {
                     ui.close();
                 }
             } else {
+                if self
+                    .pending_move
+                    .as_ref()
+                    .is_some_and(|p| p.source() != self.doc.page_id())
+                    && ui.button("Перенести сюда    Ctrl+V").clicked()
+                {
+                    self.paste();
+                    ui.close();
+                }
                 if ui.button("Добавить блок").clicked() {
                     self.canvas.select_tool(Tool::Block(3));
                     ui.close();
