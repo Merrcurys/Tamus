@@ -405,7 +405,23 @@ impl Editor {
         if self.dialog.is_some() {
             return;
         }
-        let (mods, focused) = ctx.input(|i| (i.modifiers, i.focused));
+        let (mods, focused) = ctx.input(|i| {
+            // A whole chord may land between two frames (e.g. while the
+            // diagram is being re-rasterised). Use modifiers at key-down,
+            // not the later state after Ctrl or Command was released.
+            let mods = i.events.iter().find_map(|e| match e {
+                egui::Event::Key {
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => Some(*modifiers),
+                egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) => {
+                    Some(egui::Modifiers::COMMAND)
+                }
+                _ => None,
+            });
+            (mods.unwrap_or(i.modifiers), i.focused)
+        });
         if !focused {
             return;
         }
@@ -911,6 +927,34 @@ mod tests {
                 ],
                 modifiers,
             );
+        }
+    }
+
+    #[test]
+    fn a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        app.edit_page("Перемещение", |d| d.status = 2);
+        for shift in [false, true] {
+            let mods = Modifiers {
+                command: true,
+                shift,
+                ..Modifiers::default()
+            };
+            let events = [true, false]
+                .into_iter()
+                .map(|pressed| Event::Key {
+                    key: Key::Z,
+                    physical_key: Some(Key::Z),
+                    repeat: false,
+                    pressed,
+                    modifiers: mods,
+                })
+                .collect();
+            run(&ctx, &mut app, events, Modifiers::default());
+            assert_eq!(app.doc.dirty(), shift);
         }
     }
 
