@@ -47,6 +47,25 @@ enum TreeOperation {
     Remove,
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum IdlEncoding {
+    #[value(name = "utf-8", alias = "utf8")]
+    Utf8,
+    #[value(name = "windows-1251", alias = "cp1251")]
+    Cyrillic,
+    #[value(name = "windows-1252", alias = "cp1252")]
+    Western,
+}
+impl From<IdlEncoding> for tamus::idl::Encoding {
+    fn from(v: IdlEncoding) -> Self {
+        match v {
+            IdlEncoding::Utf8 => Self::Utf8,
+            IdlEncoding::Cyrillic => Self::Windows1251,
+            IdlEncoding::Western => Self::Windows1252,
+        }
+    }
+}
+
 #[derive(clap::Args)]
 struct TransferFlags {
     /// Включить также классификаторы и строки без связей с выбранной моделью
@@ -273,7 +292,13 @@ enum Command {
     /// Пересчитать все формулы проекта, включая ручные
     Recalculate { input: PathBuf, output: PathBuf },
     /// Преобразовать формат проекта или сохранить новую копию
-    Convert { input: PathBuf, output: PathBuf },
+    Convert {
+        input: PathBuf,
+        output: PathBuf,
+        /// Кодировка при импорте или экспорте IDL
+        #[arg(long, value_enum)]
+        encoding: Option<IdlEncoding>,
+    },
 }
 fn load(path: &Path) -> Result<Project> {
     Project::open(path)
@@ -732,7 +757,12 @@ fn run() -> Result<()> {
             if output.exists() {
                 bail!("Файл уже существует: {}", output.display())
             }
-            let bytes = if all {
+            let bytes = if ext == "idl" {
+                if page.is_some() || all {
+                    bail!("В IDL выводится одна модель целиком. Уберите --page и --all")
+                }
+                m.idl(Default::default())?
+            } else if all {
                 if ext != "pdf" {
                     bail!("Для --all выберите PDF")
                 }
@@ -876,7 +906,37 @@ fn run() -> Result<()> {
             writeln!(output_stream, "Пересчитано ячеек · {n}")?;
             Ok(())
         }
-        Some(Command::Convert { input, output }) => save(&load(&input)?, &output),
+        Some(Command::Convert {
+            input,
+            output,
+            encoding,
+        }) => {
+            let from = extension(&input) == "idl";
+            let to = extension(&output) == "idl";
+            if encoding.is_some() && !from && !to {
+                bail!("Параметр --encoding применим только к IDL")
+            }
+            let p = if from && !to && encoding.is_some() {
+                Project::from_idl(
+                    &tamus::storage::read_file(&input)?,
+                    encoding.map(Into::into),
+                )?
+            } else {
+                load(&input)?
+            };
+            if to {
+                if output.exists() {
+                    bail!("Файл уже существует: {}", output.display())
+                }
+                if p.models.len() != 1 {
+                    bail!("Укажите одну модель через export --model")
+                }
+                let bytes = p.models[0].idl(encoding.map(Into::into).unwrap_or_default())?;
+                write_file(&output, &bytes)
+            } else {
+                save(&p, &output)
+            }
+        }
         #[cfg(feature = "desktop")]
         None => desktop::run(cli.file),
         #[cfg(not(feature = "desktop"))]

@@ -209,3 +209,20 @@ impl Page {
         result
     }
 }
+
+/// Path fraction nearest to a supplied leader endpoint.
+pub(crate) fn leader_at(path: &[Point], candidates: &[Point]) -> f64 {
+    let (mut closest, mut best, mut total) = (f64::INFINITY, 0., 0.);
+    for pair in path.windows(2) {
+        for &c in candidates {
+            let q = c.project(pair[0], pair[1]);
+            let delta = c.distance(q);
+            if delta < closest {
+                closest = delta;
+                best = total + pair[0].distance(q);
+            }
+        }
+        total += pair[0].distance(pair[1]);
+    }
+    (best / total.max(0.001)).clamp(0., 1.)
+}

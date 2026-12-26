@@ -18,6 +18,7 @@ pub(super) enum FileTask {
     Open,
     Save,
     Export(&'static str, bool),
+    Idl(tamus::idl::Encoding),
     Import(Option<Id>),
     Branch(Id, tamus::transfer::Options),
 }
@@ -29,6 +30,7 @@ impl FileTask {
         match self {
             Self::Open | Self::Save | Self::Import(_) | Self::Branch(..) => "rsf",
             Self::Export(ext, _) => ext,
+            Self::Idl(_) => "idl",
         }
     }
     fn title(self) -> &'static str {
@@ -37,7 +39,7 @@ impl FileTask {
             Self::Import(_) => "Вставить из файла",
             Self::Branch(..) => "Копировать в файл",
             Self::Save => "Сохранить проект",
-            Self::Export(_, _) => "Экспортировать",
+            Self::Export(_, _) | Self::Idl(_) => "Экспортировать",
         }
     }
 }
@@ -52,6 +54,7 @@ pub(super) enum Dialog {
     Confirm(Request),
     DeleteTree,
     Web(bool),
+    Idl(tamus::idl::Encoding),
     Path {
         task: FileTask,
         text: String,
@@ -285,7 +288,8 @@ impl Editor {
             d = d.set_directory(dir);
         }
         let picked = if task.is_open() {
-            d.add_filter("Ramus и Tamus", &["rsf", "ramus", "tamus"])
+            d.add_filter("Ramus, Tamus и IDL", &["rsf", "ramus", "tamus", "idl"])
+                .add_filter("Диаграммы IDEF0", &["idl"])
                 .add_filter("Все файлы", &["*"])
                 .pick_file()
         } else {
@@ -396,6 +400,11 @@ impl Editor {
         }
         let result = match task {
             FileTask::Save => self.project().rsf(),
+            FileTask::Idl(encoding) => self
+                .doc
+                .model()
+                .context("Выберите модель")
+                .and_then(|m| m.idl(encoding)),
             FileTask::Export(ext, all) => self.export(ext, all),
             _ => unreachable!(),
         }
@@ -512,6 +521,28 @@ impl Editor {
                             }
                         }
                         if ui.button(RichText::new("Не сохранять").color(DANGER)).clicked(){self.accept(request.clone());keep=false;}
+                        if ui.button("Отмена").clicked(){keep=false;}
+                    });
+                }
+                Dialog::Idl(encoding)=>{
+                    use tamus::idl::Encoding;
+                    ui.heading("Диаграммы IDEF0 в формате IDL");
+                    ui.label("В файл войдут блоки, стрелки и структура модели. Классификаторы, документы, отдельные надписи и сквозные переходы между ветками в IDL не передаются. Палитра цветов ограничена.");
+                    ui.horizontal(|ui|{
+                        ui.label("Кодировка");
+                        egui::ComboBox::from_id_salt("idl-encoding").width(208.)
+                            .selected_text(encoding.label()).show_ui(ui,|ui|{
+                                for e in [Encoding::Utf8, Encoding::Windows1251, Encoding::Windows1252]{
+                                    ui.selectable_value(encoding,e,e.label());
+                                }
+                            });
+                    });
+                    ui.label("Ramus читает IDL в Windows-1251. Для символов других алфавитов выберите UTF-8.");
+                    ui.horizontal(|ui|{
+                        if primary(ui,"Сохранить IDL…").clicked(){
+                            self.file_task(FileTask::Idl(*encoding));
+                            keep=false;
+                        }
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }

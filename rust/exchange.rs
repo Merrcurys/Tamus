@@ -121,6 +121,12 @@ impl Project {
         let bytes = read_file(path)?;
         if bytes.starts_with(b"PK") {
             Self::from_rsf(&bytes)
+        } else if path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("idl"))
+            || crate::idl::looks_like(&bytes)
+        {
+            Self::from_idl(&bytes, None)
         } else {
             Self::from_tamus(&bytes)
         }

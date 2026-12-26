@@ -116,7 +116,7 @@ impl Editor {
                                 left,
                                 Glyph::Folder,
                                 "Открыть файл",
-                                "Проект Ramus (.rsf) или Tamus (.tamus)",
+                                "Проект Ramus, Tamus или диаграммы IDL",
                             ) {
                                 self.file_task(FileTask::Open);
                             }
@@ -315,6 +315,13 @@ impl Editor {
         if self.view == View::Charts && self.charts.id > 0 {
             self.chart_export_menu(ui);
             ui.separator();
+        }
+        let idef = self
+            .doc
+            .model()
+            .is_some_and(|m| m.pages.values().all(|d| d.notation == Notation::Idef0));
+        if menu(ui, "Диаграммы IDEF0 · IDL…", "", idef) {
+            self.dialog = Some(Dialog::Idl(tamus::idl::Encoding::Windows1251));
         }
         for (name, ext, all) in [
             ("Модель целиком · PDF", "pdf", true),

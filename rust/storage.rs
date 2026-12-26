@@ -348,6 +348,53 @@ impl Database {
         Ok(db)
     }
 
+    // A Java import may leave the cached ELEMENT_NAME column empty or NULL
+    // while storing the real name in the qualifier's naming attribute.
+    // Hydrate only missing cache entries. Keep the original table bytes
+    // until the user actually edits the elements table.
+    pub(crate) fn hydrate_names(&mut self) {
+        let missing = self
+            .rows("elements")
+            .iter()
+            .filter(|r| r.live() && r.get("ELEMENT_NAME").is_empty())
+            .map(|r| (r.element(), r.qualifier()))
+            .collect::<BTreeMap<_, _>>();
+        if missing.is_empty() {
+            return;
+        }
+        let attrs = self
+            .rows("qualifiers")
+            .iter()
+            .filter(|r| r.live() && r.id("ATTRIBUTE_FOR_NAME") >= 0)
+            .map(|r| (r.qualifier(), r.id("ATTRIBUTE_FOR_NAME")))
+            .collect::<BTreeMap<_, _>>();
+        let names = self
+            .rows("texts")
+            .iter()
+            .filter(|r| {
+                r.live()
+                    && !r.get("VALUE").is_empty()
+                    && missing
+                        .get(&r.element())
+                        .and_then(|q| attrs.get(q))
+                        .is_some_and(|&a| a == r.attr())
+            })
+            .map(|r| (r.element(), r.get("VALUE").to_owned()))
+            .collect::<BTreeMap<_, _>>();
+        if !names.is_empty()
+            && let Some(table) = self.tables.get_mut("elements")
+        {
+            for row in Arc::make_mut(&mut table.rows)
+                .iter_mut()
+                .filter(|r| r.live())
+            {
+                if let Some(name) = names.get(&row.element()) {
+                    row.set("ELEMENT_NAME", name);
+                }
+            }
+        }
+    }
+
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut entries = self.streams.clone();
         for table in self.tables.values() {

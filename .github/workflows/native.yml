@@ -100,6 +100,9 @@ jobs:
         run: |
           cargo build --locked --features screenshot
           target/debug/tamus demo target/sample.rsf
+          target/debug/tamus convert target/sample.rsf target/sample.idl --encoding windows-1251
+          target/debug/tamus convert target/sample.idl target/from-idl.rsf
+          target/debug/tamus check target/from-idl.rsf
           target/debug/tamus copy target/sample.rsf target/branch.rsf --node A1
           target/debug/tamus paste target/sample.rsf target/branch.rsf target/joined.rsf --node A2
           target/debug/tamus info target/joined.rsf >target/joined.txt

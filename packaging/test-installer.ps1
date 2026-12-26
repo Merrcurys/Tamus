@@ -22,15 +22,27 @@ if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath "$base\Комплект.pdf")
     throw 'Installed PDF export failed'
 }
 $window = Start-Process -FilePath "$base\Tamus.exe" -ArgumentList ('"' + $base + '\Проверка проекта.rsf"') -PassThru
+# Windows may publish a handle before eframe is ready to process a
+# close request. Require the title set by the first rendered project.
 $timer = [Diagnostics.Stopwatch]::StartNew()
-while (-not $window.HasExited -and $window.MainWindowHandle -eq 0 -and $timer.Elapsed.TotalSeconds -lt 45) {
-    Start-Sleep -Milliseconds 250
+$loaded = $false
+while ($timer.Elapsed.TotalSeconds -lt 45) {
     $window.Refresh()
+    if ($window.HasExited) { throw "Tamus exited during startup ($($window.ExitCode))" }
+    if ($window.MainWindowHandle -ne 0 -and $window.MainWindowTitle -like 'Проверка проекта.rsf*' -and $window.Responding) {
+        $loaded = $true
+        break
+    }
+    Start-Sleep -Milliseconds 250
 }
-if ($window.HasExited -or $window.MainWindowHandle -eq 0) { throw 'Installed Tamus failed to open a window' }
-if (-not $window.CloseMainWindow() -or -not $window.WaitForExit(30000) -or $window.ExitCode -ne 0) {
-    throw 'Installed Tamus failed to exit cleanly'
+if (-not $loaded) { throw "Tamus did not display the test project. Title was '$($window.MainWindowTitle)'" }
+Write-Host "Opened '$($window.MainWindowTitle)' in $($timer.ElapsedMilliseconds) ms"
+if (-not $window.CloseMainWindow()) { throw 'Installed Tamus did not accept the close request' }
+if (-not $window.WaitForExit(30000)) {
+    $window.Refresh()
+    throw "Timeout after close. Title '$($window.MainWindowTitle)', responding $($window.Responding)"
 }
+if ($window.ExitCode -ne 0) { throw "Installed Tamus exited with $($window.ExitCode)" }
 $uninstall = Start-Process -FilePath "$base\Uninstall.exe" -ArgumentList "/S _?=$base" -PassThru -Wait
 if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath "$base\Tamus.exe") -or -not (Test-Path -LiteralPath "$base\Проверка проекта.rsf")) {
     throw "Failed to remove Tamus and retain user data ($($uninstall.ExitCode))"

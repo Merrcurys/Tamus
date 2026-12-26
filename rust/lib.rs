@@ -24,6 +24,7 @@ pub mod editing;
 mod exchange;
 pub mod formula;
 pub mod hierarchy;
+pub mod idl;
 pub mod render;
 pub mod report;
 pub mod tabular;

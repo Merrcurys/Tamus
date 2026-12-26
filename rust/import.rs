@@ -304,6 +304,16 @@ impl Database {
             }
             let anchor = |n: usize, pt: Option<&Point>| {
                 let Some(b) = border[n] else {
+                    // Older IDL imports can omit a border record entirely.
+                    // A normal free end still has a record with both types -1.
+                    if r.id("CREATE_STATE") == 0
+                        && let Some(&v) = pt
+                    {
+                        let (s, t, distance) = page.area().nearest(v);
+                        if (distance - 7.).abs() < 0.5 {
+                            return End::Border(s, t);
+                        }
+                    }
                     return End::Free(pt.copied().unwrap_or(page.area().center()));
                 };
                 let joint = b.id("CROSSPOINT");
@@ -358,7 +368,22 @@ impl Database {
                     p.num("TEXT_HIEGHT"),
                 );
                 if label.valid() {
-                    e.label = Some(label);
+                    // IDL import in older Java releases stores one placeholder
+                    // rectangle for every label, regardless of text length.
+                    // Let the joint layout consider nearby captions and lines.
+                    let java_label = label.w == 40.
+                        && label.h == 20.
+                        && r.id("CREATE_STATE") == 0
+                        && r.num("CREATE_POS") == -1.
+                        && r.get("STROKE_KIND").is_empty()
+                        && r.get("VISUAL_ATTRIBUTES").is_empty();
+                    if java_label && !e.hidden && !e.name.is_empty() {
+                        if e.leader && e.leader_at == 0. {
+                            e.leader_at = crate::layout::leader_at(&e.points, &[label.center()]);
+                        }
+                    } else {
+                        e.label = Some(label);
+                    }
                 }
             } else if let Some(old) = old {
                 e.hidden = old.label.is_none();
@@ -374,5 +399,47 @@ impl Database {
         }
         self.sort_models(&mut models);
         Ok(models)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Database, End, Project};
+
+    #[test]
+    fn java_idl_import_missing_cache_and_border_leave_raw_archive_untouched() {
+        let mut db = Project::demo().to_database().unwrap();
+        let p = Project::from_database(db.clone()).unwrap();
+        let m = &p.models[0];
+        let context = &m.pages[&m.root];
+        let process = context.blocks[0].id;
+        let a = &context.arrows[0];
+        let end = if matches!(a.a, End::Border(..)) { 0 } else { 1 };
+        let key = db.attr(["F_SECTOR_BORDER_START", "F_SECTOR_BORDER_END"][end]);
+        for r in db.edit("elements") {
+            if r.element() == process {
+                r.clear("ELEMENT_NAME");
+            } else if r.element() == a.stream {
+                r.set("ELEMENT_NAME", "");
+            }
+        }
+        let row = db
+            .edit("sectors")
+            .iter_mut()
+            .find(|r| r.element() == a.id)
+            .unwrap();
+        row.set("CREATE_STATE", 0);
+        db.edit("sector_borders")
+            .retain(|r| r.element() != a.id || r.attr() != key);
+        let source = db.encode().unwrap();
+        let restored = Project::from_rsf(&source).unwrap();
+        let copy = restored.page(m.root).unwrap();
+        assert_eq!(copy.blocks[0].name, context.blocks[0].name);
+        assert_eq!(copy.arrows[0].name, a.name);
+        assert!(matches!(copy.arrows[0].ends()[end], End::Border(..)));
+        assert_eq!(restored.db.label(process), context.blocks[0].name);
+        let saved = Database::decode(&restored.rsf().unwrap()).unwrap();
+        assert!(!saved.element(process).unwrap().contains("ELEMENT_NAME"));
+        assert_eq!(saved.encode().unwrap(), source);
     }
 }
