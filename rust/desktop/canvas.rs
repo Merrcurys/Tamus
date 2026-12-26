@@ -217,6 +217,7 @@ pub(super) struct Canvas {
     pan: Vec2,
     fit: bool,
     raster: Option<Raster>,
+    live: Option<render::LiveSheet>,
     pending: Option<Selection>,
     pulse: Option<(Rect, Instant)>,
     gesture: Option<Gesture>,
@@ -231,6 +232,7 @@ impl Default for Canvas {
             pan: Vec2::ZERO,
             fit: true,
             raster: None,
+            live: None,
             pending: None,
             pulse: None,
             gesture: None,
@@ -292,6 +294,7 @@ impl Canvas {
         self.pan = Vec2::ZERO;
     }
     pub fn stop(&mut self) {
+        self.live = None;
         self.pending = None;
         self.pulse = None;
         self.start = None;
@@ -387,9 +390,16 @@ impl Canvas {
         {
             return Ok(cache.texture.id());
         }
-        let (scene, geometry) =
-            render::display_sheet(doc.model().context("Нет модели")?, sheet, style)?;
-        let map = render::pixmap(&scene, scale)?;
+        let model = doc.model().context("Нет модели")?;
+        let (map, geometry) = if motion.is_some() {
+            self.live
+                .get_or_insert_default()
+                .draw(model, sheet, style, scale)?
+        } else {
+            self.live = None;
+            let (scene, geometry) = render::display_sheet(model, sheet, style)?;
+            (render::pixmap(&scene, scale)?, geometry)
+        };
         let image = egui::ColorImage::from_rgba_premultiplied(
             [map.width() as usize, map.height() as usize],
             map.data(),
@@ -1239,6 +1249,7 @@ mod tests {
                 step(&mut app, vec![Event::PointerMoved(t.point(center + delta))]);
                 assert_eq!(app.doc.page(), Some(&original));
                 assert!(!app.doc.dirty());
+                assert!(app.canvas.live.is_some());
                 let raster = app.canvas.raster.as_ref().unwrap();
                 assert_eq!(raster.motion.as_ref().unwrap().delta, delta);
                 for geometry in &raster.geometry {
@@ -1270,6 +1281,7 @@ mod tests {
                 press(t.point(center + Point::new(50., 45.)), false),
             );
             assert!(app.canvas.raster.as_ref().unwrap().motion.is_none());
+            assert!(app.canvas.live.is_none());
             if !cancel {
                 assert_eq!(
                     app.doc.page().unwrap().blocks[0].rect.center(),

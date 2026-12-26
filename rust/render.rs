@@ -11,6 +11,9 @@ use resvg::usvg;
 use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
 
+mod preview;
+pub use preview::LiveSheet;
+
 pub const REGULAR: &[u8] = include_bytes!("fonts/LiberationSans-Regular.ttf");
 pub const BOLD: &[u8] = include_bytes!("fonts/LiberationSans-Bold.ttf");
 pub(crate) const FONT_DATA: [&[u8]; 4] = [
@@ -649,6 +652,17 @@ pub fn display_sheet(
     p: &Page,
     style: SheetStyle,
 ) -> Result<(String, Vec<crate::layout::ArrowGeometry>)> {
+    compose(m, p, style, None)
+}
+
+// Capture byte ranges as we draw, so the interactive renderer can reuse the
+// very same primitives, transforms, text and painter's order as the exporter.
+fn compose(
+    m: &Model,
+    p: &Page,
+    style: SheetStyle,
+    mut parts: Option<&mut preview::Parts>,
+) -> Result<(String, Vec<crate::layout::ArrowGeometry>)> {
     let page = p.id;
     let nodes = m.tree();
     let node = nodes
@@ -670,12 +684,24 @@ pub fn display_sheet(
         ),
         style,
     );
+    if let Some(b) = &mut parts {
+        b.header = s.0.len();
+    }
     s.frame(m, p, node, number);
+    if let Some(b) = &mut parts {
+        b.frame = s.0.len();
+    }
     write!(s.0, "<g transform=\"translate(0 {TOP})\">").unwrap();
+    if let Some(b) = &mut parts {
+        b.breaks.push(s.0.len());
+    }
     let lines = p.arrow_geometry();
     let interfaces = Interfaces::new(m);
     for (a, path) in p.arrows.iter().zip(&lines) {
         s.arrow(page, a, &path.points, &interfaces, &nodes);
+        if let Some(b) = &mut parts {
+            b.breaks.push(s.0.len());
+        }
     }
     let mut stores = 0;
     for b in &p.blocks {
@@ -690,12 +716,21 @@ pub fn display_sheet(
         };
         let leaf = m.pages.get(&b.id).is_none_or(|d| d.blocks.is_empty());
         s.block(b, p.notation, leaf, &code);
+        if let Some(t) = &mut parts {
+            t.breaks.push(s.0.len());
+        }
     }
     for (a, path) in p.arrows.iter().zip(&lines) {
         s.label(a, path);
+        if let Some(t) = &mut parts {
+            t.breaks.push(s.0.len());
+        }
     }
     for note in &p.notes {
         s.paragraph(note.rect, &note.text, &note.font, note.color, false);
+        if let Some(t) = &mut parts {
+            t.breaks.push(s.0.len());
+        }
     }
     s.0.push_str("</g></svg>");
     Ok((s.0, lines))

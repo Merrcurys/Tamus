@@ -212,3 +212,84 @@ fn moving_an_obstacle_detours_only_routes_that_it_blocks() {
     assert!(session.undo());
     assert_eq!(session.page().unwrap(), &original);
 }
+
+fn check_live_image(
+    cache: &mut render::LiveSheet,
+    model: &tamus::Model,
+    page: &tamus::Page,
+    style: render::SheetStyle,
+    scale: f32,
+) {
+    let (a, paths) = cache.draw(model, page, style, scale).unwrap();
+    let (svg, expected) = render::display_sheet(model, page, style).unwrap();
+    let b = render::pixmap(&svg, scale).unwrap();
+    assert_eq!((a.width(), a.height()), (b.width(), b.height()));
+    assert_eq!(paths.len(), expected.len());
+    for (p, q) in paths.iter().zip(&expected) {
+        assert_eq!(
+            (p.id, &p.points, p.label, p.leader),
+            (q.id, &q.points, q.label, q.leader)
+        );
+    }
+    // A cached transparent sprite is composited in a separate pass. Rounding
+    // of premultiplied components can differ slightly at antialiased edges.
+    let mut total = 0usize;
+    for (i, (x, y)) in a.data().iter().zip(b.data()).enumerate() {
+        let diff = x.abs_diff(*y);
+        assert!(diff <= 8, "{style:?} scale={scale} channel {i} {x} != {y}");
+        total += diff as usize;
+    }
+    assert!(
+        total < a.data().len() / 40,
+        "{style:?} {scale} delta={total}"
+    );
+}
+
+#[test]
+fn live_layers_invalidate_on_drag_resize_content_theme_and_resolution_change() {
+    use render::SheetStyle::*;
+    let p = Project::demo();
+    let m = &p.models[0];
+    let child = m.pages[&m.root].blocks[0].id;
+    let mut page = m.pages[&child].clone();
+    let first = page.blocks[0].clone();
+    let mut cache = render::LiveSheet::default();
+    check_live_image(&mut cache, m, &page, Original, 1.5);
+    page.place(first.id, first.rect.moved(Point::new(52., 43.)));
+    check_live_image(&mut cache, m, &page, Original, 1.5);
+    page.blocks[0].name = "Новая подпись".into();
+    page.arrows[0].hidden = true;
+    page.arrows[1].transparent = false;
+    page.arrows[2].name = "Ответственный".into();
+    page.place(first.id, first.rect.expand(9.));
+    check_live_image(&mut cache, m, &page, Original, 1.5);
+    check_live_image(&mut cache, m, &page, Dark, 1.5);
+    check_live_image(&mut cache, m, &page, Dark, 1.);
+    check_live_image(&mut cache, m, &m.pages[&m.root], Dark, 1.);
+}
+
+#[test]
+#[ignore = "needs upstream Ramus in ../ramus"]
+fn legacy_live_dense_sheet_has_no_stale_marks() {
+    let p = Project::open(std::path::Path::new(
+        "../ramus/dest/doc/ru/Model example.rsf",
+    ))
+    .unwrap();
+    let m = &p.models[0];
+    let sheet = m
+        .pages
+        .values()
+        .filter(|d| !d.blocks.is_empty())
+        .max_by_key(|d| d.arrows.len())
+        .unwrap();
+    assert!(sheet.arrows.len() >= 40);
+    let b = &sheet.blocks[0];
+    let mut cache = render::LiveSheet::default();
+    for style in [render::SheetStyle::Original, render::SheetStyle::Dark] {
+        for delta in [0., 13., 27.] {
+            let mut page = sheet.clone();
+            page.place(b.id, b.rect.moved(Point::new(delta, delta * 1.5)));
+            check_live_image(&mut cache, m, &page, style, 1.5);
+        }
+    }
+}
