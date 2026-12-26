@@ -374,13 +374,13 @@ impl Svg {
         let fill = format!("#{:06x}", self.1.block(b.fill));
         let ink = format!("#{:06x}", self.1.ink(b.ink));
         let mut name_rect = r.expand(-3.);
-        let dfd = notation != Notation::Idef0;
+        let dfd = notation == Notation::Dfd;
         write!(self.0, "<g stroke=\"{ink}\" stroke-width=\"0.7\">").unwrap();
         match b.kind {
             1001 => {
                 self.rect(r, &fill, &ink, 0.);
-                self.line(r.min() + Point::new(4., 4.), r.min() + Point::new(4., r.h));
-                self.line(r.min() + Point::new(4., 4.), r.min() + Point::new(r.w, 4.));
+                self.line(r.min() + Point::new(2., 2.), r.min() + Point::new(2., r.h));
+                self.line(r.min() + Point::new(2., 2.), r.min() + Point::new(r.w, 2.));
             }
             1002 => {
                 self.rect(r, &fill, "none", 0.);
@@ -401,9 +401,18 @@ impl Svg {
                     b.ink,
                 );
             }
-            1003 => {
-                self.rect(r, &fill, &ink, 4.);
-                self.line(Point::new(r.x, r.y + 16.), Point::new(r.x + r.w, r.y + 16.));
+            1003 => self.rect(r, &fill, &ink, 2.),
+            _ if notation == Notation::Dfds => {
+                self.rect(r, &fill, &ink, 0.);
+                if leaf {
+                    let top = Point::new(r.max().x, r.y);
+                    let k = 4_f64.min(r.w).min(r.h);
+                    self.line(top - Point::new(k, 0.), top + Point::new(0., k));
+                }
+                let font_size = f64::from(b.font.size.clamp(4, 240));
+                let lines = wrap(&b.name, (name_rect.w - 3.).max(1.), font_size, b.font.style);
+                let height = font_size * (1.08 + lines.len().saturating_sub(1) as f64 * 1.45);
+                name_rect.h = name_rect.h.min(height);
             }
             _ => {
                 self.rect(r, &fill, &ink, if dfd { 10. } else { 0. });
@@ -412,11 +421,15 @@ impl Svg {
                     self.line(Point::new(r.x + k, r.y), Point::new(r.x, r.y + k));
                 }
                 self.text(
-                    r.max() - Point::new(if dfd { 6. } else { 2. }, 2.),
+                    r.max() - Point::new(if dfd { 3. } else { 2. }, 2.),
                     "end",
                     code,
-                    11.,
-                    0,
+                    if dfd {
+                        f64::from(b.font.size.clamp(4, 240)).min((r.h * 0.3).max(5.))
+                    } else {
+                        11.
+                    },
+                    if dfd { b.font.style } else { 0 },
                     b.ink,
                 );
                 name_rect.h -= 8.;
@@ -702,17 +715,28 @@ fn compose(
         }
     }
     let mut stores = 0;
+    let mut processes = 0;
     for b in &p.blocks {
         let code = if b.kind == 1002 {
             stores += 1;
             format!("D{stores}")
-        } else {
+        } else if b.process() && p.notation == Notation::Dfd {
+            // The number drawn in DFD is local to this page. Stores and
+            // external entities do not take part in the numbering.
+            processes += 1;
+            processes.to_string()
+        } else if p.notation == Notation::Idef0 {
             nodes
                 .iter()
                 .find(|n| n.id == b.id)
                 .map_or_else(String::new, |n| n.code.clone())
+        } else {
+            String::new()
         };
-        let leaf = m.pages.get(&b.id).is_none_or(|d| d.blocks.is_empty());
+        let leaf = m
+            .pages
+            .get(&b.id)
+            .is_none_or(|d| !d.blocks.iter().any(Block::process));
         s.block(b, p.notation, leaf, &code);
         if let Some(t) = &mut parts {
             t.breaks.push(s.0.len());

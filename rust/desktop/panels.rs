@@ -390,13 +390,11 @@ impl Editor {
                         self.canvas.select_tool(t);
                     }
                 }
-                if self
-                    .doc
-                    .page()
-                    .is_some_and(|p| p.notation != Notation::Idef0)
+                if let Some(notation) = self.doc.page().map(|p| p.notation)
+                    && notation != Notation::Idef0
                 {
-                    ui.menu_button("DFD", |ui| {
-                        for &(kind, title) in &model::TYPES[5..] {
+                    ui.menu_button(notation.title(), |ui| {
+                        for &(kind, title) in notation.objects() {
                             if menu(ui, title, "", true) {
                                 self.canvas.select_tool(Tool::Block(kind));
                             }

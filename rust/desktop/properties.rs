@@ -302,7 +302,10 @@ impl Editor {
         ui.heading(if process {
             "Блок"
         } else {
-            "Объект DFD"
+            model::TYPES
+                .iter()
+                .find(|t| t.0 == b.kind)
+                .map_or("Объект", |t| t.1)
         });
         caption(ui, &mut b.name, "Название", &mut self.focus_name, 2);
         ui.label(subtle("Тип блока"));
@@ -316,7 +319,10 @@ impl Editor {
             )
             .show_ui(ui, |ui| {
                 for (n, title) in model::TYPES {
-                    if n < 1001 || notation != Notation::Idef0 && !has_child {
+                    if n < 1001
+                        || n == old.kind
+                        || !has_child && notation.objects().iter().any(|(id, _)| *id == n)
+                    {
                         ui.selectable_value(&mut b.kind, n, title);
                     }
                 }

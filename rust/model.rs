@@ -43,6 +43,15 @@ pub enum Notation {
     Dfds = 2,
 }
 impl Notation {
+    /// Auxiliary tools of the current notation. Existing mixed sheets
+    /// retain all of their original objects when changing notation.
+    pub fn objects(self) -> &'static [(Id, &'static str)] {
+        match self {
+            Self::Idef0 => &[],
+            Self::Dfd => &TYPES[5..7],
+            Self::Dfds => &TYPES[7..],
+        }
+    }
     pub fn from_code(n: Id) -> Self {
         match n {
             1 => Self::Dfd,
