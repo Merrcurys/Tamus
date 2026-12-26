@@ -7,13 +7,31 @@ umask 022
 cd "$(dirname "$0")/.."
 system="$(uname -s)"
 arch="$(uname -m)"
+other=""
+if [[ $# == 1 && "$1" == --universal && "$system" == Darwin ]]; then
+    case "$arch" in
+        x86_64) other=aarch64-apple-darwin ;;
+        arm64) other=x86_64-apple-darwin ;;
+        *) echo "Unsupported macOS architecture: $arch" >&2; exit 2 ;;
+    esac
+elif [[ $# != 0 ]]; then
+    echo "Usage: bash packaging/package.sh [--universal (macOS only)]" >&2
+    exit 2
+fi
 if [[ "$system" == Darwin ]]; then
     export MACOSX_DEPLOYMENT_TARGET=11.0
 fi
 cargo build --locked --release --bin tamus
 version="$(target/release/tamus --version | awk '{print $2}')"
-mkdir -p target/packages
 out="$PWD/target/packages"
+if [[ -n "$other" ]]; then
+    # Link both slices against the current SDK. This works even when the
+    # other architecture's native test runner is waiting for capacity.
+    cargo build --locked --release --bin tamus --target "$other"
+    out="$PWD/target/universal"
+    arch=universal
+fi
+mkdir -p "$out"
 work="$(mktemp -d "$PWD/target/package.XXXXXXXX")"
 
 copy_docs() {
@@ -56,14 +74,22 @@ CONTROL
     Darwin)
         app="$work/Tamus.app"
         mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-        install -m755 target/release/tamus "$app/Contents/MacOS/tamus"
+        executable="$app/Contents/MacOS/tamus"
+        if [[ -n "$other" ]]; then
+            lipo -create target/release/tamus "target/$other/release/tamus" -output "$executable"
+            chmod 755 "$executable"
+            lipo "$executable" -verify_arch x86_64 arm64
+            lipo -info "$executable"
+        else
+            install -m755 target/release/tamus "$executable"
+        fi
         install -m644 packaging/tamus.icns "$app/Contents/Resources/tamus.icns"
         sed "s/@VERSION@/$version/g" packaging/macos.plist > "$app/Contents/Info.plist"
         plutil -lint "$app/Contents/Info.plist"
         copy_docs "$app/Contents/Resources"
         codesign --force --sign - "$app"
-        codesign --verify --strict "$app"
-        "$app/Contents/MacOS/tamus" check "$app/Contents/Resources/Example.rsf"
+        codesign --verify --all-architectures --strict "$app"
+        "$executable" check "$app/Contents/Resources/Example.rsf"
         ln -s /Applications "$work/Applications"
         image="$out/Tamus-$version-macos-$arch.dmg"
         # hdiutil may fail to detach its temporary image on a busy runner.

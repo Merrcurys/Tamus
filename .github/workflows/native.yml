@@ -244,3 +244,25 @@ jobs:
           path: target/packages/*
           if-no-files-found: error
           retention-days: 14
+      - name: Build a universal disk image for Intel and Apple Silicon
+        if: matrix.label == 'macos-x86_64'
+        shell: bash
+        run: |
+          rustup target add aarch64-apple-darwin
+          bash packaging/package.sh --universal
+          cd target/universal
+          shasum -a 256 Tamus-*-macos-universal.dmg >SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+          {
+            echo "### Tamus · macOS universal (Intel + Apple Silicon)"
+            echo
+            sed 's/^/    /' SHA256SUMS
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Archive universal macOS
+        if: matrix.label == 'macos-x86_64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Tamus-macos-universal
+          path: target/universal/*
+          if-no-files-found: error
+          retention-days: 14

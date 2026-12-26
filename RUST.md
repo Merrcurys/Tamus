@@ -9,7 +9,7 @@
 | Система | Файлы | Действия |
 | --- | --- | --- |
 | Windows 10 и 11, x64, а также Windows 11 на ARM64 | EXE или ZIP | Выберите архитектуру своей системы. Откройте `*-setup.exe` для установки в профиль пользователя. Переносной вариант распакуйте и запустите `Tamus.exe`. В командной строке используйте `tamus-cli.exe`. |
-| macOS 11+, Apple Silicon или Intel | DMG для arm64 или x86_64 | Выберите архитектуру своего Mac и перенесите `Tamus.app` в «Программы». |
+| macOS 11+, Apple Silicon или Intel | DMG universal, arm64 или x86_64 | `Tamus-macos-universal` подходит для обоих типов Mac. Откройте DMG и перетащите `Tamus.app` в «Программы». |
 | Linux, x86_64 и aarch64 | tar.gz или deb | Для переносного варианта распакуйте архив и запустите `usr/bin/tamus`. Пакет deb устанавливает редактор в системное меню. |
 
 Сборки формируются заданием **Native Tamus** в GitHub Actions. Успешный запуск публикует архивы в разделе Artifacts этого запуска. Сборки для Windows не имеют подписи Authenticode. Для macOS предусмотрена локальная подпись ad hoc без нотариального заверения Apple. Система безопасности может запросить подтверждение.
@@ -229,6 +229,8 @@ cargo clippy --locked --all-targets -- -D warnings
 Консольная сборка `--no-default-features` работает на машине без рабочего стола. Для сборки пакетов выполните `bash packaging/package.sh` в Linux или macOS, либо `./packaging/package.ps1` в PowerShell на Windows. Для установщика EXE нужен NSIS 3 с поддержкой проверки архитектуры ARM64, при его отсутствии локально создаётся только ZIP. Результаты окажутся в `target/packages/`. Значки из `packaging/tamus.svg` обновляются командой `cargo run --example icons`.
 
 Для дополнительных проверок совместимости нужен соседний каталог `../ramus` с [исходным Ramus](https://github.com/Vitaliy-Yakovchuk/ramus) версии `209dd812c4de75e429e65058ff3479a5eef48c1e`. Команда `cargo test --locked -- --include-ignored` читает учебные RSF и проверяет повторную запись в памяти. Оригиналы не изменяются.
+
+Для универсального DMG на Mac с Intel добавьте вторую архитектуру командой `rustup target add aarch64-apple-darwin`, на Mac с Apple Silicon — `rustup target add x86_64-apple-darwin`. Выполните `bash packaging/package.sh --universal`. Скрипт проверит наличие обеих архитектур, локальную подпись пакета и целостность DMG в `target/universal/`. Тесты приложения на каждой из архитектур выполняются в отдельных задачах GitHub Actions.
 
 Проверить HTML-экспорт можно отдельно. После `npm ci` и `cargo build --locked` выполните `node tests/web-browser.mjs`. Переменная `CHROME_BIN` задаёт путь к Chromium, по умолчанию используется установленный Chrome. Можно передать путь к двоичному файлу Tamus первым аргументом, а затем дополнительные HTML-копии. Проверка не требует работающего сервера.
 
