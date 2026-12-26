@@ -17,6 +17,7 @@ pub(super) enum Request {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum FileTask {
     Open,
+    Compare,
     Save,
     Export(&'static str, bool),
     Idl(tamus::idl::Encoding),
@@ -25,11 +26,11 @@ pub(super) enum FileTask {
 }
 impl FileTask {
     fn is_open(self) -> bool {
-        matches!(self, Self::Open | Self::Import(_))
+        matches!(self, Self::Open | Self::Compare | Self::Import(_))
     }
     fn ext(self) -> &'static str {
         match self {
-            Self::Open | Self::Save | Self::Import(_) | Self::Branch(..) => "rsf",
+            Self::Open | Self::Compare | Self::Save | Self::Import(_) | Self::Branch(..) => "rsf",
             Self::Export(ext, _) => ext,
             Self::Idl(_) => "idl",
         }
@@ -37,6 +38,7 @@ impl FileTask {
     fn title(self) -> &'static str {
         match self {
             Self::Open => "Открыть проект",
+            Self::Compare => "Выберите предыдущую версию проекта",
             Self::Import(_) => "Вставить из файла",
             Self::Branch(..) => "Копировать в файл",
             Self::Save => "Сохранить проект",
@@ -54,6 +56,7 @@ pub(super) enum Dialog {
     },
     Confirm(Request),
     DeleteTree,
+    Version(versions::Action),
     Web(bool),
     Idl(tamus::idl::Encoding),
     Path {
@@ -105,6 +108,7 @@ pub(super) struct Preferences {
     pub pinned: Vec<PathBuf>,
     pub opened: std::collections::BTreeMap<PathBuf, i64>,
     pub author: String,
+    pub keep_versions: bool,
     #[serde(skip)]
     pub dir: Option<PathBuf>,
     #[serde(skip)]
@@ -121,6 +125,7 @@ impl Default for Preferences {
             pinned: vec![],
             opened: Default::default(),
             author: String::new(),
+            keep_versions: true,
             dir: None,
             recovery: vec![],
         }
@@ -208,9 +213,10 @@ impl Preferences {
         }
     }
     fn backup(&self) -> Option<PathBuf> {
-        self.dir
-            .as_ref()
-            .map(|d| d.join(format!("recovery-{}.rsf", std::process::id())))
+        self.dir.as_ref().map(|d| {
+            static RUN: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| fastrand::u64(..));
+            d.join(format!("recovery-{}-{:016x}.rsf", std::process::id(), *RUN))
+        })
     }
     fn clear_backup(&self) {
         if let Some(file) = self.backup()
@@ -284,6 +290,7 @@ impl Editor {
                 self.doc = Session::new(Project::empty(), true);
                 self.file = None;
                 self.working = None;
+                self.versions = Default::default();
                 self.view = View::Home;
                 self.finder = Default::default();
                 self.flow = None;
@@ -301,6 +308,7 @@ impl Editor {
         self.doc = Session::new(project, clean);
         self.file = path;
         self.working = working;
+        self.versions = Default::default();
         self.view = if self.doc.page().is_some() {
             View::Diagram
         } else {
@@ -362,8 +370,22 @@ impl Editor {
         } else {
             format!("Сохранено · {}", path.display())
         };
+        // A failure in local history must not make an already saved
+        // document appear unsaved or invalidate its baseline.
+        let archive = if self.prefs.keep_versions
+            && let Some(data) = saved.previous
+            && let Some(store) = self.version_store()
+        {
+            store.record(&data)
+        } else {
+            Ok(())
+        };
         self.finish_save(path);
-        self.notify(label);
+        if let Err(e) = archive {
+            self.notify(format!("Проект сохранён. История недоступна · {e}"));
+        } else {
+            self.notify(label);
+        }
         true
     }
     fn finish_save(&mut self, path: PathBuf) {
@@ -372,6 +394,10 @@ impl Editor {
         self.file = Some(path);
         self.prefs.clear_backup();
         self.backed_up = None;
+        self.versions = Default::default();
+        if self.view == View::Versions {
+            self.open_versions();
+        }
     }
     pub(super) fn file_task(&mut self, task: FileTask) -> bool {
         // XDG portals need a desktop bus. Headless/minimal desktops still
@@ -462,6 +488,9 @@ impl Editor {
         if task == FileTask::Open {
             self.request(Request::Open(path));
             return true;
+        }
+        if task == FileTask::Compare {
+            return self.compare_file(path);
         }
         if let FileTask::Import(under) = task {
             return self.import_dialog(path, under);
@@ -665,6 +694,7 @@ impl Editor {
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }
+                Dialog::Version(action)=>{keep=self.version_dialog(ui,*action);}
                 Dialog::DeleteTree=>{
                     ui.heading("Удалить блок с декомпозицией?");
                     ui.label("Выбранные блоки, их дочерние листы и связанные стрелки будут удалены. Действие можно отменить.");

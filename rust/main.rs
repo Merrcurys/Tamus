@@ -122,6 +122,16 @@ enum Command {
     },
     /// Показать дерево и статистику
     Info { input: PathBuf },
+    /// Показать изменения двух сохранений одного проекта
+    Compare {
+        before: PathBuf,
+        after: PathBuf,
+        #[arg(long)]
+        json: bool,
+        /// Только количество изменений
+        #[arg(long, conflicts_with = "json")]
+        summary: bool,
+    },
     /// Найти лист, блок, поток или данные по проекту
     Find {
         input: PathBuf,
@@ -638,6 +648,48 @@ fn run() -> Result<()> {
             };
             p.add_report(-1, &name, &form)?;
             save(&p, &output)
+        }
+        Some(Command::Compare {
+            before,
+            after,
+            json,
+            summary,
+        }) => {
+            let old = load(&before)?;
+            let new = load(&after)?;
+            let diff = old.compare(&new)?;
+            if json {
+                serde_json::to_writer_pretty(&mut output_stream, &diff)?;
+                writeln!(output_stream)?;
+            } else {
+                writeln!(output_stream, "{}", diff.summary())?;
+                if !summary {
+                    for change in diff.changes {
+                        writeln!(
+                            output_stream,
+                            "{} · {} #{} · {} · {}",
+                            change.state.title(),
+                            change.kind.title(),
+                            change.id,
+                            change.title,
+                            change.context
+                        )?;
+                        for field in change.fields {
+                            let text = |v: Option<String>| {
+                                v.unwrap_or_else(|| "—".into()).replace(['\n', '\r'], " ")
+                            };
+                            writeln!(
+                                output_stream,
+                                "    {}   {} → {}",
+                                field.name,
+                                text(field.before),
+                                text(field.after)
+                            )?;
+                        }
+                    }
+                }
+            }
+            Ok(())
         }
         Some(Command::Links {
             input,

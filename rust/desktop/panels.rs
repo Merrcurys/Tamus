@@ -60,6 +60,12 @@ impl Editor {
         if menu(ui, "Сохранить как…", "Ctrl+Shift+S", true) {
             self.save(true);
         }
+        if menu(ui, "История версий…", "Ctrl+Shift+H", true) {
+            self.open_versions();
+        }
+        if menu(ui, "Сравнить с файлом…", "", true) {
+            self.file_task(FileTask::Compare);
+        }
         ui.menu_button("Экспорт", |ui| self.export_menu(ui));
         if self.view == View::Charts {
             if menu(ui, "Печать графика в PDF…", "Ctrl+P", self.charts.id > 0) {
@@ -526,6 +532,10 @@ impl Editor {
     }
 
     fn tree(&mut self, ui: &mut Ui) {
+        if self.view == View::Versions {
+            self.version_tree(ui);
+            return;
+        }
         ui.spacing_mut().item_spacing.y = 3.;
         ui.horizontal(|ui| {
             ui.label(bold("Проект", 16.));
@@ -936,6 +946,7 @@ impl Editor {
                     self.diagram(ui);
                 }
                 View::Navigator => self.map_panel(ui),
+                View::Versions => self.version_panel(ui),
                 View::Search => self.search_results(ui),
                 View::Issues => self.issues(ui),
                 View::Catalog => self.catalogue(ui),

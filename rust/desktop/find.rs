@@ -15,6 +15,7 @@ enum Action {
     Checks,
     Diagrams,
     Navigator,
+    Versions,
     Catalogs,
     Matrix,
     Reports,
@@ -73,6 +74,14 @@ impl Command {
             "модель схема лист IDEF0 DFD",
             "",
             Glyph::Tree,
+        );
+        add(
+            true,
+            Versions,
+            "История версий",
+            "история сохранения сравнить восстановить версии diff history",
+            "Ctrl+Shift+H",
+            Glyph::Undo,
         );
         add(
             true,
@@ -755,6 +764,7 @@ impl Editor {
                 Action::Diagrams => self.switch(View::Diagram),
                 Action::Catalogs => self.switch(View::Catalog),
                 Action::Navigator => self.switch(View::Navigator),
+                Action::Versions => self.open_versions(),
                 Action::Matrix => self.switch(View::Matrix),
                 Action::Reports => self.switch(View::Reports),
                 Action::Charts => self.switch(View::Charts),

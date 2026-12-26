@@ -18,6 +18,7 @@ mod start;
 mod tabs;
 mod theme;
 mod transfer;
+mod versions;
 
 use anyhow::{Context as _, Result, ensure};
 use canvas::Canvas;
@@ -91,6 +92,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "search" => app.test_search(),
                         "tabs" => app.test_tabs(),
                         "trace" => app.test_trace(),
+                        "versions" | "diff" => app.test_versions(view == "diff"),
                         "map" | "path" | "map-tree" => {
                             app.prefs.tree = view == "map-tree";
                             app.map_test(view == "path");
@@ -128,6 +130,7 @@ enum View {
     Reports,
     Charts,
     Navigator,
+    Versions,
     Issues,
     Search,
 }
@@ -145,6 +148,7 @@ struct Editor {
     doc: Session,
     file: Option<PathBuf>,
     working: Option<tamus::working::WorkingCopy>,
+    versions: versions::Browser,
     view: View,
     canvas: Canvas,
     tabs: tabs::Tabs,
@@ -178,6 +182,7 @@ impl Editor {
             doc: Session::new(Project::empty(), true),
             file: None,
             working: None,
+            versions: Default::default(),
             view: View::Home,
             canvas: Canvas::default(),
             tabs: Default::default(),
@@ -426,6 +431,10 @@ impl Editor {
                 self.save(mods.shift);
                 return;
             }
+            if mods.shift && pressed(Key::H) {
+                self.open_versions();
+                return;
+            }
             if pressed(Key::K) {
                 self.quick_open("");
                 return;
@@ -466,7 +475,7 @@ impl Editor {
             }
             return;
         }
-        if self.view == View::Navigator && pressed(Key::Escape) {
+        if matches!(self.view, View::Navigator | View::Versions) && pressed(Key::Escape) {
             self.navigate_history(false);
             return;
         }
@@ -579,6 +588,9 @@ impl Editor {
     }
 
     fn visible_sides(&self) -> (bool, bool) {
+        if self.view == View::Versions {
+            return (!self.versions.hidden, false);
+        }
         if self.flow.is_some() && self.view == View::Diagram {
             return (!self.compact && self.prefs.tree, true);
         }
@@ -596,6 +608,12 @@ impl Editor {
     }
 
     fn set_side(&mut self, properties: bool, show: bool) {
+        if self.view == View::Versions {
+            if !properties {
+                self.versions.hidden = !show;
+            }
+            return;
+        }
         if properties || self.compact {
             self.flow = None;
         }
@@ -905,6 +923,43 @@ mod tests {
         run(&ctx, &mut app, vec![], mods);
         assert!(app.flow.is_none());
     }
+    #[test]
+    fn history_shortcut_returns_to_the_same_sheet_without_saving() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Заказ.rsf");
+        tamus::working::WorkingCopy::save_as_rsf(&file, &Project::demo()).unwrap();
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences {
+            dir: Some(dir.path().into()),
+            ..Default::default()
+        });
+        app.request(Request::Open(file.clone()));
+        let mods = Modifiers::default();
+        run(&ctx, &mut app, vec![], mods);
+        let first = app.doc.page().unwrap().blocks[0].id;
+        app.go(first, None);
+        app.edit_page("Исправить", |d| {
+            d.blocks[0].name = "Новая версия".into()
+        });
+        key(
+            &ctx,
+            &mut app,
+            Key::H,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+        );
+        assert!(app.view == View::Versions);
+        key(&ctx, &mut app, Key::Escape, mods);
+        assert!(app.view == View::Diagram);
+        assert_eq!(app.doc.page_id(), first);
+        assert!(app.doc.dirty());
+        assert_ne!(
+            Project::open(&file).unwrap().page(first).unwrap().blocks[0].name,
+            "Новая версия"
+        );
+        assert_eq!(app.doc.page().unwrap().blocks[0].name, "Новая версия");
+    }
+
     #[test]
     fn quick_jump_keyboard_layout_commands_and_back() {
         let ctx = Context::default();

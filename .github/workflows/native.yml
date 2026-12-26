@@ -121,6 +121,8 @@ jobs:
           target/debug/tamus check target/from-idl.rsf
           target/debug/tamus copy target/sample.rsf target/branch.rsf --node A1
           target/debug/tamus paste target/sample.rsf target/branch.rsf target/joined.rsf --node A2
+          target/debug/tamus compare target/sample.rsf target/joined.rsf --json >target/diff.json
+          grep -q '"state": "added"' target/diff.json
           target/debug/tamus info target/joined.rsf >target/joined.txt
           grep -q 'A21 .*Принять заказ' target/joined.txt
           target/debug/tamus convert target/sample.rsf target/sample.ramus
@@ -187,6 +189,13 @@ jobs:
             target/debug/tamus target/order.rsf
           fi
           test -s target/window-map.png
+          export TAMUS_TEST_VIEW=diff TAMUS_SCREENSHOT_TO=target/window-diff.png
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/order.rsf
+          else
+            target/debug/tamus target/order.rsf
+          fi
+          test -s target/window-diff.png
       - name: Open a Wayland window
         if: runner.os == 'Linux'
         timeout-minutes: 3
