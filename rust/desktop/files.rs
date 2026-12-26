@@ -44,6 +44,7 @@ pub(super) enum Dialog {
     },
     Confirm(Request),
     DeleteTree,
+    Web(bool),
     Path {
         task: FileTask,
         text: String,
@@ -378,6 +379,12 @@ impl Editor {
         true
     }
     fn export(&self, ext: &str, all: bool) -> Result<Vec<u8>> {
+        if ext == "html" {
+            return Ok(self
+                .project()
+                .web(tamus::web::WebOptions { attachments: all })?
+                .into_bytes());
+        }
         let m = self
             .doc
             .model()
@@ -469,6 +476,19 @@ impl Editor {
                             }
                         }
                         if ui.button(RichText::new("Не сохранять").color(DANGER)).clicked(){self.accept(request.clone());keep=false;}
+                        if ui.button("Отмена").clicked(){keep=false;}
+                    });
+                }
+                Dialog::Web(attachments)=>{
+                    ui.heading("Копия проекта для браузера");
+                    ui.label("В один HTML-файл войдут все модели, таблицы и связи, доступные отчёты и графики. Файл откроется без интернета.");
+                    ui.checkbox(attachments,"Добавить вложения для скачивания");
+                    if *attachments{ui.colored_label(DANGER,"Получатель сможет скачать прикреплённые документы.");}
+                    ui.horizontal(|ui|{
+                        if primary(ui,"Сохранить HTML…").clicked(){
+                            self.file_task(FileTask::Export("html",*attachments));
+                            keep=false;
+                        }
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }

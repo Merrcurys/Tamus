@@ -13,7 +13,7 @@ use std::sync::{Arc, LazyLock};
 
 pub const REGULAR: &[u8] = include_bytes!("fonts/LiberationSans-Regular.ttf");
 pub const BOLD: &[u8] = include_bytes!("fonts/LiberationSans-Bold.ttf");
-const FONT_DATA: [&[u8]; 4] = [
+pub(crate) const FONT_DATA: [&[u8]; 4] = [
     REGULAR,
     BOLD,
     include_bytes!("fonts/LiberationSans-Italic.ttf"),

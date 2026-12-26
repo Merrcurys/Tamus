@@ -103,6 +103,11 @@ jobs:
           target/debug/tamus add-chart target/sums.rsf target/charts.rsf --name "Доли продаж" --catalog Продажи --kind pie --key Название --value Сумма
           target/debug/tamus chart target/charts.rsf target/chart.pdf --name "Доли продаж"
           test -s target/chart.pdf
+          target/debug/tamus organize folder target/book.rsf target/group.rsf --name Models
+          target/debug/tamus organize move target/group.rsf target/final.rsf --name "Выполнить заказ" --parent Models
+          target/debug/tamus web target/final.rsf target/project.html
+          grep -q 'article id="report-' target/project.html
+          grep -q 'class="folder">Models' target/project.html
       - name: Open the converted project in a real window
         timeout-minutes: 3
         shell: bash
@@ -146,6 +151,7 @@ jobs:
             target/sheets.pdf
             target/report.pdf
             target/chart.pdf
+            target/project.html
           if-no-files-found: error
           retention-days: 7
       - name: Package Linux and macOS

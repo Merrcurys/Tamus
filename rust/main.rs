@@ -67,12 +67,20 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Вывести лист или все заполненные листы модели (--all, PDF)
+    /// Создать автономный HTML-файл для просмотра всего проекта
+    Web {
+        input: PathBuf,
+        output: PathBuf,
+        /// Включить вложенные файлы для скачивания
+        #[arg(long)]
+        attachments: bool,
+    },
+    /// Вывести лист, все заполненные листы модели (--all, PDF) или весь проект (HTML)
     Export {
         input: PathBuf,
         output: PathBuf,
-        #[arg(long, default_value_t = 1)]
-        model: usize,
+        #[arg(long)]
+        model: Option<usize>,
         #[arg(long)]
         page: Option<String>,
         #[arg(long, conflicts_with = "page")]
@@ -572,6 +580,20 @@ fn run() -> Result<()> {
             }
             save(&p, &output)
         }
+        Some(Command::Web {
+            input,
+            output,
+            attachments,
+        }) => {
+            if output.exists() {
+                bail!("Файл уже существует: {}", output.display())
+            }
+            if !matches!(extension(&output).as_str(), "html" | "htm") {
+                bail!("Укажите расширение .html")
+            }
+            let html = load(&input)?.web(tamus::web::WebOptions { attachments })?;
+            write_file(&output, html.as_bytes())
+        }
         Some(Command::Export {
             input,
             output,
@@ -581,9 +603,18 @@ fn run() -> Result<()> {
             scale,
         }) => {
             let p = load(&input)?;
+            if matches!(extension(&output).as_str(), "html" | "htm") {
+                if model.is_some() || page.is_some() {
+                    bail!("В HTML выводится весь проект. Уберите --model и --page")
+                }
+                if output.exists() {
+                    bail!("Файл уже существует: {}", output.display())
+                }
+                return write_file(&output, p.web(Default::default())?.as_bytes());
+            }
             let m = p
                 .models
-                .get(model.wrapping_sub(1))
+                .get(model.unwrap_or(1).wrapping_sub(1))
                 .context("Нет такой модели")?;
             let ext = output
                 .extension()

@@ -308,6 +308,10 @@ impl Editor {
     }
     fn export_menu(&mut self, ui: &mut Ui) {
         ui.set_min_width(238.);
+        if menu(ui, "Проект для браузера · HTML…", "", true) {
+            self.dialog = Some(Dialog::Web(false));
+        }
+        ui.separator();
         if self.view == View::Charts && self.charts.id > 0 {
             self.chart_export_menu(ui);
             ui.separator();

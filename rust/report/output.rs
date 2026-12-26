@@ -88,6 +88,11 @@ impl Document {
             escape(&self.title)
         );
         html.push_str("<style>body{font:11pt/1.45 'Liberation Sans',Arial,sans-serif;max-width:980px;color:#192f4c;margin:3rem auto;padding:0 24px}p,th,td{white-space:pre-wrap;overflow-wrap:anywhere}p{margin:1em 0 .45em;break-after:avoid}table{width:100%;border-collapse:collapse;page-break-inside:auto;margin:0 0 15px}tr{break-inside:avoid}th,td{padding:6px 9px;vertical-align:top;border:var(--line) solid #bccada}th{background:#e8eff9;color:#142f57}tbody tr:nth-child(even){background:#f5f8fc} @media print{body{margin:0;padding:0}@page{size:A4;margin:16mm}}</style></head><body>\n");
+        self.write_html(&mut html);
+        html.push_str("</body></html>");
+        html
+    }
+    pub(crate) fn write_html(&self, html: &mut String) {
         for block in &self.blocks {
             match block {
                 Block::Line(line) => writeln!(
@@ -127,8 +132,6 @@ impl Document {
                 }
             }
         }
-        html.push_str("</body></html>");
-        html
     }
     pub fn grid(&self) -> Result<Grid> {
         let width = self
