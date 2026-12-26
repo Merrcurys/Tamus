@@ -57,6 +57,13 @@ pub(super) enum Admin {
     Revoke { folder: PathBuf, id: u64 },
     /// Задать объём истории проекта в МиБ
     Quota { folder: PathBuf, mib: u64 },
+    /// Проверить журнал и прочитать все версии проекта
+    Verify { folder: PathBuf },
+    /// Сохранить историю в новый каталог без активных ключей участников
+    Backup {
+        folder: PathBuf,
+        destination: PathBuf,
+    },
     /// Запустить сервер на локальном адресе
     Serve {
         folder: PathBuf,
@@ -122,6 +129,28 @@ impl Admin {
                     "Передайте ключ только этому участнику по защищённому каналу."
                 )?;
             }
+            Self::Verify { folder } => {
+                let audit = Repository::open(&folder)?.verify()?;
+                writeln!(
+                    out,
+                    "Проверено версий · {} · файлов RSF · {} · {:.1} МиБ",
+                    audit.versions,
+                    audit.objects,
+                    audit.bytes as f64 / 1048576.
+                )?;
+            }
+            Self::Backup {
+                folder,
+                destination,
+            } => {
+                let audit = Repository::open(&folder)?.backup(&destination)?;
+                writeln!(
+                    out,
+                    "Сохранено версий · {} · {}. Для работы с копией выдайте новые ключи.",
+                    audit.versions,
+                    destination.display()
+                )?;
+            }
             Self::Members { folder } => {
                 let repo = Repository::open(&folder)?;
                 let (used, limit) = repo.usage()?;
@@ -169,6 +198,9 @@ pub(super) struct Team {
     /// Путь к личному файлу .tamus-key
     #[arg(long)]
     key: PathBuf,
+    /// Файл PEM с сертификатом внутреннего центра сертификации для HTTPS
+    #[arg(long)]
+    ca: Option<PathBuf>,
     /// Вывод для автоматической обработки
     #[arg(long)]
     json: bool,
@@ -236,7 +268,7 @@ fn json(out: &mut impl Write, value: &impl serde::Serialize) -> Result<()> {
 }
 impl Team {
     pub fn run(self, out: &mut impl Write) -> Result<()> {
-        let client = Client::new(&self.server, Key::read(&self.key)?)?;
+        let client = Client::with_ca(&self.server, Key::read(&self.key)?, self.ca.as_deref())?;
         let get = |n: Option<u64>| -> Result<Revision> {
             if let Some(n) = n {
                 client.revision(n)

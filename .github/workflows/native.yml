@@ -149,6 +149,9 @@ jobs:
           target/debug/tamus web target/final.rsf target/project.html
           grep -q 'article id="report-' target/project.html
           grep -q 'class="folder">Models' target/project.html
+      - name: Check client and server through local HTTPS
+        if: matrix.label == 'linux-x86_64'
+        run: python3 tests/team_https.py target/debug/tamus
       - name: Open the converted project in a real window
         timeout-minutes: 3
         shell: bash

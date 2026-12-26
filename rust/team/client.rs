@@ -49,19 +49,35 @@ fn endpoint(input: &str) -> Result<String> {
     }
     Ok(url.as_str().trim_end_matches('/').to_owned())
 }
-fn tls() -> TlsConfig {
+fn tls(authority: Option<&Path>) -> Result<TlsConfig> {
+    use ureq::tls::{PemItem, RootCerts, parse_pem};
+    let builder = TlsConfig::builder();
     #[cfg(any(windows, target_os = "macos"))]
-    {
-        use ureq::tls::{RootCerts, TlsProvider};
-        TlsConfig::builder()
-            .provider(TlsProvider::NativeTls)
-            .root_certs(RootCerts::PlatformVerifier)
-            .build()
+    let builder = builder
+        .provider(ureq::tls::TlsProvider::NativeTls)
+        .root_certs(RootCerts::PlatformVerifier);
+    let Some(path) = authority else {
+        return Ok(builder.build());
+    };
+    // A project may use its own certificate authority. Scope this trust to
+    // this connection only. Never change OS trust or skip hostname checks.
+    const LIMIT: u64 = 1024 * 1024;
+    let mut pem = Zeroizing::new(Vec::new());
+    let f =
+        std::fs::File::open(path).context("Не удалось открыть сертификат центра сертификации")?;
+    ensure!(f.metadata()?.is_file(), "Выберите файл сертификата");
+    f.take(LIMIT + 1).read_to_end(&mut pem)?;
+    ensure!(pem.len() as u64 <= LIMIT, "Файл сертификатов больше 1 МиБ");
+    let mut roots = vec![];
+    for item in parse_pem(&pem) {
+        let PemItem::Certificate(cert) = item.context("Не удалось прочитать сертификат PEM")?
+        else {
+            bail!("Укажите только общедоступные сертификаты центра сертификации")
+        };
+        roots.push(cert);
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        TlsConfig::builder().build()
-    }
+    ensure!(!roots.is_empty(), "В файле нет сертификата PEM");
+    Ok(builder.root_certs(RootCerts::from(roots)).build())
 }
 fn read_body(mut r: Response<Body>, max: u64) -> Result<Vec<u8>> {
     let status = r.status();
@@ -86,9 +102,16 @@ fn parse<T: serde::de::DeserializeOwned>(r: Response<Body>) -> Result<T> {
 }
 impl Client {
     pub fn new(address: &str, key: Key) -> Result<Self> {
+        Self::with_ca(address, key, None)
+    }
+    pub fn with_ca(address: &str, key: Key, authority: Option<&Path>) -> Result<Self> {
         let endpoint = endpoint(address)?;
+        ensure!(
+            authority.is_none() || endpoint.starts_with("https://"),
+            "Сертификат можно выбрать только для HTTPS"
+        );
         let config = Agent::config_builder()
-            .tls_config(tls())
+            .tls_config(tls(authority)?)
             .http_status_as_error(false)
             .proxy(None)
             .max_redirects(0)

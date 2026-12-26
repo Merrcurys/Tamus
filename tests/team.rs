@@ -260,3 +260,62 @@ fn server_requires_local_binding_and_client_rejects_plaintext_and_secrets_in_url
         "http://127.0.0.1:9000"
     );
 }
+
+#[test]
+fn backup_is_verified_at_a_fixed_version_without_reviving_old_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = create(dir.path());
+    let path = dir.path().join("Резерв.tamus-server");
+    let (a, key) = repo.grant("Анна", Role::Editor).unwrap();
+    let one = repo.read(&key, 1).unwrap();
+    let two = data("Новая");
+    repo.publish(&key, 1, "Публикация", &two).unwrap();
+    repo.publish(&key, 2, "Вернуться", &one).unwrap();
+    let audit = repo.backup(&path).unwrap();
+    assert_eq!(audit.versions, 3);
+    assert_eq!(audit.objects, 2);
+    assert_eq!(audit.bytes, (one.len() + two.len()) as u64);
+    assert_eq!(repo.verify().unwrap(), audit);
+    assert!(repo.backup(&path).is_err());
+    assert!(repo.backup(&repo.path().join("test")).is_err());
+    repo.publish(&key, 3, "После копирования", &two).unwrap();
+    let backup = Repository::open(&path).unwrap();
+    assert_eq!(backup.verify().unwrap(), audit);
+    problem(backup.read(&key, 1), Problem::Authentication);
+    assert!(backup.members().unwrap().iter().all(|m| !m.active));
+    let (m, k) = backup.grant("Анна", Role::Editor).unwrap();
+    assert_ne!(m.id, a.id);
+    assert_eq!(backup.read(&k, 2).unwrap(), two);
+    assert_eq!(backup.read(&k, 3).unwrap(), one);
+    let r = backup
+        .publish(&k, 3, "Снова в работе", &data("После восстановления"))
+        .unwrap();
+    assert_eq!(r.number, 4);
+    assert_eq!(repo.read(&key, 4).unwrap(), two);
+    problem(repo.info(&k), Problem::Authentication);
+}
+
+#[test]
+fn offline_verification_finds_corruption_in_old_versions_and_does_not_finish_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = create(dir.path());
+    let (_, key) = repo.grant("Редактор", Role::Editor).unwrap();
+    let old = repo.info(&key).unwrap().head;
+    let new = data("Последняя");
+    repo.publish(&key, 1, "Вторая", &new).unwrap();
+    fs::write(
+        repo.path()
+            .join("revisions")
+            .join(format!("{}.rsf", old.sha256)),
+        b"bad",
+    )
+    .unwrap();
+    let reopened = Repository::open(repo.path()).unwrap();
+    assert_eq!(reopened.read(&key, 2).unwrap(), new);
+    let err = reopened.verify().unwrap_err().to_string();
+    assert!(err.contains("№1"), "{err}");
+    let dest = dir.path().join("backup");
+    assert!(reopened.backup(&dest).is_err());
+    assert!(!dest.exists());
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}

@@ -20,6 +20,13 @@ const DEFAULT_QUOTA: u64 = 2 * 1024 * MIB;
 pub struct Repository {
     root: PathBuf,
 }
+/// A verified point in the history. Duplicate snapshots occupy one file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Audit {
+    pub versions: usize,
+    pub objects: usize,
+    pub bytes: u64,
+}
 #[derive(Serialize, Deserialize)]
 struct Account {
     member: Member,
@@ -87,7 +94,10 @@ impl Index {
                     .enumerate()
                     .all(|(i, x)| x.member.id == (i + 1) as u64
                         && line(&x.member.name, 96)
-                        && x.digest.as_ref().is_some_and(|s| is_hash(s)) == x.member.active),
+                        && match &x.digest {
+                            Some(s) => x.member.active && is_hash(s),
+                            None => !x.member.active,
+                        }),
             "Повреждён журнал сервера"
         );
         Ok(())
@@ -218,6 +228,83 @@ impl Repository {
             sync_directory(&self.root.join(OBJECTS))?;
         }
         Ok(())
+    }
+    // Objects are immutable. Read a consistent journal under the lock and
+    // release it before the potentially long scan, so publications can continue.
+    fn scan(&self, index: &Index, copy: Option<&Repository>) -> Result<Audit> {
+        let mut objects = std::collections::BTreeMap::new();
+        let mut bytes = 0u64;
+        for revision in &index.revisions {
+            if let Some(size) = objects.insert(&revision.sha256, revision.bytes) {
+                ensure!(size == revision.bytes, Problem::Corrupt);
+                continue;
+            }
+            let data = self
+                .contents(revision)
+                .with_context(|| format!("Нарушена целостность версии №{}", revision.number))?;
+            Project::from_rsf(&data)
+                .with_context(|| format!("Не удалось прочитать версию №{}", revision.number))?;
+            bytes = bytes
+                .checked_add(revision.bytes)
+                .context(Problem::TooLarge)?;
+            if let Some(dest) = copy {
+                dest.store(revision, &data)?;
+                dest.contents(revision)?;
+            }
+        }
+        ensure!(bytes <= index.quota, Problem::Quota);
+        Ok(Audit {
+            versions: index.revisions.len(),
+            objects: objects.len(),
+            bytes,
+        })
+    }
+    /// Validate every distinct model, including snapshots older than the head.
+    pub fn verify(&self) -> Result<Audit> {
+        let (guard, index) = self.acquire()?;
+        drop(guard);
+        self.scan(&index, None)
+    }
+    /// Create an independent, directly restorable repository. Never restore
+    /// access from a potentially outdated list of grants. Keep historical IDs.
+    pub fn backup(&self, destination: &Path) -> Result<Audit> {
+        ensure!(
+            !destination.try_exists()?,
+            "Выберите новый каталог для копии"
+        );
+        let parent = destination
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let parent = parent.canonicalize()?;
+        ensure!(
+            !parent.starts_with(&self.root),
+            "Сохраните копию вне каталога сервера"
+        );
+        let target = parent.join(destination.file_name().context("Укажите имя каталога")?);
+        let (guard, mut index) = self.acquire()?;
+        drop(guard);
+        index.project = fresh::<16>()?;
+        for account in &mut index.users {
+            account.digest = None;
+            account.member.active = false;
+        }
+        let stage = tempfile::Builder::new()
+            .prefix(".tamus-backup-")
+            .tempdir_in(&parent)?;
+        let dest = Repository {
+            root: stage.path().join("snapshot"),
+        };
+        make_directory(&dest.root)?;
+        make_directory(&dest.root.join(OBJECTS))?;
+        fs::File::create_new(dest.root.join(LOCK))?;
+        let verified = self.scan(&index, Some(&dest))?;
+        dest.write(&index)?;
+        Self::open(&dest.root)?;
+        ensure!(!target.try_exists()?, "Каталог уже занят");
+        fs::rename(&dest.root, &target).context("Не удалось завершить копирование проекта")?;
+        sync_directory(&parent)?;
+        Ok(verified)
     }
     pub fn members(&self) -> Result<Vec<Member>> {
         let (_guard, index) = self.acquire()?;

@@ -6,7 +6,7 @@ pub use client::Client;
 mod http;
 mod store;
 pub use http::Server;
-pub use store::Repository;
+pub use store::{Audit, Repository};
 
 use crate::storage::MAX_BYTES;
 use anyhow::{Context, Result, bail, ensure};

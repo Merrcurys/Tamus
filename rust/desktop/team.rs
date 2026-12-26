@@ -113,6 +113,7 @@ struct Task {
 pub(super) struct Desk {
     address: String,
     key_file: String,
+    ca_file: String,
     error: Option<String>,
     task: Option<Task>,
     staged: Option<Box<Link>>,
@@ -207,9 +208,15 @@ impl Desk {
     fn join(&mut self, ctx: &Context) {
         let path = PathBuf::from(self.key_file.trim());
         let addr = self.address.clone();
+        let authority =
+            (!self.ca_file.trim().is_empty()).then(|| PathBuf::from(self.ca_file.trim()));
         self.start(ctx, "Получаю проект", false, move || {
             let key = AccessKey::read(&path)?;
-            Ok(Reply::Join(Box::new(Link::load(Client::new(&addr, key)?)?)))
+            Ok(Reply::Join(Box::new(Link::load(Client::with_ca(
+                &addr,
+                key,
+                authority.as_deref(),
+            )?)?)))
         });
     }
     fn refresh(&mut self, ctx: &Context) {
@@ -362,6 +369,7 @@ impl Editor {
             self.team.incoming = None;
             self.team.outgoing = None;
             self.team.key_file.clear();
+            self.team.ca_file.clear();
         }
     }
 
@@ -606,6 +614,22 @@ impl Editor {
                 }
             }
         });
+        if self
+            .team
+            .address
+            .trim_start()
+            .to_ascii_lowercase()
+            .starts_with("https://")
+        {
+            ui.collapsing("Сертификат организации", |ui| {
+                ui.label(subtle("Для внутреннего центра сертификации укажите путь к его открытому сертификату PEM. Оставьте поле пустым для обычной проверки HTTPS."));
+                ui.add(TextEdit::singleline(&mut self.team.ca_file)
+                    .hint_text("Путь к файлу .pem")
+                    .desired_width(f32::INFINITY));
+            });
+        } else {
+            self.team.ca_file.clear();
+        }
         ui.label(subtle(
             "Ключ не записывается в настройки или проект. Для внешнего сервера нужен HTTPS.",
         ));

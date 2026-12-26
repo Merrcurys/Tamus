@@ -1,0 +1,136 @@
+"""Smoke-test Tamus behind a local HTTPS proxy using a disposable test CA.
+
+Needs Python 3 and OpenSSL. Does not install certificates, write to the system
+trust store, contact external hosts or print client keys.
+"""
+import json
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+
+def run_test(binary: Path, folder: Path) -> None:
+    def command(*args, expect_failure=False):
+        result = subprocess.run(
+            args, cwd=folder, text=True, capture_output=True, timeout=30
+        )
+        if expect_failure:
+            assert result.returncode != 0, "Connection should have failed"
+        elif result.returncode:
+            raise RuntimeError(result.stderr[:600])
+        return result.stdout.strip()
+
+    def cli(*args):
+        return command(str(binary), *args)
+
+    def authority(name):
+        command(
+            "openssl", "req", "-new", "-x509", "-nodes", "-newkey", "rsa:2048",
+            "-days", "1", "-subj", f"/CN={name}", "-keyout", f"{name}.key",
+            "-out", f"{name}.pem", "-addext", "basicConstraints=critical,CA:TRUE",
+        )
+
+    authority("Internal")
+    authority("Other")
+    command(
+        "openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes",
+        "-subj", "/CN=localhost", "-keyout", "server.key", "-out", "request.csr",
+    )
+    (folder / "extensions").write_text(
+        "basicConstraints=critical,CA:FALSE\nsubjectAltName=DNS:localhost\n"
+        "extendedKeyUsage=serverAuth\n",
+        encoding="ascii",
+    )
+    command(
+        "openssl", "x509", "-req", "-in", "request.csr", "-days", "1",
+        "-CA", "Internal.pem", "-CAkey", "Internal.key", "-CAcreateserial",
+        "-extfile", "extensions", "-out", "server.pem",
+    )
+    repo = "team.tamus-server"
+    key = "test.tamus-key"
+    cli("demo", "base.rsf")
+    cli("organize", "folder", "base.rsf", "local.rsf", "--name", "Отдел")
+    cli("server", "init", repo, "base.rsf", "--name", "Команда")
+    cli("server", "grant", repo, "--name", "Лидия", "--role", "editor", "--key", key)
+    backend = subprocess.Popen(
+        [str(binary), "server", "serve", repo, "--listen", "127.0.0.1:0"],
+        cwd=folder, stdout=subprocess.PIPE, text=True,
+    )
+    try:
+        addr = urlparse(backend.stdout.readline().strip().split()[-1])
+        assert addr.hostname == "127.0.0.1" and addr.port
+        paths = []
+
+        class Proxy(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def forward(self):
+                assert self.path.startswith("/design/v1/")
+                assert "?" not in self.path
+                paths.append(self.path)
+                request = HTTPConnection("127.0.0.1", addr.port, timeout=15)
+                try:
+                    data = self.rfile.read(int(self.headers.get("content-length", 0)))
+                    headers = {n: v for n, v in self.headers.items()
+                               if n.lower() not in ("connection", "host")}
+                    request.request(self.command, self.path[len("/design"):], data, headers)
+                    response = request.getresponse()
+                    data = response.read()
+                    self.send_response(response.status)
+                    self.send_header("Content-Type", response.getheader("Content-Type"))
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                finally:
+                    request.close()
+
+            do_GET = do_PUT = forward
+
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(folder / "server.pem", folder / "server.key")
+        with ThreadingHTTPServer(("127.0.0.1", 0), Proxy) as proxy:
+            proxy.socket = tls.wrap_socket(proxy.socket, server_side=True)
+            server = threading.Thread(target=proxy.serve_forever, daemon=True)
+            server.start()
+            try:
+                url = f"https://localhost:{proxy.server_port}/design"
+                team = [str(binary), "team", "--key", key, "--json", "--server"]
+                for address, certs in [
+                    (url, []),
+                    (url, ["--ca", "Other.pem"]),
+                    (url.replace("localhost", "127.0.0.1"), ["--ca", "Internal.pem"]),
+                    (url, ["--ca", "server.key"]),
+                ]:
+                    command(*team, address, *certs, "status", expect_failure=True)
+                assert not paths, "An unsuccessful TLS check must stop before HTTP"
+                team.extend([url, "--ca", "Internal.pem"])
+                info = json.loads(command(*team, "status"))
+                assert info["member"]["name"] == "Лидия"
+                assert info["head"]["number"] == 1
+                command(*team, "publish", "local.rsf", "--base", "1", "-m", "Новый отдел")
+                command(*team, "download", "copy.rsf")
+                assert (folder / "copy.rsf").read_bytes() == (folder / "local.rsf").read_bytes()
+                assert json.loads(command(*team, "log"))[0]["number"] == 2
+                cli("server", "backup", repo, "backup.tamus-server")
+                cli("server", "verify", "backup.tamus-server")
+                cli("server", "revoke", repo, "1")
+                command(*team, "status", expect_failure=True)
+                print("HTTPS publish, download, backup, host, trust and revocation checks passed")
+            finally:
+                proxy.shutdown()
+                server.join(timeout=5)
+    finally:
+        backend.terminate()
+        backend.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp_dir:
+        run_test(Path(sys.argv[1]).resolve(), Path(temp_dir))
