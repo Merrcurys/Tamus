@@ -240,7 +240,12 @@ impl Editor {
         let Some(path) = catalog::save_to(name, ext) else {
             return;
         };
-        let result = if ext == "xml" {
+        let result = if ext == "jssp" {
+            self.project()
+                .db
+                .jssp(id)
+                .and_then(|text| write_file(&path, text.as_bytes()))
+        } else if ext == "xml" {
             self.project()
                 .db
                 .report_xml(id)
@@ -300,6 +305,13 @@ impl Editor {
                     template: None,
                 });
             }
+            if ui
+                .button("+ JSSP")
+                .on_hover_text("Шаблон JSSP или DocBook")
+                .clicked()
+            {
+                self.open_jssp(None, false);
+            }
             if ui.button("Импорт XML…").clicked() {
                 self.import_report();
             }
@@ -334,15 +346,19 @@ impl Editor {
                     });
                 }
                 if tool(ui, Glyph::Copy, "Создать копию отчёта", false).clicked()
-                    && let Some(t) = self.result(self.project().db.report_template(current))
                 {
-                    let db = &self.project().db;
-                    self.ask_report(ReportAction::Create {
-                        name: format!("{} · копия", db.label(current)),
-                        q: -1,
-                        parent: db.parent(current),
-                        template: Some(t),
-                    });
+                    if matches!(self.project().db.report_type(current), "JSSP" | "DOC_BOOK") {
+                        self.open_jssp(Some(current), true);
+                    } else if let Some(t) = self.result(self.project().db.report_template(current))
+                    {
+                        let db = &self.project().db;
+                        self.ask_report(ReportAction::Create {
+                            name: format!("{} · копия", db.label(current)),
+                            q: -1,
+                            parent: db.parent(current),
+                            template: Some(t),
+                        });
+                    }
                 }
                 if tool(ui, Glyph::Remove, "Удалить отчёт", false).clicked() {
                     self.ask_report(ReportAction::Delete(current));
@@ -356,16 +372,30 @@ impl Editor {
             ScrollArea::vertical().show(ui, |ui| self.report_overview(ui));
             return;
         }
+        let scripted = matches!(self.project().db.report_type(current), "JSSP" | "DOC_BOOK");
         ui.add_space(5.);
         ui.horizontal_wrapped(|ui| {
             for (tab, label) in [
                 (Tab::Preview, "Просмотр"),
-                (Tab::Form, "Форма"),
+                (
+                    Tab::Form,
+                    if scripted {
+                        "Изменить…"
+                    } else {
+                        "Форма"
+                    },
+                ),
                 (Tab::Filter, "Запрос"),
-                (Tab::Xml, "XML"),
+                (Tab::Xml, if scripted { "Шаблон" } else { "XML" }),
                 (Tab::Overview, "Сводка"),
             ] {
-                ui.selectable_value(&mut self.report.tab, tab, label);
+                if scripted && tab == Tab::Form {
+                    if ui.button(label).clicked() {
+                        self.open_jssp(Some(current), false);
+                    }
+                } else {
+                    ui.selectable_value(&mut self.report.tab, tab, label);
+                }
             }
             ui.separator();
             ui.menu_button(
@@ -377,7 +407,11 @@ impl Editor {
                         ("xlsx", "Книга Excel"),
                         ("csv", "CSV"),
                         ("tsv", "TSV"),
-                        ("xml", "Шаблон XML"),
+                        if scripted {
+                            ("jssp", "Шаблон JSSP")
+                        } else {
+                            ("xml", "Шаблон XML")
+                        },
                     ] {
                         if ui.button(label).clicked() {
                             ui.close();
@@ -390,6 +424,29 @@ impl Editor {
         ui.separator();
         if self.report.tab == Tab::Overview {
             ScrollArea::vertical().show(ui, |ui| self.report_overview(ui));
+            return;
+        }
+        if scripted {
+            match self.report.tab {
+                Tab::Filter => {
+                    let q = self.project().db.report_base(current).unwrap_or(-1);
+                    self.report_filter(ui, &Template::new(q, ""));
+                }
+                Tab::Xml => match self.project().db.jssp(current) {
+                    Ok(text) => {
+                        if ui.button("Копировать шаблон").clicked() {
+                            ui.ctx().copy_text(text.to_owned());
+                        }
+                        ScrollArea::both().show(ui, |ui| {
+                            ui.monospace(text);
+                        });
+                    }
+                    Err(e) => {
+                        ui.colored_label(palette().danger, format!("{e:#}"));
+                    }
+                },
+                _ => self.preview_report(ui),
+            }
             return;
         }
         let t = match self.project().db.report_template(current) {

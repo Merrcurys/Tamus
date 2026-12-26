@@ -80,6 +80,7 @@ pub(super) enum Dialog {
     About,
     Data(catalog::Form),
     Formula(formulas::FormulaEditor),
+    Script(Box<scripts::Draft>),
     Report(Box<reports::ReportAction>),
     Chart(Box<charts::ChartAction>),
     Levels(hierarchy::Action),
@@ -725,6 +726,7 @@ impl Editor {
                     });
                 }
                 Dialog::Print=>{keep=self.print_dialog(ui);}
+                Dialog::Script(d)=>{keep=self.script_dialog(ui,d);}
                 Dialog::Decompose(f)=>{keep=self.decomposition_dialog(ui,f);}
                 Dialog::Team=>{keep=self.team_dialog(ui);}
                 Dialog::Version(action)=>{keep=self.version_dialog(ui,*action);}
@@ -819,7 +821,8 @@ impl Editor {
         if keep
             && (!modal.should_close()
                 || (matches!(dialog, Dialog::Team) && self.team.writing())
-                || (matches!(dialog, Dialog::Print) && self.printing.busy()))
+                || (matches!(dialog, Dialog::Print) && self.printing.busy())
+                || dialog.guard_draft())
             && self.dialog.is_none()
         {
             self.dialog = Some(dialog);

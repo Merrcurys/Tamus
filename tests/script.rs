@@ -198,3 +198,29 @@ fn no_host_access_unbounded_loops_deep_recursion_or_dynamic_calls() {
     );
     assert!(script::inspect("test", &deep).is_err());
 }
+
+#[test]
+fn modules_cannot_shadow_the_existing_functions_or_change_stored_results() {
+    let mut p = Project::demo();
+    let before = p.rsf().unwrap();
+    for name in [
+        "ROUND",
+        "Round",
+        "round",
+        "STRING",
+        "substring",
+        "MaX",
+        "Now",
+    ] {
+        let code = format!("function {name}(x){{return 99;}}");
+        assert!(p.set_module("Замена", &code).is_err(), "{name}");
+    }
+    assert_eq!(p.rsf().unwrap(), before);
+    let code = b"function round(x){return 99;}";
+    p.db.put_file("script/js/eval/old.js", code.to_vec())
+        .unwrap();
+    assert!(p.db.modules()[0].issue.is_some());
+    assert_eq!(p.db.evaluate("round(4.7)").unwrap().as_text(), "5");
+    let copy = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    assert_eq!(copy.db.file("script/js/eval/old.js").unwrap(), code);
+}

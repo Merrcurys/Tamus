@@ -219,6 +219,24 @@ impl Editor {
                                 ui.close();
                             }
                         }
+                        for m in self.project().db.modules() {
+                            ui.separator();
+                            ui.label(subtle(&m.name));
+                            if let Some(issue) = m.issue {
+                                ui.colored_label(palette().amber, issue);
+                                continue;
+                            }
+                            for f in m.functions {
+                                if ui.button(f.label()).clicked() {
+                                    insert = Some(format!(
+                                        "{}({})",
+                                        f.name,
+                                        ";".repeat(f.arguments.len().saturating_sub(1))
+                                    ));
+                                    ui.close();
+                                }
+                            }
+                        }
                     });
             });
             for op in ["+", "−", "×", "/", "^"] {

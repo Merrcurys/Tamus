@@ -67,17 +67,21 @@ impl Viewer<'_> {
             let target = format!("report-{id}");
             b.entry(&target, &report.name, report.depth, &report.kind);
             b.begin(&target, "Отчёт", &report.name, "")?;
-            let result = self.db.report_template(id).and_then(|t| {
-                let doc = self.p.generate(&report.name, &t, &[])?;
-                if let Some(q) = t.qualifier().filter(|&q| {
-                    self.db
-                        .qualifier(q)
-                        .is_some_and(|r| !r.flag("QUALIFIER_SYSTEM"))
-                }) {
-                    write!(b.html, "<div class=\"line-links\">{}</div>", self.group(q))?;
-                }
-                Ok(doc)
-            });
+            let result = if matches!(report.kind.as_str(), "JSSP" | "DOC_BOOK") {
+                self.p.generate_report(id, &[])
+            } else {
+                self.db.report_template(id).and_then(|t| {
+                    let doc = self.p.generate(&report.name, &t, &[])?;
+                    if let Some(q) = t.qualifier().filter(|&q| {
+                        self.db
+                            .qualifier(q)
+                            .is_some_and(|r| !r.flag("QUALIFIER_SYSTEM"))
+                    }) {
+                        write!(b.html, "<div class=\"line-links\">{}</div>", self.group(q))?;
+                    }
+                    Ok(doc)
+                })
+            };
             match result {
                 Ok(doc) if doc.blocks.is_empty() => b.html.push_str("<p>В отчёте нет данных.</p>"),
                 Ok(doc) => {

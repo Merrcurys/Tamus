@@ -17,6 +17,7 @@ mod panels;
 mod print;
 mod properties;
 mod reports;
+mod scripts;
 mod spool;
 mod start;
 mod table;
@@ -106,6 +107,8 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.test_print(&view)
                         }
                         "decompose" => app.test_decompose(),
+                        "module" => app.open_module(None),
+                        "jssp" => app.open_jssp(None, false),
                         "issues" => app.checks.open = true,
                         "issues-sample" => {
                             // Make two local mistakes in the demo without saving it.
@@ -687,15 +690,14 @@ impl Editor {
         }
         self.compact = compact;
         self.check_team(ctx);
-        if ctx.input(|i| i.viewport().close_requested())
-            && !self.quitting
-            && (self.team.writing() || self.printing.busy())
+        let close = ctx.input(|i| i.viewport().close_requested()) && !self.quitting;
+        if close
+            && (self.team.writing()
+                || self.printing.busy()
+                || self.dialog.as_mut().is_some_and(Dialog::guard_draft))
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        } else if ctx.input(|i| i.viewport().close_requested())
-            && !self.quitting
-            && self.doc.dirty()
-        {
+        } else if close && self.doc.dirty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request(Request::Quit);
         }
@@ -833,6 +835,14 @@ impl eframe::App for Editor {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Print)) && self.printing.has_preview(),
                         "Не открылся предпросмотр"
+                    );
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("module" | "jssp")
+                ) {
+                    assert!(
+                        matches!(self.dialog, Some(Dialog::Script(_))),
+                        "Не открылся редактор кода"
                     );
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("decompose") {
                     assert!(matches!(self.dialog, Some(Dialog::Decompose(_))));

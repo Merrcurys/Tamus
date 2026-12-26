@@ -291,6 +291,9 @@ impl Editor {
                     if menu(ui, "Матрицы", "", true) {
                         self.switch(View::Matrix);
                     }
+                    if menu(ui, "Функции проекта…", "", true) {
+                        self.open_module(None);
+                    }
                     if menu(ui, "Отчёты", "", true) {
                         self.switch(View::Reports);
                     }

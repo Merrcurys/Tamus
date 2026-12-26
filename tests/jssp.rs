@@ -133,3 +133,19 @@ fn no_active_content_and_no_external_calls_or_writes() {
     assert!(p.set_jssp(id, "<%data.getTemplate()%>", Some(q)).is_err());
     assert_eq!(p.rsf().unwrap(), before);
 }
+
+#[test]
+fn project_website_renders_jssp_without_embedding_the_source_or_markup_in_values() {
+    let (mut p, q, _, _) = source();
+    let id = p
+        .add_jssp(-1, "Страница поставок", REPORT, Some(q), false)
+        .unwrap();
+    let page = p.web(Default::default()).unwrap();
+    let (_, body) = page
+        .split_once(&format!("article id=\"report-{id}\""))
+        .unwrap();
+    let snippet = body.split_once("</article>").unwrap().0;
+    assert!(snippet.contains("Сплав &lt;A&gt; &amp; B"));
+    assert!(snippet.contains("Итого 11"));
+    assert!(!snippet.contains("data.getRows") && !snippet.contains("<%"));
+}

@@ -156,8 +156,8 @@ impl Value {
         }
     }
 }
-pub(super) fn validate_function(name: &str, n: usize) -> Result<()> {
-    let count = match name {
+pub(super) fn accepts(name: &str, n: usize) -> Option<bool> {
+    Some(match name {
         "NOW" | "RANDOM" => n == 0,
         "ABS" | "ROUND" | "CEIL" | "FLOOR" | "LENGTH" | "SQRT" | "SIN" | "COS" | "TAN" | "ASIN"
         | "ACOS" | "ATAN" | "SINH" | "COSH" | "TANH" | "LOG" | "LOG10" | "LOG1P" | "EXP"
@@ -167,8 +167,12 @@ pub(super) fn validate_function(name: &str, n: usize) -> Result<()> {
         "POW" | "HYPOT" | "ATAN2" | "COPYSIGN" | "NEXTAFTER" | "IEEEREMAINDER" => n == 2,
         "SUBSTRING" | "FMA" | "CLAMP" => n == 3,
         "MAX" | "MIN" => true,
-        _ => bail!("Функция {name} не поддерживается"),
-    };
+        _ => return None,
+    })
+}
+pub(super) fn validate_function(name: &str, n: usize) -> Result<()> {
+    let count =
+        accepts(name, n).ok_or_else(|| anyhow::anyhow!("Функция {name} не поддерживается"))?;
     ensure!(count, "Неверное число параметров {name} ({n})");
     Ok(())
 }

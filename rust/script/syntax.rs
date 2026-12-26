@@ -60,6 +60,14 @@ pub(super) fn compile(source: &str, report: bool) -> Result<Module> {
         continues: vec![],
     };
     let module = p.module().with_context(|| format!("Строка {}", p.line()))?;
+    if !report {
+        for name in module.functions.keys() {
+            ensure!(
+                !crate::formula::reserved_function(name),
+                "Имя {name} занято встроенной функцией формул"
+            );
+        }
+    }
     for f in module.functions.values().chain([&module.main]) {
         for (line, op) in &f.code {
             if let Op::Call(name, n) = op {

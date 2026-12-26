@@ -20,6 +20,7 @@ enum Action {
     Catalogs,
     Matrix,
     Reports,
+    Modules,
     Charts,
     Reflow,
     Trace,
@@ -116,6 +117,14 @@ impl Command {
             "проекции связи матрица matrix RACI",
             "",
             Glyph::Matrix,
+        );
+        add(
+            true,
+            Modules,
+            "Функции проекта",
+            "формула модуль JavaScript js функция",
+            "",
+            Glyph::Report,
         );
         add(
             true,
@@ -834,6 +843,7 @@ impl Editor {
                 Action::Versions => self.open_versions(),
                 Action::Matrix => self.switch(View::Matrix),
                 Action::Reports => self.switch(View::Reports),
+                Action::Modules => self.open_module(None),
                 Action::Charts => self.switch(View::Charts),
                 Action::Fit => {
                     self.switch(View::Diagram);

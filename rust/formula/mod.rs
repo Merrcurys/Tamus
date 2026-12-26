@@ -10,6 +10,9 @@ use anyhow::{Result, bail};
 pub use parser::Expression;
 pub use references::supports;
 pub use value::Value;
+pub(crate) fn reserved_function(name: &str) -> bool {
+    value::accepts(&name.to_uppercase(), 0).is_some()
+}
 
 /// Attribute in the current record, absolute cell, nested table field, or
 /// the current record itself (ELEMENT). Names are translated on entry only.

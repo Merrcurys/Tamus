@@ -43,6 +43,7 @@ pub(super) fn tokens(mut s: &str) -> Result<Vec<Token>> {
             s = tail;
             continue;
         }
+        ensure!(list.len() < 65536, "Слишком большой модуль");
         let start = s;
         let number = |c: char| c.is_ascii_digit();
         let kind = if matches!(c, '\'' | '"') {
@@ -96,7 +97,6 @@ pub(super) fn tokens(mut s: &str) -> Result<Vec<Token>> {
             text: start[..start.len() - s.len()].into(),
             line,
         });
-        ensure!(list.len() <= 65536, "Слишком большой модуль");
     }
     list.push(Token {
         kind: Kind::End,
