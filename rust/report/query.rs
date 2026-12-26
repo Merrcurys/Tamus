@@ -17,7 +17,7 @@ pub fn escape_name(s: &str) -> String {
     out
 }
 
-fn words(input: &str) -> Result<Vec<String>> {
+pub(super) fn words(input: &str) -> Result<Vec<String>> {
     let trimmed = input.trim();
     let path = trimmed
         .strip_prefix('[')

@@ -28,6 +28,7 @@ fn target_row(target: Target, owner: Id, row: &Row) -> bool {
 enum Mode<'a> {
     All,
     Set(Target),
+    Modules(&'a BTreeSet<Target>),
     Changed(&'a [Cell]),
     New(Id),
 }
@@ -91,7 +92,8 @@ impl Database {
                 (row.get("FUNCTION"), row.flag("AUTOCHANGE"))
             }
         };
-        let source = Expression::parse(source)
+        let source = self
+            .parse_stored(source)
             .map(|e| e.names(|r| self.reference_label(target, r)))
             .unwrap_or_else(|_| source.to_string());
         Some(Formula { source, automatic })
@@ -141,10 +143,11 @@ impl Database {
     }
     fn rules(&self, strict: bool) -> Result<Rules> {
         let mut rules = Rules::new();
+        let library = crate::script::Library::load(self);
         let mut templates = BTreeMap::<Target, BTreeSet<Target>>::new();
         let mut count = 0;
         for (target, source, automatic) in self.stored_rules() {
-            let expr = match Expression::parse(source) {
+            let expr = match library.parse(source) {
                 Ok(expr) => Arc::new(expr),
                 Err(e) if strict => {
                     return Err(e.context(format!(
@@ -230,10 +233,12 @@ impl Database {
             BTreeSet::new()
         };
         let mut count = 0;
+        let budget = std::cell::Cell::new(crate::script::TOTAL);
         for cell @ (id, a) in sorted(&cells)? {
             let rule = &rules[&cell];
             let explicit = match mode {
                 Mode::All => true,
+                Mode::Modules(targets) => targets.contains(&rule.target),
                 Mode::Set(target) => rule.target == target,
                 Mode::New(e) => id == e && rule.automatic,
                 Mode::Changed(_) => false,
@@ -246,7 +251,7 @@ impl Database {
             rule.target.check(self)?;
             let result = rule
                 .expr
-                .evaluate(|r| rule.instance.value(self, r))
+                .limited(|r| rule.instance.value(self, r), &budget)
                 .and_then(|v| v.cell(self.kind(a)))
                 .with_context(|| format!("Формула E{id}A{a}"))?;
             if self.cell(id, a) != result {
@@ -258,6 +263,9 @@ impl Database {
         Ok(count)
     }
 
+    pub(crate) fn update_modules(&mut self, targets: &BTreeSet<Target>) -> Result<usize> {
+        self.calculate(Mode::Modules(targets))
+    }
     pub(crate) fn automatic_cells(&self) -> Result<BTreeSet<(Id, Id)>> {
         Ok(self
             .rules(false)?
@@ -403,7 +411,7 @@ impl Project {
         for r in self.db.rows("functions").iter().filter(|r| {
             r.element() == owner && r.id("QUALIFIER_ATTRIBUTE_ID") == dest && r.flag("AUTOCHANGE")
         }) {
-            if let Ok(expr) = Expression::parse(r.get("FUNCTION")) {
+            if let Ok(expr) = self.db.parse_stored(r.get("FUNCTION")) {
                 for reference in expr.references() {
                     if let Reference::Cell(e, a) = reference {
                         links.insert((e, a));

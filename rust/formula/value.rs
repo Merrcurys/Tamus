@@ -34,11 +34,11 @@ impl Value {
             Self::Date(d) => d.format("%d.%m.%Y").to_string(),
         }
     }
-    pub(super) fn text(s: String) -> Result<Self> {
+    pub(crate) fn text(s: String) -> Result<Self> {
         ensure!(s.len() <= MAX_TEXT, "Результат формулы длиннее одного МиБ");
         Ok(Self::Text(s))
     }
-    pub(super) fn append(s: &mut String, item: &str) -> Result<()> {
+    pub(crate) fn append(s: &mut String, item: &str) -> Result<()> {
         ensure!(
             s.len().saturating_add(item.len()) <= MAX_TEXT,
             "Результат формулы длиннее одного МиБ"
@@ -46,7 +46,7 @@ impl Value {
         s.push_str(item);
         Ok(())
     }
-    pub(super) fn date(text: &str) -> Result<Self> {
+    pub(crate) fn date(text: &str) -> Result<Self> {
         if let Ok(date) = NaiveDate::parse_from_str(text, "%Y-%m-%d")
             .or_else(|_| NaiveDate::parse_from_str(text, "%d.%m.%Y"))
         {
@@ -54,7 +54,7 @@ impl Value {
         }
         Ok(Self::Date(DateTime::parse_from_rfc3339(text)?.to_utc()))
     }
-    pub(super) fn number(n: f64) -> Result<Self> {
+    pub(crate) fn number(n: f64) -> Result<Self> {
         ensure!(
             n.is_finite(),
             "Результат вычисления за допустимыми пределами"

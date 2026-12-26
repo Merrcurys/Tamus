@@ -59,6 +59,7 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "net", "time"] }
+html5gum = { version = "0.8", default-features = false }
 
 # Use the system certificate store for enterprise Macs and PCs. Linux
 # bundles its TLS implementation so portable builds need no libssl ABI.

@@ -414,6 +414,9 @@ impl<'a> Graph<'a> {
             format!("{label} ({status})")
         }
     }
+    pub(super) fn attribute(&self, id: Id, name: &str) -> Option<Id> {
+        self.columns.get(&(self.group(id), name)).copied()
+    }
     pub fn value(&self, id: Id, name: &str, status: &str) -> Result<String> {
         let q = self.group(id);
         // In Ramus the Name keyword on a stream means its attached catalog

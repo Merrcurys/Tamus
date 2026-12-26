@@ -170,12 +170,35 @@ impl Copy<'_> {
     }
 
     pub(super) fn rules(&mut self) -> Result<()> {
+        let library = crate::script::Library::load(self.src);
         for (target, source, automatic) in self.src.stored_rules() {
             let Some(dest) = self.mapped_target(target) else {
                 continue;
             };
-            let expr = Expression::parse(source)
+            let expr = library
+                .parse(source)
                 .context("Неподдерживаемая формула в переносимых данных")?;
+            for path in expr.modules() {
+                let original = self.src.file(path).context("Утерян модуль формулы")?;
+                if let Some(known) = self.dst.db.file(path) {
+                    ensure!(
+                        known == original,
+                        "В проекте есть другая версия модуля {path}"
+                    );
+                } else {
+                    self.dst.db.put_file(path, original.to_vec())?;
+                    if let Some(issue) = self
+                        .dst
+                        .db
+                        .modules()
+                        .into_iter()
+                        .find(|m| path.ends_with(&format!("/{}", m.name)))
+                        .and_then(|m| m.issue)
+                    {
+                        anyhow::bail!("Не удалось перенести {path} · {issue}")
+                    }
+                }
+            }
             let mut replacements = BTreeMap::new();
             for r in expr.references() {
                 let field = |a| {

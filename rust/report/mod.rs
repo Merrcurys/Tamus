@@ -1,6 +1,8 @@
 //! Ramus standard reports. Templates and bindings are project data. The
 //! reader deliberately never instantiates the JVM or executes embedded code.
 mod graph;
+mod jssp;
+mod markup;
 mod output;
 mod print;
 mod query;
@@ -65,7 +67,7 @@ impl Database {
         let kind = self.report_type(id);
         ensure!(
             kind == "XML",
-            "Отчёт формата {kind} сохранён в проекте. Сценарии не исполняются"
+            "Отчёт формата {kind} не содержит стандартного шаблона XML"
         );
         self.file(&self.report_path(id))
             .context("У отчёта нет стандартного шаблона XML версии 1")
@@ -160,21 +162,26 @@ impl Project {
     pub fn add_report(&mut self, parent: Id, name: &str, t: &Template) -> Result<Id> {
         let mut next = self.clone();
         next.db.expand_schema()?;
+        let id = next.new_report_id(parent, name)?;
+        next.set_report(id, name, t)?;
+        *self = next;
+        Ok(id)
+    }
+    fn new_report_id(&mut self, parent: Id, name: &str) -> Result<Id> {
+        ensure!(!name.trim().is_empty(), "Укажите название отчёта");
         if parent > 0 {
-            next.db.check_report(parent)?;
+            self.db.check_report(parent)?;
         }
-        let group = next.db.system(GROUP);
+        let group = self.db.system(GROUP);
         ensure!(group >= 0, "Не установлен классификатор отчётов");
-        let prev = next
+        let prev = self
             .db
             .children(group, parent)
             .last()
             .copied()
             .unwrap_or(-1);
-        let id = next.allocate();
-        next.db.put_element(id, group, name, parent, prev);
-        next.set_report(id, name, t)?;
-        *self = next;
+        let id = self.allocate();
+        self.db.put_element(id, group, name.trim(), parent, prev);
         Ok(id)
     }
     pub fn set_report(&mut self, id: Id, name: &str, t: &Template) -> Result<()> {
@@ -229,6 +236,14 @@ impl Project {
         Ok(())
     }
     pub fn generate_report(&self, id: Id, selection: &[Id]) -> Result<Document> {
+        if matches!(self.db.report_type(id), "JSSP" | "DOC_BOOK") {
+            return self.preview_jssp(
+                self.db.label(id),
+                self.db.jssp(id)?,
+                self.db.report_base(id),
+                selection,
+            );
+        }
         self.generate(self.db.label(id), &self.db.report_template(id)?, selection)
     }
     pub fn generate(&self, title: &str, t: &Template, selection: &[Id]) -> Result<Document> {

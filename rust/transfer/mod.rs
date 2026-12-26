@@ -5,7 +5,7 @@ mod diagrams;
 mod plan;
 mod schema;
 mod values;
-use crate::formula::{Expression, Reference, Target};
+use crate::formula::{Reference, Target};
 use crate::{Database, End, Id, Model, Page, Project, Row};
 use anyhow::{Context, Result, ensure};
 use plan::Plan;

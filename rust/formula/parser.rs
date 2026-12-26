@@ -4,8 +4,9 @@ use super::{
     Reference, Value,
     value::{call, validate_function},
 };
+use crate::script::{Callable, Library, TOTAL};
 use anyhow::{Context, Result, bail, ensure};
-use std::ops::Range;
+use std::{cell::Cell, ops::Range, sync::Arc};
 
 const MAX_NODES: usize = 512;
 const MAX_DEPTH: usize = 48;
@@ -19,12 +20,18 @@ enum Expr {
     Binary(&'static str, Box<Self>, Box<Self>),
     If(Box<Self>, Box<Self>, Box<Self>),
     Call(String, Vec<Self>),
+    Custom(Arc<Callable>, Vec<Self>),
 }
 
 impl Expr {
-    fn eval(&self, lookup: &impl Fn(Reference) -> Result<Value>, depth: usize) -> Result<Value> {
+    fn eval(
+        &self,
+        lookup: &impl Fn(Reference) -> Result<Value>,
+        depth: usize,
+        fuel: &Cell<usize>,
+    ) -> Result<Value> {
         ensure!(depth <= MAX_DEPTH * 2, "Слишком глубокое выражение");
-        let run = |e: &Self| e.eval(lookup, depth + 1);
+        let run = |e: &Self| e.eval(lookup, depth + 1, fuel);
         Ok(match self {
             Self::Const(v) => v.clone(),
             Self::Var(r) => lookup(*r)?,
@@ -45,6 +52,10 @@ impl Expr {
                 }
             }
             Self::If(cond, yes, no) => run(if run(cond)?.truth() { yes } else { no })?,
+            Self::Custom(function, args) => {
+                let values = args.iter().map(run).collect::<Result<Vec<_>>>()?;
+                function.invoke(&values, fuel)?
+            }
             Self::Call(name, args) => {
                 let values = args.iter().map(run).collect::<Result<Vec<_>>>()?;
                 call(name, &values)?
@@ -65,15 +76,21 @@ pub struct Expression {
     root: Expr,
     pub(super) code: String,
     refs: Vec<(Range<usize>, Reference)>,
+    paths: std::collections::BTreeSet<String>,
 }
 
 impl Expression {
     pub fn parse(source: &str) -> Result<Self> {
-        Self::compile(source, |name| bail!("Неизвестная ссылка {name}"))
+        Self::compile(
+            source,
+            |name| bail!("Неизвестная ссылка {name}"),
+            &Library::default(),
+        )
     }
-    pub(super) fn compile(
+    pub(crate) fn compile(
         source: &str,
         resolve: impl Fn(&str) -> Result<Reference>,
+        library: &Library,
     ) -> Result<Self> {
         ensure!(source.len() <= 16 * 1024, "Длина формулы превышает 16 КиБ");
         let source = source.trim();
@@ -82,6 +99,8 @@ impl Expression {
             source,
             code: String::new(),
             refs: vec![],
+            library,
+            paths: Default::default(),
             resolve: &resolve,
             remaining: MAX_NODES,
         };
@@ -94,10 +113,21 @@ impl Expression {
             root,
             code: p.code,
             refs: p.refs,
+            paths: p.paths,
         })
     }
     pub fn evaluate(&self, lookup: impl Fn(Reference) -> Result<Value>) -> Result<Value> {
-        self.root.eval(&lookup, 0)
+        self.limited(lookup, &Cell::new(TOTAL))
+    }
+    pub(crate) fn modules(&self) -> impl Iterator<Item = &str> {
+        self.paths.iter().map(String::as_str)
+    }
+    pub(super) fn limited(
+        &self,
+        lookup: impl Fn(Reference) -> Result<Value>,
+        fuel: &Cell<usize>,
+    ) -> Result<Value> {
+        self.root.eval(&lookup, 0, fuel)
     }
     pub fn references(&self) -> impl Iterator<Item = Reference> + '_ {
         self.refs.iter().map(|(_, r)| *r)
@@ -119,8 +149,10 @@ struct Parser<'a> {
     rest: &'a str,
     code: String,
     refs: Vec<(Range<usize>, Reference)>,
+    paths: std::collections::BTreeSet<String>,
     resolve: &'a dyn Fn(&str) -> Result<Reference>,
     remaining: usize,
+    library: &'a Library,
 }
 
 impl Parser<'_> {
@@ -270,7 +302,9 @@ impl Parser<'_> {
         self.skip();
         if self.rest.starts_with('(') {
             let function = name.to_uppercase();
-            self.code.push_str(&function);
+            let custom = self.library.lookup(name)?;
+            self.code
+                .push_str(if custom.is_some() { name } else { &function });
             self.consume("(");
             let mut args = vec![];
             self.skip();
@@ -283,6 +317,15 @@ impl Parser<'_> {
                     }
                     self.expect(";")?;
                 }
+            }
+            if let Some(f) = custom {
+                ensure!(
+                    args.len() == f.arity(),
+                    "Функция {name} ожидает {} параметров",
+                    f.arity()
+                );
+                self.paths.insert(f.path.clone());
+                return Ok(Expr::Custom(f, args));
             }
             validate_function(&function, args.len())?;
             return Ok(Expr::Call(function, args));

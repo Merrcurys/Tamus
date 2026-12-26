@@ -1,5 +1,5 @@
 use super::*;
-use crate::formula::{Expression, Reference, Target};
+use crate::formula::{Reference, Target};
 
 #[derive(Default)]
 pub(super) struct Plan {
@@ -108,8 +108,9 @@ impl Plan {
                 edges.entry(r.element()).or_default().push(parent);
             }
         }
+        let library = crate::script::Library::load(db);
         for (target, source, _) in db.stored_rules() {
-            let Ok(expr) = Expression::parse(source) else {
+            let Ok(expr) = library.parse(source) else {
                 continue;
             };
             let deps = match target {

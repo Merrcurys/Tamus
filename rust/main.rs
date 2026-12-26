@@ -3,8 +3,9 @@
 #[cfg(feature = "desktop")]
 mod desktop;
 mod print_cli;
+mod script_cli;
 mod team_cli;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use tamus::{
@@ -112,6 +113,11 @@ impl TransferFlags {
 enum Command {
     /// Подготовить PDF для печати с выбором листов, бумаги и полей
     Print(print_cli::Print),
+    /// Управление модулями формул Ramus
+    Module {
+        #[command(subcommand)]
+        action: script_cli::Task,
+    },
     /// Локальное управление общим проектом
     Server {
         #[command(subcommand)]
@@ -343,7 +349,7 @@ enum ReportsCmd {
         #[arg(long)]
         matrix: Option<i64>,
     },
-    /// Сформировать отчёт в HTML, PDF, Excel или выгрузить его XML-шаблон
+    /// Сформировать отчёт в HTML, PDF, Excel или выгрузить его шаблон XML или JSSP
     Report {
         input: PathBuf,
         output: PathBuf,
@@ -354,20 +360,19 @@ enum ReportsCmd {
         #[arg(long, value_delimiter = ',')]
         elements: Vec<i64>,
     },
-    /// Добавить стандартный отчёт по классификатору или из XML-шаблона
+    /// Добавить отчёт по классификатору или из шаблона XML или JSSP
     AddReport {
         input: PathBuf,
         output: PathBuf,
         #[arg(long)]
         name: String,
-        #[arg(
-            long,
-            required_unless_present = "template",
-            conflicts_with = "template"
-        )]
+        #[arg(long, required_unless_present = "template")]
         catalog: Option<String>,
         #[arg(long)]
         template: Option<PathBuf>,
+        /// Формат DocBook в файле JSSP
+        #[arg(long, requires = "template")]
+        docbook: bool,
     },
 }
 
@@ -413,8 +418,12 @@ enum ChartsCmd {
 
 #[derive(Subcommand)]
 enum CalculateCmd {
-    /// Вычислить выражение Ramus без доступа к проекту
-    Eval { expression: String },
+    /// Вычислить выражение Ramus, при необходимости с функциями проекта
+    Eval {
+        expression: String,
+        #[arg(long)]
+        project: Option<PathBuf>,
+    },
     /// Задать формулу столбца или ячейки. Пустая строка удаляет правило
     Formula {
         input: PathBuf,
@@ -504,6 +513,7 @@ fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
         Some(Command::Print(job)) => job.run(&mut output_stream),
+        Some(Command::Module { action }) => script_cli::run(action, &mut output_stream),
         Some(Command::Server { action }) => action.run(&mut output_stream),
         Some(Command::Team(team)) => team.run(&mut output_stream),
         Some(Command::ProjectFiles(ProjectFilesCmd::Demo { output, example })) => {
@@ -697,6 +707,8 @@ fn run() -> Result<()> {
             let ext = extension(&output);
             let bytes = if ext == "xml" {
                 p.db.report_xml(id)?.to_vec()
+            } else if ext == "jssp" {
+                p.db.jssp(id)?.as_bytes().to_vec()
             } else {
                 p.generate_report(id, &elements)?.export(&ext)?
             };
@@ -708,20 +720,39 @@ fn run() -> Result<()> {
             name,
             catalog,
             template,
+            docbook,
         })) => {
             let mut p = load(&input)?;
+            let q = catalog
+                .map(|name| {
+                    p.report_sources()
+                        .into_iter()
+                        .find(|r| {
+                            r.get("QUALIFIER_NAME") == name || format!("#{}", r.qualifier()) == name
+                        })
+                        .map(|r| r.qualifier())
+                        .context("Не найден источник отчёта")
+                })
+                .transpose()?;
             let form = if let Some(source) = template {
-                tamus::report::Template::parse(&tamus::storage::read_file(&source)?)?
+                let bytes = tamus::storage::read_file(&source)?;
+                if extension(&source) == "jssp" {
+                    p.add_jssp(
+                        -1,
+                        &name,
+                        std::str::from_utf8(&bytes).context("Нужен шаблон UTF-8")?,
+                        q,
+                        docbook,
+                    )?;
+                    return save(&p, &output);
+                }
+                ensure!(
+                    !docbook && q.is_none(),
+                    "В XML-шаблоне источник задан внутри файла. Параметры --catalog и --docbook вместе с шаблоном применимы только к JSSP"
+                );
+                tamus::report::Template::parse(&bytes)?
             } else {
-                let name = catalog.context("Укажите источник данных")?;
-                let q = p
-                    .report_sources()
-                    .into_iter()
-                    .find(|r| {
-                        r.get("QUALIFIER_NAME") == name || format!("#{}", r.qualifier()) == name
-                    })
-                    .context("Не найден источник отчёта")?;
-                p.standard_report(q.qualifier())?
+                p.standard_report(q.context("Укажите источник данных")?)?
             };
             p.add_report(-1, &name, &form)?;
             save(&p, &output)
@@ -1185,11 +1216,19 @@ fn run() -> Result<()> {
             };
             write_new(&output, &bytes)
         }
-        Some(Command::Calculate(CalculateCmd::Eval { expression })) => {
+        Some(Command::Calculate(CalculateCmd::Eval {
+            expression,
+            project,
+        })) => {
             writeln!(
                 output_stream,
                 "{}",
-                tamus::formula::evaluate(&expression)?.as_text()
+                if let Some(file) = project {
+                    load(&file)?.db.evaluate(&expression)?
+                } else {
+                    tamus::formula::evaluate(&expression)?
+                }
+                .as_text()
             )?;
             Ok(())
         }

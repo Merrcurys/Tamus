@@ -1,5 +1,5 @@
-//! Ramus Eval for local data only. Project-embedded JavaScript is never
-//! evaluated. Formula targets and dependencies use stable RSF IDs.
+//! Ramus Eval and bounded user expressions over project data.
+//! Formula targets and dependencies use stable RSF IDs.
 mod calc;
 mod parser;
 mod portable;

@@ -204,7 +204,11 @@ impl Database {
     }
     pub(super) fn compile_formula(&self, target: Target, source: &str) -> Result<Expression> {
         target.check(self)?;
-        let expr = Expression::compile(source, |key| self.resolve_named(target, key))?;
+        let expr = Expression::compile(
+            source,
+            |key| self.resolve_named(target, key),
+            &crate::script::Library::load(self),
+        )?;
         let q = target.group(self)?;
         for r in expr.references() {
             let valid = match r {
