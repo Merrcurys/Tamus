@@ -2,6 +2,7 @@
 //! Immutable RSF objects land before the atomic index update. One OS lock
 //! serializes grants, revocations and the final compare-and-swap.
 use super::*;
+mod groups;
 use crate::{
     Project,
     storage::{read_file, write_file},
@@ -13,6 +14,7 @@ const INDEX: &str = "team.json";
 const OBJECTS: &str = "revisions";
 const LOCK: &str = "team.lock";
 const VERSION: u32 = 1;
+const GROUP_VERSION: u32 = 2;
 const MIB: u64 = 1024 * 1024;
 const DEFAULT_QUOTA: u64 = 2 * 1024 * MIB;
 
@@ -39,6 +41,8 @@ struct Index {
     title: String,
     quota: u64,
     users: Vec<Account>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    groups: Vec<Group>,
     revisions: Vec<Revision>,
 }
 
@@ -78,7 +82,11 @@ fn slot(n: u64) -> Result<usize> {
 }
 impl Index {
     fn validate(&self) -> Result<()> {
-        ensure!(self.format == VERSION, "Неизвестный формат сервера Tamus");
+        ensure!(
+            matches!(self.format, VERSION | GROUP_VERSION),
+            "Неизвестный формат сервера Tamus"
+        );
+        self.validate_groups()?;
         ensure!(
             self.project.len() == 22
                 && line(&self.title, 120)
@@ -157,6 +165,7 @@ impl Repository {
             title: title.trim().into(),
             quota: DEFAULT_QUOTA,
             users: vec![],
+            groups: vec![],
             revisions: vec![initial],
         };
         make_directory(root)?;
@@ -312,6 +321,9 @@ impl Repository {
     }
     /// A key is only returned once. The server persists a digest.
     pub fn grant(&self, name: &str, role: Role) -> Result<(Member, Key)> {
+        self.grant_in(name, role, &[])
+    }
+    pub fn grant_in(&self, name: &str, role: Role, groups: &[u64]) -> Result<(Member, Key)> {
         ensure!(line(name, 96), "Введите имя участника до 96 символов");
         let name = name.trim();
         let (_guard, mut idx) = self.acquire()?;
@@ -328,6 +340,7 @@ impl Repository {
             name: name.into(),
             role,
             active: true,
+            groups: idx.checked_groups(groups)?,
         };
         idx.users.push(Account {
             member: member.clone(),
@@ -373,6 +386,7 @@ impl Repository {
         let (_guard, idx) = self.acquire()?;
         let member = idx.authorize(key, false)?.clone();
         Ok(Info {
+            groups: idx.for_member(&member),
             head: idx.head().clone(),
             project: idx.project,
             title: idx.title,
@@ -422,10 +436,23 @@ impl Repository {
     ) -> Result<Revision> {
         let message = comment(message).map_err(|_| Problem::Invalid)?;
         ensure!(data.len() as u64 <= MAX_BYTES, Problem::TooLarge);
-        Project::from_rsf(data).map_err(|_| Problem::Invalid)?;
+        let incoming = Project::from_rsf(data).map_err(|_| Problem::Invalid)?;
         let digest = hash(data);
+        let (groups, head) = {
+            let (_guard, idx) = self.acquire()?;
+            let member = idx.authorize(key, true)?;
+            idx.check_base(base)?;
+            (idx.for_member(member), idx.head().clone())
+        };
+        if !groups.is_empty() && digest != head.sha256 {
+            let original =
+                Project::from_rsf(&self.contents(&head)?).map_err(|_| Problem::Corrupt)?;
+            access::verify(&groups, &original, &incoming, data)?;
+        }
         let (_guard, mut idx) = self.acquire()?;
-        let author = idx.authorize(key, true)?.name.clone();
+        let member = idx.authorize(key, true)?;
+        ensure!(idx.for_member(member) == groups, Problem::Scope);
+        let author = member.name.clone();
         idx.check_base(base)?;
         if digest == idx.head().sha256 {
             self.contents(idx.head())?;
@@ -448,6 +475,19 @@ impl Repository {
         };
         self.store(&r, data)?;
         idx.revisions.push(r.clone());
+        // Retiring a model withdraws its assignment atomically. An older
+        // snapshot restored later must not revive obsolete permissions.
+        // Leave an empty group in place: deleting it could widen privileges.
+        if !idx.groups.is_empty() {
+            let current = incoming
+                .models
+                .iter()
+                .map(ModelAccess::from)
+                .collect::<std::collections::BTreeSet<_>>();
+            for group in &mut idx.groups {
+                group.models.retain(|m| current.contains(m));
+            }
+        }
         self.write(&idx)?;
         Ok(r)
     }

@@ -1,6 +1,8 @@
 //! Shared Tamus repositories. A client edits a local copy. Publication
 //! requires the exact project and revision the copy was based on.
 //! No shared SQL credentials, Java objects, code or remote filesystem paths.
+mod access;
+pub use access::{Group, ModelAccess};
 mod client;
 pub use client::Client;
 mod http;
@@ -45,6 +47,9 @@ pub struct Member {
     pub name: String,
     pub role: Role,
     pub active: bool,
+    /// Empty for whole-project keys issued before model groups were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,12 +69,15 @@ pub struct Info {
     pub title: String,
     pub member: Member,
     pub head: Revision,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
     Authentication,
     Permission,
+    Scope,
     NotFound,
     Conflict,
     Quota,
@@ -83,6 +91,7 @@ impl std::fmt::Display for Problem {
         f.write_str(match self {
             Self::Authentication => "Ключ недействителен или доступ отозван",
             Self::Permission => "Доступно только чтение проекта",
+            Self::Scope => "Не удалось подтвердить, что изменены только модели вашей группы. Сохраните локальную копию и сверьте права и изменения.",
             Self::NotFound => "Версия не найдена",
             Self::Conflict => {
                 "Вышла новая версия. Сравните её со своими правками перед публикацией."

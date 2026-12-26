@@ -152,7 +152,8 @@ impl Client {
                 && info.member.active
                 && line(&info.member.name, 96)
                 && line(&info.title, 120)
-                && info.head.valid(),
+                && info.head.valid()
+                && info.valid_groups(),
             Problem::Corrupt
         );
         Ok(info)

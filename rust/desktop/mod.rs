@@ -109,7 +109,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.open_test_chart(&view);
                         }
                         "join" | "team" | "team-publish" | "team-conflict" | "team-merge"
-                        | "team-review" | "team-add" => app.test_team(&view),
+                        | "team-review" | "team-groups" | "team-add" => app.test_team(&view),
                         "print" | "print-grid" | "print-portrait" | "print-printer" => {
                             app.test_print(&view)
                         }
@@ -848,6 +848,7 @@ impl eframe::App for Editor {
                     Ok("join"
                         | "team"
                         | "team-publish"
+                        | "team-groups"
                         | "team-conflict"
                         | "team-merge"
                         | "team-review"

@@ -38,7 +38,10 @@ impl Link {
         self.saved_at != Some(revision)
     }
     fn can_publish(&self) -> bool {
-        self.info.member.role == Role::Editor && !self.behind()
+        self.info.member.role == Role::Editor
+            && !self.behind()
+            && (self.info.groups.is_empty()
+                || self.original.models.iter().any(|m| self.info.can_edit(m)))
     }
 }
 struct Outgoing {
@@ -291,10 +294,11 @@ impl Desk {
         };
         let old = link.original.clone();
         let base = link.base.number;
+        let info = link.info.clone();
         self.start(ctx, "Сверяю изменения", false, move || {
-            Ok(Reply::Prepared(Box::new(Outgoing::prepare(
-                &old, project, rev, base,
-            )?)))
+            let out = Outgoing::prepare(&old, project, rev, base)?;
+            info.check_publication(&old, &out.data)?;
+            Ok(Reply::Prepared(Box::new(out)))
         });
     }
     fn publish(&mut self, ctx: &Context, revision: u64) {
@@ -972,6 +976,37 @@ impl Editor {
                 link.client.endpoint()
             )),
         );
+        if !link.info.groups.is_empty() {
+            let models = &link.original.models;
+            let allowed = models.iter().filter(|m| link.info.can_edit(m)).count();
+            let title = match link.info.member.role {
+                Role::Viewer => "Мои группы  ·  Только чтение".to_owned(),
+                Role::Editor => format!("Модели для правки  ·  {allowed} из {}", models.len()),
+            };
+            ui.menu_button(title, |ui| {
+                ui.set_width(345.);
+                let description = match link.info.member.role {
+                    Role::Viewer => "Можно читать все версии проекта. Для публикации нужна роль редактора.",
+                    Role::Editor => "Читать можно весь проект. Публиковать изменения можно в моделях своих групп.",
+                };
+                ui.label(subtle(description));
+                ui.separator();
+                ScrollArea::vertical().max_height(192.).show(ui, |ui| {
+                    for group in &link.info.groups {
+                        ui.label(bold(&group.name, 14.));
+                        if group.models.is_empty() {
+                            ui.label(subtle("Нет назначенных моделей"));
+                        }
+                        for entry in &group.models {
+                            let name = models.iter()
+                                .find(|m| m.root == entry.root && m.qualifier == entry.qualifier)
+                                .map_or("Нет в открытой версии", |m| m.name.as_str());
+                            line(ui, RichText::new(format!("#{}  ·  {name}", entry.root)));
+                        }
+                    }
+                });
+            });
+        }
         if link.behind() {
             let r = &link.info.head;
             card(ui, tone([255, 245, 222], [64, 46, 28]), |ui| {
@@ -1075,7 +1110,14 @@ impl Editor {
             &p.rsf().unwrap(),
         )
         .unwrap();
-        let (_, key) = repo.grant("Анна", Role::Editor).unwrap();
+        let (_, key) = if view == "team-groups" {
+            let g = repo
+                .set_group(None, "Согласование заказов", &[p.models[0].root])
+                .unwrap();
+            repo.grant_in("Анна", Role::Editor, &[g.id]).unwrap()
+        } else {
+            repo.grant("Анна", Role::Editor).unwrap()
+        };
         let (_, next) = repo.grant("Илья", Role::Editor).unwrap();
         let client = Client::new("https://team.example.test", key.clone()).unwrap();
         let info = repo.info(&key).unwrap();

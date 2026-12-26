@@ -114,6 +114,17 @@ def run_test(binary: Path, folder: Path) -> None:
                 info = json.loads(command(*team, "status"))
                 assert info["member"]["name"] == "Лидия"
                 assert info["head"]["number"] == 1
+                root = cli("server", "models", repo).split()[0].lstrip("#")
+                cli("server", "group", repo, "--name", "Диаграммы", "--model", root)
+                assert "Диаграммы" in cli("server", "groups", repo)
+                cli("server", "assign", repo, "1", "--group", "1")
+                info = json.loads(command(*team, "status"))
+                assert info["groups"][0]["models"][0]["root"] == int(root)
+                # Organizing the project tree is outside a model's scope.
+                command(*team, "publish", "local.rsf", "--base", "1", "-m", "Новый отдел",
+                        expect_failure=True)
+                assert json.loads(command(*team, "status"))["head"]["number"] == 1
+                cli("server", "assign", repo, "1", "--all-models")
                 command(*team, "publish", "local.rsf", "--base", "1", "-m", "Новый отдел")
                 command(*team, "download", "copy.rsf")
                 assert (folder / "copy.rsf").read_bytes() == (folder / "local.rsf").read_bytes()
@@ -122,7 +133,7 @@ def run_test(binary: Path, folder: Path) -> None:
                 cli("server", "verify", "backup.tamus-server")
                 cli("server", "revoke", repo, "1")
                 command(*team, "status", expect_failure=True)
-                print("HTTPS publish, download, backup, host, trust and revocation checks passed")
+                print("HTTPS publish, model groups, download, backup, host, trust and revocation checks passed")
             finally:
                 proxy.shutdown()
                 server.join(timeout=5)

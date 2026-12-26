@@ -41,8 +41,38 @@ pub(super) enum Admin {
         name: String,
         #[arg(long, value_enum, default_value = "viewer")]
         role: Access,
+        /// Номера групп с доступом на запись к моделям
+        #[arg(long = "group", value_delimiter = ',')]
+        groups: Vec<u64>,
         #[arg(long)]
         key: PathBuf,
+    },
+    /// Показать номера и названия моделей в текущей версии
+    Models { folder: PathBuf },
+    /// Вывести группы редактирования и назначенные им модели
+    Groups { folder: PathBuf },
+    /// Создать группу или заменить её настройки по номеру
+    Group {
+        folder: PathBuf,
+        #[arg(long)]
+        id: Option<u64>,
+        #[arg(long)]
+        name: String,
+        #[arg(long = "model", required = true, value_delimiter = ',')]
+        models: Vec<tamus::Id>,
+    },
+    /// Заменить группы участника или явно вернуть доступ ко всему проекту
+    Assign {
+        folder: PathBuf,
+        id: u64,
+        #[arg(
+            long = "group",
+            value_delimiter = ',',
+            required_unless_present = "all_models"
+        )]
+        groups: Vec<u64>,
+        #[arg(long, conflicts_with = "groups")]
+        all_models: bool,
     },
     /// Список участников, их номеров, прав и доступного места
     Members { folder: PathBuf },
@@ -81,6 +111,36 @@ fn data(path: &Path) -> Result<Vec<u8>> {
     }
 }
 
+fn show_group(out: &mut impl Write, group: &Group) -> Result<()> {
+    let ids = group
+        .models
+        .iter()
+        .map(|m| format!("#{}", m.root))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let label = if ids.is_empty() {
+        "нет доступных моделей".to_owned()
+    } else {
+        format!("модели {ids}")
+    };
+    writeln!(out, "Группа #{} · {} · {label}", group.id, group.name)?;
+    Ok(())
+}
+fn membership(member: &Member) -> String {
+    if !member.active {
+        return "Доступ отозван".into();
+    }
+    if member.groups.is_empty() {
+        return member.role.label().into();
+    }
+    let ids = member
+        .groups
+        .iter()
+        .map(|v| format!("#{v}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{} · группы {ids}", member.role.label())
+}
 impl Admin {
     pub fn run(self, out: &mut impl Write) -> Result<()> {
         match self {
@@ -99,10 +159,44 @@ impl Admin {
                 out.flush()?;
                 server.wait()?;
             }
+            Self::Models { folder } => {
+                for (m, name) in Repository::open(&folder)?.models()? {
+                    writeln!(out, "#{} · {}", m.root, name)?;
+                }
+            }
+            Self::Groups { folder } => {
+                for g in Repository::open(&folder)?.groups()? {
+                    show_group(out, &g)?;
+                }
+            }
+            Self::Group {
+                folder,
+                id,
+                name,
+                models,
+            } => {
+                let g = Repository::open(&folder)?.set_group(id, &name, &models)?;
+                show_group(out, &g)?;
+            }
+            Self::Assign {
+                folder,
+                id,
+                groups,
+                all_models,
+            } => {
+                let repo = Repository::open(&folder)?;
+                let m = if all_models {
+                    repo.allow_all_models(id)?
+                } else {
+                    repo.assign(id, &groups)?
+                };
+                writeln!(out, "#{} · {} · {}", m.id, m.name, membership(&m))?;
+            }
             Self::Grant {
                 folder,
                 name,
                 role,
+                groups,
                 key,
             } => {
                 let repo = Repository::open(&folder)?;
@@ -111,7 +205,7 @@ impl Admin {
                     "Укажите новый файл с расширением .tamus-key"
                 );
                 ensure!(!key.try_exists()?, "Ключ с таким именем уже существует");
-                let (member, secret) = repo.grant(&name, role.into())?;
+                let (member, secret) = repo.grant_in(&name, role.into(), &groups)?;
                 if let Err(e) = secret.save(&key) {
                     repo.revoke(member.id)?;
                     return Err(e);
@@ -121,7 +215,7 @@ impl Admin {
                     "#{} · {} · {} · {}",
                     member.id,
                     member.name,
-                    member.role.label(),
+                    membership(&member),
                     key.display()
                 )?;
                 writeln!(
@@ -161,22 +255,12 @@ impl Admin {
                     limit / 1048576
                 )?;
                 for m in repo.members()? {
-                    writeln!(
-                        out,
-                        "#{} · {} · {}",
-                        m.id,
-                        m.name,
-                        if m.active {
-                            m.role.label()
-                        } else {
-                            "Доступ отозван"
-                        }
-                    )?;
+                    writeln!(out, "#{} · {} · {}", m.id, m.name, membership(&m))?;
                 }
             }
             Self::Role { folder, id, role } => {
                 let m = Repository::open(&folder)?.change_role(id, role.into())?;
-                writeln!(out, "#{} · {} · {}", m.id, m.name, m.role.label())?;
+                writeln!(out, "#{} · {} · {}", m.id, m.name, membership(&m))?;
             }
             Self::Revoke { folder, id } => {
                 Repository::open(&folder)?.revoke(id)?;
@@ -289,6 +373,9 @@ impl Team {
                     info.member.name,
                     info.member.role.label()
                 )?;
+                for group in &info.groups {
+                    show_group(out, group)?;
+                }
                 info.head
             }
             Action::Log { before } => {

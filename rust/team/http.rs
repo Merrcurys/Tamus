@@ -105,6 +105,7 @@ impl Problem {
         match self {
             Self::Authentication => StatusCode::UNAUTHORIZED,
             Self::Permission => StatusCode::FORBIDDEN,
+            Self::Scope => StatusCode::CONFLICT,
             Self::Conflict => StatusCode::PRECONDITION_FAILED,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
@@ -118,6 +119,7 @@ impl Problem {
         [
             Self::Authentication,
             Self::Permission,
+            Self::Scope,
             Self::Conflict,
             Self::NotFound,
             Self::TooLarge,
