@@ -19,16 +19,21 @@ pub fn install(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
         "Tamus".into(),
-        egui::FontData::from_static(render::REGULAR).into(),
+        egui::FontData::from_static(include_bytes!("../fonts/GolosText-Regular.ttf")).into(),
     );
     fonts.font_data.insert(
         "Tamus Bold".into(),
-        egui::FontData::from_static(render::BOLD).into(),
+        egui::FontData::from_static(include_bytes!("../fonts/GolosText-SemiBold.ttf")).into(),
+    );
+    fonts.font_data.insert(
+        "Liberation".into(),
+        egui::FontData::from_static(render::REGULAR).into(),
     );
     let family = fonts
         .families
         .get_mut(&egui::FontFamily::Proportional)
         .unwrap();
+    family.insert(0, "Liberation".into());
     family.insert(0, "Tamus".into());
     let mut bold = family.clone();
     bold.insert(0, "Tamus Bold".into());

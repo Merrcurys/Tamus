@@ -21,6 +21,7 @@ copy_docs() {
     install -m644 LICENSE "$1/LICENSE"
     install -m644 RUST.md "$1/RUST.md"
     install -m644 rust/fonts/LICENSE.txt "$1/Liberation-OFL.txt"
+    install -m644 rust/fonts/Golos-OFL.txt "$1/Golos-OFL.txt"
     target/release/tamus demo "$1/Example.rsf"
     chmod 644 "$1/Example.rsf"
 }
@@ -64,8 +65,19 @@ CONTROL
         codesign --verify --strict "$app"
         "$app/Contents/MacOS/tamus" check "$app/Contents/Resources/Example.rsf"
         ln -s /Applications "$work/Applications"
-        hdiutil create -quiet -volname Tamus -srcfolder "$work" -format UDZO -ov "$out/Tamus-$version-macos-$arch.dmg"
-        hdiutil verify "$out/Tamus-$version-macos-$arch.dmg"
+        image="$out/Tamus-$version-macos-$arch.dmg"
+        # hdiutil may fail to detach its temporary image on a busy runner.
+        # Use a fresh staging directory, surface diagnostics and only ship
+        # a verified UDZO image. Do not mount or eject unrelated volumes.
+        for attempt in 1 2 3; do
+            if hdiutil create -fs HFS+ -volname Tamus -srcfolder "$work" -format UDZO -ov "$image"; then
+                break
+            fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            echo "Retrying DMG packaging (attempt $((attempt+1)))" >&2
+            sleep "$((attempt*3))"
+        done
+        hdiutil verify "$image"
         ;;
     *) echo "Use package.ps1 for Windows" >&2; exit 1 ;;
 esac

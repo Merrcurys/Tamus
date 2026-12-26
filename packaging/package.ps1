@@ -28,6 +28,7 @@ Assert-TamusCommand
 Copy-Item -LiteralPath 'target/release/tamus.exe' -Destination "$stage/Tamus.exe"
 Copy-Item -LiteralPath 'LICENSE','RUST.md' -Destination $stage
 Copy-Item -LiteralPath 'rust/fonts/LICENSE.txt' -Destination "$stage/Liberation-OFL.txt"
+Copy-Item -LiteralPath 'rust/fonts/Golos-OFL.txt' -Destination "$stage/Golos-OFL.txt"
 Compress-Archive -Path "$stage/*" -DestinationPath "target/packages/Tamus-$version-windows-$arch.zip" -Force
 Get-ChildItem -LiteralPath 'target/packages'
 

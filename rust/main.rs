@@ -66,6 +66,24 @@ impl From<IdlEncoding> for tamus::idl::Encoding {
     }
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum ExampleName {
+    Order,
+    Helpdesk,
+    Team,
+    Cost,
+}
+impl From<ExampleName> for tamus::templates::Example {
+    fn from(v: ExampleName) -> Self {
+        match v {
+            ExampleName::Order => Self::Order,
+            ExampleName::Helpdesk => Self::Helpdesk,
+            ExampleName::Team => Self::Team,
+            ExampleName::Cost => Self::Cost,
+        }
+    }
+}
+
 #[derive(clap::Args)]
 struct TransferFlags {
     /// Включить также классификаторы и строки без связей с выбранной моделью
@@ -88,7 +106,12 @@ impl TransferFlags {
 #[derive(Subcommand)]
 enum Command {
     /// Создать учебный проект
-    Demo { output: PathBuf },
+    Demo {
+        output: PathBuf,
+        /// Пример со стартового экрана, по умолчанию базовый учебный проект
+        #[arg(long, value_enum)]
+        example: Option<ExampleName>,
+    },
     /// Создать пустую модель
     New {
         output: PathBuf,
@@ -361,7 +384,14 @@ fn run() -> Result<()> {
     let mut output_stream = std::io::stdout();
     let cli = Cli::parse();
     match cli.cmd {
-        Some(Command::Demo { output }) => save(&Project::demo(), &output),
+        Some(Command::Demo { output, example }) => {
+            let p = if let Some(kind) = example {
+                tamus::templates::Example::from(kind).build()?
+            } else {
+                Project::demo()
+            };
+            save(&p, &output)
+        }
         Some(Command::New { output, name, dfd }) => save(
             &Project::new(&name, if dfd { Notation::Dfd } else { Notation::Idef0 }),
             &output,

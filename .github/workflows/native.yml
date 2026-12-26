@@ -100,6 +100,10 @@ jobs:
         run: |
           cargo build --locked --features screenshot
           target/debug/tamus demo target/sample.rsf
+          for example in order helpdesk team cost; do
+            target/debug/tamus demo "target/$example.rsf" --example "$example"
+            target/debug/tamus check "target/$example.rsf"
+          done
           target/debug/tamus convert target/sample.rsf target/sample.idl --encoding windows-1251
           target/debug/tamus convert target/sample.idl target/from-idl.rsf
           target/debug/tamus check target/from-idl.rsf
@@ -132,6 +136,12 @@ jobs:
           TAMUS_SCREENSHOT_TO: target/window.png
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
+            TAMUS_SCREENSHOT_TO=target/window-home.png xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus
+          else
+            TAMUS_SCREENSHOT_TO=target/window-home.png target/debug/tamus
+          fi
+          test -s target/window-home.png
+          if [ "$RUNNER_OS" = Linux ]; then
             xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' target/debug/tamus target/sample.ramus/project.ramus
           else
             target/debug/tamus target/sample.ramus/project.ramus
@@ -159,7 +169,7 @@ jobs:
           TAMUS_SCREENSHOT_TO: target/window-wayland.png
         run: bash packaging/test-wayland.sh
       - name: Visual checks
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Review-${{ matrix.label }}
           path: |
@@ -183,7 +193,7 @@ jobs:
         shell: pwsh
         run: ./packaging/test-installer.ps1
       - name: Archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Tamus-${{ matrix.label }}
           path: target/packages/*

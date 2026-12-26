@@ -2,7 +2,7 @@ use super::*;
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use tamus::storage::write_file;
+use tamus::{storage::write_file, templates::Example};
 
 #[derive(Clone, Debug)]
 pub(super) enum Request {
@@ -10,6 +10,7 @@ pub(super) enum Request {
     Recover(PathBuf),
     New(String, Notation),
     Demo,
+    Example(Example),
     Home,
     Quit,
 }
@@ -100,6 +101,8 @@ pub(super) struct Preferences {
     pub grid: bool,
     pub snap: bool,
     pub recent: Vec<PathBuf>,
+    pub pinned: Vec<PathBuf>,
+    pub opened: std::collections::BTreeMap<PathBuf, i64>,
     pub author: String,
     #[serde(skip)]
     pub dir: Option<PathBuf>,
@@ -114,6 +117,8 @@ impl Default for Preferences {
             grid: false,
             snap: true,
             recent: vec![],
+            pinned: vec![],
+            opened: Default::default(),
             author: String::new(),
             dir: None,
             recovery: vec![],
@@ -154,8 +159,44 @@ impl Preferences {
     fn remember(&mut self, path: &Path) {
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
         self.recent.retain(|p| p != &canonical);
+        self.opened
+            .insert(canonical.clone(), chrono::Utc::now().timestamp());
         self.recent.insert(0, canonical);
-        self.recent.truncate(12);
+        self.trim_recent();
+    }
+    fn trim_recent(&mut self) {
+        let mut count = 0;
+        self.recent.retain(|p| {
+            if self.pinned.contains(p) {
+                return true;
+            }
+            count += 1;
+            count <= 12
+        });
+        self.opened.retain(|p, _| self.recent.contains(p));
+        self.persist();
+    }
+    pub fn home_files(&self) -> Vec<PathBuf> {
+        self.pinned
+            .iter()
+            .chain(self.recent.iter().filter(|p| !self.pinned.contains(p)))
+            .cloned()
+            .collect()
+    }
+    pub fn toggle_pin(&mut self, path: &Path) {
+        if self.pinned.iter().any(|p| p == path) {
+            self.pinned.retain(|p| p != path);
+            self.recent.retain(|p| p != path);
+            self.recent.insert(0, path.to_owned());
+        } else if self.recent.iter().any(|p| p == path) {
+            self.pinned.insert(0, path.to_owned());
+        }
+        self.trim_recent();
+    }
+    pub fn forget(&mut self, path: &Path) {
+        self.pinned.retain(|p| p != path);
+        self.recent.retain(|p| p != path);
+        self.opened.remove(path);
         self.persist();
     }
     pub fn persist(&self) {
@@ -205,6 +246,7 @@ impl Editor {
         }
     }
     fn accept(&mut self, action: Request) {
+        let mut example = None;
         let (project, path, clean) = match action {
             Request::Open(path) => {
                 let Some(p) = self.result(
@@ -229,6 +271,13 @@ impl Editor {
                 (p, None, false)
             }
             Request::Demo => (Project::demo(), None, true),
+            Request::Example(ex) => {
+                let Some(p) = self.result(ex.build()) else {
+                    return;
+                };
+                example = Some(ex);
+                (p, None, true)
+            }
             Request::Home => {
                 self.prefs.clear_backup();
                 self.doc = Session::new(Project::empty(), true);
@@ -262,6 +311,21 @@ impl Editor {
         self.report = Default::default();
         self.charts = Default::default();
         self.sync_catalog();
+        match example {
+            Some(Example::Team) => self.switch(View::Matrix),
+            Some(Example::Cost) => {
+                self.switch(View::Charts);
+                if let Some(item) = self.project().db.charts().into_iter().min_by_key(|e| e.id) {
+                    self.charts.select(item.id);
+                }
+            }
+            Some(Example::Order) => {
+                if let Some(b) = self.doc.page().and_then(|d| d.blocks.first()) {
+                    self.show_sheet(b.id, true);
+                }
+            }
+            _ => {}
+        }
         self.backed_up = None;
         self.last_save = Instant::now();
     }
@@ -612,7 +676,7 @@ impl Editor {
                 Dialog::About=>{
                     ui.heading(concat!("Tamus  ",env!("CARGO_PKG_VERSION")));
                     ui.label("Редактор моделей IDEF0 и DFD на Rust. Совместимость с Ramus основана на работе Виталия Яковчука и участников проекта.");
-                    ui.label("GNU GPL v3 · Liberation Sans, SIL OFL 1.1");
+                    ui.label("GNU GPL v3 · Golos Text и Liberation Sans, SIL OFL 1.1");
                     if primary(ui,"Закрыть").clicked(){keep=false;}
                 }
                 Dialog::Stream{stream,items,automatic,filter}=>{
@@ -669,6 +733,34 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pinned_files_survive_rotation_and_removal_leaves_disk_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Демо.rsf");
+        fs::write(&file, b"project").unwrap();
+        let mut prefs = Preferences::from_dir(dir.path().into());
+        prefs.remember(&file);
+        let canonical = file.canonicalize().unwrap();
+        prefs.toggle_pin(&canonical);
+        for n in 0..15 {
+            prefs.remember(&dir.path().join(format!("{n}.rsf")));
+        }
+        let mut prefs = Preferences::from_dir(dir.path().into());
+        assert_eq!(prefs.home_files().len(), 13);
+        assert_eq!(prefs.home_files()[0], canonical);
+        assert_eq!(prefs.opened.len(), 13);
+        prefs.remember(&file);
+        assert_eq!(prefs.home_files().len(), 13);
+        prefs.toggle_pin(&canonical);
+        assert_eq!(prefs.home_files()[0], canonical);
+        assert_eq!(prefs.home_files().len(), 12);
+        prefs.forget(&canonical);
+        let prefs = Preferences::from_dir(dir.path().into());
+        assert!(!prefs.opened.contains_key(&canonical));
+        assert!(!prefs.home_files().contains(&canonical));
+        assert_eq!(fs::read(&file).unwrap(), b"project");
+    }
+
     #[test]
     fn copy_does_not_replace_open_file_or_mark_project_saved() {
         let dir = tempfile::tempdir().unwrap();

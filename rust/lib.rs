@@ -28,6 +28,7 @@ pub mod idl;
 pub mod render;
 pub mod report;
 pub mod tabular;
+pub mod templates;
 pub mod transfer;
 pub mod validate;
 pub mod web;

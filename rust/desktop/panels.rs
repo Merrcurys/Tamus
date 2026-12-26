@@ -16,249 +16,23 @@ fn panel(color: Color, x: i8, y: i8) -> Frame {
         .inner_margin(Margin::symmetric(x, y))
         .stroke(Stroke::new(1_f32, LINE))
 }
-fn shortcut(ui: &mut Ui, g: Glyph, name: &str, hint: &str) -> bool {
-    let (r, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 68.), egui::Sense::click());
-    let p = ui.painter();
-    p.rect(
-        r,
-        9.,
-        if response.hovered() { SELECT } else { PAPER },
-        Stroke::new(1_f32, if response.hovered() { ACCENT } else { LINE }),
-        StrokeKind::Inside,
-    );
-    p.rect_filled(
-        egui::Rect::from_center_size(r.left_center() + vec2(34., 0.), Vec2::splat(38.)),
-        8.,
-        BASE,
-    );
-    glyph(
-        p,
-        egui::Rect::from_center_size(r.left_center() + vec2(34., 0.), Vec2::splat(23.)),
-        ACCENT,
-        g,
-    );
-    label_at(
-        ui,
-        r.left_center() + vec2(67., -10.),
-        r.right() - 30.,
-        name,
-        15.5,
-        true,
-        INK,
-    );
-    label_at(
-        ui,
-        r.left_center() + vec2(67., 12.),
-        r.right() - 15.,
-        hint,
-        13.,
-        false,
-        MUTED,
-    );
-    glyph(
-        p,
-        egui::Rect::from_center_size(r.right_center() - vec2(18., 0.), Vec2::splat(15.)),
-        MUTED,
-        Glyph::Expand,
-    );
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
-}
-
 impl Editor {
-    pub(super) fn home(&mut self, ctx: &Context) {
-        egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(BASE).inner_margin(24))
-            .show(ctx, |ui| {
-                let width = ui.available_width().min(936.);
-                let offset = (ui.available_width() - width) / 2.;
-                let h = ((ui.available_height() - 486.) / 2.).max(0.);
-                ui.add_space(h);
-                ui.horizontal_top(|ui| {
-                    ui.add_space(offset);
-                    ui.vertical(|ui| {
-                        ui.set_width(width - 10.);
-                        ui.horizontal(|ui| {
-                            let (r, _) =
-                                ui.allocate_exact_size(Vec2::splat(49.), egui::Sense::hover());
-                            glyph(ui.painter(), r, PAPER, Glyph::Logo);
-                            ui.add_space(5.);
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 0.;
-                                ui.label(bold("Tamus", 29.));
-                                ui.label(
-                                    RichText::new("Моделирование процессов   /   IDEF0 и DFD")
-                                        .color(MUTED),
-                                );
-                            });
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.button("Справка").clicked() {
-                                    self.dialog = Some(Dialog::Help);
-                                }
-                            });
-                        });
-                        ui.add_space(23.);
-                        ui.columns(2, |cols| {
-                            let left = &mut cols[0];
-                            left.spacing_mut().item_spacing.y = 10.;
-                            left.heading("Начало работы");
-                            if shortcut(
-                                left,
-                                Glyph::Plus,
-                                "Создать проект",
-                                "Новая модель IDEF0, DFD или DFDS",
-                            ) {
-                                self.dialog = Some(Dialog::model(true));
-                            }
-                            if shortcut(
-                                left,
-                                Glyph::Folder,
-                                "Открыть файл",
-                                "Проект Ramus, Tamus или диаграммы IDL",
-                            ) {
-                                self.file_task(FileTask::Open);
-                            }
-                            if shortcut(
-                                left,
-                                Glyph::Tree,
-                                "Открыть пример",
-                                "Обработка заказа с декомпозицией",
-                            ) {
-                                self.request(Request::Demo);
-                            }
-                            if left.link("Указать путь к файлу…").clicked() {
-                                self.path_dialog(FileTask::Open);
-                            }
-                            left.add_space(3.);
-                            left.label(subtle("Можно перетащить файл в это окно."));
-                            let right = &mut cols[1];
-                            right.horizontal_top(|ui| {
-                                ui.add_space(19.);
-                                ui.vertical(|ui| {
-                                    ui.set_width(ui.available_width());
-                                    let recover = !self.prefs.recovery.is_empty();
-                                    ui.heading(if recover {
-                                        "Восстановление и недавние"
-                                    } else {
-                                        "Недавние проекты"
-                                    });
-                                    ui.add_space(5.);
-                                    if self.prefs.recent.is_empty() && !recover {
-                                        let (r, _) = ui.allocate_exact_size(
-                                            vec2(ui.available_width(), 214.),
-                                            egui::Sense::hover(),
-                                        );
-                                        let p = ui.painter();
-                                        p.rect_filled(r, 10., Color::from_rgb(233, 240, 251));
-                                        let c = r.center() - vec2(0., 13.);
-                                        let shape = |at: Pos2, w, fill| {
-                                            p.rect(
-                                                egui::Rect::from_center_size(at, vec2(w, 36.)),
-                                                6.,
-                                                fill,
-                                                Stroke::new(1.7_f32, ACCENT),
-                                                StrokeKind::Inside,
-                                            );
-                                        };
-                                        for (a, b) in [(-88., 0.), (0., 88.)] {
-                                            let (start, end) = (
-                                                c + vec2(a + 33., a * 0.56),
-                                                c + vec2(b - 34., b * 0.56),
-                                            );
-                                            let pen = Stroke::new(2_f32, ACCENT);
-                                            p.line(
-                                                vec![
-                                                    start,
-                                                    start + vec2(10., 0.),
-                                                    end - vec2(11., 0.),
-                                                ],
-                                                pen,
-                                            );
-                                            p.arrow(end - vec2(12., 0.), vec2(12., 0.), pen);
-                                        }
-                                        for x in [-88., 0., 88.] {
-                                            let at = c + vec2(x, x * 0.56);
-                                            shape(at, 67., if x == 0. { ACCENT } else { PAPER });
-                                            for (y, l) in [(-4., 18.), (4., 12.)] {
-                                                p.line_segment(
-                                                    [at + vec2(-18., y), at + vec2(l, y)],
-                                                    Stroke::new(
-                                                        2_f32,
-                                                        if x == 0. { PAPER } else { ACCENT },
-                                                    ),
-                                                );
-                                            }
-                                        }
-                                        ui.add_space(4.);
-                                        ui.label(subtle(
-                                            "Здесь появятся последние открытые проекты.",
-                                        ));
-                                    } else {
-                                        ScrollArea::vertical().max_height(280.).show(ui, |ui| {
-                                            for path in self.prefs.recovery.clone() {
-                                                let hint = std::fs::metadata(&path)
-                                                    .ok()
-                                                    .and_then(|m| m.modified().ok())
-                                                    .map(|t| {
-                                                        chrono::DateTime::<chrono::Local>::from(t)
-                                                            .format("%d.%m.%Y %H:%M")
-                                                            .to_string()
-                                                    })
-                                                    .unwrap_or_default();
-                                                if shortcut(
-                                                    ui,
-                                                    Glyph::Undo,
-                                                    "Восстановить копию",
-                                                    &hint,
-                                                ) {
-                                                    self.request(Request::Recover(path));
-                                                }
-                                            }
-                                            for path in self.prefs.recent.clone() {
-                                                let name = path
-                                                    .file_name()
-                                                    .unwrap_or_default()
-                                                    .to_string_lossy();
-                                                let hint = path
-                                                    .parent()
-                                                    .unwrap_or(Path::new(""))
-                                                    .display()
-                                                    .to_string();
-                                                if shortcut(ui, Glyph::Folder, &name, &hint) {
-                                                    self.request(Request::Open(path));
-                                                }
-                                            }
-                                        });
-                                    }
-                                });
-                            });
-                        });
-                        ui.add_space(16.);
-                        ui.separator();
-                        ui.horizontal(|ui| {
-                            ui.label(subtle(concat!(
-                                "Tamus  ",
-                                env!("CARGO_PKG_VERSION"),
-                                "   ·   Rust"
-                            )));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.link("О программе").clicked() {
-                                    self.dialog = Some(Dialog::About);
-                                }
-                            });
-                        });
-                    });
-                });
-            });
-    }
-
     fn file_menu(&mut self, ui: &mut Ui) {
         ui.set_min_width(235.);
         if menu(ui, "Новый проект…", "Ctrl+N", true) {
             self.dialog = Some(Dialog::model(true));
         }
+        ui.menu_button("Открыть пример", |ui| {
+            for example in tamus::templates::Example::ALL {
+                if menu(ui, example.title(), "", true) {
+                    self.request(Request::Example(example));
+                }
+            }
+            ui.separator();
+            if menu(ui, "Минимальный IDEF0", "", true) {
+                self.request(Request::Demo);
+            }
+        });
         if menu(ui, "Открыть…", "Ctrl+O", true) {
             self.file_task(FileTask::Open);
         }
@@ -267,7 +41,7 @@ impl Editor {
         }
         if !self.prefs.recent.is_empty() {
             ui.menu_button("Недавние", |ui| {
-                for p in self.prefs.recent.clone() {
+                for p in self.prefs.home_files() {
                     if menu(
                         ui,
                         &p.file_name().unwrap_or_default().to_string_lossy(),
