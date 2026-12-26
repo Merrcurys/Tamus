@@ -185,3 +185,16 @@ fn legacy_standard_reports() {
         }
     }
 }
+#[test]
+fn report_on_new_model_does_not_invent_legacy_attributes() {
+    let mut p = Project::demo();
+    let t = p.standard_report(p.models[0].qualifier).unwrap();
+    let id = p.add_report(-1, "Паспорт", &t).unwrap();
+    assert!(p.db.rows("longs").iter().all(|r| r.attr() >= 0));
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("Отчёт модели.ramus");
+    p.write_directory(&dir).unwrap();
+    let copy = Project::open(&dir).unwrap();
+    assert_eq!(copy.db.report_template(id).unwrap(), t);
+    assert_eq!(rows(&copy.generate_report(id, &[]).unwrap()).len(), 4);
+}

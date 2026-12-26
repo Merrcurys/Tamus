@@ -194,6 +194,11 @@ impl Project {
             .find(|m| m.name == model)
             .map(|m| m.qualifier);
         for (attr, value) in [(BASE, t.qualifier()), (MODEL, mq)] {
+            // Modern projects keep ReportFunction only in the XML. The
+            // optional F_REPORT_BASE_FUNCTION field exists in older RSFs.
+            if db.attr(attr) < 0 {
+                continue;
+            }
             if let Some(q) = value {
                 db.set_simple("longs", id, attr, q);
             } else {
