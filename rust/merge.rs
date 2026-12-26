@@ -99,7 +99,7 @@ fn scope(t: &str) -> Option<&'static [&'static str]> {
         _ => return None,
     })
 }
-fn groups<'a>(rows: &'a [Row], fields: &[&str]) -> Result<Map<Vec<Id>, Vec<&'a Row>>> {
+fn groups<'a>(table: &str, rows: &'a [Row], fields: &[&str]) -> Result<Map<Vec<Id>, Vec<&'a Row>>> {
     let mut groups = Map::<Vec<Id>, Vec<&Row>>::new();
     for row in rows {
         let key = fields
@@ -108,6 +108,11 @@ fn groups<'a>(rows: &'a [Row], fields: &[&str]) -> Result<Map<Vec<Id>, Vec<&'a R
             .collect::<Result<Vec<_>, _>>()
             .context("Не удалось определить ключ строки Ramus")?;
         groups.entry(key).or_default().push(row);
+    }
+    if matches!(table, "text_labels" | "sector_points") {
+        for list in groups.values_mut() {
+            list.sort_by_key(|r| r.id("POSITION"));
+        }
     }
     Ok(groups)
 }
@@ -455,9 +460,9 @@ fn combine(
             "Изменилась схема таблицы {table}"
         );
         let (bg, lg, sg) = (
-            groups(b.rows(), fields)?,
-            groups(l.rows(), fields)?,
-            groups(s.rows(), fields)?,
+            groups(table, b.rows(), fields)?,
+            groups(table, l.rows(), fields)?,
+            groups(table, s.rows(), fields)?,
         );
         let routes = if table == "sector_points" {
             promoted::routes(base, local, remote)?
@@ -564,7 +569,8 @@ fn attachments(
         schemas.all(|t| t.path == schema.path && t.fields == schema.fields),
         "Изменилась схема вложений"
     );
-    let [old, mine, theirs] = dbs.map(|db| groups(db.rows(NAME), &["ELEMENT_ID", "ATTRIBUTE_ID"]));
+    let [old, mine, theirs] =
+        dbs.map(|db| groups(NAME, db.rows(NAME), &["ELEMENT_ID", "ATTRIBUTE_ID"]));
     let maps = [old?, mine?, theirs?];
     let mut seen = Set::new();
     let mut merged = vec![];
@@ -633,8 +639,8 @@ fn changed_inputs(base: &Database, out: &Database) -> Result<Vec<(Id, Id)>> {
         {
             continue;
         }
-        let b = groups(base.rows(table), fields)?;
-        let m = groups(out.rows(table), fields)?;
+        let b = groups(table, base.rows(table), fields)?;
+        let m = groups(table, out.rows(table), fields)?;
         for key in b.keys().chain(m.keys()) {
             if b.get(key) != m.get(key) {
                 inputs.insert((key[0], key[1]));

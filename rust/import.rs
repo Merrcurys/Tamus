@@ -174,7 +174,15 @@ impl Database {
             "readers",
             "statuses",
         ] {
-            for r in self.rows(table) {
+            // Ramus writes text_labels in arbitrary physical order. The
+            // drawing order (and the index used by selection and diffs)
+            // follows the numeric POSITION field within each diagram.
+            let mut rows = std::borrow::Cow::Borrowed(self.rows(table));
+            if table == "text_labels" {
+                rows.to_mut()
+                    .sort_by_cached_key(|r| (r.element(), r.id("POSITION")));
+            }
+            for r in rows.iter() {
                 let id = r.element();
                 let Some(&i) = owners.get(&id) else { continue };
                 let page = models[i]
@@ -430,6 +438,46 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use crate::{Database, End, Project};
+
+    #[test]
+    fn java_reordered_labels_keep_paint_order_and_do_not_conflict() {
+        use crate::{
+            Notation, Rect,
+            merge::{Choices, Outcome, prepare},
+            model::Note,
+        };
+        let mut p = Project::new("Позиции", Notation::Idef0);
+        let id = p.models[0].root;
+        let notes: Vec<_> = (0..12)
+            .map(|i| Note {
+                text: format!("Текст {i}"),
+                rect: Rect::new(72., 30. * i as f64, 150., 28.),
+                color: 0,
+                font: Default::default(),
+            })
+            .collect();
+        p.page_mut(id).unwrap().notes.clone_from(&notes);
+        let base = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+        let mut db = base.db.clone();
+        db.edit("text_labels").reverse();
+        let raw = db.encode().unwrap();
+        let reopened = Project::from_rsf(&raw).unwrap();
+        assert_eq!(reopened.page(id).unwrap().notes, notes);
+        assert_eq!(reopened.db.rows("text_labels")[0].id("POSITION"), 11);
+        assert_eq!(reopened.rsf().unwrap(), raw);
+        let mut edited = base.clone();
+        edited.page_mut(id).unwrap().notes[10].text = "Исправлено".into();
+        for (local, remote) in [(&reopened, &edited), (&edited, &reopened)] {
+            let plan = prepare(&base, local, remote, &Choices::new()).unwrap();
+            let Outcome::Ready(result) = plan.outcome else {
+                panic!("Лишний конфликт надписей")
+            };
+            assert_eq!(
+                result.page(id).unwrap().notes,
+                edited.page(id).unwrap().notes
+            );
+        }
+    }
 
     #[test]
     fn java_idl_import_missing_cache_and_border_leave_raw_archive_untouched() {
