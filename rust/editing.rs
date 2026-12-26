@@ -130,10 +130,19 @@ impl Translation {
         if self.delta == Point::default() {
             return;
         }
+        let blocks = self
+            .items
+            .iter()
+            .filter_map(|(s, r, _)| match s {
+                Selection::Block(n) => Some((*n, r.moved(self.delta))),
+                _ => None,
+            })
+            .collect();
+        d.place_blocks(blocks, Some(self.delta));
         for (s, r, leader) in self.items {
             let rect = r.moved(self.delta);
             match s {
-                Selection::Block(n) => d.place_inside(n, rect),
+                Selection::Block(_) => {}
                 Selection::Arrow(n) => {
                     if let Some(a) = d.arrows.iter_mut().find(|a| a.id == n) {
                         a.fix_label(rect, leader);

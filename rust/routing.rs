@@ -5,6 +5,8 @@ use anyhow::{Context, Result, ensure};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
+mod displace;
+
 const EPS: f64 = 1e-6;
 const GAP: f64 = 7.;
 const STUB: f64 = 14.;
@@ -325,29 +327,13 @@ impl Page {
     }
 
     pub fn place(&mut self, id: Id, rect: Rect) {
-        self.place_inside(id, rect.inside(self.block_area()));
-    }
-
-    /// The group planner has already considered every member's constraints.
-    pub(crate) fn place_inside(&mut self, id: Id, bounds: Rect) {
-        let Some(block) = self.blocks.iter_mut().find(|b| b.id == id) else {
+        let Some(old) = self.block(id).map(|b| b.rect) else {
             return;
         };
-        if block.rect == bounds {
-            return;
-        }
-        block.rect = bounds;
-        for e in &mut self.arrows {
-            // Imported and manually bent routes have saved points. Keep them
-            // until a port moves or the block actually obstructs their path.
-            if e.a.block() == Some(id)
-                || e.b.block() == Some(id)
-                || e.points.windows(2).any(|p| crosses(p[0], p[1], bounds))
-            {
-                e.reroute();
-            } else if e.label.is_some_and(|r| r.overlaps(bounds)) {
-                e.invalidate_caption();
-            }
+        let rect = rect.inside(self.block_area());
+        if old != rect {
+            let delta = (rect.w == old.w && rect.h == old.h).then(|| rect.min() - old.min());
+            self.place_blocks([(id, rect)].into(), delta);
         }
     }
 }
