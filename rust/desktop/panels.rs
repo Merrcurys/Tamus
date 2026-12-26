@@ -375,6 +375,16 @@ impl Editor {
                 if tool(ui, Glyph::Up, "К родителю  ·  Page Up", false).clicked() {
                     self.up();
                 }
+                if self.flow.is_none()
+                    && matches!(self.doc.selected(), Some(Selection::Arrow(_)))
+                    && ui.available_width() > 320.
+                    && ui
+                        .button("Путь потока")
+                        .on_hover_text("Показать источники и получателей  ·  F6")
+                        .clicked()
+                {
+                    self.trace_selected();
+                }
             } else if self.doc.page().is_some() && ui.button("К диаграмме").clicked() {
                 self.switch(View::Diagram);
             }
@@ -899,6 +909,10 @@ impl Editor {
             .width_range(214. ..=if self.compact { 300. } else { 400. })
             .frame(panel(PAPER, 13, 11))
             .show(ctx, |ui| {
+                if self.flow.is_some() {
+                    self.flow_panel(ui);
+                    return;
+                }
                 ScrollArea::vertical()
                     .id_salt("properties")
                     .auto_shrink([false, false])

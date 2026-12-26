@@ -19,6 +19,7 @@ enum Action {
     Reports,
     Charts,
     Reflow,
+    Trace,
     Fit,
     ExportPdf,
     ExportHtml,
@@ -103,6 +104,14 @@ impl Command {
             "набор графиков chart",
             "",
             Glyph::Chart,
+        );
+        add(
+            matches!(doc.selected(), Some(Selection::Arrow(_))),
+            Trace,
+            "Проследить поток",
+            "стрелка путь откуда куда источник получатели trace",
+            "F6",
+            Glyph::Arrow,
         );
         add(
             diagram,
@@ -740,6 +749,7 @@ impl Editor {
                     self.switch(View::Diagram);
                     self.canvas.fit();
                 }
+                Action::Trace => self.trace_selected(),
                 Action::Reflow => {
                     self.switch(View::Diagram);
                     self.edit_page("Разместить подписи стрелок", Page::reflow_captions);

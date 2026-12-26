@@ -107,6 +107,8 @@ jobs:
           grep -q '"code": "A1"' target/hits.json
           target/debug/tamus reflow target/sample.rsf target/reflow.rsf --page A0
           target/debug/tamus check target/reflow.rsf
+          target/debug/tamus trace target/reflow.rsf --page A0 --arrow Заказ --json >target/trace.json
+          grep -q '"block_code": "A1"' target/trace.json
           for example in order helpdesk team cost; do
             target/debug/tamus demo "target/$example.rsf" --example "$example"
             target/debug/tamus check "target/$example.rsf"

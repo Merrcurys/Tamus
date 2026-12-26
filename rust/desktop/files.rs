@@ -285,6 +285,7 @@ impl Editor {
                 self.file = None;
                 self.view = View::Home;
                 self.finder = Default::default();
+                self.flow = None;
                 self.visited = Default::default();
                 return;
             }
@@ -309,6 +310,7 @@ impl Editor {
         self.clip = None;
         self.tree_filter.clear();
         self.finder = Default::default();
+        self.flow = None;
         self.folded.clear();
         self.catalog = Default::default();
         self.report = Default::default();
@@ -673,7 +675,7 @@ impl Editor {
                     egui::Grid::new("keys").spacing([18.,6.]).show(ui,|ui|{
                         for (key,help) in [("V  /  B  /  A  /  T","Выбор, блок, стрелка, текст"),("Shift + щелчок","Несколько объектов"),
                             ("Enter  /  Page Up","Вложенный лист, на уровень выше"),("Ctrl+Enter","Открыть дочерний лист во вкладке"),("Ctrl+Tab  /  Ctrl+W","Следующая вкладка, закрыть вкладку"),("F2  /  Delete","Название, удаление"),("H  /  Пробел","Панорамирование"),
-                            ("Колесо  /  Ctrl+0","Масштаб, весь лист"),("Ctrl+C  /  V  /  D","Копировать, вставить, дублировать"),("Ctrl+Z  /  Shift+Z","Отменить, повторить"),("Ctrl+F  /  S  /  P","Поиск, сохранение, PDF"),("Ctrl+K","Переход к объекту или команде"),("Alt+←  /  →","Назад и вперёд")]{ui.label(bold(key,13.));ui.label(help);ui.end_row();}
+                            ("Колесо  /  Ctrl+0","Масштаб, весь лист"),("Ctrl+C  /  V  /  D","Копировать, вставить, дублировать"),("Ctrl+Z  /  Shift+Z","Отменить, повторить"),("Ctrl+F  /  S  /  P","Поиск, сохранение, PDF"),("Ctrl+K","Переход к объекту или команде"),("F6  /  Esc","Путь стрелки, закрыть просмотр"),("Alt+←  /  →","Назад и вперёд")]{ui.label(bold(key,13.));ui.label(help);ui.end_row();}
                     });
                     ui.label(subtle("В macOS используйте Command вместо Ctrl."));
                     if primary(ui,"Понятно").clicked(){keep=false;}

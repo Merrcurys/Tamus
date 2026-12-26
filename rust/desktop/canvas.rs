@@ -628,6 +628,14 @@ impl Editor {
                         self.canvas.geometry(&self.doc),
                     )
                     .selection();
+                    if (mods.alt || self.flow.is_some())
+                        && !mods.shift
+                        && !mods.command
+                        && let Some(Selection::Arrow(id)) = s
+                    {
+                        self.trace_arrow(id);
+                        return;
+                    }
                     if (mods.shift || mods.command)
                         && let Some(s) = s
                     {
@@ -670,6 +678,104 @@ impl Editor {
         }
     }
 
+    fn flow_overlay(&self, p: &Painter, t: Transform, d: &Page) {
+        let Some(marks) = self.flow.as_ref().and_then(|f| f.marks(d.id)) else {
+            return;
+        };
+        let Some(geometry) = self.canvas.geometry(&self.doc) else {
+            return;
+        };
+        p.rect_filled(t.rect(d.area()), 0., Color::from_white_alpha(114));
+        let reveal = |rect: Screen| {
+            if rect.is_positive()
+                && let Some(img) = self.canvas.raster.as_ref()
+            {
+                let uv = |q: Pos2| ((q - t.sheet.min) / t.sheet.size()).to_pos2();
+                p.image(
+                    img.texture.id(),
+                    rect,
+                    Screen::from_min_max(uv(rect.min), uv(rect.max)),
+                    PAPER,
+                );
+            }
+        };
+        for (&id, &color) in &marks.blocks {
+            if let Some(b) = d.block(id) {
+                let bounds = t.rect(b.rect);
+                p.rect(
+                    bounds,
+                    3.,
+                    color.gamma_multiply(0.10),
+                    Stroke::new(2.4_f32, color),
+                    StrokeKind::Middle,
+                );
+                // Reveal original text and fills of the sources and receivers.
+                reveal(bounds.shrink(1.3));
+            }
+        }
+        for g in geometry {
+            let Some(&direction) = marks.arrows.get(&g.id) else {
+                continue;
+            };
+            let active = self.doc.selected() == Some(Selection::Arrow(g.id));
+            let color = if active {
+                ACCENT
+            } else {
+                flow::tint(direction)
+            };
+            let width: f32 = if active { 3.8 } else { 2.8 };
+            let points = g.points.iter().map(|&q| t.point(q)).collect::<Vec<_>>();
+            p.line(
+                points.clone(),
+                Stroke::new(width + 4., Color::from_white_alpha(203)),
+            );
+            p.line(points.clone(), Stroke::new(width, color));
+            if let Some(last) = points.last().copied()
+                && let Some(prev) = points
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|q| q.distance(last) > 0.5)
+            {
+                let dir = (last - prev).normalized();
+                let tail = last - dir * 10.;
+                let wing = vec2(-dir.y, dir.x) * 4.7;
+                p.add(egui::Shape::convex_polygon(
+                    vec![last, tail + wing, tail - wing],
+                    color,
+                    Stroke::NONE,
+                ));
+            }
+            if let Some(a) = d.arrow(g.id)
+                && !a.hidden
+                && !a.name.trim().is_empty()
+            {
+                let bounds = t.rect(g.label);
+                if let Some((a, b)) = g.callout() {
+                    p.line_segment([t.point(a), t.point(b)], Stroke::new(1.2_f32, color));
+                }
+                reveal(bounds);
+                p.rect(
+                    bounds.expand(1.),
+                    3.,
+                    color.gamma_multiply(0.10),
+                    Stroke::new(1.3_f32, color),
+                    StrokeKind::Outside,
+                );
+            }
+        }
+        for &(id, end, color) in &marks.ends {
+            if let Some(g) = geometry.iter().find(|g| g.id == id)
+                && let Some(&q) = if end == 0 {
+                    g.points.first()
+                } else {
+                    g.points.last()
+                }
+            {
+                p.circle(t.point(q), 4.6, PAPER, Stroke::new(2.7_f32, color));
+            }
+        }
+    }
     fn overlay(&self, p: &Painter, t: Transform, d: &Page) {
         let pen = Stroke::new(1.7_f32, ACCENT);
         let fill = Color::from_rgba_unmultiplied(35, 97, 212, 24);
@@ -703,6 +809,7 @@ impl Editor {
                 }
             }
         }
+        self.flow_overlay(p, t, d);
         if let Some((r, when)) = self.canvas.pulse {
             let fraction = when.elapsed().as_secs_f32() / 1.25;
             if fraction < 1. {
@@ -716,6 +823,14 @@ impl Editor {
             if let Selection::Arrow(id) = s
                 && let Some(a) = d.arrow(id)
             {
+                if self
+                    .flow
+                    .as_ref()
+                    .and_then(|f| f.marks(d.id))
+                    .is_some_and(|m| m.arrows.contains_key(&id))
+                {
+                    continue;
+                }
                 let pts = d.route(a);
                 if let (Some(first), Some(last)) = (pts.first(), pts.last()) {
                     t.path(
@@ -918,6 +1033,10 @@ impl Editor {
                     self.block_actions(ui, id);
                 }
                 if let Some(Selection::Arrow(id)) = self.doc.selected() {
+                    if ui.button("Проследить поток    F6").clicked() {
+                        self.trace_arrow(id);
+                        ui.close();
+                    }
                     ui.menu_button("Связи с листами", |ui| {
                         self.port_actions(ui, id)
                     });

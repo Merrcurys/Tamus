@@ -266,6 +266,10 @@ fn through_arrow_between_siblings_reopens_and_keeps_codes() {
     let port = Port::new(a, src, 1);
     assert!(p.through_arrow(port, root, b, Side::Left).is_err());
     let other = p.through_arrow(port, b, y, Side::Left).unwrap();
+    let route = p.models[0].trace(b, other.arrow).unwrap();
+    assert_eq!(route.sources[0].block, Some(x));
+    assert_eq!(route.destinations[0].block, Some(y));
+    assert_eq!(route.pages(), 2);
     assert!(p.through_arrow(port, b, y, Side::Top).is_err());
     let mut p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
     let index = Interfaces::new(&p.models[0]);

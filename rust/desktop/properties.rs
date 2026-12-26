@@ -241,6 +241,13 @@ impl Editor {
             ui.label(subtle(format!("Сегментов потока в проекте  ·  {count}")));
             ui.checkbox(&mut a.alternative, "Отдельное название");
         }
+        if ui
+            .button(RichText::new("Проследить поток   F6").color(ACCENT))
+            .clicked()
+        {
+            self.trace_arrow(id);
+            return;
+        }
         if a.stream >= 0 && ui.button("Состав потока…").clicked() {
             self.dialog = Some(Dialog::Stream {
                 stream: a.stream,

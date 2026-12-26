@@ -132,6 +132,21 @@ enum Command {
         #[arg(long)]
         limit: Option<usize>,
     },
+    /// Проследить выбранную стрелку от источников до получателей
+    Trace {
+        input: PathBuf,
+        /// Номер модели, начиная с 1
+        #[arg(long, default_value_t = 1)]
+        model: usize,
+        /// Код листа, например A0. По умолчанию контекстная диаграмма
+        #[arg(long)]
+        page: Option<String>,
+        /// Название стрелки или её номер со знаком #
+        #[arg(long)]
+        arrow: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Вывести замечания по всем диаграммам
     Check {
         input: PathBuf,
@@ -609,6 +624,45 @@ fn run() -> Result<()> {
             };
             p.add_report(-1, &name, &form)?;
             save(&p, &output)
+        }
+        Some(Command::Trace {
+            input,
+            model,
+            page,
+            arrow,
+            json,
+        }) => {
+            let project = load(&input)?;
+            let code = page.map(|p| p.trim().replace(['А', 'а'], "A").to_ascii_uppercase());
+            let sheet_id = selected_node(&project, model, code.as_deref())?;
+            let m = &project.models[model - 1];
+            let sheet = m
+                .pages
+                .get(&sheet_id)
+                .context("У процесса нет дочернего листа")?;
+            let needle = arrow.trim().to_lowercase();
+            let id = needle
+                .strip_prefix('#')
+                .and_then(|n| n.parse::<tamus::Id>().ok());
+            let mut matching = sheet.arrows.iter().filter(|a| {
+                id.map_or_else(|| a.name.trim().to_lowercase() == needle, |n| n == a.id)
+            });
+            let first = matching.next().context("На листе нет такой стрелки")?;
+            let other: Vec<_> = matching.map(|a| format!("#{}", a.id)).collect();
+            if !other.is_empty() {
+                bail!(
+                    "На листе несколько таких стрелок. Укажите номер в кавычках — #{}, {}",
+                    first.id,
+                    other.join(", ")
+                );
+            }
+            let trace = m.trace(sheet_id, first.id)?;
+            if json {
+                writeln!(output_stream, "{}", serde_json::to_string_pretty(&trace)?)?;
+            } else {
+                write!(output_stream, "{trace}")?;
+            }
+            Ok(())
         }
         Some(Command::Find {
             input,

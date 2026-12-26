@@ -30,6 +30,7 @@ pub mod report;
 pub mod search;
 pub mod tabular;
 pub mod templates;
+pub mod trace;
 pub mod transfer;
 pub mod validate;
 pub mod web;

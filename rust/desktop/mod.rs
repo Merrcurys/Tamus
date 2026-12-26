@@ -5,6 +5,7 @@ mod catalog;
 mod charts;
 mod files;
 mod find;
+mod flow;
 mod formulas;
 mod hierarchy;
 mod navigation;
@@ -88,6 +89,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "commands" => app.quick_open("> "),
                         "search" => app.test_search(),
                         "tabs" => app.test_tabs(),
+                        "trace" => app.test_trace(),
                         "branch" => app.copy_dialog(app.doc.page_id()),
                         "paste" => {
                             app.import_dialog(app.file.clone().unwrap(), None);
@@ -145,6 +147,7 @@ struct Editor {
     charts: charts::ChartUi,
     tree_filter: String,
     finder: find::Finder,
+    flow: Option<flow::Flow>,
     folded: std::collections::BTreeSet<Id>,
     last_save: Instant,
     backed_up: Option<u64>,
@@ -176,6 +179,7 @@ impl Editor {
             charts: Default::default(),
             tree_filter: String::new(),
             finder: Default::default(),
+            flow: None,
             folded: Default::default(),
             last_save: Instant::now(),
             backed_up: None,
@@ -478,7 +482,14 @@ impl Editor {
             }
             return;
         }
+        if pressed(Key::F6) {
+            self.trace_selected();
+            return;
+        }
         if pressed(Key::Escape) {
+            if self.flow.take().is_some() {
+                return;
+            }
             self.canvas.select_tool(Tool::Select);
             self.doc.select(None);
         }
@@ -536,6 +547,9 @@ impl Editor {
     }
 
     fn visible_sides(&self) -> (bool, bool) {
+        if self.flow.is_some() && self.view == View::Diagram {
+            return (!self.compact && self.prefs.tree, true);
+        }
         if self.compact && self.view == View::Diagram {
             return match self.small_side {
                 Some(false) => (true, false),
@@ -550,6 +564,9 @@ impl Editor {
     }
 
     fn set_side(&mut self, properties: bool, show: bool) {
+        if properties || self.compact {
+            self.flow = None;
+        }
         if self.compact && self.view == View::Diagram {
             self.small_side = show.then_some(properties);
         } else if properties {
@@ -606,6 +623,7 @@ impl Editor {
             self.doc.end_group();
         }
         self.keys(ctx);
+        self.refresh_flow();
         let title = if self.view == View::Home {
             "Tamus".to_owned()
         } else {
@@ -795,6 +813,66 @@ mod tests {
         }
     }
 
+    #[test]
+    fn follow_order_to_receiver_exit_and_refresh_on_undo() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let root = app.doc.page().unwrap();
+        let initial = root.id;
+        let arrow = root.arrows.iter().find(|a| a.name == "Заказ").unwrap().id;
+        let child = root.blocks[0].id;
+        let receiver = app.project().page(child).unwrap().blocks[0].id;
+        app.doc.select(Some(Selection::Arrow(arrow)));
+        let mods = Modifiers::default();
+        run(&ctx, &mut app, vec![], mods);
+        let original = app.doc.revision();
+        key(&ctx, &mut app, Key::F6, mods);
+        let data = &app.flow.as_ref().unwrap().data;
+        assert_eq!(data.sources[0].code, "A-0");
+        assert_eq!(data.destinations[0].block, Some(receiver));
+        assert_eq!(app.visible_sides(), (true, true));
+        // First receiver in the fixed-size test viewport.
+        click(&ctx, &mut app, pos2(1096., 332.));
+        assert_eq!(app.doc.page_id(), child);
+        assert_eq!(app.doc.selected(), Some(Selection::Block(receiver)));
+        run(&ctx, &mut app, vec![], mods);
+        assert!(
+            app.flow
+                .as_ref()
+                .unwrap()
+                .marks(child)
+                .unwrap()
+                .blocks
+                .contains_key(&receiver)
+        );
+        assert_eq!(app.doc.revision(), original);
+        app.edit_page("Исправить название", |d| {
+            d.blocks[0].name = "Согласовать заказ".into()
+        });
+        run(&ctx, &mut app, vec![], mods);
+        assert_eq!(
+            app.flow.as_ref().unwrap().data.destinations[0].name,
+            "Согласовать заказ"
+        );
+        assert!(app.doc.undo());
+        run(&ctx, &mut app, vec![], mods);
+        assert_eq!(
+            app.flow.as_ref().unwrap().data.destinations[0].name,
+            "Принять заказ"
+        );
+        app.navigate_history(false);
+        assert_eq!(app.doc.page_id(), initial);
+        key(&ctx, &mut app, Key::Escape, mods);
+        assert!(app.flow.is_none());
+        assert_eq!(app.doc.selected(), Some(Selection::Arrow(arrow)));
+        key(&ctx, &mut app, Key::F6, mods);
+        assert!(app.flow.is_some());
+        app.doc.remove().unwrap();
+        run(&ctx, &mut app, vec![], mods);
+        assert!(app.flow.is_none());
+    }
     #[test]
     fn quick_jump_keyboard_layout_commands_and_back() {
         let ctx = Context::default();
