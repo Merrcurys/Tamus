@@ -101,6 +101,10 @@ jobs:
         shell: bash
         run: |
           cargo build --locked --features screenshot
+          if [ "$RUNNER_OS" = Linux ]; then
+            # Regressions in the size of the CLI parser are easiest to see in debug.
+            (ulimit -s 768 && target/debug/tamus --version && target/debug/tamus --help >/dev/null)
+          fi
           target/debug/tamus demo target/sample.rsf
           target/debug/tamus find target/sample.rsf А1 --json --limit 1 >target/hits.json
           grep -q '"kind": "block"' target/hits.json

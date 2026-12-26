@@ -103,8 +103,27 @@ impl TransferFlags {
     }
 }
 
+// Clap builds each group in a separate stack frame. A single large derive
+// exceeded the 1 MiB main stack of a debug Windows executable before parsing
+// even --version. Flattening keeps the public command line unchanged.
 #[derive(Subcommand)]
 enum Command {
+    #[command(flatten)]
+    ProjectFiles(ProjectFilesCmd),
+    #[command(flatten)]
+    Inspect(InspectCmd),
+    #[command(flatten)]
+    Structure(StructureCmd),
+    #[command(flatten)]
+    Reports(ReportsCmd),
+    #[command(flatten)]
+    Charts(ChartsCmd),
+    #[command(flatten)]
+    Calculate(CalculateCmd),
+}
+
+#[derive(Subcommand)]
+enum ProjectFilesCmd {
     /// Создать учебный проект
     Demo {
         output: PathBuf,
@@ -132,6 +151,10 @@ enum Command {
         #[arg(long, conflicts_with = "json")]
         summary: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum InspectCmd {
     /// Найти лист, блок, поток или данные по проекту
     Find {
         input: PathBuf,
@@ -198,6 +221,10 @@ enum Command {
         #[arg(long, default_value_t = 3.)]
         scale: f32,
     },
+}
+
+#[derive(Subcommand)]
+enum StructureCmd {
     /// Управление деревом моделей
     Organize {
         #[arg(value_enum)]
@@ -271,6 +298,10 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         model: usize,
     },
+}
+
+#[derive(Subcommand)]
+enum ReportsCmd {
     /// Импортировать таблицу в новый классификатор
     Import {
         input: PathBuf,
@@ -317,6 +348,10 @@ enum Command {
         #[arg(long)]
         template: Option<PathBuf>,
     },
+}
+
+#[derive(Subcommand)]
+enum ChartsCmd {
     /// Экспортировать график или набор по названию или #номеру
     Chart {
         input: PathBuf,
@@ -353,6 +388,10 @@ enum Command {
         #[arg(long, required = true)]
         chart: Vec<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum CalculateCmd {
     /// Вычислить выражение Ramus без доступа к проекту
     Eval { expression: String },
     /// Задать формулу столбца или ячейки. Пустая строка удаляет правило
@@ -443,7 +482,7 @@ fn run() -> Result<()> {
     let mut output_stream = std::io::stdout();
     let cli = Cli::parse();
     match cli.cmd {
-        Some(Command::Demo { output, example }) => {
+        Some(Command::ProjectFiles(ProjectFilesCmd::Demo { output, example })) => {
             let p = if let Some(kind) = example {
                 tamus::templates::Example::from(kind).build()?
             } else {
@@ -451,11 +490,11 @@ fn run() -> Result<()> {
             };
             save(&p, &output)
         }
-        Some(Command::New { output, name, dfd }) => save(
+        Some(Command::ProjectFiles(ProjectFilesCmd::New { output, name, dfd })) => save(
             &Project::new(&name, if dfd { Notation::Dfd } else { Notation::Idef0 }),
             &output,
         ),
-        Some(Command::Info { input }) => {
+        Some(Command::ProjectFiles(ProjectFilesCmd::Info { input })) => {
             let p = load(&input).with_context(|| format!("Ошибка в {}", input.display()))?;
             for entry in p.model_tree() {
                 let indent = "  ".repeat(entry.depth.min(50));
@@ -539,11 +578,11 @@ fn run() -> Result<()> {
             )?;
             Ok(())
         }
-        Some(Command::Chart {
+        Some(Command::Charts(ChartsCmd::Chart {
             input,
             output,
             name,
-        }) => {
+        })) => {
             let p = load(&input)?;
             if output.exists() {
                 bail!("Файл уже существует: {}", output.display())
@@ -551,7 +590,7 @@ fn run() -> Result<()> {
             let id = p.db.chart_id(&name)?;
             write_file(&output, &p.db.export_chart(id, &extension(&output))?)
         }
-        Some(Command::AddChart {
+        Some(Command::Charts(ChartsCmd::AddChart {
             input,
             output,
             name,
@@ -561,7 +600,7 @@ fn run() -> Result<()> {
             kind,
             x_label,
             y_label,
-        }) => {
+        })) => {
             use tamus::chart::{Chart, Kind, Source};
             let mut p = load(&input)?;
             let q = p
@@ -592,12 +631,12 @@ fn run() -> Result<()> {
             p.db.chart_svg(id)?;
             save(&p, &output)
         }
-        Some(Command::AddChartSet {
+        Some(Command::Charts(ChartsCmd::AddChartSet {
             input,
             output,
             name,
             chart,
-        }) => {
+        })) => {
             let mut p = load(&input)?;
             let ids = chart
                 .iter()
@@ -606,12 +645,12 @@ fn run() -> Result<()> {
             p.add_chart_set(&name, &tamus::chart::layout(&ids))?;
             save(&p, &output)
         }
-        Some(Command::Report {
+        Some(Command::Reports(ReportsCmd::Report {
             input,
             output,
             name,
             elements,
-        }) => {
+        })) => {
             let p = load(&input)?;
             if output.exists() {
                 bail!("Файл уже существует: {}", output.display())
@@ -625,13 +664,13 @@ fn run() -> Result<()> {
             };
             write_file(&output, &bytes)
         }
-        Some(Command::AddReport {
+        Some(Command::Reports(ReportsCmd::AddReport {
             input,
             output,
             name,
             catalog,
             template,
-        }) => {
+        })) => {
             let mut p = load(&input)?;
             let form = if let Some(source) = template {
                 tamus::report::Template::parse(&tamus::storage::read_file(&source)?)?
@@ -649,12 +688,12 @@ fn run() -> Result<()> {
             p.add_report(-1, &name, &form)?;
             save(&p, &output)
         }
-        Some(Command::Compare {
+        Some(Command::ProjectFiles(ProjectFilesCmd::Compare {
             before,
             after,
             json,
             summary,
-        }) => {
+        })) => {
             let old = load(&before)?;
             let new = load(&after)?;
             let diff = old.compare(&new)?;
@@ -691,13 +730,13 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
-        Some(Command::Links {
+        Some(Command::Inspect(InspectCmd::Links {
             input,
             query,
             to,
             structure,
             json,
-        }) => {
+        })) => {
             let p = load(&input)?;
             let n = tamus::navigator::Navigator::new(&p);
             let start = n.resolve(&query)?;
@@ -736,13 +775,13 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
-        Some(Command::Trace {
+        Some(Command::Inspect(InspectCmd::Trace {
             input,
             model,
             page,
             arrow,
             json,
-        }) => {
+        })) => {
             let project = load(&input)?;
             let code = page.map(|p| p.trim().replace(['А', 'а'], "A").to_ascii_uppercase());
             let sheet_id = selected_node(&project, model, code.as_deref())?;
@@ -775,12 +814,12 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
-        Some(Command::Find {
+        Some(Command::Inspect(InspectCmd::Find {
             input,
             query,
             json,
             limit,
-        }) => {
+        })) => {
             let p = load(&input)?;
             let index = tamus::search::Index::new(&p);
             let hits = index.search(&query, None);
@@ -800,7 +839,7 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
-        Some(Command::Check { input, json }) => {
+        Some(Command::Inspect(InspectCmd::Check { input, json })) => {
             let p = load(&input)?;
             let issues = p.models.iter().flat_map(|m| m.issues()).collect::<Vec<_>>();
             if json {
@@ -813,7 +852,7 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
-        Some(Command::Organize {
+        Some(Command::Structure(StructureCmd::Organize {
             action,
             input,
             output,
@@ -822,7 +861,7 @@ fn run() -> Result<()> {
             parent,
             position,
             dfd,
-        }) => {
+        })) => {
             let mut p = load(&input)?;
             let tree = p.model_tree();
             let resolve = |label: &str| -> Result<i64> {
@@ -877,13 +916,13 @@ fn run() -> Result<()> {
             }
             save(&p, &output)
         }
-        Some(Command::Copy {
+        Some(Command::Structure(StructureCmd::Copy {
             input,
             output,
             node,
             model,
             flags,
-        }) => {
+        })) => {
             let p = load(&input)?;
             let id = selected_node(&p, model, node.as_deref())?;
             let (out, stats) = p.copy_branch(id, flags.options(false))?;
@@ -891,7 +930,7 @@ fn run() -> Result<()> {
             writeln!(output_stream, "{stats}")?;
             Ok(())
         }
-        Some(Command::Paste {
+        Some(Command::Structure(StructureCmd::Paste {
             input,
             source,
             output,
@@ -900,7 +939,7 @@ fn run() -> Result<()> {
             source_model,
             reuse,
             flags,
-        }) => {
+        })) => {
             let mut p = load(&input)?;
             let src = load(&source)?;
             let source_root = selected_node(&src, source_model, None)?;
@@ -913,12 +952,12 @@ fn run() -> Result<()> {
             writeln!(output_stream, "{stats}")?;
             Ok(())
         }
-        Some(Command::Reflow {
+        Some(Command::Structure(StructureCmd::Reflow {
             input,
             output,
             page,
             model,
-        }) => {
+        })) => {
             let mut p = load(&input)?;
             if let Some(code) = page {
                 let id = selected_node(&p, model, Some(&code))?;
@@ -936,13 +975,13 @@ fn run() -> Result<()> {
             }
             save_transfer(&p, &output)
         }
-        Some(Command::Level {
+        Some(Command::Structure(StructureCmd::Level {
             action,
             input,
             output,
             node,
             model,
-        }) => {
+        })) => {
             let mut p = load(&input)?;
             let m = p
                 .models
@@ -976,11 +1015,11 @@ fn run() -> Result<()> {
             }
             save(&p, &output)
         }
-        Some(Command::Web {
+        Some(Command::Inspect(InspectCmd::Web {
             input,
             output,
             attachments,
-        }) => {
+        })) => {
             if output.exists() {
                 bail!("Файл уже существует: {}", output.display())
             }
@@ -990,14 +1029,14 @@ fn run() -> Result<()> {
             let html = load(&input)?.web(tamus::web::WebOptions { attachments })?;
             write_file(&output, html.as_bytes())
         }
-        Some(Command::Export {
+        Some(Command::Inspect(InspectCmd::Export {
             input,
             output,
             model,
             page,
             all,
             scale,
-        }) => {
+        })) => {
             let p = load(&input)?;
             if matches!(extension(&output).as_str(), "html" | "htm") {
                 if model.is_some() || page.is_some() {
@@ -1053,13 +1092,13 @@ fn run() -> Result<()> {
             };
             write_file(&output, &bytes)
         }
-        Some(Command::Import {
+        Some(Command::Reports(ReportsCmd::Import {
             input,
             output,
             project,
             name,
             sheet,
-        }) => {
+        })) => {
             let mut p = project
                 .as_deref()
                 .map(load)
@@ -1074,12 +1113,12 @@ fn run() -> Result<()> {
             p.import_grid(&table, name.as_deref().unwrap_or(&table.title))?;
             save(&p, &output)
         }
-        Some(Command::Table {
+        Some(Command::Reports(ReportsCmd::Table {
             input,
             output,
             catalog,
             matrix,
-        }) => {
+        })) => {
             if output.exists() {
                 bail!("Файл уже существует: {}", output.display())
             }
@@ -1108,7 +1147,7 @@ fn run() -> Result<()> {
             };
             write_file(&output, &bytes)
         }
-        Some(Command::Eval { expression }) => {
+        Some(Command::Calculate(CalculateCmd::Eval { expression })) => {
             writeln!(
                 output_stream,
                 "{}",
@@ -1116,14 +1155,14 @@ fn run() -> Result<()> {
             )?;
             Ok(())
         }
-        Some(Command::Recalculate { input, output }) => {
+        Some(Command::Calculate(CalculateCmd::Recalculate { input, output })) => {
             let mut p = load(&input)?;
             let n = p.recalculate()?;
             save(&p, &output)?;
             writeln!(output_stream, "Пересчитано ячеек · {n}")?;
             Ok(())
         }
-        Some(Command::Formula {
+        Some(Command::Calculate(CalculateCmd::Formula {
             input,
             output,
             catalog,
@@ -1131,7 +1170,7 @@ fn run() -> Result<()> {
             element,
             expression,
             manual,
-        }) => {
+        })) => {
             use tamus::formula::Target;
             let mut p = load(&input)?;
             let qualifier = p
@@ -1169,11 +1208,11 @@ fn run() -> Result<()> {
             writeln!(output_stream, "Пересчитано ячеек · {n}")?;
             Ok(())
         }
-        Some(Command::Convert {
+        Some(Command::Calculate(CalculateCmd::Convert {
             input,
             output,
             encoding,
-        }) => {
+        })) => {
             let from = extension(&input) == "idl";
             let to = extension(&output) == "idl";
             if encoding.is_some() && !from && !to {
