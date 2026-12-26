@@ -4,6 +4,23 @@ use crate::{Database, Id, Project, Row, model::*};
 use anyhow::{Context, Result, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) const MODERN_VISUAL_DATA: &str = "83808080";
+
+pub(crate) fn normalize_points(pts: &mut Vec<Point>) {
+    // An imported manual route can repeat a bend. Java identifies a
+    // point by its pair of ordinate IDs, independently of POSITION.
+    pts.dedup();
+    if pts.len() == 1 {
+        // An overlapped or temporary zero-length sector still has two ends.
+        pts.push(pts[0]);
+    }
+}
+
+pub(crate) fn point_type(points: &[Point], i: usize) -> Id {
+    let n = points[if i + 1 == points.len() { i - 1 } else { i + 1 }];
+    Id::from(n.x == points[i].x)
+}
+
 fn rgb(color: u32) -> i32 {
     (color | 0xff000000) as i32
 }
@@ -291,7 +308,7 @@ impl Database {
             "visual_datas",
             id,
             self.attr("F_VISUAL_DATA"),
-            row! {"DATA":"83808080"},
+            row! {"DATA":MODERN_VISUAL_DATA},
         );
         self.put_value(
             "statuses",
@@ -466,13 +483,7 @@ impl Database {
         self.put_value("sectors", id, attr, style);
         let mut pts = geometry.points;
         ensure!(pts.len() >= 2, "Не задан путь стрелки {id}");
-        // An imported manual route can repeat a bend. Java identifies a
-        // point by its pair of ordinate IDs, independently of POSITION.
-        pts.dedup();
-        if pts.len() == 1 {
-            // An overlapped or temporary zero-length sector still has two ends.
-            pts.push(pts[0]);
-        }
+        normalize_points(&mut pts);
         let l = geometry.label;
         self.put_value("sector_properties",id,self.attr("F_SECTOR_PROPERTIES"),row!{
             "SHOW_TEXT":show,"SHOW_TILDA":i32::from(geometry.leader.is_some()),"TILDA_POS":geometry.leader.unwrap_or(e.leader_at),"TRANSPARENT":i32::from(e.transparent),
@@ -506,11 +517,6 @@ impl Database {
         let mut xy = [-1; 2];
         let mut written = BTreeSet::new();
         for (i, p) in pts.iter().enumerate() {
-            let n = if i + 1 == pts.len() {
-                pts[i - 1]
-            } else {
-                pts[i + 1]
-            };
             for (axis, value) in xy.iter_mut().enumerate() {
                 let ordinate = |p: Point| if axis == 0 { p.x } else { p.y };
                 if i == 0 || ordinate(pts[i - 1]) != ordinate(*p) {
@@ -534,7 +540,7 @@ impl Database {
                 ensure!(written.insert(xy), "Повтор точки стрелки {id}");
             }
             self.push("sector_points",row!{"ATTRIBUTE_ID":self.attr("F_SECTOR_POINTS"),"ELEMENT_ID":id,
-                "POINT_TYPE":i32::from(n.x==p.x),"POSITION":i,"X_ORDINATE_ID":xy[0],"X_POSITION":p.x,
+                "POINT_TYPE":point_type(&pts, i),"POSITION":i,"X_ORDINATE_ID":xy[0],"X_POSITION":p.x,
                 "Y_ORDINATE_ID":xy[1],"Y_POSITION":p.y});
         }
         Ok(())

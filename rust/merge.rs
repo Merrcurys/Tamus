@@ -3,6 +3,7 @@
 //! never by row number. A route, a list of notes or an attachment is one unit.
 //! Preflight can separate new objects whose IDs overlap. It never interprets
 //! an opaque plugin field, nor does it renumber a previously shared object.
+mod promoted;
 mod renumber;
 use crate::{Database, Id, Project, Row, storage::Table};
 use anyhow::{Context, Result, bail, ensure};
@@ -458,6 +459,11 @@ fn combine(
             groups(l.rows(), fields)?,
             groups(s.rows(), fields)?,
         );
+        let routes = if table == "sector_points" {
+            promoted::routes(base, local, remote)?
+        } else {
+            Map::new()
+        };
         let mut order = Vec::new();
         let mut seen = Set::new();
         for row in s.rows().iter().chain(l.rows()) {
@@ -474,6 +480,12 @@ fn combine(
                 sg.get(&key).map(Vec::as_slice).unwrap_or_default(),
             );
             let side = if let Some(side) = automatic(bv, lv, sv) {
+                side
+            } else if bv.is_empty()
+                && let Some(route) = routes.get(&key[0])
+                && key[1] == base.attr("F_SECTOR_POINTS")
+                && let Some(side) = promoted::pick(route, lv, sv)
+            {
                 side
             } else if fields == ["ELEMENT_ID", "ATTRIBUTE_ID"]
                 && calculated.contains(&(key[0], key[1]))

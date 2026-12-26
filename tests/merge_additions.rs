@@ -10,8 +10,9 @@ fn saved(p: &Project) -> Project {
 
 fn merge(base: &Project, local: &Project, remote: &Project) -> (Project, BTreeMap<Id, Id>) {
     let v = prepare(base, local, remote, &Choices::default()).unwrap();
-    let Outcome::Ready(p) = v.outcome else {
-        panic!("Лишний конфликт")
+    let p = match v.outcome {
+        Outcome::Ready(p) => p,
+        Outcome::Review(items) => panic!("Лишний конфликт {items:?}"),
     };
     if !v.reassigned.is_empty() {
         let n = v.normalized.unwrap();
@@ -336,10 +337,18 @@ fn legacy_additions_retain_existing_pages_and_new_streams() {
         let extra = b
             .add_block(root, Point::new(575., 130.), "Резерв", 3)
             .unwrap();
+        let control = |p: &Project| {
+            let d = p.page(root).unwrap();
+            d.route(d.arrow(761).unwrap())
+        };
+        assert_eq!(control(&base), control(&b));
+        assert_ne!(control(&base), control(&a));
         let (p, ids) = merge(&base, &a, &b);
+        assert_eq!(control(&p), control(&a), "{name}");
         assert_eq!(p.page(root).unwrap().block(extra).unwrap().name, "Резерв");
         if name.starts_with("en/") {
             let (q, shifted) = merge(&base, &b, &a);
+            assert_eq!(control(&q), control(&a), "{name}");
             assert_eq!(
                 q.page(root).unwrap().block(shifted[&extra]).unwrap().name,
                 "Резерв"
