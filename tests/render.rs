@@ -335,3 +335,30 @@ fn pinned_caption_and_leader_survive_rerouting_and_import() {
         );
     }
 }
+
+#[test]
+fn short_last_legs_keep_the_ramus_arrowhead_without_a_reverse_stroke() {
+    use tamus::{End, Side};
+    let mut p = Project::new("У рамки", Notation::Idef0);
+    let id = p.models[0].root;
+    let b = p
+        .add_block(id, Point::new(93., 135.), "Принять", 3)
+        .unwrap();
+    let a = End::Border(Side::Left, 110. / 444.);
+    let z = End::Block(b, Side::Left, 0.5);
+    p.connect(id, a, z, "Заказ").unwrap();
+    let d = p.page_mut(id).unwrap();
+    let route = d.route(&d.arrows[0]);
+    assert!(route[route.len() - 2].distance(d.pos(z)) >= 8., "{route:?}");
+    // A one-unit approach stored by an older editor must be shown as-is.
+    d.arrows[0].points = vec![
+        d.pos(a),
+        Point::new(20., 110.),
+        Point::new(20., 135.),
+        d.pos(z),
+    ];
+    let s = render::svg(&p.models[0], id).unwrap();
+    assert!(s.contains("M21 135L13 132L13 138Z"));
+    assert!(!s.contains("L20 135L13 135"));
+    assert!(!s.contains("NaN"));
+}

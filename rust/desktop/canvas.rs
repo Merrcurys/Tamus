@@ -1,4 +1,5 @@
 use super::*;
+mod guides;
 use egui::{CursorIcon, Painter, PointerButton, Rect as Screen, Sense};
 use tamus::{layout::ArrowGeometry, routing::nearest_segment};
 
@@ -344,7 +345,12 @@ impl Canvas {
             .filter(|r| r.page == doc.page_id() && r.revision == doc.revision())
             .map(|r| r.geometry.as_slice())
     }
-    fn motion(&self, doc: &Session, snap: bool) -> Option<Motion> {
+    fn motion(
+        &self,
+        doc: &Session,
+        prefs: &Preferences,
+        free: bool,
+    ) -> Option<(Motion, guides::Guides)> {
         let Gesture::Drag(hit, from) = self.gesture? else {
             return None;
         };
@@ -359,12 +365,15 @@ impl Canvas {
         {
             return None;
         }
-        let delta = displacement(from, self.cursor?, snap);
-        Some(Motion {
-            hit,
-            delta,
-            selected: doc.selection().to_vec(),
-        })
+        let (delta, hints) = guides::adjust(doc, hit, self.cursor? - from, self.scale, prefs, free);
+        Some((
+            Motion {
+                hit,
+                delta,
+                selected: doc.selection().to_vec(),
+            },
+            hints,
+        ))
     }
     fn image(
         &mut self,
@@ -455,10 +464,6 @@ fn box_between(a: Point, b: Point) -> Rect {
         (a.y - b.y).abs(),
     )
 }
-fn displacement(from: Point, to: Point, snap: bool) -> Point {
-    let d = to - from;
-    if snap { d.grid(5.) } else { d }
-}
 fn scaled(r: Rect, delta: Point, area: Rect) -> Rect {
     Rect::new(r.x, r.y, (r.w + delta.x).max(24.), (r.h + delta.y).max(14.)).inside(area)
 }
@@ -520,10 +525,10 @@ impl Editor {
             self.new_object(Selection::Note(index));
         }
     }
-    fn finish_drag(&mut self, h: Hit, start: Point, q: Point, t: Transform, snap: bool) {
+    fn finish_drag(&mut self, h: Hit, start: Point, q: Point, t: Transform, free: bool) {
         let page = self.doc.page_id();
         let Some(d) = self.doc.page() else { return };
-        let delta = displacement(start, q, snap);
+        let (delta, _) = guides::adjust(&self.doc, h, q - start, t.scale, &self.prefs, free);
         let dest = start + delta;
         match h {
             Hit::Empty => {
@@ -619,7 +624,21 @@ impl Editor {
         let (origin, mods, space, mouse) = ctx.input(|i| {
             (
                 i.pointer.press_origin(),
-                i.modifiers,
+                // Shift or Alt can already be up at the end of a busy frame.
+                // Keep the modifier state recorded on the actual mouse event.
+                i.events
+                    .iter()
+                    .rev()
+                    .find_map(|e| match e {
+                        egui::Event::PointerButton {
+                            button: PointerButton::Primary,
+                            pressed: false,
+                            modifiers,
+                            ..
+                        } => Some(*modifiers),
+                        _ => None,
+                    })
+                    .unwrap_or(i.modifiers),
                 i.key_down(Key::Space),
                 i.pointer.latest_pos(),
             )
@@ -724,9 +743,7 @@ impl Editor {
                     Target::at(self.doc.page().unwrap(), q, None, threshold),
                 ),
                 Gesture::Arrow(_) => self.canvas.stop(),
-                Gesture::Drag(h, from) => {
-                    self.finish_drag(h, from, q, t, self.prefs.snap && !mods.alt)
-                }
+                Gesture::Drag(h, from) => self.finish_drag(h, from, q, t, mods.alt),
                 Gesture::New(tool, from) => {
                     let r = box_between(from, q);
                     self.place_object(tool, from, (r.w >= 25. && r.h >= 15.).then_some(r));
@@ -1128,10 +1145,10 @@ impl Editor {
             let r = t.sheet.expand(i as f32).translate(vec2(0., 2.));
             p.rect_filled(r, i as f32, Color::from_black_alpha(6));
         }
-        let motion = self.canvas.motion(
-            &self.doc,
-            self.prefs.snap && !ctx.input(|i| i.modifiers.alt),
-        );
+        let (motion, hints) = self
+            .canvas
+            .motion(&self.doc, &self.prefs, ctx.input(|i| i.modifiers.alt))
+            .map_or((None, guides::Guides::default()), |(m, g)| (Some(m), g));
         let original = self.doc.page().unwrap();
         let preview = motion.as_ref().map(|m| m.apply(original));
         let sheet = preview.as_ref().unwrap_or(original);
@@ -1155,6 +1172,10 @@ impl Editor {
             }
         }
         self.overlay(&p, t, sheet);
+        if preview.is_some() {
+            hints.paint(&p, t, sheet);
+            guides::overlaps(&p, t, original, sheet);
+        }
         response.context_menu(|ui| {
             if self.doc.selected().is_some() {
                 if ui.button("Связи объекта    F4").clicked() {
@@ -1252,6 +1273,55 @@ mod tests {
             assert_eq!(ends[1 - n], edge);
             assert!(app.doc.undo());
             assert_eq!(app.doc.page(), Some(&original));
+        }
+    }
+
+    #[test]
+    fn fast_shift_click_toggles_the_second_block_using_event_modifiers() {
+        use egui::{CentralPanel, Event, Modifiers, RawInput};
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let sheet = app.doc.page().unwrap().blocks[0].id;
+        assert!(app.doc.navigate(sheet));
+        let page = app.doc.page().unwrap().clone();
+        let mut pos = Pos2::ZERO;
+        let mut step = |app: &mut Editor, events| {
+            let input = RawInput {
+                screen_rect: Some(Screen::from_min_size(Pos2::ZERO, vec2(1030., 766.))),
+                focused: true,
+                events,
+                modifiers: Modifiers::default(),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    pos = app
+                        .canvas
+                        .transform(ui.available_rect_before_wrap(), page.area())
+                        .point(page.blocks[1].rect.center());
+                    app.diagram(ui);
+                });
+            });
+            pos
+        };
+        let at = step(&mut app, vec![]);
+        let first = Selection::Block(page.blocks[0].id);
+        let second = Selection::Block(page.blocks[1].id);
+        for modifiers in [Modifiers::SHIFT, Modifiers::COMMAND] {
+            app.doc.select(Some(first));
+            let click = |pressed| Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers,
+            };
+            step(
+                &mut app,
+                vec![Event::PointerMoved(at), click(true), click(false)],
+            );
+            assert_eq!(app.doc.selection(), &[first, second]);
         }
     }
 

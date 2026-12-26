@@ -150,7 +150,7 @@ impl Project {
         );
         let mut b = Block::new(id, name, center);
         b.kind = kind;
-        b.rect = b.rect.inside(d.area().expand(-5.));
+        b.rect = b.rect.inside(d.block_area()).inside(d.area().expand(-5.));
         d.blocks.push(b);
         Ok(id)
     }

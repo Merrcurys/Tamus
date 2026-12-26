@@ -12,6 +12,8 @@ pub fn timestamp() -> String {
 }
 
 pub const TOP: f64 = 66.6;
+/// Border endpoints are inset to leave room for Ramus interface marks.
+pub const PORT_INSET: f64 = 7.;
 pub const BOTTOM: f64 = 44.4;
 pub const WHITE: u32 = 0xffffff;
 pub const STATUSES: [&str; 5] = [
@@ -466,7 +468,7 @@ impl Page {
                 .block(id)
                 .map(|b| b.rect.at_side(s, t))
                 .unwrap_or_default(),
-            End::Border(s, t) => self.area().at_side(s, t) - s.normal() * 7.,
+            End::Border(s, t) => self.area().at_side(s, t) - s.normal() * PORT_INSET,
             End::Free(p) | End::Joint(_, p) => p,
         }
     }
@@ -668,12 +670,12 @@ impl Page {
             if let End::Border(side, t) = a.a
                 && let Some(p) = a.points.first_mut()
             {
-                *p = area.at_side(side, t) - side.normal() * 7.;
+                *p = area.at_side(side, t) - side.normal() * PORT_INSET;
             }
             if let End::Border(side, t) = a.b
                 && let Some(p) = a.points.last_mut()
             {
-                *p = area.at_side(side, t) - side.normal() * 7.;
+                *p = area.at_side(side, t) - side.normal() * PORT_INSET;
             }
         }
     }

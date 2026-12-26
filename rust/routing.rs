@@ -170,15 +170,16 @@ pub fn route(page: &Page, start: End, end: End) -> Vec<Point> {
     let from = page.pos(start);
     let to = page.pos(end);
     let area = page.area();
-    for gap in [GAP, 1., 0.] {
+    // On a tight bend leave room for an eight-unit arrowhead before
+    // accepting a minimal clearance or a path following the block edge.
+    for (gap, tail, head) in [(GAP, STUB, STUB), (6., 6., 8.), (1., 1., 1.), (0., 0., 0.)] {
         let obstacles = page
             .blocks
             .iter()
             .map(|b| b.rect.expand(gap))
             .collect::<Vec<_>>();
-        let stub = if gap == GAP { STUB } else { gap };
-        let a = from + start.normal() * stub;
-        let b = to + end.normal() * stub;
+        let a = from + start.normal() * tail;
+        let b = to + end.normal() * head;
         if !area.contains(a) || !area.contains(b) {
             continue;
         }
@@ -301,8 +302,34 @@ impl Page {
         }
     }
 
+    /// Reserve a narrow connection strip on edges with interface arrows.
+    /// On other sides the original three-unit clearance is sufficient.
+    pub(crate) fn block_area(&self) -> Rect {
+        use crate::Side::*;
+        let mut inset = [3.; 4];
+        for a in &self.arrows {
+            for e in a.ends() {
+                if let End::Border(side, _) = e {
+                    inset[side as usize] = crate::model::PORT_INSET + STUB;
+                }
+            }
+        }
+        let area = self.area();
+        let [left, top, right, bottom] = [Left, Top, Right, Bottom].map(|s| inset[s as usize]);
+        Rect::new(
+            area.x + left,
+            area.y + top,
+            area.w - left - right,
+            area.h - top - bottom,
+        )
+    }
+
     pub fn place(&mut self, id: Id, rect: Rect) {
-        let bounds = rect.inside(self.area().expand(-3.));
+        self.place_inside(id, rect.inside(self.block_area()));
+    }
+
+    /// The group planner has already considered every member's constraints.
+    pub(crate) fn place_inside(&mut self, id: Id, bounds: Rect) {
         let Some(block) = self.blocks.iter_mut().find(|b| b.id == id) else {
             return;
         };

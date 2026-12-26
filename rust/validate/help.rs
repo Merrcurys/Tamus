@@ -108,7 +108,7 @@ impl Model {
         match issue.rule {
             BlockOutside => {
                 let rect = next.block(id).context("Нет блока")?.rect;
-                let area = next.area().expand(-3.);
+                let area = next.block_area();
                 ensure!(
                     rect.w <= area.w && rect.h <= area.h,
                     "Для этого блока нужен лист большего формата"

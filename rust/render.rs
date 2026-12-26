@@ -449,10 +449,13 @@ impl Svg {
             let length = last.distance(v);
             let dir = (last - v) * (1. / length);
             let normal = Point::new(dir.y, -dir.x) * 3.;
-            let base = last - dir * 8_f64.min(length);
+            // A saved elbow can be only one unit from the port. Ramus
+            // still uses the full triangle; shortening it hides the tip
+            // against the outline of the receiving block.
+            let base = last - dir * 8.;
             head = Some((base + normal, base - normal));
             line.truncate(i + 1);
-            if base.distance(v) > 1e-6 {
+            if length > 8. + 1e-6 {
                 line.push(base);
             }
         }

@@ -53,39 +53,102 @@ impl Selection {
     }
 }
 
-impl Page {
-    /// Apply one displacement relative to the original page. Gesture previews
-    /// and the final undoable edit must produce the exact same geometry.
-    pub fn shift_selection(&mut self, selected: &[Selection], delta: Point) {
-        if delta == Point::default() {
-            return;
-        }
-        let d = self;
+/// One displacement shared by the preview, the committed edit and keyboard
+/// movement. Clamp the whole selection before moving any individual object.
+struct Translation {
+    items: Vec<(Selection, Rect, Option<f64>)>,
+    delta: Point,
+}
+
+impl Translation {
+    fn new(d: &Page, selected: &[Selection], requested: Point) -> Self {
         let area = d.area();
+        let blocks = d.block_area();
         let geometry = selected
             .iter()
             .any(|s| matches!(s, Selection::Arrow(_)))
             .then(|| d.arrow_geometry());
-        for s in selected {
-            let Some(r) = s.bounds_in(d, geometry.as_deref()) else {
+        let mut min = Point::new(-f64::INFINITY, -f64::INFINITY);
+        let mut max = Point::new(f64::INFINITY, f64::INFINITY);
+        let mut items = Vec::with_capacity(selected.len());
+        for &s in selected {
+            let Some(rect) = s.bounds_in(d, geometry.as_deref()) else {
                 continue;
             };
-            let rect = r.moved(delta).inside(area);
-            match *s {
-                Selection::Block(n) => d.place(n, rect),
-                Selection::Arrow(n) => {
-                    let leader = geometry
+            let mut leader = None;
+            let limit = match s {
+                Selection::Block(_) => blocks,
+                Selection::Arrow(id) => {
+                    let Some(a) = d.arrow(id) else { continue };
+                    // A marquee around a block also catches captions lying on
+                    // its routes. Keep generated ones eligible for relayout.
+                    if a.hidden
+                        || ((a.label.is_none() || a.label == a.cached_label)
+                            && a.ends()
+                                .iter()
+                                .filter_map(|e| e.block())
+                                .any(|n| selected.contains(&Selection::Block(n))))
+                    {
+                        continue;
+                    }
+                    leader = geometry
                         .as_ref()
-                        .and_then(|lines| lines.iter().find(|l| l.id == n))
-                        .and_then(|line| line.leader);
-                    d.arrows
-                        .iter_mut()
-                        .find(|a| a.id == n)
-                        .unwrap()
-                        .fix_label(rect, leader)
+                        .and_then(|g| g.iter().find(|line| line.id == id))
+                        .and_then(|g| g.leader);
+                    area
+                }
+                Selection::Note(_) => area,
+            };
+            let lo = limit.min() - rect.min();
+            let hi = limit.max() - rect.max();
+            min.x = min.x.max(lo.x);
+            min.y = min.y.max(lo.y);
+            max.x = max.x.min(hi.x);
+            max.y = max.y.min(hi.y);
+            items.push((s, rect, leader));
+        }
+        let bound = |v: f64, lo: f64, hi: f64| {
+            if lo > hi || v == 0. {
+                0.
+            } else {
+                // An imported block may already extend into a connection
+                // strip. Permit movement away without a jump on the other axis.
+                v.clamp(lo.min(0.), hi.max(0.))
+            }
+        };
+        let delta = if items.is_empty() {
+            Point::default()
+        } else {
+            Point::new(
+                bound(requested.x, min.x, max.x),
+                bound(requested.y, min.y, max.y),
+            )
+        };
+        Self { items, delta }
+    }
+    fn apply(self, d: &mut Page) {
+        if self.delta == Point::default() {
+            return;
+        }
+        for (s, r, leader) in self.items {
+            let rect = r.moved(self.delta);
+            match s {
+                Selection::Block(n) => d.place_inside(n, rect),
+                Selection::Arrow(n) => {
+                    if let Some(a) = d.arrows.iter_mut().find(|a| a.id == n) {
+                        a.fix_label(rect, leader);
+                    }
                 }
                 Selection::Note(i) => d.notes[i].rect = rect,
             }
+        }
+    }
+}
+
+impl Page {
+    pub fn shift_selection(&mut self, selected: &[Selection], delta: Point) {
+        if delta != Point::default() {
+            Translation::new(self, selected, delta).apply(self);
         }
     }
 }
@@ -321,11 +384,14 @@ impl Session {
         if delta == Point::default() || self.selection().is_empty() {
             return Ok(());
         }
-        let selected = self.selection().to_vec();
+        let shift = Translation::new(self.page().context("Нет листа")?, self.selection(), delta);
+        if shift.delta == Point::default() {
+            return Ok(());
+        }
         let id = self.page_id();
         self.edit_group("Перемещение", group, |p| {
             let d = p.page_mut(id).context("Нет листа")?;
-            d.shift_selection(&selected, delta);
+            shift.apply(d);
             Ok(())
         })
     }
@@ -409,7 +475,7 @@ impl Fragment {
             let n = p.add_block(page, b.rect.center() + delta, &b.name, b.kind)?;
             remap.insert(b.id, n);
             let d = p.page_mut(page).unwrap();
-            let rect = b.rect.moved(delta).inside(d.area().expand(-3.));
+            let rect = b.rect.moved(delta).inside(d.block_area());
             *d.blocks.last_mut().unwrap() = Block {
                 id: n,
                 rect,

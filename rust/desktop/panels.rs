@@ -203,6 +203,10 @@ impl Editor {
                     ui.menu_button("Тема", |ui| self.theme_menu(ui));
                     ui.checkbox(&mut self.prefs.grid, "Показать сетку");
                     ui.checkbox(&mut self.prefs.snap, "Привязка к сетке");
+                    ui.checkbox(&mut self.prefs.guides, "Направляющие блоков")
+                        .on_hover_text(
+                            "Совмещать края и центры блоков. Alt временно отключает привязки",
+                        );
                     if menu(ui, "Весь лист", "Ctrl+0", true) {
                         self.canvas.fit();
                     }
