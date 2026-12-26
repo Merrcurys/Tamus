@@ -12,3 +12,5 @@ src-tauri/gen/
 
 # Native Rust application
 /target/
+*.tamus-key
+*.tamus-server/

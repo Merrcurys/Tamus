@@ -2,12 +2,13 @@
 #![cfg_attr(all(windows, feature = "windowed"), windows_subsystem = "windows")]
 #[cfg(feature = "desktop")]
 mod desktop;
+mod team_cli;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use tamus::{
     Notation, Project,
-    storage::write_file,
+    storage::write_new,
     tabular::{Grid, extension},
 };
 
@@ -108,6 +109,13 @@ impl TransferFlags {
 // even --version. Flattening keeps the public command line unchanged.
 #[derive(Subcommand)]
 enum Command {
+    /// Локальное управление общим проектом
+    Server {
+        #[command(subcommand)]
+        action: team_cli::Admin,
+    },
+    /// Подключиться к серверу Tamus с персональным ключом
+    Team(team_cli::Team),
     #[command(flatten)]
     ProjectFiles(ProjectFilesCmd),
     #[command(flatten)]
@@ -141,6 +149,16 @@ enum ProjectFilesCmd {
     },
     /// Показать дерево и статистику
     Info { input: PathBuf },
+    /// Объединить изменения двух редакторов от общей версии в новый файл
+    Merge {
+        base: PathBuf,
+        local: PathBuf,
+        remote: PathBuf,
+        output: PathBuf,
+        /// Выбор стороны для конфликтующих полей, иначе потребуется ручная проверка
+        #[arg(long, value_enum)]
+        prefer: Option<team_cli::Preference>,
+    },
     /// Показать изменения двух сохранений одного проекта
     Compare {
         before: PathBuf,
@@ -435,9 +453,9 @@ fn save(p: &Project, path: &Path) -> Result<()> {
         .to_lowercase()
         .as_str()
     {
-        "rsf" => write_file(path, &p.rsf()?),
+        "rsf" => write_new(path, &p.rsf()?),
         "ramus" => p.write_directory(path),
-        "tamus" if p.models.len() == 1 => write_file(path, &p.tamus(0)?),
+        "tamus" if p.models.len() == 1 => write_new(path, &p.tamus(0)?),
         "tamus" => bail!("Для экспорта .tamus нужна одна модель"),
         _ => bail!("Укажите расширение .rsf, .ramus или .tamus"),
     }
@@ -482,6 +500,8 @@ fn run() -> Result<()> {
     let mut output_stream = std::io::stdout();
     let cli = Cli::parse();
     match cli.cmd {
+        Some(Command::Server { action }) => action.run(&mut output_stream),
+        Some(Command::Team(team)) => team.run(&mut output_stream),
         Some(Command::ProjectFiles(ProjectFilesCmd::Demo { output, example })) => {
             let p = if let Some(kind) = example {
                 tamus::templates::Example::from(kind).build()?
@@ -493,6 +513,20 @@ fn run() -> Result<()> {
         Some(Command::ProjectFiles(ProjectFilesCmd::New { output, name, dfd })) => save(
             &Project::new(&name, if dfd { Notation::Dfd } else { Notation::Idef0 }),
             &output,
+        ),
+        Some(Command::ProjectFiles(ProjectFilesCmd::Merge {
+            base,
+            local,
+            remote,
+            output,
+            prefer,
+        })) => team_cli::merge_into(
+            &load(&base)?,
+            &load(&local)?,
+            &load(&remote)?,
+            &output,
+            prefer,
+            &mut output_stream,
         ),
         Some(Command::ProjectFiles(ProjectFilesCmd::Info { input })) => {
             let p = load(&input).with_context(|| format!("Ошибка в {}", input.display()))?;
@@ -588,7 +622,7 @@ fn run() -> Result<()> {
                 bail!("Файл уже существует: {}", output.display())
             }
             let id = p.db.chart_id(&name)?;
-            write_file(&output, &p.db.export_chart(id, &extension(&output))?)
+            write_new(&output, &p.db.export_chart(id, &extension(&output))?)
         }
         Some(Command::Charts(ChartsCmd::AddChart {
             input,
@@ -662,7 +696,7 @@ fn run() -> Result<()> {
             } else {
                 p.generate_report(id, &elements)?.export(&ext)?
             };
-            write_file(&output, &bytes)
+            write_new(&output, &bytes)
         }
         Some(Command::Reports(ReportsCmd::AddReport {
             input,
@@ -1027,7 +1061,7 @@ fn run() -> Result<()> {
                 bail!("Укажите расширение .html")
             }
             let html = load(&input)?.web(tamus::web::WebOptions { attachments })?;
-            write_file(&output, html.as_bytes())
+            write_new(&output, html.as_bytes())
         }
         Some(Command::Inspect(InspectCmd::Export {
             input,
@@ -1045,7 +1079,7 @@ fn run() -> Result<()> {
                 if output.exists() {
                     bail!("Файл уже существует: {}", output.display())
                 }
-                return write_file(&output, p.web(Default::default())?.as_bytes());
+                return write_new(&output, p.web(Default::default())?.as_bytes());
             }
             let m = p
                 .models
@@ -1090,7 +1124,7 @@ fn run() -> Result<()> {
                 };
                 tamus::render::export(m, id, &ext, scale)?
             };
-            write_file(&output, &bytes)
+            write_new(&output, &bytes)
         }
         Some(Command::Reports(ReportsCmd::Import {
             input,
@@ -1145,7 +1179,7 @@ fn run() -> Result<()> {
             } else {
                 bail!("Укажите --catalog или книгу .xlsx для всех классификаторов")
             };
-            write_file(&output, &bytes)
+            write_new(&output, &bytes)
         }
         Some(Command::Calculate(CalculateCmd::Eval { expression })) => {
             writeln!(
@@ -1234,7 +1268,7 @@ fn run() -> Result<()> {
                     bail!("Укажите одну модель через export --model")
                 }
                 let bytes = p.models[0].idl(encoding.map(Into::into).unwrap_or_default())?;
-                write_file(&output, &bytes)
+                write_new(&output, &bytes)
             } else {
                 save(&p, &output)
             }

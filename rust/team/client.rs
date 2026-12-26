@@ -1,0 +1,192 @@
+//! Synchronous client. The desktop controller calls it on a worker thread.
+//! No redirects or environment proxy for requests containing a team key.
+use super::*;
+use std::time::Duration;
+use ureq::{
+    Agent, Body,
+    http::{Response, StatusCode},
+    tls::TlsConfig,
+};
+use url::{Host, Url};
+
+#[derive(Clone)]
+pub struct Client {
+    endpoint: String,
+    key: Key,
+    agent: Agent,
+}
+fn endpoint(input: &str) -> Result<String> {
+    let bad = "Введите адрес сервера без пароля, параметров и фрагмента";
+    let raw = input.trim();
+    ensure!(
+        raw.len() <= 2048 && !raw.chars().any(|c| c.is_control() || c == '\\'),
+        bad
+    );
+    let mut url = Url::parse(raw).context(bad)?;
+    ensure!(
+        url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && url.host().is_some(),
+        bad
+    );
+    if url.scheme() == "http" {
+        if url.host_str() == Some("localhost") {
+            url.set_host(Some("127.0.0.1")).context(bad)?;
+        }
+        let local = match url.host() {
+            Some(Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(Host::Ipv6(ip)) => ip.is_loopback(),
+            _ => false,
+        };
+        ensure!(local, "Для удалённого сервера нужен адрес https://");
+    } else {
+        ensure!(
+            url.scheme() == "https",
+            "Для удалённого сервера нужен адрес https://"
+        );
+    }
+    Ok(url.as_str().trim_end_matches('/').to_owned())
+}
+fn tls() -> TlsConfig {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        use ureq::tls::{RootCerts, TlsProvider};
+        TlsConfig::builder()
+            .provider(TlsProvider::NativeTls)
+            .root_certs(RootCerts::PlatformVerifier)
+            .build()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        TlsConfig::builder().build()
+    }
+}
+fn read_body(mut r: Response<Body>, max: u64) -> Result<Vec<u8>> {
+    let status = r.status();
+    if let Some(problem) = Problem::from_status(status) {
+        bail!(problem);
+    }
+    ensure!(
+        status == StatusCode::OK,
+        "Запрос отклонён сервером (HTTP {})",
+        status.as_u16()
+    );
+    let bytes = r
+        .body_mut()
+        .with_config()
+        .limit(max)
+        .read_to_vec()
+        .context("Не удалось прочитать ответ сервера")?;
+    Ok(bytes)
+}
+fn parse<T: serde::de::DeserializeOwned>(r: Response<Body>) -> Result<T> {
+    serde_json::from_slice(&read_body(r, MAX_META)?).context("Ответ не соответствует формату Tamus")
+}
+impl Client {
+    pub fn new(address: &str, key: Key) -> Result<Self> {
+        let endpoint = endpoint(address)?;
+        let config = Agent::config_builder()
+            .tls_config(tls())
+            .http_status_as_error(false)
+            .proxy(None)
+            .max_redirects(0)
+            .timeout_connect(Some(Duration::from_secs(8)))
+            .timeout_global(Some(Duration::from_secs(95)))
+            .user_agent(concat!("Tamus/", env!("CARGO_PKG_VERSION")))
+            .build();
+        Ok(Self {
+            endpoint,
+            key,
+            agent: Agent::new_with_config(config),
+        })
+    }
+    pub fn endpoint(&self) -> &str {
+        &self.endpoint
+    }
+    fn authorization(&self) -> Result<ureq::http::HeaderValue> {
+        let text = Zeroizing::new(format!("Bearer {}", self.key.text.as_str()));
+        let mut v = ureq::http::HeaderValue::from_str(text.as_str())
+            .map_err(|_| Problem::Authentication)?;
+        v.set_sensitive(true);
+        Ok(v)
+    }
+    fn get(&self, resource: &str) -> Result<Response<Body>> {
+        let r = self
+            .agent
+            .get(format!("{}/v1/{resource}", self.endpoint))
+            .header("authorization", self.authorization()?)
+            .call()
+            .context("Не удалось подключиться к серверу Tamus")?;
+        Ok(r)
+    }
+    pub fn info(&self) -> Result<Info> {
+        let info: Info = parse(self.get("info")?)?;
+        ensure!(
+            info.project == self.key.project
+                && info.member.id == self.key.id
+                && info.member.active
+                && line(&info.member.name, 96)
+                && line(&info.title, 120)
+                && info.head.valid(),
+            Problem::Corrupt
+        );
+        Ok(info)
+    }
+    pub fn history(&self, before: Option<u64>) -> Result<Vec<Revision>> {
+        let path = before.map_or_else(|| "history".to_string(), |n| format!("history/{n}"));
+        let list: Vec<Revision> = parse(self.get(&path)?)?;
+        ensure!(
+            list.len() <= MAX_HISTORY
+                && list.iter().all(Revision::valid)
+                && list
+                    .windows(2)
+                    .all(|w| w[0].number.checked_sub(1) == Some(w[1].number))
+                && before.is_none_or(|n| list.iter().all(|r| r.number < n)),
+            Problem::Corrupt
+        );
+        Ok(list)
+    }
+    pub fn revision(&self, number: u64) -> Result<Revision> {
+        ensure!(number != 0, Problem::NotFound);
+        self.history(number.checked_add(1))?
+            .into_iter()
+            .find(|r| r.number == number)
+            .context(Problem::NotFound)
+    }
+    pub fn download(&self, r: &Revision) -> Result<Vec<u8>> {
+        ensure!(r.valid(), Problem::Corrupt);
+        let data = read_body(self.get(&format!("rsf/{}", r.number))?, r.bytes)?;
+        r.verify(&data)?;
+        Ok(data)
+    }
+    pub fn open(&self, r: &Revision) -> Result<crate::Project> {
+        crate::Project::from_rsf(&self.download(r)?)
+    }
+    pub fn publish(&self, base: u64, message: &str, data: &[u8]) -> Result<Revision> {
+        let text = comment(message)?;
+        ensure!(data.len() as u64 <= MAX_BYTES, Problem::TooLarge);
+        ensure!(base > 0 && base < u64::MAX, Problem::Conflict);
+        let response = self
+            .agent
+            .put(format!("{}/v1/rsf", self.endpoint))
+            .header("authorization", self.authorization()?)
+            .header("if-match", format!("\"{base}\""))
+            .header("content-type", "application/octet-stream")
+            .header(super::http::MESSAGE, BASE64.encode(text.as_bytes()))
+            .send(data)
+            .context(
+                "Не удалось подтвердить публикацию. Проверьте журнал перед повторной попыткой.",
+            )?;
+        let revision: Revision = parse(response)?;
+        ensure!(
+            revision.valid()
+                && (revision.number == base
+                    || (revision.number == base + 1 && revision.member == self.key.id)),
+            Problem::Corrupt
+        );
+        revision.verify(data)?;
+        Ok(revision)
+    }
+}

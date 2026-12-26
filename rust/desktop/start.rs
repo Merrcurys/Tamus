@@ -621,6 +621,13 @@ impl Editor {
                 if action(ui, false) {
                     self.file_task(FileTask::Open);
                 }
+                if ui
+                    .link(bold("Общий проект", 15.).color(ACCENT))
+                    .on_hover_text("Подключиться к серверу Tamus · Ctrl+Shift+J")
+                    .clicked()
+                {
+                    self.open_team();
+                }
             });
         });
         for path in self.prefs.recovery.clone() {

@@ -16,6 +16,7 @@ mod properties;
 mod reports;
 mod start;
 mod tabs;
+mod team;
 mod theme;
 mod transfer;
 mod versions;
@@ -86,6 +87,8 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.switch(View::Charts);
                             app.open_test_chart(&view);
                         }
+                        "join" | "team" | "team-publish" | "team-conflict" | "team-merge"
+                        | "team-review" => app.test_team(&view),
                         "home-recent" => app.request(Request::Home),
                         "quick" => app.quick_open("план"),
                         "commands" => app.quick_open("> "),
@@ -149,6 +152,7 @@ struct Editor {
     file: Option<PathBuf>,
     working: Option<tamus::working::WorkingCopy>,
     versions: versions::Browser,
+    team: team::Desk,
     view: View,
     canvas: Canvas,
     tabs: tabs::Tabs,
@@ -183,6 +187,7 @@ impl Editor {
             file: None,
             working: None,
             versions: Default::default(),
+            team: Default::default(),
             view: View::Home,
             canvas: Canvas::default(),
             tabs: Default::default(),
@@ -398,6 +403,10 @@ impl Editor {
             }
         }
         if mods.command {
+            if mods.shift && pressed(Key::J) {
+                self.open_team();
+                return;
+            }
             if pressed(Key::O) {
                 self.file_task(FileTask::Open);
                 return;
@@ -639,7 +648,13 @@ impl Editor {
             };
         }
         self.compact = compact;
-        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.doc.dirty() {
+        self.check_team(ctx);
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.team.writing() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        } else if ctx.input(|i| i.viewport().close_requested())
+            && !self.quitting
+            && self.doc.dirty()
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request(Request::Quit);
         }
@@ -733,7 +748,20 @@ impl eframe::App for Editor {
                         && frame.pixels.iter().any(|c| *c != frame.pixels[0]),
                     "Пустой кадр"
                 );
-                if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("chart-edit") {
+                if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("join"
+                        | "team"
+                        | "team-publish"
+                        | "team-conflict"
+                        | "team-merge"
+                        | "team-review")
+                ) {
+                    assert!(
+                        matches!(self.dialog, Some(Dialog::Team)),
+                        "Не открылось окно совместной работы"
+                    );
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("chart-edit") {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Chart(_))),
                         "Не открылись параметры графика"

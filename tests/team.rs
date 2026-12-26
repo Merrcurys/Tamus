@@ -1,0 +1,262 @@
+use std::{
+    fs,
+    path::Path,
+    sync::{Arc, Barrier},
+};
+use tamus::{
+    Project,
+    team::{Key, Problem, Repository, Role},
+};
+
+fn data(title: &str) -> Vec<u8> {
+    let mut p = Project::demo();
+    p.models[0].author = title.into();
+    p.rsf().unwrap()
+}
+fn create(path: &Path) -> Repository {
+    Repository::init(&path.join("Проект"), "Заявка на ремонт", &data("База")).unwrap()
+}
+fn problem<T>(r: anyhow::Result<T>, expected: Problem) {
+    let e = r.err().expect("ожидался отказ");
+    assert_eq!(e.downcast_ref::<Problem>(), Some(&expected), "{e:?}");
+}
+
+#[test]
+fn permissions_are_checked_on_every_use_and_secrets_stay_out_of_the_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = create(dir.path());
+    assert!(Repository::init(repo.path(), "Чужой", &data("Другое")).is_err());
+    let (a, reader) = repo.grant("Алиса", Role::Viewer).unwrap();
+    let (_, editor) = repo.grant("Борис", Role::Editor).unwrap();
+    assert!(repo.grant("  АЛИСА ", Role::Editor).is_err());
+    let path = dir.path().join("Алиса.tamus-key");
+    reader.save(&path).unwrap();
+    assert!(editor.save(&path).is_err());
+    let reader = Key::read(&path).unwrap();
+    let index = fs::read_to_string(repo.path().join("team.json")).unwrap();
+    let secret = fs::read_to_string(path).unwrap();
+    assert!(!index.contains(secret.trim()));
+    assert_eq!(repo.info(&reader).unwrap().member, a);
+    problem(
+        repo.publish(&reader, 1, "Редакция", &data("Заменить")),
+        Problem::Permission,
+    );
+    assert_eq!(repo.info(&editor).unwrap().head.number, 1);
+    repo.change_role(a.id, Role::Editor).unwrap();
+    let new = data("Алиса");
+    let r = repo
+        .publish(&reader, 1, "Исправлена подпись", &new)
+        .unwrap();
+    assert_eq!(r.author, "Алиса");
+    assert_eq!(r.number, 2);
+    assert_eq!(repo.publish(&reader, 2, "Повтор", &new).unwrap(), r);
+    repo.change_role(a.id, Role::Viewer).unwrap();
+    problem(
+        repo.publish(&reader, 2, "Черновик", &data("Алиса 2")),
+        Problem::Permission,
+    );
+    assert_eq!(repo.read(&reader, 2).unwrap(), new);
+    repo.revoke(a.id).unwrap();
+    problem(repo.read(&reader, 1), Problem::Authentication);
+    problem(repo.info(&reader), Problem::Authentication);
+    problem(repo.history(&reader, None), Problem::Authentication);
+    assert!(repo.change_role(a.id, Role::Editor).is_err());
+    let (replacement, other) = repo.grant("Алиса", Role::Editor).unwrap();
+    assert_ne!(replacement.id, a.id);
+    assert_eq!(repo.info(&other).unwrap().head.number, 2);
+    problem(repo.info(&reader), Problem::Authentication);
+    let another = tempfile::tempdir().unwrap();
+    problem(
+        create(another.path()).info(&editor),
+        Problem::Authentication,
+    );
+    assert!(Key::parse("tamus1.unknown.3").is_err());
+}
+
+#[test]
+fn simultaneous_publications_do_not_discard_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = create(dir.path());
+    let (_, observer) = repo.grant("Наблюдатель", Role::Viewer).unwrap();
+    let first = repo.read(&observer, 1).unwrap();
+    let barrier = Arc::new(Barrier::new(3));
+    let jobs = ["Пётр", "Дарья"].map(|name| {
+        let local = Repository::open(repo.path()).unwrap();
+        let (_, key) = repo.grant(name, Role::Editor).unwrap();
+        let barrier = barrier.clone();
+        let bytes = data(name);
+        std::thread::spawn(move || {
+            let info = local.info(&key).unwrap();
+            barrier.wait();
+            (
+                local.publish(&key, info.head.number, "Готово", &bytes),
+                bytes,
+                key,
+            )
+        })
+    });
+    barrier.wait();
+    let mut results = jobs.map(|t| t.join().unwrap());
+    results.sort_by_key(|r| r.0.is_err());
+    let [(accepted, version, _), (rejected, other, retry)] = results;
+    let r = accepted.unwrap();
+    assert_eq!(r.number, 2);
+    problem(rejected, Problem::Conflict);
+    assert_eq!(repo.read(&observer, 2).unwrap(), version);
+    assert_eq!(repo.read(&observer, 1).unwrap(), first);
+    let latest = repo.publish(&retry, 2, "Согласовано", &other).unwrap();
+    assert_eq!(latest.number, 3);
+    let reopened = Repository::open(repo.path()).unwrap();
+    assert_eq!(reopened.read(&observer, 3).unwrap(), other);
+    let history = reopened.history(&observer, None).unwrap();
+    assert_eq!(history.len(), 3);
+    assert_eq!(history[0], latest);
+    assert_eq!(history[1], r);
+    assert_eq!(reopened.history(&observer, Some(3)).unwrap(), &history[1..]);
+    assert!(reopened.history(&observer, Some(1)).unwrap().is_empty());
+    problem(reopened.read(&observer, u64::MAX), Problem::NotFound);
+    problem(reopened.read(&observer, 0), Problem::NotFound);
+}
+
+#[test]
+fn invalid_uploads_quota_and_damaged_objects_never_replace_the_head() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = create(dir.path());
+    let (_, key) = repo.grant("Диспетчер", Role::Editor).unwrap();
+    let before = repo.info(&key).unwrap().head;
+    let original = repo.read(&key, 1).unwrap();
+    repo.set_quota(1).unwrap();
+    let mut p = Project::demo();
+    let mut noise = vec![0; 1100000];
+    fastrand::fill(&mut noise);
+    p.db.put_file("attachment.bin", noise).unwrap();
+    let bytes = p.rsf().unwrap();
+    problem(
+        repo.publish(&key, 1, "Добавлен файл", &bytes),
+        Problem::Quota,
+    );
+    problem(repo.publish(&key, 1, "Не проект", b"PK."), Problem::Invalid);
+    problem(
+        repo.publish(&key, 1, "Перенос\nстроки", &original),
+        Problem::Invalid,
+    );
+    assert_eq!(repo.info(&key).unwrap().head, before);
+    assert_eq!(repo.usage().unwrap().0, before.bytes);
+    assert_eq!(repo.read(&key, 1).unwrap(), original);
+    repo.set_quota(2).unwrap();
+    let second = repo.publish(&key, 1, "Добавлен файл", &bytes).unwrap();
+    assert!(repo.set_quota(1).is_err());
+    let used = repo.usage().unwrap().0;
+    repo.publish(&key, 2, "Вернуться к исходному", &original)
+        .unwrap();
+    assert_eq!(repo.usage().unwrap().0, used);
+    fs::write(
+        repo.path()
+            .join("revisions")
+            .join(format!("{}.rsf", second.sha256)),
+        b"broken",
+    )
+    .unwrap();
+    problem(repo.read(&key, 2), Problem::Corrupt);
+    assert_eq!(repo.read(&key, 3).unwrap(), original);
+}
+
+#[test]
+fn http_clients_share_one_history_and_reject_outdated_changes() {
+    use tamus::team::{Client, Server};
+    let dir = tempfile::tempdir().unwrap();
+    let repo = create(dir.path());
+    let (a, alice) = repo.grant("Алиса", Role::Editor).unwrap();
+    let (_, bob) = repo.grant("Борис", Role::Editor).unwrap();
+    let (_, guest) = repo.grant("Совет", Role::Viewer).unwrap();
+    let server = Server::bind(repo.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let url = format!("http://{}/", server.address());
+    let alice = Client::new(&url, alice).unwrap();
+    let bob = Client::new(&url, bob).unwrap();
+    let guest = Client::new(&url, guest).unwrap();
+    let first = alice.info().unwrap();
+    assert_eq!(first.member, a);
+    assert_eq!(first.title, "Заявка на ремонт");
+    let own = bob.info().unwrap();
+    assert_eq!(first.head, own.head);
+    let mut copy = bob.open(&own.head).unwrap();
+    let work = data("Алиса");
+    let saved = alice.publish(first.head.number, "Готово ✓", &work).unwrap();
+    assert_eq!(saved.message, "Готово ✓");
+    assert_eq!(saved.author, "Алиса");
+    assert_eq!(guest.download(&saved).unwrap(), work);
+    problem(
+        guest.publish(saved.number, "Подмена", &work),
+        Problem::Permission,
+    );
+    copy.models[0].author = "Борис".into();
+    let bytes = copy.rsf().unwrap();
+    problem(
+        bob.publish(own.head.number, "Другая запись", &bytes),
+        Problem::Conflict,
+    );
+    problem(
+        bob.publish(saved.number, "Не проект", b"1234"),
+        Problem::Invalid,
+    );
+    assert_eq!(guest.info().unwrap().head, saved);
+    let other = bob.open(&saved).unwrap();
+    assert!(!copy.compare(&other).unwrap().changes.is_empty());
+    assert_eq!(
+        bob.history(Some(saved.number)).unwrap(),
+        vec![first.head.clone()]
+    );
+    assert_eq!(bob.revision(1).unwrap(), first.head);
+    assert_eq!(bob.revision(2).unwrap(), saved);
+    problem(bob.revision(3), Problem::NotFound);
+    let again = bob.publish(saved.number, "После сверки", &bytes).unwrap();
+    assert_eq!(again.number, 3);
+    assert_eq!(guest.open(&again).unwrap().models[0].author, "Борис");
+    repo.revoke(a.id).unwrap();
+    problem(alice.info(), Problem::Authentication);
+    problem(alice.download(&first.head), Problem::Authentication);
+    problem(
+        alice.publish(again.number, "Закрыто", &work),
+        Problem::Authentication,
+    );
+    let mut fake = again.clone();
+    fake.sha256 = String::from_utf8(vec![b'0'; 64]).unwrap();
+    problem(guest.download(&fake), Problem::Corrupt);
+    assert_eq!(guest.history(None).unwrap().len(), 3);
+}
+
+#[test]
+fn server_requires_local_binding_and_client_rejects_plaintext_and_secrets_in_urls() {
+    use tamus::team::{Client, Server};
+    let dir = tempfile::tempdir().unwrap();
+    let repo = create(dir.path());
+    let (_, token) = repo.grant("Анна", Role::Viewer).unwrap();
+    assert!(Server::bind(repo, "0.0.0.0:0".parse().unwrap()).is_err());
+    for address in [
+        "http://example.test/",
+        "https://user:pass@example.test",
+        "https://example.test/#name",
+        "file:///tmp/f",
+        "https://example.test/?token=oops",
+        "http://127.0.0.1.example.test",
+        "http://[::]",
+    ] {
+        assert!(Client::new(address, token.clone()).is_err(), "{address}");
+    }
+    for address in [
+        "http://127.0.0.1:7452",
+        "http://[::1]:8877",
+        "https://example.test/projects/design",
+    ] {
+        assert_eq!(
+            Client::new(address, token.clone()).unwrap().endpoint(),
+            address
+        );
+    }
+    assert_eq!(
+        Client::new("http://localhost:9000/", token)
+            .unwrap()
+            .endpoint(),
+        "http://127.0.0.1:9000"
+    );
+}

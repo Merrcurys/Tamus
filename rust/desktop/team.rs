@@ -1,0 +1,1257 @@
+//! Explicit publication for shared projects. Credentials live for the current
+//! connection only. All network and archive operations run off the UI thread.
+use super::*;
+use egui::{Align, Frame, Layout, ScrollArea, TextEdit};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use tamus::merge::{self, Choices, Conflict, Outcome, Pick};
+use tamus::{
+    compare::Diff,
+    team::{Client, Info, Key as AccessKey, Problem, Revision, Role},
+};
+
+struct Link {
+    client: Client,
+    info: Info,
+    recent: Vec<Revision>,
+    base: Revision,
+    original: Project,
+    saved_at: Option<u64>,
+}
+impl Link {
+    fn load(client: Client) -> Result<Self> {
+        let info = client.info()?;
+        let original = client.open(&info.head)?;
+        let recent = client.history(info.head.number.checked_add(1))?;
+        Ok(Self {
+            client,
+            base: info.head.clone(),
+            info,
+            recent,
+            original,
+            saved_at: None,
+        })
+    }
+    fn behind(&self) -> bool {
+        self.info.head.number > self.base.number
+    }
+    fn edited(&self, revision: u64) -> bool {
+        self.saved_at != Some(revision)
+    }
+    fn can_publish(&self) -> bool {
+        self.info.member.role == Role::Editor && !self.behind()
+    }
+}
+struct Outgoing {
+    project: Project,
+    data: Vec<u8>,
+    diff: Diff,
+    revision: u64,
+    base: u64,
+}
+impl Outgoing {
+    fn prepare(old: &Project, new: Project, revision: u64, base: u64) -> Result<Self> {
+        let data = new.rsf()?;
+        let project = Project::from_rsf(&data)?;
+        let diff = old.compare(&project)?;
+        Ok(Self {
+            project,
+            data,
+            diff,
+            revision,
+            base,
+        })
+    }
+}
+struct Proposal {
+    remote: Project,
+    head: Revision,
+    choices: Choices,
+    conflicts: Vec<Conflict>,
+    prepared: Option<(Box<Project>, Diff, Diff)>,
+}
+impl Proposal {
+    fn build(
+        base: &Project,
+        mine: &Project,
+        remote: Project,
+        head: Revision,
+        choices: Choices,
+    ) -> Result<Self> {
+        let mut plan = Self {
+            remote,
+            head,
+            choices,
+            conflicts: vec![],
+            prepared: None,
+        };
+        match merge::reconcile(base, mine, &plan.remote, &plan.choices)? {
+            Outcome::Review(items) => plan.conflicts = items,
+            Outcome::Ready(p) => {
+                let received = mine.compare(&p)?;
+                let written = plan.remote.compare(&p)?;
+                plan.prepared = Some((p, received, written));
+            }
+        }
+        Ok(plan)
+    }
+}
+enum Reply {
+    Combined(Box<Proposal>),
+    Join(Box<Link>),
+    Updated(Info, Option<Vec<Revision>>),
+    Older(Vec<Revision>),
+    Fetched(Revision, Box<Project>, bool),
+    Prepared(Box<Outgoing>),
+    Sent(Revision, Box<Project>, u64),
+}
+struct Task {
+    label: &'static str,
+    writing: bool,
+    result: Receiver<Result<Reply>>,
+}
+#[derive(Default)]
+pub(super) struct Desk {
+    address: String,
+    key_file: String,
+    error: Option<String>,
+    task: Option<Task>,
+    staged: Option<Box<Link>>,
+    live: Option<Box<Link>>,
+    outgoing: Option<Box<Outgoing>>,
+    proposal: Option<Box<Proposal>>,
+    message: String,
+    incoming: Option<(Revision, Box<Project>)>,
+    disconnect: bool,
+    reconnect: bool,
+    more: bool,
+    last_check: Option<Instant>,
+    offline: bool,
+}
+
+impl Desk {
+    pub(super) fn title(&self) -> Option<String> {
+        self.live.as_ref().map(|l| l.info.title.clone())
+    }
+    pub(super) fn badge(&self, rev: u64) -> Option<String> {
+        let l = self.live.as_ref()?;
+        let mark = if self.offline {
+            "  ·  нет связи".to_string()
+        } else if l.behind() {
+            format!("  →  №{}", l.info.head.number)
+        } else if l.edited(rev) {
+            "  •".into()
+        } else {
+            String::new()
+        };
+        Some(format!("Команда  ·  №{}{mark}", l.base.number))
+    }
+    pub(super) fn writing(&self) -> bool {
+        self.task.as_ref().is_some_and(|t| t.writing)
+    }
+    pub(super) fn record_version(&mut self, revision: u64) {
+        if let Some(l) = &mut self.live {
+            l.saved_at = Some(revision);
+        }
+    }
+    pub(super) fn take_staged(&mut self) -> Option<Project> {
+        let link = self.staged.take()?;
+        let p = link.original.clone();
+        *self = Self {
+            more: link.recent.len() >= 100,
+            live: Some(link),
+            last_check: Some(Instant::now()),
+            ..Default::default()
+        };
+        Some(p)
+    }
+    fn start(
+        &mut self,
+        ctx: &Context,
+        label: &'static str,
+        writing: bool,
+        job: impl FnOnce() -> Result<Reply> + Send + 'static,
+    ) {
+        if self.task.is_some() {
+            return;
+        }
+        self.error = None;
+        let (sender, result) = mpsc::channel();
+        let wake = ctx.clone();
+        let worker = std::thread::Builder::new()
+            .name("tamus-team".into())
+            .spawn(move || {
+                let _ = sender.send(job());
+                wake.request_repaint();
+            });
+        if let Err(e) = worker {
+            self.error = Some(e.to_string());
+            return;
+        }
+        self.task = Some(Task {
+            label,
+            writing,
+            result,
+        });
+    }
+    fn poll(&mut self) -> Option<Result<Reply>> {
+        let result = match self.task.as_ref()?.result.try_recv() {
+            Ok(r) => r,
+            Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!(
+                "Проверить состояние проекта не удалось. Обновите журнал."
+            )),
+            Err(TryRecvError::Empty) => return None,
+        };
+        self.task = None;
+        Some(result)
+    }
+    fn join(&mut self, ctx: &Context) {
+        let path = PathBuf::from(self.key_file.trim());
+        let addr = self.address.clone();
+        self.start(ctx, "Получаю проект", false, move || {
+            let key = AccessKey::read(&path)?;
+            Ok(Reply::Join(Box::new(Link::load(Client::new(&addr, key)?)?)))
+        });
+    }
+    fn refresh(&mut self, ctx: &Context) {
+        let Some(link) = &self.live else {
+            return;
+        };
+        let c = link.client.clone();
+        let current = link.recent.first().cloned();
+        self.last_check = Some(Instant::now());
+        self.start(ctx, "Проверяю журнал", false, move || {
+            let info = c.info()?;
+            let recent = if current.as_ref() == Some(&info.head) {
+                None
+            } else {
+                let rows = c.history(info.head.number.checked_add(1))?;
+                anyhow::ensure!(rows.first() == Some(&info.head), Problem::Corrupt);
+                Some(rows)
+            };
+            Ok(Reply::Updated(info, recent))
+        });
+    }
+    fn older(&mut self, ctx: &Context) {
+        let Some(link) = &self.live else {
+            return;
+        };
+        let c = link.client.clone();
+        let Some(before) = link.recent.last().map(|r| r.number) else {
+            return;
+        };
+        self.start(
+            ctx,
+            "Получаю предыдущие версии",
+            false,
+            move || Ok(Reply::Older(c.history(Some(before))?)),
+        );
+    }
+    fn fetch(&mut self, ctx: &Context, r: Revision, compare: bool) {
+        let Some(link) = &self.live else {
+            return;
+        };
+        let c = link.client.clone();
+        self.start(ctx, "Открываю версию", false, move || {
+            let p = c.open(&r)?;
+            Ok(Reply::Fetched(r, Box::new(p), compare))
+        });
+    }
+    fn combine(&mut self, ctx: &Context, project: Project) {
+        let Some(link) = self.live.as_ref().filter(|l| l.behind()) else {
+            return;
+        };
+        let base = link.original.clone();
+        let client = link.client.clone();
+        let head = link.info.head.clone();
+        let previous = self.proposal.take().filter(|v| v.head == head);
+        self.start(ctx, "Объединяю правки", false, move || {
+            let (remote, choices) = if let Some(plan) = previous {
+                (plan.remote, plan.choices)
+            } else {
+                (client.open(&head)?, Choices::new())
+            };
+            Ok(Reply::Combined(Box::new(Proposal::build(
+                &base, &project, remote, head, choices,
+            )?)))
+        });
+    }
+    fn prepare(&mut self, ctx: &Context, project: Project, rev: u64) {
+        let Some(link) = self.live.as_ref().filter(|l| l.can_publish()) else {
+            return;
+        };
+        let old = link.original.clone();
+        let base = link.base.number;
+        self.start(ctx, "Сверяю изменения", false, move || {
+            Ok(Reply::Prepared(Box::new(Outgoing::prepare(
+                &old, project, rev, base,
+            )?)))
+        });
+    }
+    fn publish(&mut self, ctx: &Context, revision: u64) {
+        let Some(link) = self.live.as_ref().filter(|l| l.can_publish()) else {
+            return;
+        };
+        let Some(out) = self.outgoing.take() else {
+            return;
+        };
+        if out.revision != revision || link.base.number != out.base {
+            self.error = Some("Проект изменился. Проверьте правки ещё раз.".into());
+            return;
+        }
+        let c = link.client.clone();
+        let message = self.message.clone();
+        self.start(ctx, "Публикую версию", true, move || {
+            let r = c.publish(out.base, &message, &out.data)?;
+            Ok(Reply::Sent(r, Box::new(out.project), revision))
+        });
+    }
+}
+
+fn stamp(rev: &Revision) -> String {
+    rev.time
+        .with_timezone(&chrono::Local)
+        .format("%d.%m.%Y  ·  %H:%M")
+        .to_string()
+}
+fn line(ui: &mut Ui, label: RichText) {
+    let full = label.text().to_owned();
+    ui.add(egui::Label::new(label).truncate())
+        .on_hover_text(full);
+}
+fn card(ui: &mut Ui, color: Color, contents: impl FnOnce(&mut Ui)) {
+    Frame::NONE
+        .fill(color)
+        .inner_margin(10)
+        .corner_radius(8.)
+        .stroke(Stroke::new(1.0_f32, LINE))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 5.;
+            contents(ui);
+        });
+}
+fn revision_row(ui: &mut Ui, r: &Revision, base: bool) -> bool {
+    let mut compare = false;
+    card(ui, if base { SELECT } else { PAPER }, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(bold(format!("№{}", r.number), 15.).color(ACCENT));
+            ui.label(subtle(stamp(r)));
+            if base {
+                ui.label(bold("Ваша версия", 13.).color(ACCENT));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                compare = ui.small_button("Сравнить").clicked();
+            });
+        });
+        line(ui, bold(&r.message, 15.));
+        line(ui, subtle(&r.author));
+    });
+    compare
+}
+
+impl Editor {
+    pub(super) fn clean_team_dialog(&mut self) {
+        if !matches!(self.dialog, Some(Dialog::Confirm(Request::Shared)))
+            && !matches!(self.after_save, Some(Request::Shared))
+        {
+            self.team.staged = None;
+        }
+        if !matches!(self.dialog, Some(Dialog::Team)) && !self.team.writing() {
+            self.team.task = None;
+            self.team.proposal = None;
+            self.team.incoming = None;
+            self.team.outgoing = None;
+            self.team.key_file.clear();
+        }
+    }
+
+    /// Check only a connected project's metadata. Receiving the model or
+    /// publishing changes always takes a separate, explicit user action.
+    pub(super) fn check_team(&mut self, ctx: &Context) {
+        const INTERVAL: Duration = Duration::from_secs(60);
+        if self.team.live.is_none() || self.dialog.is_some() {
+            return;
+        }
+        if let Some(reply) = self.team.poll() {
+            match reply {
+                Ok(Reply::Updated(info, log)) => {
+                    let alert = self
+                        .team
+                        .live
+                        .as_ref()
+                        .filter(|l| l.info.head.number < info.head.number)
+                        .map(|_| {
+                            format!(
+                                "Новая версия №{} · {} · Ctrl+Shift+J для сравнения",
+                                info.head.number, info.head.author
+                            )
+                        });
+                    self.apply_reply(ctx, Ok(Reply::Updated(info, log)));
+                    if let Some(message) = alert {
+                        self.notify(message);
+                    }
+                }
+                Err(e) => {
+                    if !self.team.offline {
+                        self.notify(format!("Не удалось обновить журнал · {e}"));
+                    }
+                    self.team.offline = true;
+                }
+                Ok(_) => {}
+            }
+            self.team.last_check = Some(Instant::now());
+        }
+        if self.team.task.is_none() {
+            let last = *self.team.last_check.get_or_insert_with(Instant::now);
+            let delay = INTERVAL.saturating_sub(last.elapsed());
+            if delay.is_zero() {
+                self.team.refresh(ctx);
+            } else {
+                ctx.request_repaint_after(delay);
+            }
+        }
+    }
+    pub(super) fn open_team(&mut self) {
+        if self.team.writing() {
+            self.dialog = Some(Dialog::Team);
+            return;
+        }
+        self.team.task = None;
+        self.team.error = self.team.offline.then(|| {
+            "Не удалось связаться с сервером. Обновите журнал для повторной проверки.".into()
+        });
+        self.team.outgoing = None;
+        self.team.incoming = None;
+        self.team.staged = None;
+        self.team.proposal = None;
+        self.team.disconnect = false;
+        self.team.reconnect = false;
+        if self.team.address.is_empty() {
+            self.team.address = format!("http://{}", tamus::team::DEFAULT_ADDRESS);
+        }
+        self.dialog = Some(Dialog::Team);
+    }
+    // A worker never changes the active session. Check its result on the UI
+    // thread and use the normal unsaved-changes prompt for a new document.
+    fn apply_reply(&mut self, ctx: &Context, result: Result<Reply>) -> bool {
+        let reply = match result {
+            Ok(reply) => reply,
+            Err(e) => {
+                if e.downcast_ref::<Problem>() == Some(&Problem::Conflict) {
+                    self.team.refresh(ctx);
+                }
+                self.team.error = Some(format!("{e:#}"));
+                return true;
+            }
+        };
+        match reply {
+            Reply::Combined(plan) => self.team.proposal = Some(plan),
+            Reply::Join(link) => {
+                self.team.staged = Some(link);
+                self.request(Request::Shared);
+                return false;
+            }
+            Reply::Prepared(out) => {
+                self.team.outgoing = Some(out);
+            }
+            Reply::Updated(info, log) => {
+                if let Some(link) = self.team.live.as_mut() {
+                    self.team.offline = false;
+                    if let Some(log) = log {
+                        self.team.more = log.len() >= 100;
+                        link.recent = log;
+                    }
+                    link.info = info;
+                }
+            }
+            Reply::Older(mut rows) => {
+                if let Some(link) = self.team.live.as_mut() {
+                    self.team.more = rows.len() >= 100;
+                    link.recent.append(&mut rows);
+                }
+            }
+            Reply::Fetched(r, p, true) => {
+                return !self.compare_remote(
+                    *p,
+                    format!("№{}  ·  {}  ·  {}", r.number, r.author, r.message),
+                );
+            }
+            Reply::Fetched(r, p, false) => {
+                self.team.incoming = Some((r, p));
+            }
+            Reply::Sent(r, p, rev) => {
+                if let Some(link) = self.team.live.as_mut() {
+                    self.team.offline = false;
+                    link.base = r.clone();
+                    link.original = *p;
+                    link.saved_at = Some(rev);
+                    if link.info.head.number != r.number {
+                        link.recent.insert(0, r.clone());
+                    }
+                    link.info.head = r.clone();
+                    if self.working.is_none() && self.doc.revision() == rev {
+                        self.doc.mark_saved();
+                        self.prefs.clear_backup();
+                        self.backed_up = None;
+                    }
+                    self.team.message.clear();
+                    self.notify(format!("Опубликована версия №{} · {}", r.number, r.author));
+                }
+                return false;
+            }
+        }
+        true
+    }
+    fn accept_incoming(&mut self) -> bool {
+        let Some((r, p)) = self.team.incoming.take() else {
+            return false;
+        };
+        let updated = (*p).clone();
+        if !self.replace_document(*p, "Получить версию с сервера") {
+            return false;
+        }
+        if let Some(link) = self.team.live.as_mut() {
+            link.base = r.clone();
+            link.original = updated;
+            link.saved_at = Some(self.doc.revision());
+        }
+        if self.working.is_none() {
+            self.doc.mark_saved();
+            self.prefs.clear_backup();
+            self.backed_up = None;
+        }
+        self.versions = Default::default();
+        self.notify(format!("Открыта версия №{} · Ctrl+Z для отмены", r.number));
+        true
+    }
+
+    pub(super) fn team_dialog(&mut self, ui: &mut Ui) -> bool {
+        let w = (ui.ctx().screen_rect().width() - 86.).clamp(380., 558.);
+        ui.set_width(w);
+        if let Some(result) = self.team.poll()
+            && !self.apply_reply(ui.ctx(), result)
+        {
+            return false;
+        }
+        if let Some(task) = &self.team.task {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.heading(task.label);
+            });
+            if task.writing {
+                ui.label(subtle(
+                    "Дождитесь подтверждения сервера. Локальные правки остаются у вас.",
+                ));
+            } else if ui.button("Отмена").clicked() {
+                self.team.task = None;
+            }
+            return true;
+        }
+        let max_h = ui.ctx().screen_rect().height() - 46.;
+        ScrollArea::vertical().id_salt("team-dialog-scroll").max_height(max_h).auto_shrink([false,true]).show(ui,|ui|{
+            if let Some(error)=self.team.error.as_ref() {
+                ui.colored_label(DANGER,error);
+            }
+            if self.team.live.is_none() || self.team.reconnect {
+                return self.connect_form(ui);
+            }
+            if self.team.disconnect {
+                ui.heading("Отключиться от общего проекта?");
+                ui.label("Текущая модель останется в редакторе. Для повторного подключения понадобится ключ.");
+                return ui.horizontal(|ui|{
+                    if ui.button("Назад").clicked(){self.team.disconnect=false;}
+                    if ui.button("Отключиться").clicked() {
+                        self.team=Desk::default();
+                        self.notify("Отключено · для записи локальной копии используйте Ctrl+Shift+S");
+                        return false;
+                    }
+                    true
+                }).inner;
+            }
+            if self.team.proposal.is_some(){ return self.merge_form(ui); }
+            if self.team.incoming.is_some() {return self.incoming_form(ui);}
+            if self.team.outgoing.is_some() {return self.publish_form(ui);}
+            self.team_activity(ui)
+        }).inner
+    }
+    fn connect_form(&mut self, ui: &mut Ui) -> bool {
+        ui.heading("Открыть общий проект");
+        ui.label("Введите адрес сервера Tamus и выберите личный ключ, который вам передал владелец проекта.");
+        section(ui, "Адрес проекта");
+        ui.add(
+            TextEdit::singleline(&mut self.team.address)
+                .hint_text("https://…")
+                .desired_width(f32::INFINITY),
+        );
+        section(ui, "Файл ключа");
+        ui.horizontal(|ui| {
+            ui.add(
+                TextEdit::singleline(&mut self.team.key_file)
+                    .desired_width((ui.available_width() - 100.).max(100.))
+                    .hint_text("Путь к файлу .tamus-key"),
+            );
+            if ui.button("Выбрать…").clicked() {
+                #[cfg(target_os = "linux")]
+                if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+                    self.team.error =
+                        Some("Диалог недоступен. Вставьте путь к файлу ключа.".into());
+                    return;
+                }
+                if let Some(p) = rfd::FileDialog::new()
+                    .set_title("Личный ключ Tamus")
+                    .add_filter("Ключ участника", &["tamus-key"])
+                    .pick_file()
+                {
+                    self.team.key_file = p.display().to_string();
+                }
+            }
+        });
+        ui.label(subtle(
+            "Ключ не записывается в настройки или проект. Для внешнего сервера нужен HTTPS.",
+        ));
+        ui.separator();
+        let mut keep = true;
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(
+                !self.team.key_file.trim().is_empty() && !self.team.address.trim().is_empty(),
+                |ui| {
+                    if primary(ui, "Подключиться").clicked() {
+                        self.team.join(ui.ctx());
+                    }
+                },
+            );
+            if ui.button("Отмена").clicked() {
+                if self.team.live.is_some() {
+                    self.team.reconnect = false;
+                    self.team.error = None;
+                } else {
+                    keep = false;
+                }
+            }
+        });
+        keep
+    }
+    fn publish_form(&mut self, ui: &mut Ui) -> bool {
+        let Some(out) = self.team.outgoing.as_ref() else {
+            return true;
+        };
+        let Some(l) = self.team.live.as_ref() else {
+            return false;
+        };
+        ui.heading("Публикация изменений");
+        line(
+            ui,
+            subtle(format!(
+                "{}    ·    {}    ·    На основе №{}",
+                l.info.title, l.info.member.name, out.base
+            )),
+        );
+        if out.data.len() as u64 == l.base.bytes && l.base.verify(&out.data).is_ok() {
+            ui.label("Эта версия уже на сервере.");
+            if ui.button("К журналу").clicked() {
+                self.team.outgoing = None;
+            }
+            return true;
+        }
+        if out.diff.changes.is_empty() {
+            ui.label("У объектов модели нет видимых изменений. Отличаться могут внутренние данные или параметры проекта.");
+        } else {
+            ui.label(bold(out.diff.summary(), 15.));
+            ScrollArea::vertical()
+                .id_salt("upload")
+                .auto_shrink([false, true])
+                .max_height(122.)
+                .show(ui, |ui| {
+                    for change in out.diff.changes.iter().take(100) {
+                        line(
+                            ui,
+                            RichText::new(format!(
+                                "{}   ·   {}   ·   {}",
+                                change.state.title(),
+                                change.kind.title(),
+                                change.title
+                            )),
+                        );
+                    }
+                    if out.diff.changes.len() > 100 {
+                        ui.label(subtle("Полный список доступен через сравнение версий."));
+                    }
+                });
+        }
+        section(ui, "Описание для команды");
+        ui.add(
+            TextEdit::singleline(&mut self.team.message)
+                .hint_text("Что изменилось и зачем")
+                .char_limit(320)
+                .desired_width(f32::INFINITY),
+        );
+        ui.label(subtle(format!(
+            "Участники смогут скачать весь проект с вложениями ({:.1} КБ).",
+            out.data.len() as f64 / 1024.
+        )));
+        ui.separator();
+        let mut compare = false;
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(!self.team.message.trim().is_empty(), |ui| {
+                if primary(ui, "Опубликовать").clicked() {
+                    self.team.publish(ui.ctx(), self.doc.revision());
+                }
+            });
+            if ui.button("Назад").clicked() {
+                self.team.outgoing = None;
+            }
+            compare = ui.link("Посмотреть разницу").clicked();
+        });
+        if compare && let Some(l) = self.team.live.as_ref() {
+            let (p, label) = (
+                l.original.clone(),
+                format!("Общая версия №{}", l.base.number),
+            );
+            self.team.outgoing = None;
+            return !self.compare_remote(p, label);
+        }
+        true
+    }
+    fn incoming_form(&mut self, ui: &mut Ui) -> bool {
+        let Some((r, _)) = self.team.incoming.as_ref() else {
+            return true;
+        };
+        ui.heading(format!("Получить версию №{}?", r.number));
+        line(ui, bold(&r.message, 16.));
+        line(ui, subtle(format!("{}   ·   {}", r.author, stamp(r))));
+        ui.label("Редактор заменит текущую модель версией с сервера. Вернуться к прежним правкам можно через Ctrl+Z.");
+        if self
+            .team
+            .live
+            .as_ref()
+            .is_some_and(|l| l.edited(self.doc.revision()))
+        {
+            ui.colored_label(
+                AMBER,
+                "У вас есть свои правки. Сравните их или сохраните локальную копию перед заменой.",
+            );
+        }
+        ui.horizontal(|ui| {
+            if ui.button("Отмена").clicked() {
+                self.team.incoming = None;
+            }
+            if ui.button("Сравнить").clicked()
+                && let Some((r, p)) = self.team.incoming.take()
+            {
+                return !self.compare_remote(*p, format!("Общая версия №{}", r.number));
+            }
+            if primary(ui, "Принять версию").clicked() {
+                return !self.accept_incoming();
+            }
+            true
+        })
+        .inner
+    }
+    fn apply_merge(&mut self) -> bool {
+        let Some(mut plan) = self.team.proposal.take() else {
+            return false;
+        };
+        let Some((merged, _, _)) = plan.prepared.take() else {
+            return false;
+        };
+        if !self.replace_document(*merged, "Объединить версии") {
+            return false;
+        }
+        if let Some(link) = self.team.live.as_mut() {
+            link.base = plan.head;
+            link.original = plan.remote;
+            link.saved_at = None;
+        }
+        self.versions = Default::default();
+        self.notify(
+            "Правки объединены в редакторе · Ctrl+Z для отмены · Ctrl+Shift+J для публикации",
+        );
+        true
+    }
+    fn merge_form(&mut self, ui: &mut Ui) -> bool {
+        let Some(plan) = self.team.proposal.as_mut() else {
+            return false;
+        };
+        ui.heading(format!("Объединить с версией №{}", plan.head.number));
+        line(
+            ui,
+            subtle(format!(
+                "{}    ·    {}",
+                plan.head.author, plan.head.message
+            )),
+        );
+        let mut cancel = false;
+        let mut resolve = false;
+        let mut apply = false;
+        if let Some((_, received, written)) = &plan.prepared {
+            let mut rows = |title: &str, diff: &Diff| {
+                section(ui, title);
+                if diff.changes.is_empty() {
+                    ui.label(subtle("Нет видимых изменений"));
+                    return;
+                }
+                ui.label(bold(diff.summary(), 14.));
+                ScrollArea::vertical()
+                    .id_salt(title)
+                    .auto_shrink([false, true])
+                    .max_height(90.)
+                    .show(ui, |ui| {
+                        for c in diff.changes.iter().take(100) {
+                            line(
+                                ui,
+                                RichText::new(format!(
+                                    "{} · {} · {}",
+                                    c.state.title(),
+                                    c.kind.title(),
+                                    c.title
+                                )),
+                            );
+                        }
+                    });
+            };
+            rows("Что изменится у вас", received);
+            rows("Ваши правки относительно сервера", written);
+            ui.label(subtle("Сервер останется без изменений до отдельной публикации. В редакторе объединение можно отменить через Ctrl+Z."));
+            ui.horizontal(|ui| {
+                apply = primary(ui, "Применить в редакторе").clicked();
+                cancel = ui.button("Отмена").clicked();
+            });
+        } else {
+            ui.label("Поля изменены с обеих сторон. Выберите значение для каждого совпадения.");
+            let height = (ui.ctx().screen_rect().height() - 287.).clamp(145., 360.);
+            ScrollArea::vertical()
+                .id_salt("resolve-fields")
+                .auto_shrink([false, true])
+                .max_height(height)
+                .show(ui, |ui| {
+                    for c in &plan.conflicts {
+                        card(ui, BASE, |ui| {
+                            line(ui, bold(&c.title, 15.));
+                            line(ui, subtle(format!("Было    ·    {}", c.original)));
+                            ui.columns(2, |cols| {
+                                for (i, (side, title, value)) in [
+                                    (Pick::Local, "У меня", &c.local),
+                                    (Pick::Remote, "На сервере", &c.remote),
+                                ]
+                                .into_iter()
+                                .enumerate()
+                                {
+                                    let ui = &mut cols[i];
+                                    let chosen = plan.choices.get(&c.key) == Some(&side);
+                                    let label = if chosen {
+                                        format!("✓  {title}")
+                                    } else {
+                                        title.to_owned()
+                                    };
+                                    let resp = ui.add_sized(
+                                        [ui.available_width(), 26.],
+                                        egui::Button::selectable(chosen, label),
+                                    );
+                                    if resp.clicked() {
+                                        plan.choices.insert(c.key.clone(), side);
+                                    }
+                                    ui.add(egui::Label::new(value).wrap());
+                                }
+                            });
+                        });
+                    }
+                });
+            let total = plan.conflicts.len();
+            let count = plan
+                .conflicts
+                .iter()
+                .filter(|x| plan.choices.contains_key(&x.key))
+                .count();
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(count == total, |ui| {
+                    resolve = primary(ui, "Проверить результат").clicked();
+                });
+                cancel = ui.button("Отмена").clicked();
+                ui.label(subtle(format!("Выбрано {count} из {total}")));
+            });
+        }
+        if cancel {
+            self.team.proposal = None;
+        }
+        if resolve {
+            self.team.combine(ui.ctx(), self.project().clone());
+        }
+        if apply {
+            return !self.apply_merge();
+        }
+        true
+    }
+    fn team_activity(&mut self, ui: &mut Ui) -> bool {
+        let Some(link) = self.team.live.as_ref() else {
+            return false;
+        };
+        let mut refresh = false;
+        let mut publish = false;
+        let mut fetch = None;
+        let mut older = false;
+        let mut combine = false;
+        let mut keep = true;
+        let rev = self.doc.revision();
+        ui.horizontal(|ui| {
+            ui.heading("Совместная работа");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                refresh = ui.button("Обновить").clicked();
+            });
+        });
+        line(ui, bold(&link.info.title, 18.));
+        line(
+            ui,
+            subtle(format!(
+                "{}   ·   {}   ·   {}",
+                link.info.member.name,
+                link.info.member.role.label(),
+                link.client.endpoint()
+            )),
+        );
+        if link.behind() {
+            let r = &link.info.head;
+            card(ui, Color::from_rgb(255, 245, 222), |ui| {
+                ui.label(
+                    bold(format!("Есть версия №{}  ·  {}", r.number, r.author), 15.).color(AMBER),
+                );
+                line(ui, RichText::new(&r.message));
+                if link.edited(rev) {
+                    ui.label("Вы редактировали прежнюю версию. Сначала сверьте изменения.");
+                }
+                ui.horizontal(|ui| {
+                    if link.edited(rev) && primary(ui, "Объединить…").clicked() {
+                        combine = true;
+                    }
+                    if ui.button("Сравнить").clicked() {
+                        fetch = Some((r.clone(), true));
+                    }
+                    if ui.button("Получить…").clicked() {
+                        fetch = Some((r.clone(), false));
+                    }
+                });
+            });
+        } else if !link.can_publish() {
+            ui.label(
+                "Вы можете читать журнал, сравнивать версии и сохранить личную копию проекта.",
+            );
+        } else if link.edited(rev) {
+            card(ui, SELECT, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(bold("У вас есть правки", 15.).color(ACCENT));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        publish = primary(ui, "Проверить и опубликовать…").clicked();
+                    });
+                });
+                ui.label(subtle("Ctrl+S сохраняет только локальную копию."));
+            });
+        } else {
+            ui.label(bold("Вы открыли последнюю версию", 14.).color(OCEAN));
+        }
+        section(ui, "Журнал версий");
+        let height = (ui.ctx().screen_rect().height() - 442.).clamp(88., 290.);
+        ScrollArea::vertical()
+            .id_salt("remote-log")
+            .auto_shrink([false, true])
+            .max_height(height)
+            .show(ui, |ui| {
+                for r in &link.recent {
+                    if revision_row(ui, r, r.number == link.base.number) {
+                        fetch = Some((r.clone(), true));
+                    }
+                }
+                if self.team.more {
+                    older = ui.link("Загрузить ещё").clicked();
+                }
+            });
+        ui.separator();
+        ui.horizontal(|ui| {
+            if ui.button("Закрыть").clicked() {
+                keep = false;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.link("Отключиться").clicked() {
+                    self.team.disconnect = true;
+                }
+                if ui.link("Другой проект").clicked() {
+                    self.team.reconnect = true;
+                }
+            });
+        });
+        ui.add_space(5.);
+        if combine {
+            self.team.combine(ui.ctx(), self.project().clone());
+        }
+        if let Some((r, compare)) = fetch {
+            self.team.fetch(ui.ctx(), r, compare);
+        }
+        if publish {
+            self.team.prepare(ui.ctx(), self.project().clone(), rev);
+        }
+        if refresh {
+            self.team.refresh(ui.ctx());
+        }
+        if older {
+            self.team.older(ui.ctx());
+        }
+        keep
+    }
+
+    #[cfg(feature = "screenshot")]
+    pub(super) fn test_team(&mut self, view: &str) {
+        self.open_team();
+        if view == "join" {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let p = self.project().clone();
+        let repo = tamus::team::Repository::init(
+            &tmp.path().join("team"),
+            "Обработка заказов",
+            &p.rsf().unwrap(),
+        )
+        .unwrap();
+        let (_, key) = repo.grant("Анна", Role::Editor).unwrap();
+        let (_, next) = repo.grant("Илья", Role::Editor).unwrap();
+        let client = Client::new("https://team.example.test", key.clone()).unwrap();
+        let info = repo.info(&key).unwrap();
+        let mut link = Box::new(Link {
+            client,
+            base: info.head.clone(),
+            info,
+            recent: repo.history(&key, None).unwrap(),
+            original: p.clone(),
+            saved_at: Some(self.doc.revision()),
+        });
+        self.edit_page("Исправить", |d| {
+            if let Some(b) = d.blocks.first_mut() {
+                b.name = "Согласовать заказ".into();
+                b.fill = 0xE2EFFF;
+            }
+        });
+        if matches!(view, "team-conflict" | "team-merge" | "team-review") {
+            let mut other = p.clone();
+            other.models[0].author = "Илья".into();
+            if view == "team-review" {
+                other.page_mut(self.doc.page_id()).unwrap().blocks[0].name =
+                    "Принять и обработать заказ".into();
+            }
+            repo.publish(
+                &next,
+                1,
+                "Назначен ответственный за приём заявок",
+                &other.rsf().unwrap(),
+            )
+            .unwrap();
+            link.info = repo.info(&key).unwrap();
+            link.recent = repo.history(&key, None).unwrap();
+            if view != "team-conflict" {
+                self.team.proposal = Some(Box::new(
+                    Proposal::build(
+                        &p,
+                        self.project(),
+                        other,
+                        link.info.head.clone(),
+                        Choices::new(),
+                    )
+                    .unwrap(),
+                ));
+            }
+        }
+        if view == "team-publish" {
+            self.team.message = "Уточнила этап согласования заказа".into();
+            self.team.outgoing = Some(Box::new(
+                Outgoing::prepare(&p, self.project().clone(), self.doc.revision(), 1).unwrap(),
+            ));
+        }
+        self.team.live = Some(link);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tamus::team::{Repository, Server};
+    fn finish(app: &mut Editor, ctx: &Context) {
+        let task = app.team.task.take().expect("ожидалась фоновая операция");
+        let answer = task
+            .result
+            .recv_timeout(Duration::from_secs(20))
+            .expect("нет результата");
+        app.apply_reply(ctx, answer);
+    }
+    fn editor() -> Editor {
+        Editor::new(Preferences::default())
+    }
+    #[test]
+    fn desktop_publication_is_explicit_conflict_and_undo_preserve_local_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let demo = Project::demo();
+        let root = demo.models[0].root;
+        let repo =
+            Repository::init(&dir.path().join("repo"), "Заказ", &demo.rsf().unwrap()).unwrap();
+        let server = Server::bind(repo.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut both = ["Нина", "Олег"].map(|name| {
+            let (_, key) = repo.grant(name, Role::Editor).unwrap();
+            let path = dir.path().join(format!("{name}.tamus-key"));
+            key.save(&path).unwrap();
+            let mut app = editor();
+            app.team.address = format!("http://{}", server.address());
+            app.team.key_file = path.display().to_string();
+            app.team.join(&ctx);
+            finish(&mut app, &ctx);
+            assert_eq!(app.team.title().as_deref(), Some("Заказ"));
+            assert!(app.team.key_file.is_empty());
+            assert!(app.working.is_none() && !app.doc.dirty());
+            app.edit_page("Исправить", |p| p.blocks[0].name = name.into());
+            app.team
+                .prepare(&ctx, app.project().clone(), app.doc.revision());
+            finish(&mut app, &ctx);
+            assert_eq!(app.team.outgoing.as_ref().unwrap().diff.edited, 1);
+            app.team.message = "Тестовая версия".into();
+            app
+        });
+        let [first, second] = &mut both;
+        first.team.publish(&ctx, first.doc.revision());
+        assert!(first.team.writing());
+        finish(first, &ctx);
+        assert!(first.team.error.is_none());
+        assert_eq!(first.team.live.as_ref().unwrap().base.number, 2);
+        assert!(!first.doc.dirty());
+        second.team.publish(&ctx, second.doc.revision());
+        finish(second, &ctx);
+        assert!(second.team.error.is_some());
+        // A conflict automatically requests new metadata, never a replacement.
+        finish(second, &ctx);
+        let link = second.team.live.as_ref().unwrap();
+        assert!(link.behind() && !link.can_publish());
+        assert!(second.doc.dirty());
+        assert_eq!(second.project().page(root).unwrap().blocks[0].name, "Олег");
+        let current = link.info.head.clone();
+        second.team.fetch(&ctx, current.clone(), true);
+        finish(second, &ctx);
+        assert_eq!(second.view, View::Versions);
+        assert_eq!(second.project().page(root).unwrap().blocks[0].name, "Олег");
+        second.team.fetch(&ctx, current, false);
+        finish(second, &ctx);
+        assert!(second.accept_incoming());
+        assert_eq!(second.doc.page().unwrap().blocks[0].name, "Нина");
+        assert!(!second.doc.dirty());
+        second.history(false);
+        assert_eq!(second.doc.page().unwrap().blocks[0].name, "Олег");
+        assert!(second.doc.dirty());
+        assert!(
+            second
+                .team
+                .live
+                .as_ref()
+                .unwrap()
+                .edited(second.doc.revision())
+        );
+        assert_eq!(second.team.live.as_ref().unwrap().base.number, 2);
+    }
+    #[test]
+    fn background_updates_and_merge_require_an_explicit_publish() {
+        let dir = tempfile::tempdir().unwrap();
+        let demo = Project::demo();
+        let root = demo.models[0].root;
+        let repo =
+            Repository::init(&dir.path().join("team"), "Команда", &demo.rsf().unwrap()).unwrap();
+        let (_, mine) = repo.grant("Анна", Role::Editor).unwrap();
+        let (_, other) = repo.grant("Илья", Role::Editor).unwrap();
+        let server = Server::bind(repo.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+        let client = Client::new(&format!("http://{}", server.address()), mine).unwrap();
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = editor();
+        app.team.staged = Some(Box::new(Link::load(client).unwrap()));
+        app.request(Request::Shared);
+        app.edit_page("Исправить", |p| {
+            p.blocks[0].name = "Согласовать".into();
+            p.blocks[0].fill = 0x44aa99;
+        });
+        let mut remote = demo.clone();
+        remote.models[0].author = "Илья".into();
+        remote.page_mut(root).unwrap().blocks[0].name = "Оформить".into();
+        repo.publish(&other, 1, "От Ильи", &remote.rsf().unwrap())
+            .unwrap();
+        app.team.last_check = Some(Instant::now() - Duration::from_secs(61));
+        app.check_team(&ctx);
+        finish(&mut app, &ctx);
+        assert!(app.team.live.as_ref().unwrap().behind());
+        assert_eq!(
+            app.project().page(root).unwrap().blocks[0].name,
+            "Согласовать"
+        );
+        app.open_team();
+        app.team.combine(&ctx, app.project().clone());
+        finish(&mut app, &ctx);
+        let proposal = app.team.proposal.as_mut().unwrap();
+        assert_eq!(proposal.conflicts.len(), 1);
+        proposal
+            .choices
+            .insert(proposal.conflicts[0].key.clone(), Pick::Remote);
+        app.team.combine(&ctx, app.project().clone());
+        finish(&mut app, &ctx);
+        assert!(app.team.proposal.as_ref().unwrap().prepared.is_some());
+        assert_eq!(
+            app.project().page(root).unwrap().blocks[0].name,
+            "Согласовать"
+        );
+        assert!(app.apply_merge());
+        let block = &app.project().page(root).unwrap().blocks[0];
+        assert_eq!((block.name.as_str(), block.fill), ("Оформить", 0x44aa99));
+        assert_eq!(app.project().models[0].author, "Илья");
+        assert!(app.doc.dirty());
+        assert_eq!(repo.info(&other).unwrap().head.number, 2);
+        app.history(false);
+        assert_eq!(
+            app.project().page(root).unwrap().blocks[0].name,
+            "Согласовать"
+        );
+        app.history(true);
+        assert_eq!(app.project().page(root).unwrap().blocks[0].name, "Оформить");
+        app.team
+            .prepare(&ctx, app.project().clone(), app.doc.revision());
+        finish(&mut app, &ctx);
+        app.team.message = "Цвет".into();
+        app.team.publish(&ctx, app.doc.revision());
+        finish(&mut app, &ctx);
+        assert!(!app.doc.dirty());
+        let head = repo.info(&other).unwrap().head;
+        assert_eq!(head.number, 3);
+        assert_eq!(head.author, "Анна");
+        let p = Project::from_rsf(&repo.read(&other, 3).unwrap()).unwrap();
+        assert_eq!(p.page(root).unwrap().blocks[0].fill, 0x44aa99);
+    }
+    #[test]
+    fn new_connection_does_not_replace_unsaved_work_without_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(
+            &dir.path().join("repo"),
+            "Чтение",
+            &Project::demo().rsf().unwrap(),
+        )
+        .unwrap();
+        let (_, key) = repo.grant("Анна", Role::Viewer).unwrap();
+        let server = Server::bind(repo, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let client = Client::new(&format!("http://{}", server.address()), key).unwrap();
+        let mut app = editor();
+        app.request(Request::New("Личный".into(), Notation::Idef0));
+        app.team.staged = Some(Box::new(Link::load(client.clone()).unwrap()));
+        app.request(Request::Shared);
+        assert!(matches!(app.dialog, Some(Dialog::Confirm(Request::Shared))));
+        assert_eq!(app.project().models[0].name, "Личный");
+        assert!(app.team.live.is_none());
+        app.dialog = None;
+        app.clean_team_dialog();
+        assert!(app.team.staged.is_none());
+        app.team.staged = Some(Box::new(Link::load(client).unwrap()));
+        app.doc.mark_saved();
+        app.request(Request::Shared);
+        assert!(!app.team.live.as_ref().unwrap().can_publish());
+        app.request(Request::Home);
+        assert!(app.team.live.is_none());
+    }
+}

@@ -47,6 +47,22 @@ eframe = { version = "0.32.3", optional = true, default-features = false, featur
 rfd = { version = "0.15", optional = true }
 directories = { version = "6", optional = true }
 sha2 = "0.10.9"
+getrandom = "0.4"
+subtle = "2"
+zeroize = "1"
+url = "2"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "net", "time"] }
+
+# Use the system certificate store for enterprise Macs and PCs. Linux
+# bundles its TLS implementation so portable builds need no libssl ABI.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 # DX12 includes the Windows software adapter when a vendor OpenGL driver
 # isn't installed. Keep glow for machines with older graphics drivers.

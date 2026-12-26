@@ -83,12 +83,7 @@ fn private_directory(path: &Path, create: bool) -> Result<bool> {
     if !create {
         return Ok(false);
     }
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
+    let builder = crate::storage::private_directory_builder();
     if let Err(e) = builder.create(path)
         && e.kind() != std::io::ErrorKind::AlreadyExists
     {

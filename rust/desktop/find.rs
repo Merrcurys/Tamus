@@ -16,6 +16,7 @@ enum Action {
     Diagrams,
     Navigator,
     Versions,
+    Team,
     Catalogs,
     Matrix,
     Reports,
@@ -74,6 +75,14 @@ impl Command {
             "модель схема лист IDEF0 DFD",
             "",
             Glyph::Tree,
+        );
+        add(
+            true,
+            Team,
+            "Совместная работа",
+            "общий проект сервер команда опубликовать team",
+            "Ctrl+Shift+J",
+            Glyph::Links,
         );
         add(
             true,
@@ -764,6 +773,7 @@ impl Editor {
                 Action::Diagrams => self.switch(View::Diagram),
                 Action::Catalogs => self.switch(View::Catalog),
                 Action::Navigator => self.switch(View::Navigator),
+                Action::Team => self.open_team(),
                 Action::Versions => self.open_versions(),
                 Action::Matrix => self.switch(View::Matrix),
                 Action::Reports => self.switch(View::Reports),

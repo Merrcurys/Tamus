@@ -7,6 +7,7 @@ use tamus::{storage::write_file, templates::Example, working::WorkingCopy};
 #[derive(Clone, Debug)]
 pub(super) enum Request {
     Open(PathBuf),
+    Shared,
     Recover(PathBuf),
     New(String, Notation),
     Demo,
@@ -57,6 +58,7 @@ pub(super) enum Dialog {
     Confirm(Request),
     DeleteTree,
     Version(versions::Action),
+    Team,
     Web(bool),
     Idl(tamus::idl::Encoding),
     Path {
@@ -218,7 +220,7 @@ impl Preferences {
             d.join(format!("recovery-{}-{:016x}.rsf", std::process::id(), *RUN))
         })
     }
-    fn clear_backup(&self) {
+    pub(super) fn clear_backup(&self) {
         if let Some(file) = self.backup()
             && !self.recovery.contains(&file)
         {
@@ -236,6 +238,7 @@ impl Editor {
             .as_ref()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().to_string())
+            .or_else(|| self.team.title())
             .or_else(|| self.doc.model().map(|m| m.name.clone()))
             .unwrap_or_else(|| "Новый проект".into())
     }
@@ -249,6 +252,7 @@ impl Editor {
     fn accept(&mut self, action: Request) {
         let mut example = None;
         let mut working = None;
+        let shared = matches!(action, Request::Shared);
         let (project, path, clean) = match action {
             Request::Open(path) => {
                 let Some((p, binding)) = self.result(
@@ -265,6 +269,12 @@ impl Editor {
                 self.prefs.remember(&path);
                 working = binding;
                 (p, working.is_some().then_some(path), true)
+            }
+            Request::Shared => {
+                let Some(project) = self.team.take_staged() else {
+                    return;
+                };
+                (project, None, true)
             }
             Request::Recover(path) => {
                 let Some(p) = self.result(Project::open(&path)) else {
@@ -291,6 +301,7 @@ impl Editor {
                 self.file = None;
                 self.working = None;
                 self.versions = Default::default();
+                self.team = Default::default();
                 self.view = View::Home;
                 self.finder = Default::default();
                 self.flow = None;
@@ -305,7 +316,13 @@ impl Editor {
             }
         };
         self.prefs.clear_backup();
+        if !shared {
+            self.team = Default::default();
+        }
         self.doc = Session::new(project, clean);
+        if shared {
+            self.team.record_version(self.doc.revision());
+        }
         self.file = path;
         self.working = working;
         self.versions = Default::default();
@@ -694,6 +711,7 @@ impl Editor {
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }
+                Dialog::Team=>{keep=self.team_dialog(ui);}
                 Dialog::Version(action)=>{keep=self.version_dialog(ui,*action);}
                 Dialog::DeleteTree=>{
                     ui.heading("Удалить блок с декомпозицией?");
@@ -783,7 +801,10 @@ impl Editor {
                 }
             }
         });
-        if keep && !modal.should_close() && self.dialog.is_none() {
+        if keep
+            && (!modal.should_close() || (matches!(dialog, Dialog::Team) && self.team.writing()))
+            && self.dialog.is_none()
+        {
             self.dialog = Some(dialog);
         }
         if !matches!(
@@ -800,6 +821,7 @@ impl Editor {
         {
             self.accept(request);
         }
+        self.clean_team_dialog();
     }
 }
 

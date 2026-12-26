@@ -583,8 +583,30 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Application data and local histories may contain private attachments.
+pub(crate) fn private_directory_builder() -> std::fs::DirBuilder {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut builder = std::fs::DirBuilder::new();
+        builder.mode(0o700);
+        builder
+    }
+    #[cfg(not(unix))]
+    std::fs::DirBuilder::new()
+}
+
 /// Write beside the target so a failed save never truncates the previous copy.
 pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    publish_file(path, bytes, true)
+}
+
+/// Atomically create a new output and never replace an existing file, even
+/// when two exporters choose the same name concurrently.
+pub fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+    publish_file(path, bytes, false)
+}
+fn publish_file(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -592,8 +614,13 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
-    tmp.persist(path)
-        .with_context(|| format!("Не удалось сохранить {}", path.display()))?;
+    if replace {
+        tmp.persist(path)
+            .with_context(|| format!("Не удалось сохранить {}", path.display()))?;
+    } else {
+        tmp.persist_noclobber(path)
+            .with_context(|| format!("Укажите новый путь для файла {}", path.display()))?;
+    }
     Ok(())
 }
 

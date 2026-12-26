@@ -39,6 +39,9 @@ impl Editor {
         if menu(ui, "Открыть по пути…", "Ctrl+L", true) {
             self.path_dialog(FileTask::Open);
         }
+        if menu(ui, "Совместная работа…", "Ctrl+Shift+J", true) {
+            self.open_team();
+        }
         if !self.prefs.recent.is_empty() {
             ui.menu_button("Недавние", |ui| {
                 for p in self.prefs.home_files() {
@@ -795,6 +798,16 @@ impl Editor {
 
     fn status_bar(&mut self, ui: &mut Ui) {
         ui.horizontal_centered(|ui| {
+            if let Some(label) = self.team.badge(self.doc.revision()) {
+                if ui
+                    .link(bold(label, 13.).color(ACCENT))
+                    .on_hover_text("Совместная работа · Ctrl+Shift+J")
+                    .clicked()
+                {
+                    self.open_team();
+                }
+                ui.separator();
+            }
             if let Some((text, when)) = &self.status
                 && when.elapsed() < Duration::from_secs(5)
             {

@@ -91,3 +91,32 @@ fn upstream_diagrams() {
         assert!(missing.is_empty(), "{missing:?}");
     }
 }
+
+#[test]
+fn creating_outputs_cannot_overwrite_a_competing_export() {
+    use std::{sync::Barrier, thread};
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("Один файл.rsf");
+    let start = Barrier::new(2);
+    thread::scope(|s| {
+        let ops = [1u8, 2].map(|value| {
+            let start = &start;
+            let path = &path;
+            s.spawn(move || {
+                start.wait();
+                (
+                    value,
+                    tamus::storage::write_new(path, &[value; 8192]).is_ok(),
+                )
+            })
+        });
+        let winners = ops
+            .into_iter()
+            .map(|j| j.join().unwrap())
+            .filter(|(_, success)| *success)
+            .collect::<Vec<_>>();
+        assert_eq!(winners.len(), 1);
+        assert_eq!(std::fs::read(&path).unwrap(), [winners[0].0; 8192]);
+    });
+    assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
+}

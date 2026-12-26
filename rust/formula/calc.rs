@@ -258,6 +258,15 @@ impl Database {
         Ok(count)
     }
 
+    pub(crate) fn automatic_cells(&self) -> Result<BTreeSet<(Id, Id)>> {
+        Ok(self
+            .rules(false)?
+            .into_iter()
+            .filter(|(_, r)| r.automatic)
+            .map(|(key, _)| key)
+            .collect())
+    }
+
     /// Re-evaluate manual and automatic rules in one transaction.
     pub fn recalculate(&mut self) -> Result<usize> {
         let mut next = self.clone();

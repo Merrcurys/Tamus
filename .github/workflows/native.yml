@@ -127,6 +127,9 @@ jobs:
           target/debug/tamus paste target/sample.rsf target/branch.rsf target/joined.rsf --node A2
           target/debug/tamus compare target/sample.rsf target/joined.rsf --json >target/diff.json
           grep -q '"state": "added"' target/diff.json
+          target/debug/tamus merge target/sample.rsf target/sample.rsf target/joined.rsf target/merged.rsf
+          target/debug/tamus compare target/merged.rsf target/joined.rsf --json >target/merged.json
+          grep -Eq '"changes": *\[\]' target/merged.json
           target/debug/tamus info target/joined.rsf >target/joined.txt
           grep -q 'A21 .*Принять заказ' target/joined.txt
           target/debug/tamus convert target/sample.rsf target/sample.ramus
@@ -200,6 +203,13 @@ jobs:
             target/debug/tamus target/order.rsf
           fi
           test -s target/window-diff.png
+          export TAMUS_TEST_VIEW=team-review TAMUS_SCREENSHOT_TO=target/window-team.png
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/order.rsf
+          else
+            target/debug/tamus target/order.rsf
+          fi
+          test -s target/window-team.png
       - name: Open a Wayland window
         if: runner.os == 'Linux'
         timeout-minutes: 3
@@ -250,6 +260,26 @@ jobs:
             echo '    SHA-256'
             sed 's/^/    /' SHA256SUMS
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Separate Windows installer and portable downloads
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: target/packages
+        run: |
+          mkdir -p ../portable
+          mv Tamus-*.zip ../portable/
+          sha256sum Tamus-*.exe > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cd ../portable
+          sha256sum Tamus-*.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Archive portable Windows
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Portable-${{ matrix.label }}
+          path: target/portable/*
+          if-no-files-found: error
+          retention-days: 14
       - name: Archive
         uses: actions/upload-artifact@v7
         with:

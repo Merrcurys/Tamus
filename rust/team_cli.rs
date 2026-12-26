@@ -1,0 +1,408 @@
+//! Server administration uses an explicit local directory. Remote client
+//! commands take a key file, never a secret on the command line.
+use anyhow::{Context, Result, ensure};
+use clap::{Args, Subcommand, ValueEnum};
+use std::{
+    io::Write,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+};
+use tamus::{Project, storage::read_file, tabular::extension, team::*};
+
+#[derive(Clone, Copy, ValueEnum)]
+pub(super) enum Access {
+    /// Только просмотр и получение копий
+    Viewer,
+    /// Просмотр и добавление версий
+    Editor,
+}
+impl From<Access> for Role {
+    fn from(value: Access) -> Self {
+        match value {
+            Access::Viewer => Role::Viewer,
+            Access::Editor => Role::Editor,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub(super) enum Admin {
+    /// Создать отдельное хранилище из проекта
+    Init {
+        folder: PathBuf,
+        input: PathBuf,
+        #[arg(long)]
+        name: String,
+    },
+    /// Выдать участнику персональный ключ в новый файл
+    Grant {
+        folder: PathBuf,
+        #[arg(long)]
+        name: String,
+        #[arg(long, value_enum, default_value = "viewer")]
+        role: Access,
+        #[arg(long)]
+        key: PathBuf,
+    },
+    /// Список участников, их номеров, прав и доступного места
+    Members { folder: PathBuf },
+    /// Изменить права ранее выданного ключа
+    Role {
+        folder: PathBuf,
+        id: u64,
+        #[arg(value_enum)]
+        role: Access,
+    },
+    /// Отозвать ключ участника
+    Revoke { folder: PathBuf, id: u64 },
+    /// Задать объём истории проекта в МиБ
+    Quota { folder: PathBuf, mib: u64 },
+    /// Запустить сервер на локальном адресе
+    Serve {
+        folder: PathBuf,
+        #[arg(long,default_value=DEFAULT_ADDRESS)]
+        listen: SocketAddr,
+    },
+}
+fn data(path: &Path) -> Result<Vec<u8>> {
+    if extension(path) == "rsf" {
+        let data = read_file(path)?;
+        Project::from_rsf(&data)?;
+        Ok(data)
+    } else {
+        Project::open(path)?.rsf()
+    }
+}
+
+impl Admin {
+    pub fn run(self, out: &mut impl Write) -> Result<()> {
+        match self {
+            Self::Init {
+                folder,
+                input,
+                name,
+            } => {
+                let repo = Repository::init(&folder, &name, &data(&input)?)?;
+                writeln!(out, "Создан проект «{name}» · {}", repo.path().display())?;
+            }
+            Self::Serve { folder, listen } => {
+                let repo = Repository::open(&folder)?;
+                let server = Server::bind(repo, listen)?;
+                writeln!(out, "Сервер Tamus · http://{}", server.address())?;
+                out.flush()?;
+                server.wait()?;
+            }
+            Self::Grant {
+                folder,
+                name,
+                role,
+                key,
+            } => {
+                let repo = Repository::open(&folder)?;
+                ensure!(
+                    key.extension().and_then(|e| e.to_str()) == Some("tamus-key"),
+                    "Укажите новый файл с расширением .tamus-key"
+                );
+                ensure!(!key.try_exists()?, "Ключ с таким именем уже существует");
+                let (member, secret) = repo.grant(&name, role.into())?;
+                if let Err(e) = secret.save(&key) {
+                    repo.revoke(member.id)?;
+                    return Err(e);
+                }
+                writeln!(
+                    out,
+                    "#{} · {} · {} · {}",
+                    member.id,
+                    member.name,
+                    member.role.label(),
+                    key.display()
+                )?;
+                writeln!(
+                    out,
+                    "Передайте ключ только этому участнику по защищённому каналу."
+                )?;
+            }
+            Self::Members { folder } => {
+                let repo = Repository::open(&folder)?;
+                let (used, limit) = repo.usage()?;
+                writeln!(
+                    out,
+                    "Занято {:.1} из {} МиБ",
+                    used as f64 / 1048576.,
+                    limit / 1048576
+                )?;
+                for m in repo.members()? {
+                    writeln!(
+                        out,
+                        "#{} · {} · {}",
+                        m.id,
+                        m.name,
+                        if m.active {
+                            m.role.label()
+                        } else {
+                            "Доступ отозван"
+                        }
+                    )?;
+                }
+            }
+            Self::Role { folder, id, role } => {
+                let m = Repository::open(&folder)?.change_role(id, role.into())?;
+                writeln!(out, "#{} · {} · {}", m.id, m.name, m.role.label())?;
+            }
+            Self::Revoke { folder, id } => {
+                Repository::open(&folder)?.revoke(id)?;
+                writeln!(out, "Доступ участника #{id} отозван")?;
+            }
+            Self::Quota { folder, mib } => {
+                Repository::open(&folder)?.set_quota(mib)?;
+                writeln!(out, "Лимит проекта · {mib} МиБ")?;
+            }
+        }
+        Ok(())
+    }
+}
+#[derive(Args)]
+pub(super) struct Team {
+    /// Адрес проекта на сервере Tamus
+    #[arg(long, default_value = "http://127.0.0.1:7492")]
+    server: String,
+    /// Путь к личному файлу .tamus-key
+    #[arg(long)]
+    key: PathBuf,
+    /// Вывод для автоматической обработки
+    #[arg(long)]
+    json: bool,
+    #[command(subcommand)]
+    action: Action,
+}
+#[derive(Subcommand)]
+enum Action {
+    /// Собрать локальный результат и последнюю версию сервера в новом файле
+    Merge {
+        input: PathBuf,
+        output: PathBuf,
+        /// Номер версии, которую вы редактировали
+        #[arg(long)]
+        base: u64,
+        /// При конфликтах отдать предпочтение одной стороне
+        #[arg(long, value_enum)]
+        prefer: Option<Preference>,
+    },
+    /// Текущая версия проекта и мои права
+    Status,
+    /// До ста последних версий
+    Log {
+        #[arg(long)]
+        before: Option<u64>,
+    },
+    /// Скачать версию в новый файл RSF
+    Download {
+        output: PathBuf,
+        #[arg(long)]
+        revision: Option<u64>,
+    },
+    /// Сравнить локальные изменения с версией сервера
+    Compare {
+        input: PathBuf,
+        #[arg(long)]
+        revision: Option<u64>,
+    },
+    /// Опубликовать изменения к указанной версии
+    Publish {
+        input: PathBuf,
+        #[arg(long)]
+        base: u64,
+        #[arg(short, long)]
+        message: String,
+    },
+}
+fn show(out: &mut impl Write, r: &Revision) -> Result<()> {
+    writeln!(
+        out,
+        "№{} · {} · {} · {}",
+        r.number,
+        r.time
+            .with_timezone(&chrono::Local)
+            .format("%d.%m.%Y %H:%M"),
+        r.author,
+        r.message
+    )?;
+    Ok(())
+}
+fn json(out: &mut impl Write, value: &impl serde::Serialize) -> Result<()> {
+    serde_json::to_writer_pretty(&mut *out, value)?;
+    writeln!(out)?;
+    Ok(())
+}
+impl Team {
+    pub fn run(self, out: &mut impl Write) -> Result<()> {
+        let client = Client::new(&self.server, Key::read(&self.key)?)?;
+        let get = |n: Option<u64>| -> Result<Revision> {
+            if let Some(n) = n {
+                client.revision(n)
+            } else {
+                Ok(client.info()?.head)
+            }
+        };
+        let r = match self.action {
+            Action::Status => {
+                let info = client.info()?;
+                if self.json {
+                    return json(out, &info);
+                }
+                writeln!(
+                    out,
+                    "{} · {} · {}",
+                    info.title,
+                    info.member.name,
+                    info.member.role.label()
+                )?;
+                info.head
+            }
+            Action::Log { before } => {
+                let entries = client.history(before)?;
+                if self.json {
+                    return json(out, &entries);
+                }
+                for r in &entries {
+                    show(out, r)?;
+                }
+                return Ok(());
+            }
+            Action::Merge {
+                input,
+                output,
+                base,
+                prefer,
+            } => {
+                let info = client.info()?;
+                let initial = client.open(&client.revision(base)?)?;
+                let latest = client.open(&info.head)?;
+                let mut log = Vec::new();
+                merge_into(
+                    &initial,
+                    &Project::open(&input)?,
+                    &latest,
+                    &output,
+                    prefer,
+                    &mut log,
+                )
+                .inspect_err(|_| {
+                    if !self.json {
+                        let _ = out.write_all(&log);
+                    }
+                })?;
+                if self.json {
+                    return json(out, &info.head);
+                }
+                out.write_all(&log)?;
+                writeln!(
+                    out,
+                    "Проверьте результат перед публикацией от версии №{}.",
+                    info.head.number
+                )?;
+                return Ok(());
+            }
+            Action::Compare { input, revision } => {
+                let r = get(revision)?;
+                let diff = client.open(&r)?.compare(&Project::open(&input)?)?;
+                if self.json {
+                    return json(out, &diff);
+                }
+                show(out, &r)?;
+                writeln!(out, "{}", diff.summary())?;
+                for c in diff.changes {
+                    writeln!(
+                        out,
+                        "{} · {} #{} · {}",
+                        c.state.title(),
+                        c.kind.title(),
+                        c.id,
+                        c.title
+                    )?;
+                }
+                return Ok(());
+            }
+            Action::Download { output, revision } => {
+                ensure!(
+                    extension(&output) == "rsf",
+                    "Для загрузки укажите файл с расширением .rsf"
+                );
+                let r = get(revision)?;
+                let bytes = client.download(&r)?;
+                Project::from_rsf(&bytes)?;
+                tamus::storage::write_new(&output, &bytes)
+                    .context("Укажите новый путь для загрузки")?;
+                r
+            }
+            Action::Publish {
+                input,
+                base,
+                message,
+            } => client.publish(base, &message, &data(&input)?)?,
+        };
+        if self.json {
+            json(out, &r)
+        } else {
+            show(out, &r)
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub(super) enum Preference {
+    /// Для конфликтующих значений оставить локальную версию
+    Local,
+    /// Для конфликтующих значений принять вторую версию
+    Remote,
+}
+pub(super) fn merge_into(
+    base: &Project,
+    local: &Project,
+    remote: &Project,
+    output: &Path,
+    prefer: Option<Preference>,
+    out: &mut impl Write,
+) -> Result<()> {
+    use tamus::merge::{Choices, Outcome, Pick, reconcile};
+    ensure!(
+        matches!(extension(output).as_str(), "rsf" | "ramus"),
+        "Укажите новый RSF или каталог Ramus"
+    );
+    ensure!(!output.try_exists()?, "Укажите новый путь для результата");
+    let mut choices = Choices::new();
+    let result = match reconcile(base, local, remote, &choices)? {
+        Outcome::Ready(p) => p,
+        Outcome::Review(items) => {
+            writeln!(out, "Спорных значений · {}", items.len())?;
+            for c in items {
+                writeln!(
+                    out,
+                    "{}    ·    Было «{}»    ·    У меня «{}»    ·    Во второй версии «{}»",
+                    c.title, c.original, c.local, c.remote
+                )?;
+                if let Some(side) = prefer {
+                    choices.insert(
+                        c.key,
+                        match side {
+                            Preference::Local => Pick::Local,
+                            Preference::Remote => Pick::Remote,
+                        },
+                    );
+                }
+            }
+            ensure!(
+                prefer.is_some(),
+                "Нужен выбор версии для спорных полей. Результат не записан."
+            );
+            let Outcome::Ready(p) = reconcile(base, local, remote, &choices)? else {
+                anyhow::bail!("Остались спорные поля")
+            };
+            p
+        }
+    };
+    let delta = remote.compare(&result)?;
+    super::save(&result, output)?;
+    writeln!(out, "Изменения ко второй версии   ·   {}", delta.summary())?;
+    Ok(())
+}

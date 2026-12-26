@@ -164,14 +164,24 @@ impl Editor {
             return;
         };
         let old = active.project.clone();
+        if self.replace_document(old, "Восстановить версию") {
+            self.notify("Версия восстановлена · Ctrl+Z для отмены · Ctrl+S для сохранения");
+        }
+    }
+    pub(super) fn compare_remote(&mut self, project: Project, title: String) -> bool {
+        self.switch(View::Versions);
+        self.version_list();
+        self.compare_with(project, Source::External, title)
+    }
+    pub(super) fn replace_document(&mut self, old: Project, label: &'static str) -> bool {
         if self
-            .edit("Восстановить версию", |p| {
+            .edit(label, |p| {
                 *p = old;
                 Ok(())
             })
             .is_none()
         {
-            return;
+            return false;
         }
         self.doc.select(None);
         self.tabs = Default::default();
@@ -189,7 +199,7 @@ impl Editor {
         } else {
             View::Catalog
         });
-        self.notify("Версия восстановлена · Ctrl+Z для отмены · Ctrl+S для сохранения");
+        true
     }
     pub(super) fn version_dialog(&mut self, ui: &mut Ui, action: Action) -> bool {
         let (title, details, button) = match action {
