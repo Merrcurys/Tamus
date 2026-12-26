@@ -198,3 +198,78 @@ fn report_on_new_model_does_not_invent_legacy_attributes() {
     assert_eq!(copy.db.report_template(id).unwrap(), t);
     assert_eq!(rows(&copy.generate_report(id, &[]).unwrap()).len(), 4);
 }
+
+#[test]
+fn stream_names_match_java_and_keep_status_per_link() {
+    let mut p = Project::demo();
+    let root = p.models[0].root;
+    let q = p.models[0].qualifier;
+    let t = p.standard_report(q).unwrap();
+    let docs = p.add_catalog("Документы").unwrap();
+    let tag = p.add_item(docs, -1, "Ярлык").unwrap();
+    let act = p.add_item(docs, -1, "Акт").unwrap();
+    let d = p.page(root).unwrap();
+    let input = d.arrows.iter().find(|e| e.name == "Заказ").unwrap().stream;
+    let out = d
+        .arrows
+        .iter()
+        .find(|e| e.name == "Готовый заказ")
+        .unwrap()
+        .stream;
+    let inner = p
+        .page(d.blocks[0].id)
+        .unwrap()
+        .arrows
+        .iter()
+        .find(|e| e.name == "Заявка")
+        .unwrap()
+        .stream;
+    let raw = rows(&p.generate("Пример", &t, &[]).unwrap());
+    assert_eq!(raw[0], ["1", "A0", "Выполнить заказ", "", ""]);
+    p.set_stream_items(
+        input,
+        &[(tag, String::new()), (act, "2|выдан".into())],
+        false,
+    )
+    .unwrap();
+    for stream in [out, inner] {
+        p.set_stream_items(stream, &[(act, "архив".into())], false)
+            .unwrap();
+    }
+    let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    let data = rows(&p.generate("Пример", &t, &[]).unwrap());
+    assert_eq!(
+        data,
+        [
+            [
+                "1",
+                "A0",
+                "Выполнить заказ",
+                "Акт (выдан); Ярлык",
+                "Акт (архив)"
+            ],
+            [
+                "1.1",
+                "A1",
+                "Принять заказ",
+                "Акт (выдан); Ярлык",
+                "Акт (архив)"
+            ],
+            ["1.2", "A2", "Собрать заказ", "Акт (архив)", ""],
+            ["1.3", "A3", "Выдать заказ", "", "Акт (архив)"]
+        ]
+    );
+    let mut links = Template::new(q, "[ALL MODELS]");
+    links.props.set("SameBaseQualifier", true);
+    links.sections.push(Section::table(
+        "Выполнить заказ.Входы.Документы",
+        vec![
+            Column::new("Этап", "[Выполнить заказ.КодIDEF0]"),
+            Column::new("Документ", "[Выполнить заказ.Входы.Документы.Название]"),
+        ],
+    ));
+    let data = rows(&p.generate("Связи", &links, &[]).unwrap());
+    assert!(data.contains(&vec!["A0".into(), "Акт (выдан)".into()]));
+    assert!(data.contains(&vec!["A2".into(), "Акт (архив)".into()]));
+    assert_eq!(p.db.label(act), "Акт");
+}

@@ -90,6 +90,11 @@ impl Session {
     pub fn project(&self) -> &Project {
         &self.state.project
     }
+    /// Refresh the in-memory table view of the current diagram revision.
+    /// No user data changes, so opening the grid adds no undo step.
+    pub fn materialize(&mut self) -> Result<()> {
+        self.state.project.materialize()
+    }
     pub fn page_id(&self) -> Id {
         self.state.page
     }
@@ -161,10 +166,20 @@ impl Session {
             && self.past.back().is_some_and(|(l, _)| *l == label);
         self.group = group;
         self.serial += 1;
+        let current = next.page(self.page_id()).is_some();
+        let page = if current {
+            self.page_id()
+        } else {
+            next.models.first().map_or(-1, |m| m.root)
+        };
         let new = State {
             project: next,
-            page: self.page_id(),
-            selection: self.selection().to_vec(),
+            page,
+            selection: if current {
+                self.selection().to_vec()
+            } else {
+                vec![]
+            },
             revision: self.serial,
         };
         let old = std::mem::replace(&mut self.state, new);

@@ -5,6 +5,7 @@ mod output;
 mod print;
 mod query;
 pub use query::escape_name;
+pub(crate) use query::rename_qualifier;
 mod template;
 use crate::{Database, Id, Project, Row};
 use anyhow::{Context, Result, ensure};

@@ -154,8 +154,9 @@ impl Editor {
                 let label=match model.as_str(){""|"[ALL MODELS]"=>"Все модели",s=>s};
                 ComboBox::from_id_salt("report-form-model").width(204.).selected_text(label).show_ui(ui,|ui|{
                     if ui.selectable_value(&mut model,"[ALL MODELS]".into(),"Все модели").changed(){t.props.set("ReportFunction",&model);}
-                    for m in &self.doc.project().models{
-                        if ui.selectable_value(&mut model,m.name.clone(),&m.name).changed(){t.props.set("ReportFunction",&model);}
+                    for m in self.doc.project().model_tree(){
+                        let label=format!("{}{}{}", "  ".repeat(m.depth.min(15)), if m.qualifier.is_none(){"Папка · "}else{""},m.name);
+                        if ui.selectable_value(&mut model,m.name.clone(),label).changed(){t.props.set("ReportFunction",&model);}
                     }
                 });
             });

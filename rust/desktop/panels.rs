@@ -400,6 +400,25 @@ impl Editor {
                     if menu(ui, "Добавить модель…", "", true) {
                         self.dialog = Some(Dialog::model(false));
                     }
+                    if menu(ui, "Новая папка…", "", true) {
+                        self.dialog = Some(Dialog::Organize(organize::Form::Folder {
+                            parent: -1,
+                            name: String::new(),
+                        }));
+                    }
+                    if let Some(root) = self.doc.model().map(|m| m.root) {
+                        let tree = self.project().model_tree();
+                        let mut command = None;
+                        if let Some(e) = tree.iter().find(|e| e.key == root) {
+                            ui.menu_button("Текущая модель", |ui| {
+                                organize::item_menu(ui, self.project(), e, &tree, &mut command)
+                            });
+                        }
+                        if let Some(c) = command {
+                            self.tree_command(c);
+                        }
+                    }
+                    ui.separator();
                     if menu(
                         ui,
                         "Открыть декомпозицию",
@@ -587,10 +606,9 @@ impl Editor {
         let (selected, rows): (Id, Vec<(Id, String, usize)>) = match self.view {
             View::Catalog => (
                 self.catalog.q,
-                self.project()
-                    .catalogs()
+                catalog::groups(self.project())
                     .into_iter()
-                    .map(|r| (r.qualifier(), r.get("QUALIFIER_NAME").to_string(), 0))
+                    .map(|(q, name)| (q, name, 0))
                     .collect(),
             ),
             View::Matrix => (
@@ -700,7 +718,10 @@ impl Editor {
             (View::Charts, Glyph::Chart, "Графики"),
         ] {
             if nav_item(ui, g, name, self.view == view).clicked() {
-                if view == View::Diagram && self.doc.page().is_none() {
+                if view == View::Diagram
+                    && self.doc.page().is_none()
+                    && self.project().model_tree().is_empty()
+                {
                     self.dialog = Some(Dialog::model(false));
                 } else {
                     self.switch(view);
@@ -730,7 +751,76 @@ impl Editor {
                 }
                 let mut action = None;
                 let mut open_tab = None;
-                for m in &self.doc.project().models {
+                let mut tree_command = None;
+                let tree = self.doc.project().model_tree();
+                let mut folded = usize::MAX;
+                for entry in &tree {
+                    if entry.depth > folded {
+                        continue;
+                    }
+                    folded = usize::MAX;
+                    if entry.qualifier.is_none() {
+                        let open = !self.folded.contains(&entry.key);
+                        if !open && query.is_empty() {
+                            folded = entry.depth;
+                        }
+                        if !query.is_empty() && !entry.name.to_lowercase().contains(&query) {
+                            continue;
+                        }
+                        let (r, s) = ui.allocate_exact_size(
+                            vec2(ui.available_width(), 29.),
+                            egui::Sense::click(),
+                        );
+                        let x = r.left() + 4. + (entry.depth.min(6) as f32) * 12.;
+                        if s.hovered() {
+                            ui.painter().rect_filled(r, 5., BASE);
+                        }
+                        let icon = |off| {
+                            egui::Rect::from_center_size(
+                                pos2(x + off, r.center().y),
+                                Vec2::splat(15.),
+                            )
+                        };
+                        glyph(
+                            ui.painter(),
+                            icon(7.),
+                            MUTED,
+                            if open { Glyph::Collapse } else { Glyph::Expand },
+                        );
+                        glyph(ui.painter(), icon(25.), ACCENT, Glyph::Folder);
+                        label_at(
+                            ui,
+                            pos2(x + 38., r.center().y),
+                            r.right() - 3.,
+                            &entry.name,
+                            13.5,
+                            true,
+                            INK,
+                        );
+                        let s = s
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(&entry.name);
+                        if s.clicked() {
+                            if open {
+                                self.folded.insert(entry.key);
+                            } else {
+                                self.folded.remove(&entry.key);
+                            }
+                        }
+                        s.context_menu(|ui| {
+                            organize::item_menu(
+                                ui,
+                                self.doc.project(),
+                                entry,
+                                &tree,
+                                &mut tree_command,
+                            )
+                        });
+                        continue;
+                    }
+                    let Some(m) = self.doc.project().model(entry.key) else {
+                        continue;
+                    };
                     let nodes = m.tree();
                     let mut skip = usize::MAX;
                     for n in nodes {
@@ -765,7 +855,7 @@ impl Editor {
                             ui.painter()
                                 .rect_filled(r, 5., if selected { SELECT } else { BASE });
                         }
-                        let x = r.left() + 4. + (n.depth.min(6) as f32) * 12.;
+                        let x = r.left() + 4. + ((entry.depth + n.depth).min(6) as f32) * 12.;
                         let icon = egui::Rect::from_center_size(
                             pos2(x + 7., r.center().y),
                             Vec2::splat(14.),
@@ -811,6 +901,15 @@ impl Editor {
                                     open_tab = Some(n.id);
                                     ui.close();
                                 }
+                                if n.id == m.root {
+                                    organize::item_menu(
+                                        ui,
+                                        self.doc.project(),
+                                        entry,
+                                        &tree,
+                                        &mut tree_command,
+                                    );
+                                }
                             });
                         }
                         if sheet
@@ -838,6 +937,9 @@ impl Editor {
                             }
                         }
                     }
+                }
+                if let Some(c) = tree_command {
+                    self.tree_command(c);
                 }
                 if let Some(sheet) = open_tab {
                     self.show_sheet(sheet, true);

@@ -438,7 +438,7 @@ impl Database {
         Ok(())
     }
 
-    fn reorder(&mut self, parent: Id, items: &[Id]) {
+    pub(crate) fn reorder(&mut self, parent: Id, items: &[Id]) {
         let a = self.attr("HierarchicalAttribute");
         let mut last = -1;
         for &id in items {
@@ -866,6 +866,21 @@ impl Project {
                     .any(|r| r.live() && r.qualifier() != q && r.get("QUALIFIER_NAME") == name),
             "Пустое или занятое имя"
         );
+        let old = self
+            .db
+            .qualifier(q)
+            .unwrap()
+            .get("QUALIFIER_NAME")
+            .to_string();
+        let mut copy = self.clone();
+        for r in self.db.reports() {
+            if let Ok(mut t) = self.db.report_template(r.id)
+                && crate::report::rename_qualifier(&mut t, &old, name)
+            {
+                copy.set_report(r.id, &r.name, &t)?;
+            }
+        }
+        self.db = copy.db;
         self.db
             .edit("qualifiers")
             .iter_mut()
@@ -909,6 +924,7 @@ impl Project {
         // Make newly drawn functions addressable as classifier elements.
         // Keep the allocator even when an ID was reserved and later deleted.
         let db = self.to_database()?;
+        self.next_id = self.next_id.max(db.next_element());
         self.db = db;
         self.original = std::sync::Arc::new(self.models.clone());
         Ok(())

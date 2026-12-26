@@ -27,6 +27,7 @@ pub(super) struct Graph<'a> {
     groups: BTreeSet<Id>,
     models: BTreeSet<Id>,
     stream: Id,
+    statuses: BTreeMap<(Id, Id), &'a str>,
     links: Links,
 }
 fn owner(s: &str) -> bool {
@@ -78,6 +79,7 @@ impl<'a> Graph<'a> {
             groups: BTreeSet::new(),
             models: p.models.iter().map(|m| m.qualifier).collect(),
             stream: db.system("F_STREAMS"),
+            statuses: BTreeMap::new(),
             links: Links::default(),
         };
         let mut wanted = BTreeSet::from([g.stream]);
@@ -136,6 +138,12 @@ impl<'a> Graph<'a> {
             .iter()
             .filter(|r| r.attr() == added)
         {
+            let raw = r.get("ELEMENT_STATUS");
+            let status = raw.split_once('|').map_or(raw, |(_, s)| s);
+            if !status.trim().is_empty() {
+                g.statuses
+                    .insert((r.element(), r.id("OTHER_ELEMENT")), status);
+            }
             g.links
                 .items
                 .entry(r.element())
@@ -165,22 +173,16 @@ impl<'a> Graph<'a> {
                     .push(b);
             }
         }
-        let chosen = model
-            .split([';', '\n'])
-            .map(str::trim)
-            .collect::<BTreeSet<_>>();
-        let mut matched = model.is_empty() || model == "[ALL MODELS]";
-        let all = matched;
+        let chosen = p.selected_models(model)?;
         let mut nlinks = 0usize;
         for m in &p.models {
             let tree = m.tree();
             for n in &tree {
                 g.idef.insert(n.id, n.code.clone());
             }
-            if !all && !chosen.contains(m.name.as_str()) {
+            if !chosen.contains(&m.root) {
                 continue;
             }
-            matched = true;
             let mut children = BTreeMap::<Id, Vec<Id>>::new();
             for n in tree {
                 children.entry(n.parent).or_default().push(n.id);
@@ -231,7 +233,6 @@ impl<'a> Graph<'a> {
                 }
             }
         }
-        ensure!(matched, "Не найдена модель «{model}»");
         Ok(g)
     }
 
@@ -394,28 +395,52 @@ impl<'a> Graph<'a> {
         self.sort(&mut rows);
         Ok(rows)
     }
-    pub fn value(&self, id: Id, name: &str) -> Result<String> {
+    pub fn status(&self, trace: &[Id]) -> &'a str {
+        match trace {
+            [.., stream, id] => self
+                .statuses
+                .get(&(*stream, *id))
+                .copied()
+                .unwrap_or_default(),
+            _ => "",
+        }
+    }
+
+    fn item_title(&self, id: Id, status: &str) -> String {
+        let label = self.names.get(&id).copied().unwrap_or_default();
+        if status.is_empty() {
+            label.to_string()
+        } else {
+            format!("{label} ({status})")
+        }
+    }
+    pub fn value(&self, id: Id, name: &str, status: &str) -> Result<String> {
         let q = self.group(id);
+        // In Ramus the Name keyword on a stream means its attached catalog
+        // rows (with their per-link status), even for a hand-labelled arrow.
+        if matches!(name, "Название" | "Назва" | "Name") {
+            if q == self.stream {
+                let mut values = self
+                    .links
+                    .items
+                    .get(&id)
+                    .into_iter()
+                    .flatten()
+                    .map(|&item| self.item_title(item, self.status(&[id, item])))
+                    .collect::<Vec<_>>();
+                values.sort_by_cached_key(|s| s.to_lowercase());
+                return Ok(values.join("; "));
+            }
+            if !status.is_empty() {
+                return Ok(self.item_title(id, status));
+            }
+        }
         if let Some(a) = self.columns.get(&(q, name)) {
             return Ok(self.db.display_cell(id, *a));
         }
         let label = self.names.get(&id).copied().unwrap_or_default();
         Ok(match name {
-            "Название" | "Назва" | "Name" | "Текст" | "Text" => {
-                if q == self.stream
-                    && let Some(items) = self.links.items.get(&id)
-                    && !items.is_empty()
-                {
-                    let mut list = items.clone();
-                    self.sort(&mut list);
-                    list.iter()
-                        .filter_map(|id| self.names.get(id).copied())
-                        .collect::<Vec<_>>()
-                        .join("; ")
-                } else {
-                    label.to_owned()
-                }
-            }
+            "Название" | "Назва" | "Name" | "Текст" | "Text" => label.to_owned(),
             "НазваниеКлассификатора" | "НазваКласифікатора" | "CatalogName" | "QualifierName" => {
                 self.qualifier_names
                     .get(&q)

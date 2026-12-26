@@ -33,6 +33,20 @@ enum LevelOperation {
     Style,
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum TreeOperation {
+    /// Добавить модель
+    Add,
+    /// Создать папку
+    Folder,
+    /// Перенести модель или папку в другой раздел дерева
+    Move,
+    /// Изменить название модели или папки
+    Rename,
+    /// Удалить пустую папку или модель без блоков
+    Remove,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Создать учебный проект
@@ -65,6 +79,27 @@ enum Command {
         all: bool,
         #[arg(long, default_value_t = 3.)]
         scale: f32,
+    },
+    /// Управление деревом моделей
+    Organize {
+        #[arg(value_enum)]
+        action: TreeOperation,
+        input: PathBuf,
+        output: PathBuf,
+        /// Название объекта или #номер для существующего объекта
+        #[arg(long)]
+        name: String,
+        /// Новое название при переименовании
+        #[arg(long)]
+        to: Option<String>,
+        /// Название или #номер папки назначения, по умолчанию корень
+        #[arg(long)]
+        parent: Option<String>,
+        /// Позиция с единицы, по умолчанию последняя
+        #[arg(long)]
+        position: Option<usize>,
+        #[arg(long)]
+        dfd: bool,
     },
     /// Изменить иерархию модели и записать отдельный проект
     Level {
@@ -228,8 +263,21 @@ fn run() -> Result<()> {
         ),
         Some(Command::Info { input }) => {
             let p = load(&input).with_context(|| format!("Ошибка в {}", input.display()))?;
-            for m in &p.models {
-                writeln!(output_stream, "{} · {} · {}", m.name, m.project, m.author)?;
+            for entry in p.model_tree() {
+                let indent = "  ".repeat(entry.depth.min(50));
+                let Some(m) = p.model(entry.key) else {
+                    writeln!(
+                        output_stream,
+                        "{indent}Папка #{}  {}",
+                        entry.key, entry.name
+                    )?;
+                    continue;
+                };
+                writeln!(
+                    output_stream,
+                    "{indent}Модель #{}  {} · {} · {}",
+                    m.root, m.name, m.project, m.author
+                )?;
                 for n in m.tree() {
                     let stats = m
                         .pages
@@ -246,7 +294,7 @@ fn run() -> Result<()> {
                     writeln!(
                         output_stream,
                         "{}{}  {}  {stats}",
-                        "  ".repeat(n.depth.min(50)),
+                        "  ".repeat((n.depth + entry.depth).min(50)),
                         n.code,
                         n.name
                     )?;
@@ -420,6 +468,70 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
+        Some(Command::Organize {
+            action,
+            input,
+            output,
+            name,
+            to,
+            parent,
+            position,
+            dfd,
+        }) => {
+            let mut p = load(&input)?;
+            let tree = p.model_tree();
+            let resolve = |label: &str| -> Result<i64> {
+                let mut entries = tree
+                    .iter()
+                    .filter(|e| e.name == label || format!("#{}", e.key) == label);
+                let key = entries
+                    .next()
+                    .with_context(|| format!("Нет модели или папки «{label}»"))?
+                    .key;
+                if entries.next().is_some() {
+                    bail!("Несколько совпадений, укажите номер в виде #123")
+                }
+                Ok(key)
+            };
+            let folder = parent.as_deref().map(resolve).transpose()?.unwrap_or(-1);
+            let index = position
+                .unwrap_or(usize::MAX)
+                .checked_sub(1)
+                .context("Нумерация с единицы")?;
+            if !matches!(action, TreeOperation::Add) && dfd {
+                bail!("Укажите --dfd только при добавлении модели")
+            }
+            if !matches!(action, TreeOperation::Rename) && to.is_some() {
+                bail!("Укажите --to только при переименовании")
+            }
+            if matches!(action, TreeOperation::Remove | TreeOperation::Rename)
+                && (position.is_some() || parent.is_some())
+            {
+                bail!("Для изменения положения используйте move")
+            }
+            match action {
+                TreeOperation::Add => {
+                    let key =
+                        p.add_model(&name, if dfd { Notation::Dfd } else { Notation::Idef0 })?;
+                    if folder >= 0 || position.is_some() {
+                        p.move_model_entry(key, folder, index)?;
+                    }
+                }
+                TreeOperation::Folder => {
+                    let key = p.add_model_folder(folder, &name)?;
+                    if position.is_some() {
+                        p.move_model_entry(key, folder, index)?;
+                    }
+                }
+                TreeOperation::Move => p.move_model_entry(resolve(&name)?, folder, index)?,
+                TreeOperation::Rename => p.rename_model_entry(
+                    resolve(&name)?,
+                    &to.context("Укажите новое имя через --to")?,
+                )?,
+                TreeOperation::Remove => p.delete_model_entry(resolve(&name)?)?,
+            }
+            save(&p, &output)
+        }
         Some(Command::Level {
             action,
             input,
@@ -545,7 +657,7 @@ fn run() -> Result<()> {
                 Grid::matrix(&p.db, attr)?.bytes(&ext)?
             } else if let Some(name) = catalog {
                 let q = p
-                    .catalogs()
+                    .report_sources()
                     .into_iter()
                     .find(|q| {
                         q.get("QUALIFIER_NAME") == name || format!("#{}", q.qualifier()) == name
@@ -591,7 +703,7 @@ fn run() -> Result<()> {
             use tamus::formula::Target;
             let mut p = load(&input)?;
             let qualifier = p
-                .catalogs()
+                .report_sources()
                 .into_iter()
                 .find(|r| {
                     r.get("QUALIFIER_NAME") == catalog || format!("#{}", r.qualifier()) == catalog

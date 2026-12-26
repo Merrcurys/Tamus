@@ -8,6 +8,7 @@ use tamus::tabular::Grid;
 pub(super) struct CatalogUi {
     pub q: Id,
     pub item: Id,
+    pub(super) reveal_item: bool,
     filter: String,
     pub(super) projection: Id,
     connection: String,
@@ -55,10 +56,15 @@ pub(super) enum Form {
         sheet: usize,
     },
 }
-fn groups(p: &Project) -> Vec<(Id, String)> {
+pub(super) fn groups(p: &Project) -> Vec<(Id, String)> {
     p.catalogs()
         .into_iter()
         .map(|q| (q.qualifier(), q.get("QUALIFIER_NAME").to_string()))
+        .chain(
+            p.models
+                .iter()
+                .map(|m| (m.qualifier, format!("Блоки · {}", m.name))),
+        )
         .collect()
 }
 pub(super) fn combo(
@@ -664,7 +670,7 @@ impl Editor {
                             text.trim().replace(',', ".").parse::<f64>()?,
                         )?,
                         "File" if !text.is_empty() => return Ok(()),
-                        _ => p.db.set_cell(*id, *a, text)?,
+                        _ => return p.set_user_cell(*id, *a, text),
                     }
                     p.refresh_titles();
                     Ok(())
@@ -748,7 +754,17 @@ impl Editor {
                     self.catalog.item = -1;
                     self.catalog.filter.clear();
                 }
-                if ui.button("Переименовать…").clicked() {
+                if let Some(root) = self
+                    .project()
+                    .models
+                    .iter()
+                    .find(|m| m.qualifier == self.catalog.q)
+                    .map(|m| m.root)
+                {
+                    if ui.button("Открыть модель").clicked() {
+                        self.go(root, None);
+                    }
+                } else if ui.button("Переименовать…").clicked() {
                     let name = self
                         .project()
                         .db
@@ -772,12 +788,28 @@ impl Editor {
         }
         let q = nested.map_or(self.catalog.q, |(_, a)| self.project().db.table_group(a));
         let item = self.catalog.item;
+        let model = self.project().models.iter().any(|m| m.qualifier == q);
         ui.horizontal_wrapped(|ui| {
             if let Some((id, a)) = nested {
                 if ui.button("+  Строка").clicked() {
                     self.edit("Добавление строки", |p| {
                         p.add_table_row(id, a)
                     });
+                }
+            } else if model {
+                let target = self
+                    .project()
+                    .models
+                    .iter()
+                    .find(|m| m.qualifier == q)
+                    .and_then(|m| m.pages.values().find(|d| d.block(item).is_some()))
+                    .map(|d| d.id);
+                if ui
+                    .add_enabled(target.is_some(), egui::Button::new("К блоку на схеме"))
+                    .clicked()
+                    && let Some(page) = target
+                {
+                    self.go(page, Some(Selection::Block(item)));
                 }
             } else {
                 if ui.button("+  Элемент").clicked() {
@@ -800,7 +832,7 @@ impl Editor {
             {
                 self.new_chart(q, nested);
             }
-            if nested.is_none() {
+            if nested.is_none() && !model {
                 ui.menu_button("Порядок", |ui| {
                     if ui.button("По алфавиту на каждом уровне").clicked() {
                         self.edit("Сортировка", |p| {
@@ -874,80 +906,88 @@ impl Editor {
         let mut delete = None;
         let original_spacing = ui.spacing().item_spacing;
         ui.spacing_mut().item_spacing = Vec2::ZERO;
-        ScrollArea::both()
+        let spare =
+            (ui.available_width() - 75. - 255. - 166. * columns.len().saturating_sub(1) as f32)
+                .max(0.);
+        let width = |k| {
+            if k == 0 {
+                255. + (spare * 0.68).min(390.)
+            } else {
+                166. + (spare * 0.32 / (columns.len().saturating_sub(1).max(1) as f32)).min(210.)
+            }
+        };
+        let mut scroll = ScrollArea::both()
             .id_salt(("items", q))
-            .auto_shrink([false, false])
-            .show_rows(ui, 30., rows.len() + 1, |ui, range| {
-                for n in range {
-                    ui.horizontal(|ui| {
-                        if n == 0 {
-                            cell(ui, "№", 49., 0, false, true);
-                            for (k, a) in columns.iter().enumerate() {
-                                let title = a.get("ATTRIBUTE_NAME");
-                                let label = if calculated[k] {
-                                    format!("ƒ  {title}")
-                                } else {
-                                    title.to_owned()
-                                };
-                                if cell(
-                                    ui,
-                                    &label,
-                                    if k == 0 { 255. } else { 166. },
-                                    0,
-                                    false,
-                                    true,
-                                )
-                                .clicked()
-                                {
-                                    settings = Some(Form::Attribute {
-                                        attr: a.attr(),
-                                        name: title.into(),
-                                        q,
-                                        rank: k + 1,
-                                    });
-                                }
-                            }
-                        } else {
-                            let (id, depth) = rows[n - 1];
-                            if cell(ui, &n.to_string(), 49., 0, id == self.catalog.item, false)
-                                .clicked()
-                                && nested.is_none()
-                            {
-                                self.catalog.item = id;
-                            }
-                            for (k, a) in columns.iter().enumerate() {
-                                let data = db.display_cell(id, a.attr());
-                                let data = if formulas.contains(&tamus::formula::Target::Cell {
-                                    element: id,
-                                    attribute: a.attr(),
-                                }) {
-                                    format!("ƒ  {data}")
-                                } else {
-                                    data
-                                };
-                                let visible = if data.is_empty() { "—" } else { &data };
-                                if cell(
-                                    ui,
-                                    visible,
-                                    if k == 0 { 255. } else { 166. },
-                                    if k == 0 { depth } else { 0 },
-                                    id == self.catalog.item,
-                                    false,
-                                )
-                                .clicked()
-                                {
-                                    select = Some((id, a.attr()));
-                                }
-                            }
-                            if nested.is_some()
-                                && tool(ui, Glyph::Remove, "Удалить строку", false).clicked()
-                            {
-                                delete = Some(id);
+            .auto_shrink([false, false]);
+        if std::mem::take(&mut self.catalog.reveal_item)
+            && let Some(n) = rows.iter().position(|(id, _)| *id == item)
+        {
+            scroll = scroll.vertical_scroll_offset(
+                (30. * (n + 1) as f32 - ui.available_height() / 2.).max(0.),
+            );
+        }
+        scroll.show_rows(ui, 30., rows.len() + 1, |ui, range| {
+            for n in range {
+                ui.horizontal(|ui| {
+                    if n == 0 {
+                        cell(ui, "№", 49., 0, false, true);
+                        for (k, a) in columns.iter().enumerate() {
+                            let title = a.get("ATTRIBUTE_NAME");
+                            let label = if calculated[k] {
+                                format!("ƒ  {title}")
+                            } else {
+                                title.to_owned()
+                            };
+                            if cell(ui, &label, width(k), 0, false, true).clicked() {
+                                settings = Some(Form::Attribute {
+                                    attr: a.attr(),
+                                    name: title.into(),
+                                    q,
+                                    rank: k + 1,
+                                });
                             }
                         }
-                    });
-                }
-            });
+                    } else {
+                        let (id, depth) = rows[n - 1];
+                        if cell(ui, &n.to_string(), 49., 0, id == self.catalog.item, false)
+                            .clicked()
+                            && nested.is_none()
+                        {
+                            self.catalog.item = id;
+                        }
+                        for (k, a) in columns.iter().enumerate() {
+                            let data = db.display_cell(id, a.attr());
+                            let data = if formulas.contains(&tamus::formula::Target::Cell {
+                                element: id,
+                                attribute: a.attr(),
+                            }) {
+                                format!("ƒ  {data}")
+                            } else {
+                                data
+                            };
+                            let visible = if data.is_empty() { "—" } else { &data };
+                            if cell(
+                                ui,
+                                visible,
+                                width(k),
+                                if k == 0 { depth } else { 0 },
+                                id == self.catalog.item,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                select = Some((id, a.attr()));
+                            }
+                        }
+                        if nested.is_some()
+                            && tool(ui, Glyph::Remove, "Удалить строку", false).clicked()
+                        {
+                            delete = Some(id);
+                        }
+                    }
+                });
+            }
+        });
         ui.spacing_mut().item_spacing = original_spacing;
         if let Some((id, a)) = select {
             if nested.is_none() {
@@ -1140,5 +1180,56 @@ impl Editor {
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tamus::editing::Session;
+    #[test]
+    fn block_cells_graph_and_reports_share_undo() {
+        let mut p = Project::demo();
+        let m = &p.models[0];
+        let root = m.root;
+        let q = m.qualifier;
+        let id = m.pages[&root].blocks[0].id;
+        let name = p.db.qualifier(q).unwrap().id("ATTRIBUTE_FOR_NAME");
+        let t = p.standard_report(q).unwrap();
+        let report = p.add_report(-1, "Блоки", &t).unwrap();
+        let mut app = Editor::new(Preferences::default());
+        app.doc = Session::new(p, true);
+        app.open_model_table(root, id);
+        assert_eq!(app.catalog.q, q);
+        assert_eq!(app.catalog.item, id);
+        assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
+        let check = |app: &Editor, title: &str| {
+            let p = app.project();
+            assert_eq!(p.db.cell(id, name), title);
+            assert_eq!(p.page(root).unwrap().block(id).unwrap().name, title);
+            assert!(
+                p.generate_report(report, &[])
+                    .unwrap()
+                    .html()
+                    .contains(title)
+            );
+        };
+        let original = app.project().db.cell(id, name);
+        check(&app, &original);
+        app.apply_data(&Form::Cell {
+            id,
+            a: name,
+            text: "Подготовить чертёж".into(),
+            date: String::new(),
+        });
+        check(&app, "Подготовить чертёж");
+        app.history(false);
+        check(&app, &original);
+        app.history(true);
+        check(&app, "Подготовить чертёж");
+        app.go(root, Some(Selection::Block(id)));
+        assert_eq!(app.doc.selected(), Some(Selection::Block(id)));
+        let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+        assert_eq!(copy.db.cell(id, name), "Подготовить чертёж");
     }
 }

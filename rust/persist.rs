@@ -18,15 +18,18 @@ fn iso(value: &str) -> String {
 impl Project {
     pub fn to_database(&self) -> Result<Database> {
         let mut db = self.db.clone();
+        let mut next_id = self.next_id;
         let changed: Vec<_> = self
             .models
             .iter()
             .filter(|m| !self.original.iter().any(|o| o == *m))
             .collect();
         if changed.is_empty() && self.original.len() == self.models.len() {
+            db.fill_model_tree(&self.models, &mut next_id)?;
             return Ok(db);
         }
         db.expand_schema()?;
+        db.fill_model_tree(&self.models, &mut next_id)?;
         let mut retired = BTreeSet::new();
         let mut still_used = BTreeSet::new();
         let mut seen = BTreeSet::new();

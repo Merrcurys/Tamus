@@ -38,6 +38,7 @@ impl FileTask {
 pub(super) enum Dialog {
     Model {
         create: bool,
+        parent: Id,
         name: String,
         notation: Notation,
     },
@@ -59,6 +60,7 @@ pub(super) enum Dialog {
     Report(Box<reports::ReportAction>),
     Chart(Box<charts::ChartAction>),
     Levels(hierarchy::Action),
+    Organize(organize::Form),
     Stream {
         stream: Id,
         items: Vec<(Id, String)>,
@@ -71,6 +73,7 @@ impl Dialog {
     pub fn model(create: bool) -> Self {
         Self::Model {
             create,
+            parent: -1,
             name: String::new(),
             notation: Notation::Idef0,
         }
@@ -429,11 +432,12 @@ impl Editor {
             ui.set_width(420.);
             ui.style_mut().spacing.item_spacing.y=9.;
             match &mut dialog{
-                Dialog::Model{create,name,notation}=>{
+                Dialog::Model{create,name,notation,parent}=>{
                     ui.heading(if *create{"Новый проект"}else{"Добавить модель"});
+                    if !*create {organize::folder_picker(ui,self.project(),parent,None);}
                     ui.label("Название модели");
                     let field=ui.add(egui::TextEdit::singleline(name).hint_text("Например, обработка заказа").desired_width(f32::INFINITY));
-                    field.request_focus();
+                    if !ui.ctx().wants_keyboard_input(){field.request_focus();}
                     ui.horizontal(|ui|{
                         ui.label("Нотация");
                         for n in [Notation::Idef0,Notation::Dfd,Notation::Dfds]{ui.selectable_value(notation,n,n.title());}
@@ -442,7 +446,11 @@ impl Editor {
                         if primary(ui,"Создать").clicked()||ctx.input(|i|i.key_pressed(Key::Enter)){
                             let name=if name.trim().is_empty(){"Новая модель"}else{name.trim()};
                             if *create {self.request(Request::New(name.to_owned(),*notation));}
-                            else if let Some(id)=self.edit("Добавление модели",|p|p.add_model(name,*notation)){self.go(id,None);}
+                            else if let Some(id)=self.edit("Добавление модели",|p| {
+                                let id=p.add_model(name,*notation)?;
+                                if *parent>=0{p.move_model_entry(id,*parent,usize::MAX)?;}
+                                Ok(id)
+                            }){self.go(id,None);}
                             keep=false;
                         }
                         if ui.button("Отмена").clicked(){keep=false;}
@@ -493,6 +501,7 @@ impl Editor {
                 }
                 Dialog::Report(action)=>{keep=self.report_dialog(ui,action);}
                 Dialog::Chart(action)=>{keep=self.chart_dialog(ui,action);}
+                Dialog::Organize(action)=>{keep=self.organize_dialog(ui,action);}
                 Dialog::Levels(action)=>{keep=self.level_dialog(ui,action);}
                 Dialog::Data(form)=>{keep=self.data_form(ui,form);}
                 Dialog::Formula(f)=>{ui.set_width(490.);keep=self.formula_dialog(ui,f);}

@@ -182,6 +182,13 @@ impl Editor {
             self.result(result);
         }
         ui.add_space(5.);
+        if ui
+            .button("Атрибуты блока…")
+            .on_hover_text("Открыть таблицу блоков этой модели")
+            .clicked()
+        {
+            self.open_model_table(sheet, id);
+        }
         ui.menu_button("Действия с блоком", |ui| {
             self.block_actions(ui, id)
         });
@@ -365,7 +372,7 @@ impl Editor {
         let m = self.doc.model().unwrap();
         let id = d.id;
         let root = m.root;
-        let mut name = m.name.clone();
+        let name = m.name.clone();
         let mut project = m.project.clone();
         let mut author = m.author.clone();
         let mut used = m.used_at.clone();
@@ -378,7 +385,11 @@ impl Editor {
         let mut readers = d.readers.clone();
         let mut notation = d.notation;
         ui.heading("Свойства модели");
-        caption(ui, &mut name, "Модель", &mut self.focus_name, 1);
+        ui.label(subtle("Модель"));
+        let rename = ui
+            .button(&name)
+            .on_hover_text("Переименовать · F2")
+            .clicked();
         caption(ui, &mut project, "Проект", &mut false, 1);
         caption(ui, &mut author, "Автор", &mut false, 1);
         caption(ui, &mut used, "Используется в", &mut false, 1);
@@ -460,8 +471,7 @@ impl Editor {
                 });
             }
         });
-        let changed = name != m.name
-            || project != m.project
+        let changed = project != m.project
             || author != m.author
             || used != m.used_at
             || desc != m.description
@@ -479,7 +489,6 @@ impl Editor {
                     let m = p.model_mut(root).unwrap();
                     m.author = author;
                     m.project = project;
-                    m.name = name;
                     m.used_at = used;
                     m.letter = prefix;
                     m.description = desc;
@@ -499,6 +508,12 @@ impl Editor {
         ui.add_space(9.);
         ui.separator();
         ui.add_space(3.);
+        if rename {
+            self.dialog = Some(Dialog::Organize(organize::Form::Rename { key: root, name }));
+        }
+        if ui.button("Таблица блоков").clicked() {
+            self.open_model_table(root, -1);
+        }
         if ui.button("Проверить модель").clicked() {
             self.switch(View::Issues);
         }

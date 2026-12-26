@@ -11,7 +11,7 @@ pub struct Project {
     pub models: Vec<Model>,
     pub(crate) original: Arc<Vec<Model>>,
     pub(crate) opened_at: String,
-    next_id: Id,
+    pub(crate) next_id: Id,
     pub(crate) next_cross: Id,
 }
 
@@ -89,12 +89,9 @@ impl Project {
     }
 
     pub fn add_model(&mut self, name: &str, notation: Notation) -> Result<Id> {
-        ensure!(!name.trim().is_empty(), "Укажите название модели");
-        ensure!(
-            !self.models.iter().any(|m| m.name == name),
-            "Модель с таким названием уже есть"
-        );
-        self.db.expand_schema()?;
+        let name = name.trim();
+        self.check_tree_name(-1, name)?;
+        self.prepare_tree()?;
         let q = self.db.next("qualifiers", "QUALIFIER_ID");
         let root = self.allocate();
         let name_attr = self.name_attribute();

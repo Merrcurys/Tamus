@@ -187,10 +187,11 @@ impl Run<'_> {
                     let mut seen = BTreeSet::new();
                     for trace in self.paths(path, row)? {
                         let id = *trace.last().unwrap();
-                        if !seen.insert(id) {
+                        let status = self.graph.status(&trace);
+                        if !seen.insert((id, status)) {
                             continue;
                         }
-                        let value = self.graph.value(id, key)?;
+                        let value = self.graph.value(id, key, status)?;
                         self.charge(1, value.len() + 2)?;
                         if seen.len() > 1 {
                             result.value.push_str("; ");
@@ -418,4 +419,57 @@ pub(super) fn generate(
         )?;
     }
     Ok(doc)
+}
+
+/// Rename a qualifier at the start of a query or a bracketed field, without
+/// replacing visible text, escaped literals or similarly named qualifiers.
+pub(crate) fn rename_qualifier(t: &mut Template, old: &str, new: &str) -> bool {
+    let old_name = escape_name(old);
+    let new_name = escape_name(new);
+    let reference = format!("[{old_name}.");
+    let mut changed = false;
+    let mut update = |p: &mut Properties| {
+        let q = p.get("Quary");
+        if let Some(suffix) = q.strip_prefix(&old_name)
+            && (suffix.is_empty() || suffix.starts_with('.'))
+        {
+            p.set("Quary", format!("{new_name}{suffix}"));
+            changed = true;
+        }
+        for key in ["Text", "Quary"] {
+            let text = p.get(key);
+            if !text.contains(&reference) {
+                continue;
+            }
+            let mut out = String::new();
+            let mut escaped = false;
+            let mut rest = text;
+            while let Some(c) = rest.chars().next() {
+                if !escaped && let Some(suffix) = rest.strip_prefix(&reference) {
+                    out.push('[');
+                    out.push_str(&new_name);
+                    out.push('.');
+                    rest = suffix;
+                    continue;
+                }
+                escaped = c == '\\' && !escaped;
+                out.push(c);
+                rest = &rest[c.len_utf8()..];
+            }
+            if out != text {
+                p.set(key, out);
+                changed = true;
+            }
+        }
+    };
+    for s in &mut t.sections {
+        update(s.props_mut());
+        if let Section::Table { columns, .. } = s {
+            for c in columns {
+                update(&mut c.title);
+                update(&mut c.body);
+            }
+        }
+    }
+    changed
 }

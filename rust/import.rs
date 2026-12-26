@@ -372,6 +372,7 @@ impl Database {
         for model in &models {
             model.ensure_consistent()?;
         }
+        self.sort_models(&mut models);
         Ok(models)
     }
 }

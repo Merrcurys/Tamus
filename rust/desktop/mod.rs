@@ -6,6 +6,7 @@ mod charts;
 mod files;
 mod formulas;
 mod hierarchy;
+mod organize;
 mod panels;
 mod properties;
 mod reports;
@@ -79,6 +80,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.open_test_chart(&view);
                         }
                         "tabs" => app.test_tabs(),
+                        "model-table" => app.open_model_table(app.doc.page_id(), -1),
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
                         _ => {}
@@ -208,6 +210,8 @@ impl Editor {
         self.view = view;
         self.doc.end_group();
         if view == View::Catalog || view == View::Matrix {
+            let r = self.doc.materialize();
+            self.result(r);
             self.sync_catalog();
         }
     }
@@ -217,6 +221,9 @@ impl Editor {
         }
     }
     fn reveal(&mut self, page: Id) {
+        if let Some(root) = self.doc.model().map(|m| m.root) {
+            self.reveal_folder(root);
+        }
         if let Some(m) = self.doc.model() {
             let nodes = m.tree();
             let mut id = page;
@@ -290,6 +297,10 @@ impl Editor {
             self.canvas.stop();
             if self.doc.page().is_none() && self.view == View::Diagram {
                 self.switch(View::Catalog);
+            }
+            if matches!(self.view, View::Catalog | View::Matrix) {
+                let r = self.doc.materialize();
+                self.result(r);
             }
             self.sync_catalog();
             self.notify(format!(
@@ -438,8 +449,17 @@ impl Editor {
             self.activate();
         }
         if pressed(Key::F2) {
-            self.focus_name = true;
-            self.open_properties();
+            if self.doc.selected().is_none() {
+                if let Some(m) = self.doc.model() {
+                    self.dialog = Some(Dialog::Organize(organize::Form::Rename {
+                        key: m.root,
+                        name: m.name.clone(),
+                    }));
+                }
+            } else {
+                self.focus_name = true;
+                self.open_properties();
+            }
         }
         if pressed(Key::PageUp) || mods.alt && pressed(Key::ArrowUp) {
             self.up();
