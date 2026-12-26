@@ -38,3 +38,54 @@ fn failed_upload_and_csv_escaping() {
             .contains("'=FORMULA")
     );
 }
+
+#[test]
+fn batch_import_preserves_sibling_order_and_isolated_undo_snapshots() {
+    let mut p = Project::empty();
+    let mut rows = vec![];
+    for i in 0..24 {
+        for (j, depth) in [0, 1, 1, 2, 2, 1, 2, 3, 1].into_iter().enumerate() {
+            rows.push(vec![
+                depth.to_string(),
+                format!("Группа {i} • {j}"),
+                format!("код {i}-{j}"),
+                format!("{}", i * 10 + j),
+            ]);
+        }
+    }
+    let grid = Grid {
+        title: "Отгрузки".into(),
+        headers: ["Уровень (Ramus)", "Заказ", "Код", "Штук"]
+            .map(String::from)
+            .to_vec(),
+        kinds: ["Long", "Text", "Text", "Long"].map(String::from).to_vec(),
+        rows,
+    };
+    let q = p.import_grid(&grid, "Отгрузки").unwrap();
+    let tree = p.db.item_tree(q);
+    assert_eq!(Grid::catalog(&p.db, q).unwrap().rows, grid.rows);
+    let earlier = p.clone();
+    let a =
+        p.db.columns(q)
+            .into_iter()
+            .find(|r| r.get("ATTRIBUTE_NAME") == "Код")
+            .unwrap()
+            .attr();
+    let changed = tree[75].0;
+    let removed = tree[76].0;
+    p.db.set_cell(changed, a, "Проверка").unwrap();
+    p.delete_item(removed).unwrap();
+    let new = p.add_item(q, -1, "Дополнительный").unwrap();
+    p.db.set_cell(new, a, "Ещё").unwrap();
+    assert_eq!(p.db.cell(changed, a), "Проверка");
+    assert!(p.db.element(removed).is_none());
+    assert_eq!(p.db.cell(new, a), "Ещё");
+    assert_eq!(Grid::catalog(&earlier.db, q).unwrap().rows, grid.rows);
+    assert!(earlier.db.element(new).is_none());
+    let saved = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    assert_eq!(
+        Grid::catalog(&saved.db, q).unwrap(),
+        Grid::catalog(&p.db, q).unwrap()
+    );
+    assert_ne!(saved.db.label(changed), "");
+}

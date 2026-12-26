@@ -14,6 +14,8 @@ pub(super) struct CatalogUi {
     connection: String,
     as_list: bool,
     pub(super) nested: Option<(Id, Id)>,
+    rows: Option<table::Rows>,
+    matrix: Option<table::Projection>,
 }
 
 pub(super) enum Form {
@@ -873,21 +875,16 @@ impl Editor {
             );
         });
         let db = &self.doc.project().db;
-        let mut rows = nested.map_or_else(
-            || db.item_tree(q),
-            |(id, a)| db.table_rows(id, a).into_iter().map(|n| (n, 0)).collect(),
-        );
         let columns = db.columns(q);
-        if !self.catalog.filter.trim().is_empty() {
-            let filter = self.catalog.filter.to_lowercase();
-            rows.retain(|(id, _)| {
-                columns.iter().any(|a| {
-                    db.display_cell(*id, a.attr())
-                        .to_lowercase()
-                        .contains(&filter)
-                })
-            });
-        }
+        let rows = table::Rows::get(
+            &mut self.catalog.rows,
+            db,
+            self.doc.revision(),
+            q,
+            nested,
+            &self.catalog.filter,
+            &columns,
+        );
         ui.label(subtle(format!(
             "Строк {}     Нажмите на ячейку для редактирования или на заголовок для настройки",
             rows.len()
@@ -926,66 +923,72 @@ impl Editor {
                 (30. * (n + 1) as f32 - ui.available_height() / 2.).max(0.),
             );
         }
-        scroll.show_rows(ui, 30., rows.len() + 1, |ui, range| {
-            for n in range {
-                ui.horizontal(|ui| {
-                    if n == 0 {
-                        cell(ui, "№", 49., 0, false, true);
-                        for (k, a) in columns.iter().enumerate() {
-                            let title = a.get("ATTRIBUTE_NAME");
-                            let label = if calculated[k] {
-                                format!("ƒ  {title}")
-                            } else {
-                                title.to_owned()
-                            };
-                            if cell(ui, &label, width(k), 0, false, true).clicked() {
-                                settings = Some(Form::Attribute {
-                                    attr: a.attr(),
-                                    name: title.into(),
-                                    q,
-                                    rank: k + 1,
-                                });
-                            }
-                        }
-                    } else {
-                        let (id, depth) = rows[n - 1];
-                        if cell(ui, &n.to_string(), 49., 0, id == self.catalog.item, false)
-                            .clicked()
-                            && nested.is_none()
-                        {
-                            self.catalog.item = id;
-                        }
-                        for (k, a) in columns.iter().enumerate() {
-                            let data = db.display_cell(id, a.attr());
-                            let data = if formulas.contains(&tamus::formula::Target::Cell {
-                                element: id,
-                                attribute: a.attr(),
-                            }) {
-                                format!("ƒ  {data}")
-                            } else {
-                                data
-                            };
-                            let visible = if data.is_empty() { "—" } else { &data };
-                            if cell(
-                                ui,
-                                visible,
-                                width(k),
-                                if k == 0 { depth } else { 0 },
-                                id == self.catalog.item,
-                                false,
-                            )
-                            .clicked()
-                            {
-                                select = Some((id, a.attr()));
-                            }
-                        }
-                        if nested.is_some()
-                            && tool(ui, Glyph::Remove, "Удалить строку", false).clicked()
-                        {
-                            delete = Some(id);
-                        }
+        let mut widths = vec![49.];
+        widths.extend((0..columns.len()).map(width));
+        if nested.is_some() {
+            widths.push(38.);
+        }
+        table::grid(ui, scroll, &widths, 2, rows.len(), |ui, n, col, w| {
+            if col == 0 {
+                if n == 0 {
+                    cell(ui, "№", w, 0, false, true);
+                } else {
+                    let id = rows[n - 1].0;
+                    if cell(ui, &n.to_string(), w, 0, id == self.catalog.item, false).clicked()
+                        && nested.is_none()
+                    {
+                        self.catalog.item = id;
                     }
-                });
+                }
+                return;
+            }
+            let k = col - 1;
+            let Some(a) = columns.get(k) else {
+                if n > 0 && tool(ui, Glyph::Remove, "Удалить строку", false).clicked()
+                {
+                    delete = Some(rows[n - 1].0);
+                }
+                return;
+            };
+            if n == 0 {
+                let title = a.get("ATTRIBUTE_NAME");
+                let label = if calculated[k] {
+                    format!("ƒ  {title}")
+                } else {
+                    title.to_owned()
+                };
+                if cell(ui, &label, w, 0, false, true).clicked() {
+                    settings = Some(Form::Attribute {
+                        attr: a.attr(),
+                        name: title.into(),
+                        q,
+                        rank: k + 1,
+                    });
+                }
+            } else {
+                let (id, depth) = rows[n - 1];
+                let data = db.display_cell(id, a.attr());
+                let data = if formulas.contains(&tamus::formula::Target::Cell {
+                    element: id,
+                    attribute: a.attr(),
+                }) {
+                    format!("ƒ  {data}")
+                } else {
+                    data
+                };
+                let visible = if data.is_empty() { "—" } else { &data };
+                if cell(
+                    ui,
+                    visible,
+                    w,
+                    if k == 0 { depth } else { 0 },
+                    id == self.catalog.item,
+                    false,
+                )
+                .clicked()
+                {
+                    select = Some((id, a.attr()));
+                }
             }
         });
         ui.spacing_mut().item_spacing = original_spacing;
@@ -1075,77 +1078,93 @@ impl Editor {
             ui.label(subtle("Щелчок добавляет или удаляет связь"));
         });
         ui.separator();
-        let links = db
-            .rows("element_lists")
-            .iter()
-            .filter(|r| r.attr() == a)
-            .map(|r| {
-                (
-                    (r.id("ELEMENT1_ID"), r.id("ELEMENT2_ID")),
-                    r.get("CONNECTION_TYPE"),
-                )
-            })
-            .collect::<std::collections::BTreeMap<_, _>>();
+        let projection = table::Projection::get(
+            &mut self.catalog.matrix,
+            db,
+            self.doc.revision(),
+            a,
+            left,
+            right,
+        );
         let mut change = None;
+        let spacing = ui.spacing().item_spacing;
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         if self.catalog.as_list {
-            ScrollArea::both().id_salt("links").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    cell(ui, group(left), 240., 0, false, true);
-                    cell(ui, group(right), 240., 0, false, true);
-                    cell(ui, "Тип", 140., 0, false, true);
-                });
-                for (&(x, y), &t) in &links {
-                    ui.horizontal(|ui| {
-                        cell(ui, db.label(x), 240., 0, false, false);
-                        cell(ui, db.label(y), 240., 0, false, false);
-                        cell(ui, t, 140., 0, false, false);
-                        if tool(ui, Glyph::Remove, "Удалить связь", false).clicked() {
-                            change = Some((x, y, None));
-                        }
-                    });
-                }
-            });
-        } else {
-            let rows = db.item_tree(left);
-            let cols = db.item_tree(right);
-            ScrollArea::both().id_salt("projection-body").show_rows(
+            let headings = [group(left), group(right), "Тип", ""];
+            let scroll = ScrollArea::both().id_salt(("links", a));
+            table::grid(
                 ui,
-                30.,
-                rows.len() + 1,
-                |ui, range| {
-                    for i in range {
-                        ui.horizontal(|ui| {
-                            if i == 0 {
-                                cell(ui, "", 205., 0, false, true);
-                                for (y, _) in &cols {
-                                    cell(ui, db.label(*y), 110., 0, false, true);
-                                }
-                            } else {
-                                let (x, depth) = rows[i - 1];
-                                cell(ui, db.label(x), 205., depth, false, true);
-                                for (y, _) in &cols {
-                                    let value = links.get(&(x, *y));
-                                    let mark =
-                                        value.map_or("", |v| if v.is_empty() { "×" } else { *v });
-                                    if cell(ui, mark, 110., 0, value.is_some(), false).clicked() {
-                                        change = Some((
-                                            x,
-                                            *y,
-                                            if value.is_some() {
-                                                None
-                                            } else {
-                                                Some(self.catalog.connection.clone())
-                                            },
-                                        ));
-                                    }
-                                }
+                scroll,
+                &[240., 240., 140., 38.],
+                1,
+                projection.links.len(),
+                |ui, row, col, w| {
+                    if row == 0 {
+                        cell(ui, headings[col], w, 0, false, true);
+                    } else {
+                        let ((x, y), t) = &projection.links[row - 1];
+                        if col == 3 {
+                            if tool(ui, Glyph::Remove, "Удалить связь", false).clicked()
+                            {
+                                change = Some((*x, *y, None));
                             }
-                        });
+                        } else {
+                            let label = match col {
+                                0 => db.label(*x),
+                                1 => db.label(*y),
+                                _ => t.as_str(),
+                            };
+                            cell(ui, label, w, 0, false, false);
+                        }
+                    }
+                },
+            );
+        } else {
+            let mut widths = vec![110.; projection.columns.len() + 1];
+            widths[0] = 205.;
+            let scroll = ScrollArea::both().id_salt(("projection-body", a));
+            table::grid(
+                ui,
+                scroll,
+                &widths,
+                1,
+                projection.rows.len(),
+                |ui, i, j, w| {
+                    if j == 0 {
+                        if i == 0 {
+                            cell(ui, group(left), w, 0, false, true);
+                        } else {
+                            let (x, depth) = projection.rows[i - 1];
+                            cell(ui, db.label(x), w, depth, false, true);
+                        }
+                        return;
+                    }
+                    let y = projection.columns[j - 1].0;
+                    if i == 0 {
+                        cell(ui, db.label(y), w, 0, false, true);
+                        return;
+                    }
+                    let x = projection.rows[i - 1].0;
+                    let value = projection.value(x, y);
+                    let mark = value.map_or("", |v| if v.is_empty() { "×" } else { v });
+                    if cell(ui, mark, w, 0, value.is_some(), false)
+                        .on_hover_text(format!("{} → {}", db.label(x), db.label(y)))
+                        .clicked()
+                    {
+                        change = Some((
+                            x,
+                            y,
+                            if value.is_some() {
+                                None
+                            } else {
+                                Some(self.catalog.connection.clone())
+                            },
+                        ));
                     }
                 },
             );
         }
+        ui.spacing_mut().item_spacing = spacing;
         if let Some((x, y, value)) = change {
             self.edit("Матричная связь", |p| {
                 p.db.link(a, x, y, value.as_deref())

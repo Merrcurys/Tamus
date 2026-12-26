@@ -61,11 +61,6 @@ fn scalar(kind: &str) -> Option<&'static str> {
 }
 
 impl Database {
-    pub fn attribute(&self, id: Id) -> Option<&Row> {
-        self.rows("attributes")
-            .iter()
-            .find(|r| r.attr() == id && r.live())
-    }
     pub fn columns(&self, q: Id) -> Vec<&Row> {
         let mut cols = self
             .rows("qualifiers_attributes")

@@ -15,6 +15,7 @@ mod panels;
 mod properties;
 mod reports;
 mod start;
+mod table;
 mod tabs;
 mod team;
 mod theme;

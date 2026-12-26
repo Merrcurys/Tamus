@@ -3,16 +3,18 @@
 use crate::Id;
 use anyhow::{Context, Result, bail, ensure};
 use roxmltree::{Document, Node, ParsingOptions};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 pub const MAX_BYTES: u64 = 128 * 1024 * 1024;
 pub(crate) const MAX_ENTRIES: usize = 8192;
 const MAX_NODES: u32 = 2_500_000;
+const NODE_LIMIT: &str =
+    "Слишком много данных для повторного открытия RSF. Разделите таблицу на несколько проектов.";
 pub const LIVE: Id = 2147483647;
 pub(crate) static BASE: LazyLock<Database> = LazyLock::new(|| {
     Database::decode(include_bytes!("../src/base.rsf")).expect("invalid bundled Ramus schema")
@@ -89,12 +91,70 @@ impl Row {
     }
 }
 
+// Tables in older projects are not sorted. Index the usual lookup on first
+// use without changing row order. Undo snapshots share both data and index.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum By {
+    Element,
+    Qualifier,
+    Attribute,
+    Cell,
+}
+type RowKey = (Id, Id);
+impl By {
+    fn fields(fields: &[&str]) -> Option<Self> {
+        match fields {
+            ["ELEMENT_ID"] => Some(Self::Element),
+            ["QUALIFIER_ID"] => Some(Self::Qualifier),
+            ["ATTRIBUTE_ID"] => Some(Self::Attribute),
+            ["ELEMENT_ID", "ATTRIBUTE_ID"] => Some(Self::Cell),
+            _ => None,
+        }
+    }
+    fn key(self, r: &Row) -> Option<RowKey> {
+        // value() historically returns the first matching row, including
+        // repeated records. Identity lookups only consider live objects.
+        match self {
+            Self::Cell => Some((r.element(), r.attr())),
+            _ if !r.live() => None,
+            Self::Element => Some((r.element(), 0)),
+            Self::Qualifier => Some((r.qualifier(), 0)),
+            Self::Attribute => Some((r.attr(), 0)),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+struct Positions {
+    by: By,
+    first: HashMap<RowKey, usize>,
+}
+impl Positions {
+    fn build(by: By, rows: &[Row]) -> Self {
+        let mut map = Self {
+            by,
+            first: HashMap::with_capacity(rows.len()),
+        };
+        for (i, r) in rows.iter().enumerate() {
+            map.record(i, r);
+        }
+        map
+    }
+    fn record(&mut self, i: usize, r: &Row) {
+        if let Some(key) = self.by.key(r) {
+            self.first.entry(key).or_insert(i);
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Table {
     pub path: String,
     header: Arc<str>,
+    header_nodes: u32,
+    source_nodes: u32,
     pub fields: Arc<Vec<String>>,
     rows: Arc<Vec<Row>>,
+    index: OnceLock<Arc<Positions>>,
     dirty: bool,
 }
 
@@ -107,7 +167,10 @@ impl Table {
                 ..Default::default()
             },
         )?;
-        *nodes = nodes.saturating_sub(doc.descendants().count() as u32);
+        let source_nodes = doc.descendants().count() as u32;
+        *nodes = nodes
+            .checked_sub(source_nodes)
+            .context("Слишком много узлов XML в проекте")?;
         let root = doc.root_element();
         if !root.has_tag_name("table") {
             return Ok(None);
@@ -164,8 +227,11 @@ impl Table {
         Ok(Some(Self {
             path: path.to_owned(),
             header: Arc::from(&xml[..data.range().start]),
+            header_nodes: doc.descendants().take_while(|node| *node != data).count() as u32,
+            source_nodes,
             fields: Arc::new(fields),
             rows: Arc::new(rows),
+            index: OnceLock::new(),
             dirty: false,
         }))
     }
@@ -174,21 +240,78 @@ impl Table {
         &self.rows
     }
 
+    fn position(&self, by: By, key: RowKey) -> Option<usize> {
+        if self.rows.len() >= 32 {
+            let index = self
+                .index
+                .get_or_init(|| Arc::new(Positions::build(by, &self.rows)));
+            if index.by == by {
+                return index.first.get(&key).copied();
+            }
+        }
+        self.rows.iter().position(|row| by.key(row) == Some(key))
+    }
+    fn find(&self, by: By, key: RowKey) -> Option<&Row> {
+        self.position(by, key).and_then(|i| self.rows.get(i))
+    }
+    fn append(&mut self, row: Row) {
+        self.dirty = true;
+        if let Some(index) = self.index.get_mut() {
+            Arc::make_mut(index).record(self.rows.len(), &row);
+        }
+        Arc::make_mut(&mut self.rows).push(row);
+    }
+    fn merge_existing(&mut self, fields: &[&str], row: &Row) -> bool {
+        let matches = |r: &Row| r.live() && fields.iter().all(|k| r.get(k) == row.get(k));
+        let pos = if let Some((by, key)) =
+            By::fields(fields).and_then(|by| by.key(row).map(|key| (by, key)))
+        {
+            // An absent key is a fast append. Historical or noncanonical keys
+            // still use the original exact-string and branch matching rules.
+            let Some(i) = self.position(by, key) else {
+                return false;
+            };
+            if matches(&self.rows[i]) {
+                Some(i)
+            } else {
+                self.rows.iter().position(matches)
+            }
+        } else {
+            self.rows.iter().position(matches)
+        };
+        let Some(i) = pos else {
+            return false;
+        };
+        let r = &mut Arc::make_mut(&mut self.rows)[i];
+        let index = self.index.get().map(|idx| idx.by);
+        let before = index.and_then(|by| by.key(r));
+        r.merge(row);
+        self.dirty = true;
+        if before != index.and_then(|by| by.key(r)) {
+            self.index.take();
+        }
+        true
+    }
     fn edit(&mut self) -> &mut Vec<Row> {
+        self.index.take();
         self.dirty = true;
         Arc::make_mut(&mut self.rows)
     }
 
-    fn xml(&self) -> Result<Vec<u8>> {
+    fn xml(&self, budget: &mut u32) -> Result<Vec<u8>> {
         let mut out = self.header.to_string();
+        let mut used = u64::from(self.header_nodes) + 1;
+        ensure!(used <= u64::from(*budget), NODE_LIMIT);
         out.push_str("<data>");
         for r in self.rows.iter() {
+            used += 1;
             out.push_str("<row>");
             for (id, key) in self.fields.iter().enumerate() {
                 if !r.contains(key) {
                     continue;
                 }
                 let v = r.get(key);
+                used += if v.is_empty() { 1 } else { 2 };
                 if v.is_empty() {
                     write!(out, "<f id=\"{id}\"/>")?;
                 } else {
@@ -200,8 +323,14 @@ impl Table {
                     write!(out, "<f id=\"{id}\">{}</f>", escape(v))?;
                 }
             }
+            ensure!(used <= u64::from(*budget), NODE_LIMIT);
+            ensure!(
+                out.len() as u64 <= MAX_BYTES,
+                "Превышен допустимый размер RSF"
+            );
             out.push_str("</row>");
         }
+        *budget -= used as u32;
         out.push_str("</data></table>");
         Ok(out.into_bytes())
     }
@@ -396,10 +525,34 @@ impl Database {
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
+        self.encode_with_node_limit(MAX_NODES)
+    }
+    // Never produce an RSF that the same build cannot reopen. Account for
+    // both the original XML in unchanged streams and newly serialized nodes.
+    fn encode_with_node_limit(&self, mut budget: u32) -> Result<Vec<u8>> {
         let mut entries = self.streams.clone();
+        let mut known = BTreeSet::from(["data/sequences.xml", "data/application_metadata.xml"]);
         for table in self.tables.values() {
+            known.insert(table.path.as_str());
             if table.dirty || !entries.contains_key(&table.path) {
-                entries.insert(table.path.clone(), table.xml()?.into());
+                entries.insert(table.path.clone(), table.xml(&mut budget)?.into());
+            } else {
+                budget = budget.checked_sub(table.source_nodes).context(NODE_LIMIT)?;
+            }
+        }
+        for (path, data) in &entries {
+            if path.starts_with("data/") && path.ends_with(".xml") && !known.contains(path.as_str())
+            {
+                let doc = Document::parse_with_options(
+                    std::str::from_utf8(data)?,
+                    ParsingOptions {
+                        nodes_limit: budget,
+                        ..Default::default()
+                    },
+                )?;
+                budget = budget
+                    .checked_sub(doc.descendants().count() as u32)
+                    .context(NODE_LIMIT)?;
             }
         }
         for (path, props) in [
@@ -428,7 +581,12 @@ impl Database {
             )?;
             zip.write_all(&data)?;
         }
-        Ok(zip.finish()?.into_inner())
+        let result = zip.finish()?.into_inner();
+        ensure!(
+            result.len() as u64 <= MAX_BYTES,
+            "Архив RSF слишком большой"
+        );
+        Ok(result)
     }
 
     pub fn rows(&self, key: &str) -> &[Row] {
@@ -480,32 +638,29 @@ impl Database {
     // Only called with internal schema constants. Missing tables occur in
     // older archives; initialise their layout from the bundled Java database.
     pub(crate) fn edit(&mut self, key: &str) -> &mut Vec<Row> {
+        self.table_mut(key).edit()
+    }
+    fn table_mut(&mut self, key: &str) -> &mut Table {
         if !self.tables.contains_key(key) {
             let mut t = BASE.tables[key].clone();
             t.rows = Arc::default();
+            t.index.take();
             self.tables.insert(key.to_owned(), t);
         }
-        self.tables.get_mut(key).unwrap().edit()
+        self.tables.get_mut(key).unwrap()
     }
 
     pub(crate) fn push(&mut self, key: &str, mut row: Row) {
-        let rows = self.edit(key);
         for col in ["CREATED_BRANCH_ID", "VALUE_BRANCH_ID", "REMOVED_BRANCH_ID"] {
             if !row.contains(col) {
                 row.set(col, if col == "REMOVED_BRANCH_ID" { LIVE } else { 0 });
             }
         }
-        rows.push(row);
+        self.table_mut(key).append(row);
     }
 
     pub(crate) fn upsert(&mut self, key: &str, fields: &[&str], row: Row) {
-        if let Some(r) = self
-            .edit(key)
-            .iter_mut()
-            .find(|r| r.live() && fields.iter().all(|k| r.get(k) == row.get(k)))
-        {
-            r.merge(&row);
-        } else {
+        if !self.table_mut(key).merge_existing(fields, &row) {
             self.push(key, row);
         }
     }
@@ -525,15 +680,15 @@ impl Database {
     }
 
     pub fn element(&self, id: Id) -> Option<&Row> {
-        self.rows("elements")
-            .iter()
-            .find(|r| r.element() == id && r.live())
+        self.tables.get("elements")?.find(By::Element, (id, 0))
     }
 
     pub fn qualifier(&self, id: Id) -> Option<&Row> {
-        self.rows("qualifiers")
-            .iter()
-            .find(|r| r.qualifier() == id && r.live())
+        self.tables.get("qualifiers")?.find(By::Qualifier, (id, 0))
+    }
+
+    pub fn attribute(&self, id: Id) -> Option<&Row> {
+        self.tables.get("attributes")?.find(By::Attribute, (id, 0))
     }
 
     pub fn attr(&self, name: &str) -> Id {
@@ -551,9 +706,7 @@ impl Database {
     }
 
     pub fn value(&self, table: &str, element: Id, attribute: Id) -> Option<&Row> {
-        self.rows(table)
-            .iter()
-            .find(|r| r.element() == element && r.attr() == attribute)
+        self.tables.get(table)?.find(By::Cell, (element, attribute))
     }
 
     pub fn sequence(&mut self, name: &str) -> Result<Id> {
@@ -639,6 +792,7 @@ impl Database {
                 );
                 old.fields = template.fields.clone();
                 old.header = template.header.clone();
+                old.header_nodes = template.header_nodes;
                 let fields = old.fields.clone();
                 for row in old.edit() {
                     for key in [
@@ -836,5 +990,54 @@ impl Database {
         self.streams.retain(|name, _| !belongs(name));
         self.edit("streams")
             .retain(|r| !belongs(r.get("STREAM_ID")));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn writer_obeys_the_reader_node_budget_for_changed_and_untouched_tables() {
+        let mut db = BASE.clone();
+        let initial = db.tables.values().map(|t| t.source_nodes).sum::<u32>();
+        let _ = db.encode_with_node_limit(initial).unwrap();
+        assert!(db.encode_with_node_limit(initial - 1).is_err());
+        for i in 999..1075 {
+            db.put_value("texts", i, 1, row! {"VALUE":format!("Имя {i}")});
+        }
+        let bytes = db.encode().unwrap();
+        let saved = Database::decode(&bytes).unwrap();
+        let count = saved.tables.values().map(|t| t.source_nodes).sum::<u32>();
+        assert!(count > initial);
+        assert!(db.encode_with_node_limit(count - 1).is_err());
+        assert_eq!(db.encode_with_node_limit(count).unwrap(), bytes);
+        assert_eq!(saved.encode_with_node_limit(count).unwrap(), bytes);
+    }
+
+    #[test]
+    fn duplicate_records_and_history_do_not_change_lookup_order() {
+        let mut db = BASE.clone();
+        for i in 0..80 {
+            db.push(
+                "texts",
+                row! {"ELEMENT_ID":900,"ATTRIBUTE_ID":i,"VALUE":"Запись"},
+            );
+        }
+        db.push(
+            "texts",
+            row! {"ELEMENT_ID":900,"ATTRIBUTE_ID":88,"VALUE":"Старая","REMOVED_BRANCH_ID":1},
+        );
+        db.push(
+            "texts",
+            row! {"ELEMENT_ID":900,"ATTRIBUTE_ID":88,"VALUE":"Текущая"},
+        );
+        let value = |db: &Database| db.value("texts", 900, 88).unwrap().get("VALUE").to_owned();
+        assert_eq!(value(&db), "Старая");
+        db.put_value("texts", 900, 88, row! {"VALUE":"Новая"});
+        assert_eq!(value(&db), "Старая");
+        let snapshot = db.clone();
+        db.edit("texts").retain(Row::live);
+        assert_eq!(value(&db), "Новая");
+        assert_eq!(value(&snapshot), "Старая");
     }
 }

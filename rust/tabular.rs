@@ -346,7 +346,10 @@ impl Project {
             };
             columns.push(next.add_column(q, h, kind, -1)?);
         }
-        let mut parents = vec![-1];
+        // A newly created qualifier has no formulas or existing children.
+        // Track the last sibling at each depth instead of sorting the entire
+        // growing tree before appending every single item.
+        let mut path = vec![(-1, -1)];
         for (index, row) in grid.rows.iter().enumerate() {
             ensure!(
                 row.len() == grid.headers.len(),
@@ -359,19 +362,26 @@ impl Project {
                 0
             };
             ensure!(
-                depth < parents.len(),
+                depth < path.len(),
                 "Пропущен уровень в строке {}",
                 index + 2
             );
-            let item = next
-                .add_item(q, parents[depth], &row[first])
-                .with_context(|| format!("Строка {}", index + 2))?;
-            parents.truncate(depth + 1);
-            parents.push(item);
+            let label = &row[first];
+            ensure!(
+                !label.trim().is_empty(),
+                "Строка {}. Укажите название элемента",
+                index + 2
+            );
+            let (parent, previous) = path[depth];
+            let item = next.allocate();
+            next.db.put_element(item, q, label, parent, previous);
+            path.truncate(depth + 1);
+            path[depth].1 = item;
+            path.push((item, -1));
             for (attr, value) in columns.iter().zip(row.iter().skip(first + 1)) {
                 if !value.is_empty() {
                     next.db
-                        .set_cell(item, *attr, value)
+                        .set_cell_raw(item, *attr, value)
                         .with_context(|| format!("Строка {}", index + 2))?;
                 }
             }
