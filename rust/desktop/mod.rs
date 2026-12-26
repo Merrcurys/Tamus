@@ -16,6 +16,7 @@ mod organize;
 mod panels;
 mod print;
 mod properties;
+mod readers;
 mod reports;
 mod scripts;
 mod spool;
@@ -106,6 +107,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "print" | "print-grid" | "print-portrait" | "print-printer" => {
                             app.test_print(&view)
                         }
+                        "readers" => app.test_readers(),
                         "decompose" => app.test_decompose(),
                         "module" => app.open_module(None),
                         "jssp" => app.open_jssp(None, false),
@@ -845,6 +847,8 @@ impl eframe::App for Editor {
                         matches!(self.dialog, Some(Dialog::Script(_))),
                         "Не открылся редактор кода"
                     );
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("readers") {
+                    assert!(matches!(self.dialog, Some(Dialog::Readers(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("decompose") {
                     assert!(matches!(self.dialog, Some(Dialog::Decompose(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("chart-edit") {

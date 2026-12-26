@@ -331,7 +331,12 @@ impl Database {
                 let date = chrono::NaiveDate::parse_from_str(&reader.date, "%Y-%m-%d")
                     .context("Некорректная дата читателя")?;
                 let time = date
-                    .and_hms_milli_opt(0, 0, 0, *n)
+                    .and_hms_milli_opt(
+                        *n / 3_600_000,
+                        (*n / 60_000) % 60,
+                        (*n / 1_000) % 60,
+                        *n % 1_000,
+                    )
                     .context("Слишком много читателей в один день")?;
                 self.push(
                     "readers",

@@ -321,13 +321,8 @@ impl Svg {
         }
         self.field(553. * sx, 14., 83. * sx, "start", "ЧИТАТЕЛЬ");
         self.field(684. * sx, 14., 49. * sx, "end", "ДАТА");
-        let mut readers = p.readers.iter().collect::<Vec<_>>();
-        readers.sort_by_key(|r| &r.date);
-        for (i, r) in readers
-            .iter()
-            .skip(readers.len().saturating_sub(3))
-            .enumerate()
-        {
+        for (i, index) in frame_readers(&p.readers).into_iter().enumerate() {
+            let r = &p.readers[index];
             let yy = 30. + i as f64 * 16.65;
             self.field(553. * sx, yy, 79. * sx, "start", &r.name);
             self.field(684. * sx, yy, 51. * sx, "end", &stamp(&r.date, ""));

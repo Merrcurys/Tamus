@@ -389,6 +389,20 @@ pub struct Reader {
     pub date: String,
 }
 
+/// Indices of the last three dated reviews in display order. Later entries
+/// win ties, so a click on the frame edits the same row as the renderer.
+pub fn frame_readers(readers: &[Reader]) -> Vec<usize> {
+    let mut result: Vec<usize> = Vec::with_capacity(4);
+    for (i, person) in readers.iter().enumerate() {
+        let pos = result.partition_point(|&j| readers[j].date <= person.date);
+        result.insert(pos, i);
+        if result.len() > 3 {
+            result.remove(0);
+        }
+    }
+    result
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
     pub id: Id,

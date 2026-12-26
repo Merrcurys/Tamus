@@ -61,6 +61,7 @@ pub(super) enum Dialog {
     Confirm(Request),
     DeleteTree,
     Decompose(decompose::Form),
+    Readers(readers::Form),
     Version(versions::Action),
     Team,
     Print,
@@ -95,6 +96,14 @@ pub(super) enum Dialog {
 }
 
 impl Dialog {
+    pub(super) fn guard_draft(&mut self) -> bool {
+        match self {
+            Dialog::Script(d) => d.guard(),
+            Dialog::Readers(f) => f.guard(),
+            _ => false,
+        }
+    }
+
     pub fn model(create: bool) -> Self {
         Self::Model {
             create,
@@ -726,6 +735,7 @@ impl Editor {
                     });
                 }
                 Dialog::Print=>{keep=self.print_dialog(ui);}
+                Dialog::Readers(f)=>{keep=self.reader_dialog(ui,f);}
                 Dialog::Script(d)=>{keep=self.script_dialog(ui,d);}
                 Dialog::Decompose(f)=>{keep=self.decomposition_dialog(ui,f);}
                 Dialog::Team=>{keep=self.team_dialog(ui);}

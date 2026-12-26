@@ -293,3 +293,42 @@ fn legacy_live_dense_sheet_has_no_stale_marks() {
         }
     }
 }
+
+#[test]
+fn same_day_readers_keep_their_order_across_ramus_and_tamus() {
+    use tamus::model::Reader;
+    let mut p = Project::demo();
+    let page = p.models[0].root;
+    p.page_mut(page).unwrap().readers = (0..1002)
+        .map(|index| Reader {
+            name: format!("Читатель {index}"),
+            date: if index == 1001 {
+                "2026-01-14"
+            } else {
+                "2026-01-17"
+            }
+            .to_owned(),
+        })
+        .collect();
+    let mut loaded = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    assert_eq!(
+        loaded.page(page).unwrap().readers,
+        p.page(page).unwrap().readers
+    );
+    loaded
+        .page_mut(page)
+        .unwrap()
+        .readers
+        .sort_by_key(|r| r.date.clone());
+    assert!(p.compare(&loaded).unwrap().changes.is_empty());
+    assert_eq!(
+        render::svg(&p.models[0], page).unwrap(),
+        render::svg(&loaded.models[0], page).unwrap()
+    );
+    loaded.page_mut(page).unwrap().readers.swap(1000, 1001);
+    assert_eq!(p.compare(&loaded).unwrap().changes.len(), 1);
+    assert_ne!(
+        render::svg(&p.models[0], page).unwrap(),
+        render::svg(&loaded.models[0], page).unwrap()
+    );
+}

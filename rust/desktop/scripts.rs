@@ -674,16 +674,6 @@ impl Editor {
     }
 }
 
-impl Dialog {
-    pub(super) fn guard_draft(&mut self) -> bool {
-        if let Dialog::Script(d) = self {
-            d.guard()
-        } else {
-            false
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

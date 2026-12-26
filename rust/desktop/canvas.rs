@@ -635,6 +635,25 @@ impl Editor {
         {
             ctx.memory_mut(|m| m.surrender_focus(focus));
         }
+        if tool == Tool::Select
+            && self.canvas.gesture.is_none()
+            && let Some(cell) = readers::hit(d, q)
+        {
+            if response.clicked() {
+                self.open_readers(cell);
+                return;
+            }
+            if response.hovered() && !response.drag_started() && !response.secondary_clicked() {
+                ctx.set_cursor_icon(CursorIcon::PointingHand);
+                let help = match cell {
+                    readers::Cell::List => "Все читатели листа",
+                    readers::Cell::Add => "Добавить читателя",
+                    readers::Cell::Entry(..) => "Изменить имя или дату чтения",
+                };
+                response.clone().on_hover_text(help);
+                return;
+            }
+        }
         if response.secondary_clicked() {
             self.canvas.select_tool(Tool::Select);
             self.doc.select(
@@ -1294,6 +1313,46 @@ mod tests {
         }
     }
 
+    #[test]
+    fn click_on_empty_title_row_opens_readers_without_changing_the_sheet() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let original = app.doc.page().unwrap().clone();
+        let selection = app.doc.selection().to_vec();
+        let mut pos = Pos2::ZERO;
+        for pressed in [None, Some(true), Some(false)] {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Screen::from_min_size(Pos2::ZERO, vec2(1160., 760.))),
+                focused: true,
+                ..Default::default()
+            };
+            if let Some(pressed) = pressed {
+                input.events.push(egui::Event::PointerMoved(pos));
+                input.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                });
+            }
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let t = app
+                        .canvas
+                        .transform(ui.available_rect_before_wrap(), original.area());
+                    pos = t.point(Point::new(606., -model::TOP * 0.625));
+                    app.diagram(ui);
+                });
+                app.show_dialog(ctx);
+            });
+        }
+        assert!(matches!(app.dialog, Some(Dialog::Readers(_))));
+        assert_eq!(app.doc.page(), Some(&original));
+        assert_eq!(app.doc.selection(), selection);
+        assert!(app.canvas.gesture.is_none() && !app.doc.dirty() && !app.doc.undo());
+    }
     #[test]
     fn cancel_does_not_split_flow() {
         let mut app = Editor::new(Preferences::default());

@@ -313,9 +313,13 @@ impl Records {
                 r.put("Автор", &d.author);
                 r.put("Создан", &d.created);
                 r.put("Изменён", &d.revised);
+                // Ramus writes this table in date order. Preserve order
+                // within a day because it determines the three visible rows.
+                let mut reviews: Vec<_> = d.readers.iter().collect();
+                reviews.sort_by_key(|review| &review.date);
                 r.put(
                     "Читатели",
-                    d.readers
+                    reviews
                         .iter()
                         .map(|v| format!("{} · {}", v.name, v.date))
                         .collect::<Vec<_>>()

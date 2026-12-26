@@ -548,7 +548,6 @@ impl Editor {
         let mut status = d.status;
         let mut custom = d.other_status.clone();
         let mut page_author = d.author.clone();
-        let mut readers = d.readers.clone();
         let mut notation = d.notation;
         ui.heading("Свойства модели");
         ui.label(subtle("Модель"));
@@ -604,37 +603,18 @@ impl Editor {
         if status == 4 {
             caption(ui, &mut custom, "Свой статус", &mut false, 1);
         }
-        CollapsingHeader::new(format!("Читатели  ·  {}", readers.len())).show(ui, |ui| {
-            caption(ui, &mut page_author, "Автор листа", &mut false, 1);
-            let mut remove = None;
-            for (i, r) in readers.iter_mut().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.add(
-                        TextEdit::singleline(&mut r.name)
-                            .hint_text("Имя")
-                            .desired_width((ui.available_width() - 122.).max(40.)),
-                    );
-                    ui.add(
-                        TextEdit::singleline(&mut r.date)
-                            .desired_width(78.)
-                            .char_limit(10),
-                    );
-                    if ui.small_button("×").clicked() {
-                        remove = Some(i);
-                    }
-                });
-                if chrono::NaiveDate::parse_from_str(&r.date, "%Y-%m-%d").is_err() {
-                    ui.colored_label(palette().danger, "Дата в формате ГГГГ-ММ-ДД");
-                }
+        caption(ui, &mut page_author, "Автор листа", &mut false, 1);
+        let mut edit_readers = None;
+        ui.horizontal(|ui| {
+            if ui
+                .button(format!("Читатели листа  ·  {}", d.readers.len()))
+                .on_hover_text("Открыть все записи и даты чтения")
+                .clicked()
+            {
+                edit_readers = Some(readers::Cell::List);
             }
-            if let Some(i) = remove {
-                readers.remove(i);
-            }
-            if ui.button("+  Читатель").clicked() {
-                readers.push(model::Reader {
-                    name: String::new(),
-                    date: chrono::Local::now().date_naive().to_string(),
-                });
+            if ui.button("+").on_hover_text("Добавить читателя").clicked() {
+                edit_readers = Some(readers::Cell::Add);
             }
         });
         let changed = project != m.project
@@ -646,7 +626,6 @@ impl Editor {
             || status != d.status
             || custom != d.other_status
             || page_author != d.author
-            || readers != d.readers
             || notation != d.notation;
         if changed {
             let r = self
@@ -661,7 +640,6 @@ impl Editor {
                     let d = m.pages.get_mut(&id).unwrap();
                     d.status = status;
                     d.other_status = custom;
-                    d.readers = readers;
                     d.author = page_author;
                     d.notation = notation;
                     if d.size != size {
@@ -674,6 +652,9 @@ impl Editor {
         ui.add_space(9.);
         ui.separator();
         ui.add_space(3.);
+        if let Some(cell) = edit_readers {
+            self.open_readers(cell);
+        }
         if rename {
             self.dialog = Some(Dialog::Organize(organize::Form::Rename { key: root, name }));
         }
