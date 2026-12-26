@@ -255,18 +255,40 @@ impl Editor {
             a.hidden = !visible;
         }
         ui.checkbox(&mut a.transparent, "Прозрачный фон");
-        if ui.checkbox(&mut a.leader, "Выноска").changed() && a.leader && a.leader_at == 0. {
-            a.leader_at = 0.5;
+        let automatic = self
+            .canvas
+            .geometry(&self.doc)
+            .and_then(|paths| paths.iter().find(|p| p.id == id))
+            .filter(|g| !a.leader && g.leader.is_some());
+        let mut visible = a.leader || automatic.is_some();
+        let mut at = automatic.and_then(|g| g.leader).unwrap_or(a.leader_at);
+        if ui.checkbox(&mut visible, "Выноска").changed() {
+            a.leader = visible;
+            if let Some(g) = automatic {
+                a.label = Some(g.label);
+            }
+            if a.leader && at == 0. {
+                at = 0.5;
+            }
+            a.leader_at = at;
         }
-        if a.leader {
-            ui.add(
-                egui::Slider::new(&mut a.leader_at, 0. ..=1.)
-                    .show_value(false)
-                    .text("Позиция"),
-            );
+        if visible
+            && ui
+                .add(
+                    egui::Slider::new(&mut at, 0. ..=1.)
+                        .show_value(false)
+                        .text("Позиция"),
+                )
+                .changed()
+        {
+            a.leader = true;
+            a.leader_at = at;
         }
-        if a.label.is_some() && ui.button("Автопозиция подписи").clicked() {
+        if (a.label.is_some() || a.leader) && ui.button("Автопозиция подписи").clicked()
+        {
             a.label = None;
+            a.leader = false;
+            a.leader_at = 0.;
         }
         section(ui, "Линия");
         ui.horizontal(|ui| {

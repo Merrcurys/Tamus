@@ -228,18 +228,6 @@ impl<'m> Network<'m> {
     }
 }
 
-fn on_path(path: &[Point], t: f64) -> Point {
-    let mut dist = t.clamp(0., 1.) * path.windows(2).map(|p| p[0].distance(p[1])).sum::<f64>();
-    for seg in path.windows(2) {
-        let len = seg[0].distance(seg[1]);
-        if dist < len {
-            return seg[0] + (seg[1] - seg[0]) * (dist / len);
-        }
-        dist -= len;
-    }
-    *path.last().unwrap()
-}
-
 struct Writer<'a> {
     fonts: Fonts,
     network: Network<'a>,
@@ -290,13 +278,11 @@ impl Writer<'_> {
                 let r = geometry.label;
                 let origin = Point::new(r.x, r.center().y);
                 write!(self.out, "        LABEL COORDINATES {} ;{CR}", xy(origin))?;
-                if a.leader {
-                    let point = on_path(points, a.leader_at);
-                    let (s, t, _) = r.nearest(point);
+                if let Some((point, edge)) = geometry.callout() {
                     write!(
                         self.out,
                         "        SQUIGGLE COORDINATES {} {} ;{CR}",
-                        xy(r.at_side(s, t)),
+                        xy(edge),
                         xy(point)
                     )?;
                 }

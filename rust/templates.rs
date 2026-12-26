@@ -124,7 +124,11 @@ fn helpdesk() -> Result<Project> {
         ),
         (pin(solve, Left), pin(customer, Bottom), "Ответ"),
         (pin(kb, Left), pin(solve, Right), "Инструкция"),
-        (pin(solve, Bottom), pin(log, Bottom), "Статус решения"),
+        (
+            End::Block(solve, Top, 0.82),
+            pin(log, Bottom),
+            "Статус решения",
+        ),
     ] {
         p.connect(root, a, b, name)?;
     }

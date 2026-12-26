@@ -378,8 +378,10 @@ impl Database {
                         && r.get("STROKE_KIND").is_empty()
                         && r.get("VISUAL_ATTRIBUTES").is_empty();
                     if java_label && !e.hidden && !e.name.is_empty() {
-                        if e.leader && e.leader_at == 0. {
-                            e.leader_at = crate::layout::leader_at(&e.points, &[label.center()]);
+                        // Placeholder bounds and a missing anchor give no
+                        // usable manual location. Rebuild the leader as well.
+                        if e.leader_at == 0. {
+                            e.leader = false;
                         }
                     } else {
                         e.label = Some(label);

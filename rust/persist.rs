@@ -401,7 +401,7 @@ impl Database {
         ensure!(pts.len() >= 2, "Не задан путь стрелки {id}");
         let l = geometry.label;
         self.put_value("sector_properties",id,self.attr("F_SECTOR_PROPERTIES"),row!{
-            "SHOW_TEXT":show,"SHOW_TILDA":i32::from(e.leader),"TILDA_POS":e.leader_at,"TRANSPARENT":i32::from(e.transparent),
+            "SHOW_TEXT":show,"SHOW_TILDA":i32::from(geometry.leader.is_some()),"TILDA_POS":geometry.leader.unwrap_or(e.leader_at),"TRANSPARENT":i32::from(e.transparent),
             "TEXT_X":l.x,"TEXT_Y":l.y,"TEXT_WIDTH":l.w,"TEXT_HIEGHT":l.h
         });
         let mut ends = [-1; 2];

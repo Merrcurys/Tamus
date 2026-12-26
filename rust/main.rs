@@ -200,6 +200,16 @@ enum Command {
         #[command(flatten)]
         flags: TransferFlags,
     },
+    /// Расставить подписи стрелок на листе или всей модели и записать копию
+    Reflow {
+        input: PathBuf,
+        output: PathBuf,
+        /// Код листа. Если не указан, обработать все листы модели.
+        #[arg(long)]
+        page: Option<String>,
+        #[arg(long, default_value_t = 1)]
+        model: usize,
+    },
     /// Изменить иерархию модели и записать отдельный проект
     Level {
         #[arg(value_enum)]
@@ -702,6 +712,29 @@ fn run() -> Result<()> {
             save_transfer(&p, &output)?;
             writeln!(output_stream, "{stats}")?;
             Ok(())
+        }
+        Some(Command::Reflow {
+            input,
+            output,
+            page,
+            model,
+        }) => {
+            let mut p = load(&input)?;
+            if let Some(code) = page {
+                let id = selected_node(&p, model, Some(&code))?;
+                p.page_mut(id)
+                    .context("У процесса нет диаграммы")?
+                    .reflow_captions();
+            } else {
+                let m = p
+                    .models
+                    .get_mut(model.wrapping_sub(1))
+                    .context("Нет такой модели")?;
+                for d in m.pages.values_mut() {
+                    d.reflow_captions();
+                }
+            }
+            save_transfer(&p, &output)
         }
         Some(Command::Level {
             action,

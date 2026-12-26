@@ -164,17 +164,16 @@ impl Rect {
         }
     }
     pub fn nearest(self, p: Point) -> (Side, f64, f64) {
-        let d = [
-            self.x + self.w - p.x,
-            self.y + self.h - p.y,
-            p.x - self.x,
-            p.y - self.y,
-        ];
-        let s = Side::ALL
+        // Project onto the finite sides. The nearest infinite line can
+        // point a distant callout to the opposite corner of its caption.
+        Side::ALL
             .into_iter()
-            .min_by(|&a, &b| d[a as usize].abs().total_cmp(&d[b as usize].abs()))
-            .unwrap();
-        (s, s.fraction(self, p), d[s as usize].abs())
+            .map(|side| {
+                let t = side.fraction(self, p);
+                (side, t, self.at_side(side, t).distance(p))
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .unwrap()
     }
     pub fn valid(self) -> bool {
         self.min().valid() && self.max().valid() && self.w > 0. && self.h > 0.
@@ -369,6 +368,9 @@ impl Arrow {
         self.tunnel.reverse();
         self.cross.reverse();
         self.points.reverse();
+        if self.leader {
+            self.leader_at = 1. - self.leader_at.clamp(0., 1.);
+        }
     }
 }
 

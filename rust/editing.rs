@@ -298,7 +298,15 @@ impl Session {
                 match *s {
                     Selection::Block(n) => d.place(n, rect),
                     Selection::Arrow(n) => {
-                        d.arrows.iter_mut().find(|a| a.id == n).unwrap().label = Some(rect)
+                        let leader = geometry
+                            .as_ref()
+                            .and_then(|lines| lines.iter().find(|l| l.id == n))
+                            .and_then(|line| line.leader);
+                        d.arrows
+                            .iter_mut()
+                            .find(|a| a.id == n)
+                            .unwrap()
+                            .fix_label(rect, leader)
                     }
                     Selection::Note(i) => d.notes[i].rect = rect,
                 }

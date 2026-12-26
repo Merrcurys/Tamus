@@ -260,7 +260,7 @@ impl Canvas {
             scale: self.scale,
         }
     }
-    fn geometry(&self, doc: &Session) -> Option<&[ArrowGeometry]> {
+    pub(super) fn geometry(&self, doc: &Session) -> Option<&[ArrowGeometry]> {
         self.raster
             .as_ref()
             .filter(|r| r.page == doc.page_id() && r.revision == doc.revision())
@@ -410,12 +410,20 @@ impl Editor {
                     return;
                 };
                 let rect = scaled(r, delta, d.area());
+                let leader = self
+                    .canvas
+                    .geometry(&self.doc)
+                    .and_then(|paths| paths.iter().find(|p| s == Selection::Arrow(p.id)))
+                    .and_then(|p| p.leader);
                 self.edit_page("Размер", |d| match s {
                     Selection::Block(id) => d.place(id, rect),
                     Selection::Note(i) => d.notes[i].rect = rect,
-                    Selection::Arrow(id) => {
-                        d.arrows.iter_mut().find(|a| a.id == id).unwrap().label = Some(rect)
-                    }
+                    Selection::Arrow(id) => d
+                        .arrows
+                        .iter_mut()
+                        .find(|a| a.id == id)
+                        .unwrap()
+                        .fix_label(rect, leader),
                 });
             }
             Hit::End(id, idx) => {

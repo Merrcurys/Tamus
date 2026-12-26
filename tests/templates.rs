@@ -64,3 +64,33 @@ fn matrix_links_actual_model_processes() {
         }
     }
 }
+
+#[test]
+fn captions_do_not_occlude_routes_on_any_example() {
+    let mut bad = Vec::new();
+    for ex in Example::ALL {
+        let p = ex.build().unwrap();
+        for d in p.models[0].pages.values() {
+            let paths = d.arrow_geometry();
+            for a in &paths {
+                let arrow = d.arrow(a.id).unwrap();
+                if arrow.hidden || arrow.name.is_empty() {
+                    continue;
+                }
+                if d.blocks.iter().any(|b| b.rect.overlaps(a.label))
+                    || paths
+                        .iter()
+                        .any(|b| b.id != a.id && a.label.overlaps(b.label))
+                    || paths.iter().any(|b| {
+                        b.points
+                            .windows(2)
+                            .any(|s| tamus::routing::crosses(s[0], s[1], a.label))
+                    })
+                {
+                    bad.push((ex, arrow.name.clone(), a.label, a.points.clone()));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}

@@ -127,7 +127,10 @@ impl Svg {
         let width = (r.w - 3.).max(1.);
         let mut lines = wrap(text, width, size, font.style);
         if center {
-            while lines.len() as f64 * size * 1.22 > r.h && size > 6. {
+            while lines.len() as f64 * size * (if lines.len() == 1 { 1.08 } else { 1.22 })
+                > r.h + 0.001
+                && size > 6.
+            {
                 size = (size * 0.9).max(6.);
                 lines = wrap(text, width, size, font.style);
             }
@@ -487,27 +490,15 @@ impl Svg {
         self.0.push_str("</g>");
     }
 
-    fn label(&mut self, e: &Arrow, points: &[Point], r: Rect) {
+    fn label(&mut self, e: &Arrow, path: &crate::layout::ArrowGeometry) {
+        let r = path.label;
         if e.hidden || e.name.is_empty() {
             return;
         }
         if !e.transparent {
             self.rect(r, "#ffffeb", "none", 0.);
         }
-        if e.leader && points.len() >= 2 {
-            let mut pos = points.windows(2).map(|p| p[0].distance(p[1])).sum::<f64>()
-                * e.leader_at.clamp(0., 1.);
-            let mut anchor = points[0];
-            for v in points.windows(2) {
-                let len = v[0].distance(v[1]);
-                if pos <= len {
-                    anchor = v[0] + (v[1] - v[0]) * (pos / len.max(0.0001));
-                    break;
-                }
-                pos -= len;
-            }
-            let (side, t, _) = r.nearest(anchor);
-            let edge = r.at_side(side, t);
+        if let Some((anchor, edge)) = path.callout() {
             let mid = (anchor + edge) * 0.5;
             let v = anchor - edge;
             let n = Point::new(-v.y, v.x) * (2.5 / anchor.distance(edge).max(1.));
@@ -572,7 +563,7 @@ pub fn svg_geometry(m: &Model, page: Id) -> Result<(String, Vec<crate::layout::A
         s.block(b, p.notation, leaf, &code);
     }
     for (a, path) in p.arrows.iter().zip(&lines) {
-        s.label(a, &path.points, path.label);
+        s.label(a, path);
     }
     for note in &p.notes {
         s.paragraph(note.rect, &note.text, &note.font, note.color, false);

@@ -240,6 +240,16 @@ impl Editor {
                     ) {
                         self.up();
                     }
+                    if menu(
+                        ui,
+                        "Разместить подписи стрелок заново",
+                        "",
+                        self.view == View::Diagram
+                            && self.doc.page().is_some_and(|p| !p.arrows.is_empty()),
+                    ) {
+                        self.edit_page("Разместить подписи стрелок", Page::reflow_captions);
+                        self.notify("Подписи на листе размещены автоматически");
+                    }
                     if menu(ui, "Проверить проект", "", true) {
                         self.switch(View::Issues);
                     }

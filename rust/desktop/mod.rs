@@ -593,7 +593,7 @@ impl Editor {
         }
         self.show_dialog(ctx);
         self.autosave(ctx);
-        if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+        if self.view != View::Home && ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let p = ctx.layer_painter(egui::LayerId::new(
                 egui::Order::Foreground,
                 "file-target".into(),
