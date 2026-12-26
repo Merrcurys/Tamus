@@ -1,6 +1,6 @@
 use super::*;
 use egui::{CursorIcon, Painter, PointerButton, Rect as Screen, Sense};
-use tamus::routing::nearest_segment;
+use tamus::{layout::ArrowGeometry, routing::nearest_segment};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
@@ -90,7 +90,14 @@ impl Hit {
     }
 }
 
-fn hit(d: &Page, p: Point, sel: &[Selection], dist: f64) -> Hit {
+fn hit(d: &Page, p: Point, sel: &[Selection], dist: f64, cached: Option<&[ArrowGeometry]>) -> Hit {
+    let computed;
+    let geometry = if let Some(paths) = cached {
+        paths
+    } else {
+        computed = d.arrow_geometry();
+        &computed
+    };
     for &s in sel.iter().rev() {
         if let Selection::Arrow(id) = s
             && let Some(a) = d.arrow(id)
@@ -105,7 +112,7 @@ fn hit(d: &Page, p: Point, sel: &[Selection], dist: f64) -> Hit {
                 continue;
             }
         }
-        if s.bounds(d)
+        if s.bounds_in(d, Some(geometry))
             .is_some_and(|r| r.max().distance(p) < dist * 1.4)
         {
             return Hit::Resize(s);
@@ -122,12 +129,12 @@ fn hit(d: &Page, p: Point, sel: &[Selection], dist: f64) -> Hit {
         }
     }
     let mut line = None;
-    for a in d.arrows.iter().rev() {
-        let pts = d.route(a);
-        if !a.hidden && !a.name.is_empty() && a.label_box(&pts, d.area()).contains(p) {
+    for (a, path) in d.arrows.iter().zip(geometry).rev() {
+        let pts = &path.points;
+        if !a.hidden && !a.name.is_empty() && path.label.contains(p) {
             return Hit::Move(Selection::Arrow(a.id));
         }
-        if let Some((i, _, distance)) = nearest_segment(&pts, p)
+        if let Some((i, _, distance)) = nearest_segment(pts, p)
             && distance <= dist
             && line.is_none_or(|(_, _, old)| distance < old)
         {
@@ -172,6 +179,13 @@ struct Raster {
     revision: u64,
     scale: f32,
     texture: egui::TextureHandle,
+    geometry: Vec<ArrowGeometry>,
+}
+#[derive(Clone, Copy)]
+pub(super) struct Camera {
+    scale: f32,
+    pan: Vec2,
+    fit: bool,
 }
 pub(super) struct Canvas {
     pub tool: Tool,
@@ -198,6 +212,18 @@ impl Default for Canvas {
     }
 }
 impl Canvas {
+    pub fn camera(&self) -> Camera {
+        Camera {
+            scale: self.scale,
+            pan: self.pan,
+            fit: self.fit,
+        }
+    }
+    pub fn restore(&mut self, camera: Camera) {
+        self.scale = camera.scale;
+        self.pan = camera.pan;
+        self.fit = camera.fit;
+    }
     pub fn fit(&mut self) {
         self.fit = true;
         self.pan = Vec2::ZERO;
@@ -234,6 +260,12 @@ impl Canvas {
             scale: self.scale,
         }
     }
+    fn geometry(&self, doc: &Session) -> Option<&[ArrowGeometry]> {
+        self.raster
+            .as_ref()
+            .filter(|r| r.page == doc.page_id() && r.revision == doc.revision())
+            .map(|r| r.geometry.as_slice())
+    }
     fn image(&mut self, ctx: &Context, doc: &Session, t: Transform) -> Result<egui::TextureId> {
         let id = doc.page_id();
         let limit = (ctx.input(|i| i.max_texture_side) as f32).min(6000.);
@@ -251,7 +283,7 @@ impl Canvas {
         {
             return Ok(cache.texture.id());
         }
-        let scene = render::svg(doc.model().context("Нет модели")?, id)?;
+        let (scene, geometry) = render::svg_geometry(doc.model().context("Нет модели")?, id)?;
         let map = render::pixmap(&scene, scale)?;
         let image = egui::ColorImage::from_rgba_premultiplied(
             [map.width() as usize, map.height() as usize],
@@ -264,6 +296,7 @@ impl Canvas {
             revision: doc.revision(),
             scale,
             texture,
+            geometry,
         });
         Ok(texture_id)
     }
@@ -361,7 +394,10 @@ impl Editor {
                 let r = box_between(start, q);
                 let s = Selection::all(d)
                     .into_iter()
-                    .filter(|s| s.bounds(d).is_some_and(|b| r.overlaps(b)))
+                    .filter(|s| {
+                        s.bounds_in(d, self.canvas.geometry(&self.doc))
+                            .is_some_and(|b| r.overlaps(b))
+                    })
                     .collect();
                 self.doc.select_many(s);
             }
@@ -370,7 +406,9 @@ impl Editor {
                 self.result(r);
             }
             Hit::Resize(s) => {
-                let Some(r) = s.bounds(d) else { return };
+                let Some(r) = s.bounds_in(d, self.canvas.geometry(&self.doc)) else {
+                    return;
+                };
                 let rect = scaled(r, delta, d.area());
                 self.edit_page("Размер", |d| match s {
                     Selection::Block(id) => d.place(id, rect),
@@ -397,12 +435,21 @@ impl Editor {
                             "Концы стрелки совпадают"
                         );
                         let a = d.arrows.iter_mut().find(|a| a.id == id).unwrap();
+                        let old = a.ends()[idx];
                         if idx == 0 {
                             a.a = end;
                         } else {
                             a.b = end;
                         }
-                        a.cross[idx] = if let End::Joint(n, _) = end { n } else { -1 };
+                        // Retain a parent/child connection when sliding a port
+                        // along its existing side, but detach it when rewired.
+                        if old.side() != end.side()
+                            || old.block() != end.block()
+                            || end.side().is_none()
+                        {
+                            a.cross[idx] = if let End::Joint(n, _) = end { n } else { -1 };
+                            a.tunnel[idx] = 0;
+                        }
                         a.points.clear();
                         Ok(())
                     });
@@ -453,12 +500,26 @@ impl Editor {
         }
         if response.secondary_clicked() {
             self.canvas.select_tool(Tool::Select);
-            self.doc
-                .select(hit(d, q, self.doc.selection(), threshold).selection());
+            self.doc.select(
+                hit(
+                    d,
+                    q,
+                    self.doc.selection(),
+                    threshold,
+                    self.canvas.geometry(&self.doc),
+                )
+                .selection(),
+            );
             return;
         }
         if response.drag_started() {
-            let h = hit(d, start, self.doc.selection(), threshold);
+            let h = hit(
+                d,
+                start,
+                self.doc.selection(),
+                threshold,
+                self.canvas.geometry(&self.doc),
+            );
             self.canvas.gesture = match tool {
                 Tool::Pan => Some(Gesture::Pan),
                 Tool::Arrow if d.area().expand(8.).contains(start) => Some(Gesture::Arrow(
@@ -509,7 +570,14 @@ impl Editor {
             let d = self.doc.page().unwrap();
             match tool {
                 Tool::Select => {
-                    let s = hit(d, q, self.doc.selection(), threshold).selection();
+                    let s = hit(
+                        d,
+                        q,
+                        self.doc.selection(),
+                        threshold,
+                        self.canvas.geometry(&self.doc),
+                    )
+                    .selection();
                     if (mods.shift || mods.command)
                         && let Some(s) = s
                     {
@@ -538,7 +606,14 @@ impl Editor {
         {
             ctx.set_cursor_icon(match tool {
                 Tool::Pan => CursorIcon::Grab,
-                Tool::Select => hit(d, q, self.doc.selection(), threshold).cursor(d),
+                Tool::Select => hit(
+                    d,
+                    q,
+                    self.doc.selection(),
+                    threshold,
+                    self.canvas.geometry(&self.doc),
+                )
+                .cursor(d),
                 _ if in_area => CursorIcon::Crosshair,
                 _ => CursorIcon::Default,
             });
@@ -596,7 +671,7 @@ impl Editor {
                     continue;
                 }
             }
-            if let Some(r) = s.bounds(d) {
+            if let Some(r) = s.bounds_in(d, self.canvas.geometry(&self.doc)) {
                 highlight(t.rect(r));
             }
         }
@@ -666,7 +741,7 @@ impl Editor {
                 match h {
                     Hit::Move(_) => {
                         for &s in self.doc.selection() {
-                            if let Some(r) = s.bounds(d) {
+                            if let Some(r) = s.bounds_in(d, self.canvas.geometry(&self.doc)) {
                                 highlight(t.rect(r.moved(delta).inside(d.area())));
                             }
                         }
@@ -681,7 +756,7 @@ impl Editor {
                         );
                     }
                     Hit::Resize(s) => {
-                        if let Some(r) = s.bounds(d) {
+                        if let Some(r) = s.bounds_in(d, self.canvas.geometry(&self.doc)) {
                             highlight(t.rect(scaled(r, delta, d.area())));
                         }
                     }
@@ -778,6 +853,14 @@ impl Editor {
                 {
                     self.activate();
                     ui.close();
+                }
+                if let Some(Selection::Block(id)) = self.doc.selected() {
+                    self.block_actions(ui, id);
+                }
+                if let Some(Selection::Arrow(id)) = self.doc.selected() {
+                    ui.menu_button("Связи с листами", |ui| {
+                        self.port_actions(ui, id)
+                    });
                 }
                 if ui.button("Дублировать").clicked() {
                     self.copy();

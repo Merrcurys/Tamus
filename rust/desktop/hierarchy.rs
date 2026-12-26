@@ -1,0 +1,406 @@
+//! Context menus for hierarchy and cross-sheet connections.
+use super::*;
+use tamus::hierarchy::{Interface, Interfaces, Port};
+
+pub(super) enum Action {
+    Insert(Id),
+    Remove(Id),
+    Through {
+        port: Port,
+        sheet: Id,
+        block: Id,
+        side: Side,
+    },
+}
+enum LinkAction {
+    Open(Port),
+    Create(Port),
+    Link(Port, Port),
+    Detach(Port),
+    Tunnel(Port, Id),
+    Through(Port),
+}
+
+impl Editor {
+    pub(super) fn block_actions(&mut self, ui: &mut Ui, id: Id) {
+        let Some(d) = self.doc.page() else { return };
+        let Some(block) = d.block(id) else { return };
+        let process = block.process();
+        let sheet = d.id;
+        let child = self.project().page(id);
+        let has_child = child.is_some_and(Page::has_content);
+        let pass = child.is_some_and(|p| p.blocks.len() == 1);
+        let attached = d
+            .arrows
+            .iter()
+            .any(|e| e.ends().iter().any(|p| p.block() == Some(id)));
+        if ui
+            .add_enabled(attached, egui::Button::new("Центрировать стрелки"))
+            .on_hover_text("Равномерно расставить точки на каждой стороне")
+            .clicked()
+        {
+            self.edit("Центрирование стрелок", |p| {
+                p.page_mut(sheet).context("Нет листа")?.center_ports(id)
+            });
+            ui.close();
+        }
+        if !process {
+            return;
+        }
+        if has_child {
+            if ui.button("Открыть в новой вкладке").clicked() {
+                self.show_sheet(id, true);
+                ui.close();
+            }
+            let missing = self
+                .doc
+                .model()
+                .map_or(0, |m| Interfaces::new(m).missing(sheet, id).len());
+            if ui
+                .add_enabled(
+                    missing > 0,
+                    egui::Button::new(format!("Согласовать стрелки  ·  {missing}")),
+                )
+                .on_hover_text(
+                    "Соединить совпадающие потоки и создать недостающие отрезки на обоих листах",
+                )
+                .clicked()
+            {
+                if let Some(n) = self.edit("Граничные стрелки", |p| {
+                    p.sync_interfaces(sheet, id)
+                }) {
+                    self.notify(format!("Восстановлено связей между листами · {n}"));
+                }
+                ui.close();
+            }
+            if ui
+                .button("Применить стиль к потомкам")
+                .on_hover_text("Цвет текста, шрифт и заливка блока во всей ветке")
+                .clicked()
+            {
+                if let Some(n) = self.edit("Оформление ветки", |p| {
+                    p.apply_style(sheet, id)
+                }) {
+                    self.notify(format!("Изменено блоков · {n}"));
+                }
+                ui.close();
+            }
+        }
+        if ui.button("Добавить уровень…").clicked() {
+            self.dialog = Some(Dialog::Levels(Action::Insert(id)));
+            ui.close();
+        }
+        if ui
+            .add_enabled(pass, egui::Button::new("Удалить уровень…"))
+            .on_disabled_hover_text("Нужен промежуточный лист с одним процессом")
+            .clicked()
+        {
+            self.dialog = Some(Dialog::Levels(Action::Remove(id)));
+            ui.close();
+        }
+    }
+
+    pub(super) fn level_dialog(&mut self, ui: &mut Ui, a: &mut Action) -> bool {
+        let page = self.doc.page_id();
+        let mut keep = true;
+        match a {
+            Action::Insert(id) | Action::Remove(id) => {
+                let id = *id;
+                let insert = matches!(a, Action::Insert(_));
+                let name = self
+                    .doc
+                    .page()
+                    .and_then(|d| d.block(id))
+                    .map_or("", |b| b.name.as_str());
+                ui.heading(if insert {
+                    "Добавить уровень?"
+                } else {
+                    "Удалить уровень?"
+                });
+                if insert {
+                    ui.label(format!("Под «{name}» появится лист с одним блоком. Текущая декомпозиция переместится на уровень ниже."));
+                } else {
+                    ui.label(format!("У «{name}» останется декомпозиция единственного дочернего блока. Промежуточный лист, его параметры и сам дочерний блок будут удалены."));
+                }
+                ui.label(subtle("Изменение можно отменить."));
+                ui.horizontal(|ui| {
+                    if primary(
+                        ui,
+                        if insert {
+                            "Добавить"
+                        } else {
+                            "Удалить уровень"
+                        },
+                    )
+                    .clicked()
+                    {
+                        if insert {
+                            if let Some(inner) = self
+                                .edit("Добавление уровня", |p| {
+                                    p.insert_level(page, id)
+                                })
+                            {
+                                self.go(id, Some(Selection::Block(inner)));
+                            }
+                        } else if self
+                            .edit("Удаление уровня", |p| {
+                                p.remove_level(page, id)
+                            })
+                            .is_some()
+                        {
+                            self.go(page, Some(Selection::Block(id)));
+                        }
+                        keep = false;
+                    }
+                    if ui.button("Отмена").clicked() {
+                        keep = false
+                    }
+                });
+            }
+            Action::Through {
+                port,
+                sheet,
+                block,
+                side,
+            } => {
+                let Some(m) = self.doc.model() else {
+                    return false;
+                };
+                let from = &m.pages[&port.page];
+                let sheets = m
+                    .tree()
+                    .into_iter()
+                    .filter(|n| {
+                        n.id != port.page
+                            && n.id != m.root
+                            && n.parent != port.page
+                            && from.block(n.id).is_none()
+                            && m.pages.get(&n.id).is_some_and(|d| {
+                                d.block(port.page).is_none() && !d.blocks.is_empty()
+                            })
+                    })
+                    .map(|n| (n.id, format!("{}  ·  {}", n.code, n.name)))
+                    .collect::<Vec<_>>();
+                ui.heading("Сквозная стрелка");
+                if sheets.is_empty() {
+                    ui.label(
+                        "Создайте второй лист с блоками вне пары родительской и дочерней диаграмм.",
+                    );
+                    return !ui.button("Закрыть").clicked();
+                }
+                if !sheets.iter().any(|(id, _)| id == sheet) {
+                    *sheet = sheets[0].0;
+                }
+                ui.label(if port.end == 1 {
+                    "Лист назначения"
+                } else {
+                    "Лист источника"
+                });
+                if catalog::combo(ui, "through-page", sheet, &sheets, 406.) {
+                    *block = -1;
+                }
+                let target = &m.pages[sheet];
+                let names = target
+                    .blocks
+                    .iter()
+                    .map(|b| (b.id, b.name.clone()))
+                    .collect::<Vec<_>>();
+                if !names.iter().any(|(id, _)| id == block) {
+                    *block = names[0].0;
+                }
+                ui.label("Блок");
+                catalog::combo(ui, "through-block", block, &names, 406.);
+                if target.notation == Notation::Idef0 && (*side == Side::Right) != (port.end == 0) {
+                    *side = if port.end == 0 {
+                        Side::Right
+                    } else {
+                        Side::Left
+                    };
+                }
+                ui.label("Точка подключения");
+                ui.horizontal_wrapped(|ui| {
+                    for s in Side::ALL {
+                        if target.notation != Notation::Idef0
+                            || (s == Side::Right) == (port.end == 0)
+                        {
+                            ui.selectable_value(
+                                side,
+                                s,
+                                if target.notation == Notation::Idef0 {
+                                    s.role()
+                                } else {
+                                    ["справа", "снизу", "слева", "сверху"][s as usize]
+                                },
+                            );
+                        }
+                    }
+                });
+                ui.label(subtle("На полях обоих листов появятся коды для перехода."));
+                ui.horizontal(|ui| {
+                    if primary(ui, "Соединить").clicked() {
+                        if let Some(dest) = self.edit("Сквозная стрелка", |p| {
+                            p.through_arrow(*port, *sheet, *block, *side)
+                        }) {
+                            self.go(dest.page, Some(Selection::Arrow(dest.arrow)));
+                        }
+                        keep = false
+                    }
+                    if ui.button("Отмена").clicked() {
+                        keep = false
+                    }
+                });
+            }
+        }
+        keep
+    }
+    pub(super) fn port_actions(&mut self, ui: &mut Ui, id: Id) {
+        let Some(m) = self.doc.model() else { return };
+        let page = self.doc.page_id();
+        let Some(a) = m.pages.get(&page).and_then(|d| d.arrow(id)) else {
+            return;
+        };
+        let index = Interfaces::new(m);
+        let mut action = None;
+        let mut count = 0;
+        for (i, end) in a.ends().into_iter().enumerate() {
+            let p = Port::new(page, id, i);
+            let state = index.state(p);
+            let remote = page != m.root
+                && matches!(end, End::Free(_) | End::Border(..))
+                && (matches!(end, End::Free(_))
+                    || m.pages[&page].notation != Notation::Idef0
+                    || end.source() == Some(i == 0));
+            if state == Interface::Local && !remote {
+                continue;
+            }
+            count += 1;
+            let position = if i == 0 { "Начало" } else { "Конец" };
+            ui.push_id(i, |ui| {
+                if let Some(other) = state.paired() {
+                    let node = m.tree().into_iter().find(|n| n.id == other.page);
+                    let code = node.map_or_else(|| format!("#{}", other.page), |n| n.code);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .link(format!("{position}  →  {code}"))
+                            .on_hover_text("Выделить продолжение на другом листе")
+                            .clicked()
+                        {
+                            action = Some(LinkAction::Open(other));
+                        }
+                        ui.menu_button("Связь", |ui| {
+                            if ui
+                                .button("Разъединить листы")
+                                .on_hover_text("Оба отрезка сохранятся с локальными туннелями")
+                                .clicked()
+                            {
+                                action = Some(LinkAction::Detach(p));
+                                ui.close();
+                            }
+                        });
+                    });
+                    return;
+                }
+                let status = match state {
+                    Interface::Hidden => "туннель",
+                    Interface::Inherited => "в отчётах",
+                    Interface::Missing => "нет связи",
+                    _ => "свободно",
+                };
+                ui.menu_button(format!("{position}  ·  {status}"), |ui| {
+                    if state != Interface::Local {
+                        if ui
+                            .button(if end.block().is_some() {
+                                "Продолжить на дочернем листе"
+                            } else {
+                                "Продолжить на родительском листе"
+                            })
+                            .clicked()
+                        {
+                            action = Some(LinkAction::Create(p));
+                            ui.close();
+                        }
+                        let candidates = index.candidates(p);
+                        if !candidates.is_empty() {
+                            ui.menu_button("Связать с существующей…", |ui| {
+                                for q in candidates {
+                                    if let Some(other) = m.pages[&q.page].arrow(q.arrow)
+                                        && ui
+                                            .button(format!("{}  ·  #{}", other.name, q.arrow))
+                                            .clicked()
+                                    {
+                                        action = Some(LinkAction::Link(p, q));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        }
+                        ui.separator();
+                        for (v, title) in [
+                            (0, "Оставить несогласованной"),
+                            (3, "Локальный туннель"),
+                            (1, "Туннель с учётом в отчётах"),
+                        ] {
+                            if v == 1 && (i == 0 || end.block().is_none()) {
+                                continue;
+                            }
+                            if ui.selectable_label(a.tunnel[i] == v, title).clicked() {
+                                if a.tunnel[i] != v {
+                                    action = Some(LinkAction::Tunnel(p, v));
+                                }
+                                ui.close();
+                            }
+                        }
+                    }
+                    if remote && ui.button("Сквозная стрелка…").clicked() {
+                        action = Some(LinkAction::Through(p));
+                        ui.close();
+                    }
+                });
+            });
+        }
+        if count == 0 {
+            ui.label(subtle("Нет переходов между листами."));
+        }
+        let mut dest = None;
+        if let Some(cmd) = action {
+            match cmd {
+                LinkAction::Open(q) => dest = Some(q),
+                LinkAction::Create(p) => {
+                    dest = self.edit("Продолжение стрелки", |d| {
+                        d.continue_arrow(p)
+                    })
+                }
+                LinkAction::Link(p, q) => {
+                    if self.edit("Связь листов", |d| d.link_ports(p, q)).is_some() {
+                        dest = Some(q)
+                    }
+                }
+                LinkAction::Detach(p) => {
+                    self.edit("Разделение стрелки", |d| d.unlink_ports(p));
+                }
+                LinkAction::Tunnel(p, v) => {
+                    self.edit_page("Туннель", |d| {
+                        if let Some(a) = d.arrows.iter_mut().find(|a| a.id == p.arrow) {
+                            a.tunnel[p.end] = v;
+                        }
+                    });
+                }
+                LinkAction::Through(port) => {
+                    self.dialog = Some(Dialog::Levels(Action::Through {
+                        port,
+                        sheet: -1,
+                        block: -1,
+                        side: if port.end == 0 {
+                            Side::Right
+                        } else {
+                            Side::Left
+                        },
+                    }));
+                }
+            }
+        }
+        if let Some(q) = dest {
+            self.go(q.page, Some(Selection::Arrow(q.arrow)));
+        }
+    }
+}

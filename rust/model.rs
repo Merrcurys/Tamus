@@ -370,30 +370,6 @@ impl Arrow {
         self.cross.reverse();
         self.points.reverse();
     }
-    pub fn label_box(&self, pts: &[Point], area: Rect) -> Rect {
-        if let Some(label) = self.label {
-            return label;
-        }
-        let w =
-            (self.name.chars().count() as f64 * self.font.size as f64 * 0.58 + 8.).clamp(36., 200.);
-        let h = 16.
-            * (self.name.chars().count() as f64 * 6. / w)
-                .ceil()
-                .clamp(1., 8.);
-        let Some(pair) = pts
-            .windows(2)
-            .max_by(|a, b| a[0].distance(a[1]).total_cmp(&b[0].distance(b[1])))
-        else {
-            return Rect::at(area.center(), w, h);
-        };
-        let p = (pair[0] + pair[1]) * 0.5;
-        let offset = if (pair[0].x - pair[1].x).abs() < 0.01 {
-            Point::new(w / 2. + 4., 0.)
-        } else {
-            Point::new(0., -h / 2. - 2.)
-        };
-        Rect::at(p + offset, w, h).inside(area)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

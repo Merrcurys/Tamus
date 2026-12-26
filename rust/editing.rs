@@ -22,12 +22,32 @@ impl Selection {
             .collect()
     }
     pub fn bounds(self, page: &Page) -> Option<Rect> {
+        self.bounds_in(page, None)
+    }
+    pub fn bounds_in(
+        self,
+        page: &Page,
+        geometry: Option<&[crate::layout::ArrowGeometry]>,
+    ) -> Option<Rect> {
         match self {
             Self::Block(id) => Some(page.block(id)?.rect),
             Self::Note(i) => Some(page.notes.get(i)?.rect),
             Self::Arrow(id) => {
                 let a = page.arrow(id)?;
-                Some(a.label_box(&page.route(a), page.area()))
+                if let Some(label) = a.label {
+                    return Some(label);
+                }
+                let computed;
+                let layout = if let Some(layout) = geometry {
+                    layout
+                } else {
+                    computed = page.arrow_geometry();
+                    &computed
+                };
+                layout
+                    .iter()
+                    .find(|line| line.id == id)
+                    .map(|line| line.label)
             }
         }
     }
@@ -251,8 +271,14 @@ impl Session {
         self.edit_group("Перемещение", group, |p| {
             let d = p.page_mut(id).context("Нет листа")?;
             let area = d.area();
+            let geometry = selected
+                .iter()
+                .any(|s| matches!(s, Selection::Arrow(_)))
+                .then(|| d.arrow_geometry());
             for s in &selected {
-                let Some(r) = s.bounds(d) else { continue };
+                let Some(r) = s.bounds_in(d, geometry.as_deref()) else {
+                    continue;
+                };
                 let rect = r.moved(delta).inside(area);
                 match *s {
                     Selection::Block(n) => d.place(n, rect),

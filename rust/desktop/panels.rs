@@ -410,6 +410,18 @@ impl Editor {
                     }
                     if menu(
                         ui,
+                        "Открыть в новой вкладке",
+                        "Ctrl+Enter",
+                        matches!(self.doc.selected(), Some(Selection::Block(_))),
+                    ) {
+                        self.open_child_tab();
+                    }
+                    if menu(ui, "Закрыть вкладку", "Ctrl+W", self.tabs.pages.len() > 1)
+                    {
+                        self.close_tab(self.doc.page_id());
+                    }
+                    if menu(
+                        ui,
                         "На уровень выше",
                         "PgUp",
                         self.doc
@@ -717,6 +729,7 @@ impl Editor {
                     return;
                 }
                 let mut action = None;
+                let mut open_tab = None;
                 for m in &self.doc.project().models {
                     let nodes = m.tree();
                     let mut skip = usize::MAX;
@@ -789,7 +802,23 @@ impl Editor {
                         let s = s
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(format!("{} · {}", n.code, n.name));
-                        if s.clicked() {
+                        let sheet =
+                            n.id == m.root || m.pages.get(&n.id).is_some_and(Page::has_content);
+                        if sheet {
+                            s.context_menu(|ui| {
+                                if ui.button("Открыть в новой вкладке").clicked()
+                                {
+                                    open_tab = Some(n.id);
+                                    ui.close();
+                                }
+                            });
+                        }
+                        if sheet
+                            && (s.middle_clicked()
+                                || s.clicked() && ui.input(|i| i.modifiers.command))
+                        {
+                            open_tab = Some(n.id);
+                        } else if s.clicked() {
                             if branch && s.interact_pointer_pos().is_some_and(|p| p.x < x + 16.) {
                                 if open {
                                     self.folded.insert(n.id);
@@ -809,6 +838,9 @@ impl Editor {
                             }
                         }
                     }
+                }
+                if let Some(sheet) = open_tab {
+                    self.show_sheet(sheet, true);
                 }
                 if let Some((id, s, open)) = action {
                     self.go(id, s);
@@ -1031,7 +1063,10 @@ impl Editor {
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(BASE).inner_margin(margin))
             .show(ctx, |ui| match self.view {
-                View::Diagram => self.diagram(ui),
+                View::Diagram => {
+                    self.sheet_tabs(ui);
+                    self.diagram(ui);
+                }
                 View::Search | View::Issues => self.list(ui),
                 View::Catalog => self.catalogue(ui),
                 View::Matrix => self.matrix(ui),

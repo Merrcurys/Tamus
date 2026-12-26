@@ -1,6 +1,11 @@
 //! The desktop viewport, SVG, raster export and PDF printer share this scene.
 //! All text metrics and rasterization use the bundled OFL font on every OS.
-use crate::{Id, model::*, storage::escape};
+use crate::{
+    Id,
+    hierarchy::{Interface, Interfaces, Port},
+    model::*,
+    storage::escape,
+};
 use anyhow::{Context, Result, bail, ensure};
 use resvg::usvg;
 use std::fmt::Write as _;
@@ -359,7 +364,14 @@ impl Svg {
         self.0.push_str("</g>");
     }
 
-    fn arrow(&mut self, e: &Arrow, pts: &[Point]) {
+    fn arrow(
+        &mut self,
+        page: Id,
+        e: &Arrow,
+        pts: &[Point],
+        interfaces: &Interfaces<'_>,
+        nodes: &[TreeNode],
+    ) {
         let Some(first) = pts.first() else { return };
         let mut path = format!("M{} {}", first.x, first.y);
         for points in pts.windows(3) {
@@ -407,20 +419,61 @@ impl Svg {
         }
         for (i, end) in e.ends().into_iter().enumerate() {
             let p = if i == 0 { *first } else { last };
-            if e.tunnel[i] != 0 {
+            let status = interfaces.state(Port::new(page, e.id, i));
+            if matches!(
+                status,
+                Interface::Missing | Interface::Inherited | Interface::Hidden
+            ) {
                 let v = end.normal();
                 let n = Point::new(-v.y, v.x);
+                let rounded = status != Interface::Missing;
+                let marker = if rounded { "tunnel" } else { "missing" };
+                write!(
+                    self.0,
+                    "<g data-interface=\"{marker}\" stroke-width=\"0.6\">"
+                )
+                .unwrap();
                 for k in [-1., 1.] {
-                    let a = p + n * (5. * k);
-                    let b = a - v * 4.;
-                    let c = a + v * 4.;
-                    let ctrl = a + n * (4. * k);
-                    write!(
-                        self.0,
-                        "<path d=\"M{} {}Q{} {} {} {}\"/>",
-                        b.x, b.y, ctrl.x, ctrl.y, c.x, c.y
-                    )
-                    .unwrap();
+                    let p1 = p + n * (5.5 * k);
+                    let p2 = p1 + v * 11.;
+                    let x1 = p1 - n * (2. * k);
+                    let x2 = p2 - n * (2. * k);
+                    if rounded {
+                        let ctrl = (p1 + p2) * 0.5 + n * (3. * k);
+                        write!(
+                            self.0,
+                            "<path d=\"M{} {}Q{} {} {} {}\"/>",
+                            x1.x, x1.y, ctrl.x, ctrl.y, x2.x, x2.y
+                        )
+                        .unwrap();
+                    } else {
+                        write!(
+                            self.0,
+                            "<path d=\"M{} {}L{} {}L{} {}L{} {}\"/>",
+                            x1.x, x1.y, p1.x, p1.y, p2.x, p2.y, x2.x, x2.y
+                        )
+                        .unwrap();
+                    }
+                }
+                self.0.push_str("</g>");
+            } else if let Interface::Through(dest) = status {
+                let v = end.normal();
+                let center = p + v * 5.;
+                write!(self.0,"<circle data-interface=\"through\" cx=\"{}\" cy=\"{}\" r=\"5\" fill=\"white\"/>",center.x,center.y).unwrap();
+                if let Some(target) = nodes.iter().find(|n| n.id == dest.page) {
+                    let offset = if v.x == 0. {
+                        Point::new(8., 3.)
+                    } else {
+                        Point::new(0., -7.)
+                    };
+                    self.text(
+                        center + offset,
+                        if v.x < 0. { "end" } else { "start" },
+                        &target.code,
+                        10.,
+                        0,
+                        e.color,
+                    );
                 }
             } else if matches!(end, End::Joint(..)) {
                 write!(
@@ -434,11 +487,10 @@ impl Svg {
         self.0.push_str("</g>");
     }
 
-    fn label(&mut self, e: &Arrow, points: &[Point], area: Rect) {
+    fn label(&mut self, e: &Arrow, points: &[Point], r: Rect) {
         if e.hidden || e.name.is_empty() {
             return;
         }
-        let r = e.label_box(points, area);
         if !e.transparent {
             self.rect(r, "#ffffeb", "none", 0.);
         }
@@ -478,6 +530,9 @@ impl Svg {
 }
 
 pub fn svg(m: &Model, page: Id) -> Result<String> {
+    Ok(svg_geometry(m, page)?.0)
+}
+pub fn svg_geometry(m: &Model, page: Id) -> Result<(String, Vec<crate::layout::ArrowGeometry>)> {
     let p = m.pages.get(&page).context("Нет листа для вывода")?;
     let nodes = m.tree();
     let node = nodes
@@ -497,9 +552,10 @@ pub fn svg(m: &Model, page: Id) -> Result<String> {
     ));
     s.frame(m, p, node, number);
     write!(s.0, "<g transform=\"translate(0 {TOP})\">").unwrap();
-    let lines = p.arrows.iter().map(|e| p.route(e)).collect::<Vec<_>>();
+    let lines = p.arrow_geometry();
+    let interfaces = Interfaces::new(m);
     for (a, path) in p.arrows.iter().zip(&lines) {
-        s.arrow(a, path);
+        s.arrow(page, a, &path.points, &interfaces, &nodes);
     }
     let mut stores = 0;
     for b in &p.blocks {
@@ -516,13 +572,13 @@ pub fn svg(m: &Model, page: Id) -> Result<String> {
         s.block(b, p.notation, leaf, &code);
     }
     for (a, path) in p.arrows.iter().zip(&lines) {
-        s.label(a, path, p.area());
+        s.label(a, &path.points, path.label);
     }
     for note in &p.notes {
         s.paragraph(note.rect, &note.text, &note.font, note.color, false);
     }
     s.0.push_str("</g></svg>");
-    Ok(s.0)
+    Ok((s.0, lines))
 }
 
 fn tree(svg: &str) -> Result<usvg::Tree> {

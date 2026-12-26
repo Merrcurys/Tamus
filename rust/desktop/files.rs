@@ -58,6 +58,7 @@ pub(super) enum Dialog {
     Formula(formulas::FormulaEditor),
     Report(Box<reports::ReportAction>),
     Chart(Box<charts::ChartAction>),
+    Levels(hierarchy::Action),
     Stream {
         stream: Id,
         items: Vec<(Id, String)>,
@@ -236,6 +237,7 @@ impl Editor {
             View::Catalog
         };
         self.canvas = Canvas::default();
+        self.tabs = Default::default();
         self.status = None;
         self.clip = None;
         self.tree_filter.clear();
@@ -491,6 +493,7 @@ impl Editor {
                 }
                 Dialog::Report(action)=>{keep=self.report_dialog(ui,action);}
                 Dialog::Chart(action)=>{keep=self.chart_dialog(ui,action);}
+                Dialog::Levels(action)=>{keep=self.level_dialog(ui,action);}
                 Dialog::Data(form)=>{keep=self.data_form(ui,form);}
                 Dialog::Formula(f)=>{ui.set_width(490.);keep=self.formula_dialog(ui,f);}
                 Dialog::Error(e)=>{
@@ -503,7 +506,7 @@ impl Editor {
                     ui.label("Перетащите блок или его маркер размера. Двойной щелчок по процессу открывает декомпозицию. В инструменте «Стрелка» укажите две точки. Щелчок по линии создаёт ветвление.");
                     egui::Grid::new("keys").spacing([18.,6.]).show(ui,|ui|{
                         for (key,help) in [("V  /  B  /  A  /  T","Выбор, блок, стрелка, текст"),("Shift + щелчок","Несколько объектов"),
-                            ("Enter  /  Page Up","Вложенный лист, на уровень выше"),("F2  /  Delete","Название, удаление"),("H  /  Пробел","Панорамирование"),
+                            ("Enter  /  Page Up","Вложенный лист, на уровень выше"),("Ctrl+Enter","Открыть дочерний лист во вкладке"),("Ctrl+Tab  /  Ctrl+W","Следующая вкладка, закрыть вкладку"),("F2  /  Delete","Название, удаление"),("H  /  Пробел","Панорамирование"),
                             ("Колесо  /  Ctrl+0","Масштаб, весь лист"),("Ctrl+C  /  V  /  D","Копировать, вставить, дублировать"),("Ctrl+Z  /  Shift+Z","Отменить, повторить"),("Ctrl+F  /  S  /  P","Поиск, сохранение, PDF")]{ui.label(bold(key,13.));ui.label(help);ui.end_row();}
                     });
                     ui.label(subtle("В macOS используйте Command вместо Ctrl."));

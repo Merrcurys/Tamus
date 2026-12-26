@@ -123,7 +123,7 @@ impl Project {
         db.remove_elements(&retired);
         for m in changed {
             let previous = self.original.iter().find(|old| old.root == m.root);
-            db.store_model(m, previous)?;
+            db.store_model(m, previous, &self.opened_at)?;
         }
         Ok(db)
     }
@@ -167,7 +167,7 @@ impl Database {
         }
     }
 
-    fn store_model(&mut self, m: &Model, previous: Option<&Model>) -> Result<()> {
+    fn store_model(&mut self, m: &Model, previous: Option<&Model>, opened_at: &str) -> Result<()> {
         self.attach_function_attrs(m.qualifier);
         let node = self.qualifier_node("F_MODEL_TREE", m.qualifier);
         let q = self
@@ -179,20 +179,45 @@ impl Database {
         if let Some(id) = node {
             self.rename_element(id, &m.name);
         }
-        let attr = self.attr("F_PROJECT_PREFERENCES");
-        let term = self
-            .value("model_preferences", m.root, attr)
-            .map_or(-1, |r| r.id("TERM_ATTRIBUTE"));
-        self.put_value(
+        // Legacy models can have no model_preferences record. In this case
+        // Java supplies defaults. An explicit row with NULL dates prevents
+        // ArrowPainter from printing any sheet, including unmodified ones.
+        let changed = previous.is_none_or(|old| {
+            old.project != m.project
+                || old.author != m.author
+                || old.description != m.description
+                || old.used_at != m.used_at
+                || old.created != m.created
+                || old.updated != m.updated
+                || old.letter != m.letter
+                || old.pages[&old.root].size != m.pages[&m.root].size
+        });
+        if changed {
+            let created = if m.created.trim().is_empty() {
+                opened_at
+            } else {
+                &m.created
+            };
+            let updated = if m.updated.trim().is_empty() {
+                created
+            } else {
+                &m.updated
+            };
+            let attr = self.attr("F_PROJECT_PREFERENCES");
+            let term = self
+                .value("model_preferences", m.root, attr)
+                .map_or(-1, |r| r.id("TERM_ATTRIBUTE"));
+            self.put_value(
             "model_preferences",
             m.root,
             attr,
             row! {
                 "PROJECT_NAME":&m.project,"PROJECT_AUTOR":&m.author,"DEFINITION":&m.description,
-                "USED_AT":&m.used_at,"CREATE_DATE":iso(&m.created),"CHANGE_DATE":iso(&m.updated),
+                "USED_AT":&m.used_at,"CREATE_DATE":iso(created),"CHANGE_DATE":iso(updated),
                 "MODEL_LETTER":&m.letter,"TERM_ATTRIBUTE":term,"DIAGRAM_SIZE":&m.pages[&m.root].size
             },
         );
+        }
         for (&page_id, d) in &m.pages {
             let original = previous.and_then(|m| m.pages.get(&page_id));
             if original == Some(d) {
@@ -314,8 +339,8 @@ impl Database {
         }
         // A v1 page had no point table and must be promoted as a whole.
         let mut coords = BTreeMap::new();
-        for e in &page.arrows {
-            self.store_arrow(page, e, &mut coords)?;
+        for (e, geometry) in page.arrows.iter().zip(page.arrow_geometry()) {
+            self.store_arrow(page, e, geometry, &mut coords)?;
         }
         Ok(())
     }
@@ -324,6 +349,7 @@ impl Database {
         &mut self,
         page: &Page,
         e: &Arrow,
+        geometry: crate::layout::ArrowGeometry,
         coords: &mut BTreeMap<(Id, usize), Id>,
     ) -> Result<()> {
         let id = e.id;
@@ -368,9 +394,9 @@ impl Database {
             );
         }
         self.put_value("sectors", id, attr, style);
-        let pts = page.route(e);
+        let pts = geometry.points;
         ensure!(pts.len() >= 2, "Не задан путь стрелки {id}");
-        let l = e.label_box(&pts, page.area());
+        let l = geometry.label;
         self.put_value("sector_properties",id,self.attr("F_SECTOR_PROPERTIES"),row!{
             "SHOW_TEXT":show,"SHOW_TILDA":i32::from(e.leader),"TILDA_POS":e.leader_at,"TRANSPARENT":i32::from(e.transparent),
             "TEXT_X":l.x,"TEXT_Y":l.y,"TEXT_WIDTH":l.w,"TEXT_HIEGHT":l.h

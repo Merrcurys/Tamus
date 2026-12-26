@@ -19,6 +19,20 @@ struct Cli {
     /// Открыть проект в редакторе
     file: Option<PathBuf>,
 }
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum LevelOperation {
+    /// Вставить промежуточную диаграмму
+    Insert,
+    /// Удалить промежуточную диаграмму с одним процессом
+    Remove,
+    /// Согласовать граничные стрелки с родительским листом
+    Sync,
+    /// Равномерно расставить стрелки на сторонах блока
+    Center,
+    /// Передать оформление дочерним процессам
+    Style,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Создать учебный проект
@@ -51,6 +65,18 @@ enum Command {
         all: bool,
         #[arg(long, default_value_t = 3.)]
         scale: f32,
+    },
+    /// Изменить иерархию модели и записать отдельный проект
+    Level {
+        #[arg(value_enum)]
+        action: LevelOperation,
+        input: PathBuf,
+        output: PathBuf,
+        /// Код процесса, например A0 или A11
+        #[arg(long)]
+        node: String,
+        #[arg(long, default_value_t = 1)]
+        model: usize,
     },
     /// Импортировать таблицу в новый классификатор
     Import {
@@ -393,6 +419,46 @@ fn run() -> Result<()> {
                 writeln!(output_stream, "Замечаний: {}", issues.len())?;
             }
             Ok(())
+        }
+        Some(Command::Level {
+            action,
+            input,
+            output,
+            node,
+            model,
+        }) => {
+            let mut p = load(&input)?;
+            let m = p
+                .models
+                .get(model.wrapping_sub(1))
+                .context("Нет такой модели")?;
+            let mut nodes = m
+                .tree()
+                .into_iter()
+                .filter(|n| n.parent >= 0 && n.code == node);
+            let block = nodes
+                .next()
+                .context("Укажите код процесса из дерева модели")?;
+            if nodes.next().is_some() {
+                bail!("Код процесса неоднозначен")
+            }
+            let (page, id) = (block.parent, block.id);
+            match action {
+                LevelOperation::Insert => {
+                    p.insert_level(page, id)?;
+                }
+                LevelOperation::Remove => p.remove_level(page, id)?,
+                LevelOperation::Sync => {
+                    p.sync_interfaces(page, id)?;
+                }
+                LevelOperation::Center => {
+                    p.page_mut(page).context("Нет листа")?.center_ports(id)?;
+                }
+                LevelOperation::Style => {
+                    p.apply_style(page, id)?;
+                }
+            }
+            save(&p, &output)
         }
         Some(Command::Export {
             input,

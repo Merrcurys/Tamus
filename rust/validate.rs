@@ -1,8 +1,9 @@
 //! Structural errors fail import. Modelling errors remain editable and
 //! carry a page/object address for navigation in the desktop editor.
+use crate::hierarchy::{Interface, Interfaces, Port};
 use crate::{End, Id, Model, Notation, Side, routing::crosses};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Issue {
@@ -14,6 +15,7 @@ pub struct Issue {
 impl Model {
     pub fn issues(&self) -> Vec<Issue> {
         let mut out = vec![];
+        let connections = Interfaces::new(self);
         for (&page, d) in &self.pages {
             if page != self.root && !d.has_content() {
                 continue;
@@ -76,45 +78,6 @@ impl Model {
                 {
                     add(id, "Изолированный объект DFD");
                 }
-                if let Some(sub) = self
-                    .pages
-                    .get(&b.id)
-                    .filter(|p| p.has_content() && p.notation == d.notation)
-                {
-                    for s in Side::ALL {
-                        let parent_flows: BTreeSet<_> = d
-                            .arrows
-                            .iter()
-                            .filter(|a| {
-                                a.ends().into_iter().enumerate().any(|(i, e)| {
-                                    matches!(e,End::Block(n,side,_) if n==b.id&&side==s)
-                                        && a.tunnel[i] == 0
-                                })
-                            })
-                            .map(|a| a.name.trim())
-                            .collect();
-                        let inner_flows: BTreeSet<_> = sub
-                            .arrows
-                            .iter()
-                            .filter(|a| {
-                                a.ends().into_iter().enumerate().any(|(i, e)| {
-                                    matches!(e,End::Border(side,_) if side==s) && a.tunnel[i] == 0
-                                })
-                            })
-                            .map(|a| a.name.trim())
-                            .collect();
-                        if parent_flows != inner_flows {
-                            add(
-                                id,
-                                &format!(
-                                    "«{}» · проверьте соответствие граничных стрелок ({})",
-                                    b.name,
-                                    s.role()
-                                ),
-                            );
-                        }
-                    }
-                }
             }
             for a in &d.arrows {
                 let id = Some(a.id);
@@ -123,6 +86,37 @@ impl Model {
                     add(id, "Не задано имя потока");
                 }
                 for (i, e) in a.ends().into_iter().enumerate() {
+                    match connections.state(Port::new(page, a.id, i)) {
+                        Interface::Missing => {
+                            let which = if e.block().is_some() {
+                                "дочернем"
+                            } else {
+                                "родительском"
+                            };
+                            add(
+                                id,
+                                &format!("Нет продолжения стрелки «{}» на {which} листе", a.name),
+                            );
+                        }
+                        Interface::Linked(other) if matches!(e, End::Block(..)) => {
+                            if let Some(peer) = self
+                                .pages
+                                .get(&other.page)
+                                .and_then(|d| d.arrow(other.arrow))
+                                && e.side() != peer.ends()[other.end].side()
+                                && self.pages[&other.page].notation == d.notation
+                            {
+                                add(
+                                    id,
+                                    &format!(
+                                        "Граничная стрелка «{}» связана с другой стороной листа",
+                                        a.name
+                                    ),
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
                     match e {
                         End::Free(_) if a.tunnel[i] == 0 => add(id, "Свободный конец стрелки"),
                         End::Joint(j, _) if joints[&j].0.contains(&0) => {

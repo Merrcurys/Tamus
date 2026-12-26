@@ -10,6 +10,7 @@ pub struct Project {
     pub db: Database,
     pub models: Vec<Model>,
     pub(crate) original: Arc<Vec<Model>>,
+    pub(crate) opened_at: String,
     next_id: Id,
     pub(crate) next_cross: Id,
 }
@@ -32,6 +33,7 @@ impl Project {
         Ok(Self {
             db,
             original: Arc::new(models.clone()),
+            opened_at: timestamp(),
             models,
             next_id,
             next_cross,
@@ -216,10 +218,7 @@ impl Project {
                 let free = End::Free(child.pos(port) - s.normal() * 60.);
                 let (a, b) = if end == 0 { (free, port) } else { (port, free) };
                 let new_id = self.allocate();
-                let mut e = Arrow::new(new_id, original.stream, a, b, &original.name);
-                e.color = original.color;
-                e.alternative = original.alternative;
-                e.derived = original.derived;
+                let mut e = crate::hierarchy::segment(&original, new_id, a, b);
                 let cross = if original.cross[end] >= 0 {
                     original.cross[end]
                 } else {
@@ -316,13 +315,22 @@ impl Project {
         p.connect(context, port(b, Right), port(c, Left), "Посылка")
             .unwrap();
         for (block, x) in [(a, 140.), (c, 625.)] {
-            p.connect(
-                context,
-                End::Border(Top, x / 800.),
-                port(block, Top),
-                "Регламент",
-            )
-            .unwrap();
+            // Additional controls are intentionally local to this sheet.
+            let extra = p
+                .connect(
+                    context,
+                    End::Border(Top, x / 800.),
+                    port(block, Top),
+                    "Регламент",
+                )
+                .unwrap();
+            p.page_mut(context)
+                .unwrap()
+                .arrows
+                .iter_mut()
+                .find(|e| e.id == extra)
+                .unwrap()
+                .tunnel[0] = 3;
         }
         p
     }

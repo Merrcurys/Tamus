@@ -62,3 +62,77 @@ fn classifier_labels_in_legacy_render() {
         assert!(svg.contains(text), "Не найдено {text}");
     }
 }
+
+#[test]
+fn automatic_captions_avoid_neighbors_and_preserve_manual_bounds() {
+    use tamus::{End, Rect, Side, editing::Selection};
+    let mut p = Project::new("Контроль", Notation::Idef0);
+    let root = p.models[0].root;
+    let block = p
+        .add_block(root, Point::new(400., 240.), "Компания", 3)
+        .unwrap();
+    let controls = [
+        "Решения совета предприятия",
+        "Устав",
+        "Нормативно-правовые акты",
+    ];
+    for (i, name) in controls.into_iter().enumerate() {
+        let t = (i as f64 + 0.5) / 3.;
+        let x = 328. + t * 144.;
+        p.connect(
+            root,
+            End::Border(Side::Top, x / 800.),
+            End::Block(block, Side::Top, t),
+            name,
+        )
+        .unwrap();
+    }
+    let manual = Rect::new(302., 153., 92., 16.);
+    let fixed = p
+        .connect(
+            root,
+            End::Border(Side::Left, 0.5),
+            End::Block(block, Side::Left, 0.5),
+            "План",
+        )
+        .unwrap();
+    p.page_mut(root)
+        .unwrap()
+        .arrows
+        .iter_mut()
+        .find(|e| e.id == fixed)
+        .unwrap()
+        .label = Some(manual);
+    let d = p.page(root).unwrap();
+    let lines = d.arrow_geometry();
+    for (i, path) in lines.iter().enumerate() {
+        let label = path.label;
+        if path.id == fixed {
+            assert_eq!(label, manual);
+            continue;
+        }
+        assert!(
+            lines
+                .iter()
+                .skip(i + 1)
+                .all(|other| !label.overlaps(other.label))
+        );
+        assert!(lines.iter().all(|other| {
+            other
+                .points
+                .windows(2)
+                .all(|s| !tamus::routing::crosses(s[0], s[1], label))
+        }));
+        assert_eq!(Selection::Arrow(path.id).bounds(d), Some(label));
+        assert!(!d.block(block).unwrap().rect.overlaps(label));
+    }
+    let copy = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    let saved = copy.page(root).unwrap();
+    for geo in lines {
+        assert_eq!(saved.arrow(geo.id).unwrap().label, Some(geo.label));
+    }
+    assert_eq!(
+        render::svg(&p.models[0], root).unwrap(),
+        render::svg(&copy.models[0], root).unwrap()
+    );
+}

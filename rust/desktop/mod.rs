@@ -5,9 +5,11 @@ mod catalog;
 mod charts;
 mod files;
 mod formulas;
+mod hierarchy;
 mod panels;
 mod properties;
 mod reports;
+mod tabs;
 mod theme;
 
 use anyhow::{Context as _, Result, ensure};
@@ -76,6 +78,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.switch(View::Charts);
                             app.open_test_chart(&view);
                         }
+                        "tabs" => app.test_tabs(),
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
                         _ => {}
@@ -115,6 +118,7 @@ struct Editor {
     modified: Option<std::time::SystemTime>,
     view: View,
     canvas: Canvas,
+    tabs: tabs::Tabs,
     clip: Option<Fragment>,
     paste_offset: u32,
     prefs: Preferences,
@@ -144,6 +148,7 @@ impl Editor {
             modified: None,
             view: View::Home,
             canvas: Canvas::default(),
+            tabs: Default::default(),
             clip: None,
             paste_offset: 0,
             prefs,
@@ -207,21 +212,20 @@ impl Editor {
         }
     }
     fn go(&mut self, page: Id, sel: Option<Selection>) {
-        if self.doc.navigate(page) {
-            self.switch(View::Diagram);
+        if self.show_sheet(page, false) {
             self.doc.select(sel);
-            self.canvas.fit();
-            self.canvas.tool = Tool::Select;
-            if let Some(m) = self.doc.model() {
-                let nodes = m.tree();
-                let mut id = page;
-                while let Some(node) = nodes.iter().find(|r| r.id == id) {
-                    self.folded.remove(&node.parent);
-                    if node.id == m.root {
-                        break;
-                    }
-                    id = node.parent;
+        }
+    }
+    fn reveal(&mut self, page: Id) {
+        if let Some(m) = self.doc.model() {
+            let nodes = m.tree();
+            let mut id = page;
+            while let Some(node) = nodes.iter().find(|r| r.id == id) {
+                self.folded.remove(&node.parent);
+                if node.id == m.root {
+                    break;
                 }
+                id = node.parent;
             }
         }
     }
@@ -333,6 +337,20 @@ impl Editor {
             }
             if self.view == View::Home {
                 return;
+            }
+            if self.view == View::Diagram {
+                if pressed(Key::Tab) {
+                    self.next_tab(mods.shift);
+                    return;
+                }
+                if pressed(Key::W) && self.tabs.pages.len() > 1 {
+                    self.close_tab(self.doc.page_id());
+                    return;
+                }
+                if pressed(Key::Enter) && !ctx.wants_keyboard_input() {
+                    self.open_child_tab();
+                    return;
+                }
             }
             if pressed(Key::S) {
                 self.save(mods.shift);

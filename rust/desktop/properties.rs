@@ -181,6 +181,10 @@ impl Editor {
                     });
             self.result(result);
         }
+        ui.add_space(5.);
+        ui.menu_button("Действия с блоком", |ui| {
+            self.block_actions(ui, id)
+        });
         if process {
             ui.add_space(5.);
             if has_child {
@@ -286,26 +290,6 @@ impl Editor {
                 });
         });
         font(ui, &mut a.font, &mut a.color);
-        section(ui, "Туннели");
-        for (idx, anchor) in a.ends().into_iter().enumerate() {
-            if matches!(anchor, End::Joint(..)) {
-                continue;
-            }
-            let mut active = a.tunnel[idx] != 0;
-            if ui
-                .checkbox(
-                    &mut active,
-                    if idx == 0 {
-                        "В начале"
-                    } else {
-                        "В конце"
-                    },
-                )
-                .changed()
-            {
-                a.tunnel[idx] = i64::from(active);
-            }
-        }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             if ui.button("Автомаршрут").clicked() {
@@ -349,6 +333,8 @@ impl Editor {
                     });
             self.result(result);
         }
+        section(ui, "Связи с листами");
+        self.port_actions(ui, id);
     }
     fn note_props(&mut self, ui: &mut Ui, i: usize) {
         let Some(d) = self.doc.page() else { return };
