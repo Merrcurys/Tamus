@@ -142,6 +142,23 @@ impl Project {
     }
 
     pub fn add_block(&mut self, page: Id, center: Point, name: &str, kind: Id) -> Result<Id> {
+        self.add_block_sized(page, center, name, kind, None)
+    }
+
+    /// The drag tool supplies a final rectangle. Only that rectangle may
+    /// invalidate routes, never the transient default size of a new block.
+    pub fn add_block_sized(
+        &mut self,
+        page: Id,
+        center: Point,
+        name: &str,
+        kind: Id,
+        size: Option<Rect>,
+    ) -> Result<Id> {
+        ensure!(
+            center.valid() && size.is_none_or(|r| r.valid()),
+            "Недопустимый размер блока"
+        );
         let id = self.allocate();
         let d = self.page_mut(page).context("Нет листа")?;
         ensure!(
@@ -150,8 +167,15 @@ impl Project {
         );
         let mut b = Block::new(id, name, center);
         b.kind = kind;
-        b.rect = b.rect.inside(d.block_area()).inside(d.area().expand(-5.));
+        let rect = size
+            .unwrap_or(b.rect)
+            .inside(d.block_area())
+            .inside(d.area().expand(-5.));
+        b.rect = rect;
         d.blocks.push(b);
+        if !d.arrows.is_empty() {
+            d.place_blocks([(id, rect)].into(), None);
+        }
         Ok(id)
     }
 

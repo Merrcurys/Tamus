@@ -1,9 +1,11 @@
 //! Atomic actions shared by the desktop and non-graphical clients. A failed
 //! gesture (e.g. creating a branch and then cancelling the connection) must
 //! leave the model, including its ID allocator, intact.
-use crate::{Arrow, Block, End, Id, Page, Point, Project, Rect, model::Note};
+use crate::{Id, Page, Point, Project, Rect};
 use anyhow::{Context, Result, ensure};
-use std::collections::{BTreeMap, VecDeque};
+use std::{collections::VecDeque, sync::Arc};
+mod clipboard;
+pub use clipboard::Fragment;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Selection {
@@ -171,6 +173,7 @@ pub struct State {
 }
 
 pub struct Session {
+    origin: Arc<()>,
     state: State,
     past: VecDeque<(&'static str, State)>,
     future: Vec<(&'static str, State)>,
@@ -183,6 +186,7 @@ impl Session {
     pub fn new(project: Project, saved: bool) -> Self {
         let page = project.models.first().map_or(-1, |m| m.root);
         Self {
+            origin: Arc::new(()),
             state: State {
                 project,
                 page,
@@ -348,47 +352,6 @@ impl Session {
         self.select(None);
         Ok(())
     }
-    pub fn copy(&self) -> Option<Fragment> {
-        let d = self.page()?;
-        let s = self.selection();
-        if s.is_empty() {
-            return None;
-        }
-        let mut fragment = Fragment::default();
-        for b in &d.blocks {
-            if s.contains(&Selection::Block(b.id)) {
-                fragment.blocks.push(b.clone());
-            }
-        }
-        for (i, n) in d.notes.iter().enumerate() {
-            if s.contains(&Selection::Note(i)) {
-                fragment.notes.push(n.clone());
-            }
-        }
-        let included = |e: End| {
-            e.block()
-                .is_some_and(|id| s.contains(&Selection::Block(id)))
-        };
-        for a in &d.arrows {
-            if s.contains(&Selection::Arrow(a.id)) || (included(a.a) && included(a.b)) {
-                let mut arrow = a.clone();
-                for e in [&mut arrow.a, &mut arrow.b] {
-                    if e.block().is_some() && !included(*e) || matches!(e, End::Border(..)) {
-                        *e = End::Free(d.pos(*e));
-                    }
-                }
-                fragment.arrows.push(arrow);
-            }
-        }
-        Some(fragment)
-    }
-    pub fn paste(&mut self, f: &Fragment, delta: Point) -> Result<()> {
-        let sheet = self.page_id();
-        let selected = self.edit("Вставка", |p| f.insert(p, sheet, delta))?;
-        self.select_many(selected);
-        Ok(())
-    }
-
     pub fn shift(&mut self, delta: Point, group: Option<u64>) -> Result<()> {
         if delta == Point::default() || self.selection().is_empty() {
             return Ok(());
@@ -468,82 +431,4 @@ pub enum Alignment {
     DistributeX,
     DistributeY,
     Size,
-}
-
-#[derive(Clone, Default)]
-pub struct Fragment {
-    blocks: Vec<Block>,
-    arrows: Vec<Arrow>,
-    notes: Vec<Note>,
-}
-impl Fragment {
-    fn insert(&self, p: &mut Project, page: Id, delta: Point) -> Result<Vec<Selection>> {
-        let mut selected = vec![];
-        let mut remap = BTreeMap::new();
-        for b in &self.blocks {
-            let n = p.add_block(page, b.rect.center() + delta, &b.name, b.kind)?;
-            remap.insert(b.id, n);
-            let d = p.page_mut(page).unwrap();
-            let rect = b.rect.moved(delta).inside(d.block_area());
-            *d.blocks.last_mut().unwrap() = Block {
-                id: n,
-                rect,
-                ..b.clone()
-            };
-            selected.push(Selection::Block(n));
-        }
-        for n in &self.notes {
-            let d = p.page_mut(page).context("Нет листа")?;
-            selected.push(Selection::Note(d.notes.len()));
-            d.notes.push(Note {
-                rect: n.rect.moved(delta).inside(d.area()),
-                ..n.clone()
-            });
-        }
-        let mut joints = BTreeMap::new();
-        let mut streams = BTreeMap::new();
-        let area = p.page(page).context("Нет листа")?.area();
-        for original in &self.arrows {
-            let mut a = original.clone();
-            a.id = p.allocate();
-            a.stream = *streams.entry(a.stream).or_insert_with(|| p.allocate());
-            a.alternative = false;
-            a.derived = false;
-            a.cross = [-1; 2];
-            a.reroute();
-            a.label = a.label.map(|r| r.moved(delta).inside(area));
-            let shift = |pt: Point| {
-                Point::new(
-                    (pt.x + delta.x).clamp(0., area.w),
-                    (pt.y + delta.y).clamp(0., area.h),
-                )
-            };
-            for e in [&mut a.a, &mut a.b] {
-                match *e {
-                    End::Block(id, s, t) => *e = End::Block(remap[&id], s, t),
-                    End::Joint(id, pt) => {
-                        let count = self
-                            .arrows
-                            .iter()
-                            .flat_map(|a| a.ends())
-                            .filter(|e| matches!(*e,End::Joint(n,_) if n==id))
-                            .count();
-                        *e = if count > 1 {
-                            End::Joint(
-                                *joints.entry(id).or_insert_with(|| p.new_joint()),
-                                shift(pt),
-                            )
-                        } else {
-                            End::Free(shift(pt))
-                        }
-                    }
-                    End::Free(pt) => *e = End::Free(shift(pt)),
-                    End::Border(..) => {}
-                }
-            }
-            selected.push(Selection::Arrow(a.id));
-            p.page_mut(page).unwrap().arrows.push(a);
-        }
-        Ok(selected)
-    }
 }

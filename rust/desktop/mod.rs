@@ -424,8 +424,10 @@ impl Editor {
         if let Some(f) = &self.clip {
             self.paste_offset = self.paste_offset % 8 + 1;
             let delta = 20. * f64::from(self.paste_offset);
-            let r = self.doc.paste(f, Point::new(delta, delta));
-            self.result(r);
+            let r = self.doc.paste_near(f, Point::new(delta, delta));
+            if self.result(r) == Some(false) {
+                self.notify("Мало места. Передвиньте выделенную копию или отмените вставку");
+            }
         }
     }
     fn keys(&mut self, ctx: &Context) {

@@ -140,6 +140,16 @@ fn junctions(page: &Page, moved: &BTreeMap<Id, Rect>, delta: Option<Point>) -> B
 }
 
 impl Page {
+    pub(crate) fn pasted_junction(&self, point: Point) -> Point {
+        free_joint(point, self.area().expand(-1.), &self.blocks, |p| {
+            self.arrows
+                .iter()
+                .flat_map(crate::Arrow::ends)
+                .any(|e| matches!(e,End::Joint(_,q) if p.distance(q)<0.1))
+        })
+        .unwrap_or(point)
+    }
+
     /// All rectangles are final before obstacle checks. When both ends have
     /// the same displacement, saved orthogonal bends can travel with them.
     pub(crate) fn place_blocks(&mut self, moved: BTreeMap<Id, Rect>, delta: Option<Point>) {
@@ -170,21 +180,11 @@ impl Page {
             }
             if attached {
                 e.invalidate_caption();
-                if rigid && e.points.len() >= 2 {
-                    let d = delta.unwrap_or_default();
-                    for p in &mut e.points {
-                        *p = *p + d;
-                    }
-                    if e.points.iter().all(|&p| area.contains(p))
-                        && e.points.windows(2).all(|p| {
-                            ((p[0].x - p[1].x).abs() < EPS || (p[0].y - p[1].y).abs() < EPS)
-                                && self.blocks.iter().all(|b| !crosses(p[0], p[1], b.rect))
-                        })
-                    {
-                        continue;
-                    }
+                if rigid {
+                    e.translate_bends(delta.unwrap_or_default(), area, &self.blocks);
+                } else {
+                    e.points.clear();
                 }
-                e.points.clear();
             } else if e
                 .points
                 .windows(2)
@@ -197,6 +197,23 @@ impl Page {
             {
                 e.invalidate_caption();
             }
+        }
+    }
+}
+
+impl crate::Arrow {
+    pub(crate) fn translate_bends(&mut self, delta: Point, area: Rect, blocks: &[Block]) {
+        for point in &mut self.points {
+            *point = *point + delta;
+        }
+        if self.points.len() < 2
+            || !self.points.iter().all(|&p| area.contains(p))
+            || self.points.windows(2).any(|p| {
+                ((p[0].x - p[1].x).abs() >= EPS && (p[0].y - p[1].y).abs() >= EPS)
+                    || blocks.iter().any(|b| crosses(p[0], p[1], b.rect))
+            })
+        {
+            self.points.clear();
         }
     }
 }

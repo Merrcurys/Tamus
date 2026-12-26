@@ -1,0 +1,254 @@
+//! Copy directed paths between selected blocks, including every intervening
+//! fork and join. A foreign session cannot resolve local catalog identifiers.
+use super::{Selection, Session};
+use crate::{Arrow, Block, End, Id, Notation, Page, Point, Project, Rect, model::Note};
+use anyhow::{Context, Result, ensure};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Weak},
+};
+
+mod placement;
+
+#[derive(Clone, Default)]
+pub struct Fragment {
+    origin: Weak<()>,
+    blocks: Vec<Block>,
+    arrows: Vec<Arrow>,
+    notes: Vec<Note>,
+    items: BTreeMap<Id, Vec<(Id, String)>>,
+}
+
+fn reach(page: &Page, blocks: &BTreeSet<Id>, reverse: bool) -> BTreeSet<Id> {
+    let mut edges = BTreeMap::<Id, Vec<Id>>::new();
+    let mut pending = Vec::new();
+    for a in &page.arrows {
+        let (from, to) = if reverse { (a.b, a.a) } else { (a.a, a.b) };
+        let End::Joint(next, _) = to else { continue };
+        match from {
+            End::Joint(n, _) => edges.entry(n).or_default().push(next),
+            End::Block(n, ..) if blocks.contains(&n) => pending.push(next),
+            _ => {}
+        }
+    }
+    let mut found = BTreeSet::new();
+    while let Some(n) = pending.pop() {
+        if found.insert(n)
+            && let Some(next) = edges.get(&n)
+        {
+            pending.extend(next);
+        }
+    }
+    found
+}
+
+impl Session {
+    pub fn copy(&self) -> Option<Fragment> {
+        let page = self.page()?;
+        let selection = self.selection();
+        let mut f = Fragment {
+            origin: Arc::downgrade(&self.origin),
+            ..Fragment::default()
+        };
+        let mut blocks = BTreeSet::new();
+        for b in &page.blocks {
+            if selection.contains(&Selection::Block(b.id)) {
+                blocks.insert(b.id);
+                f.blocks.push(b.clone());
+            }
+        }
+        for (i, n) in page.notes.iter().enumerate() {
+            if selection.contains(&Selection::Note(i)) {
+                f.notes.push(n.clone());
+            }
+        }
+        let start = reach(page, &blocks, false);
+        let end = reach(page, &blocks, true);
+        let included = |e: End, nodes: &BTreeSet<Id>| match e {
+            End::Block(b, ..) => blocks.contains(&b),
+            End::Joint(id, ..) => nodes.contains(&id),
+            _ => false,
+        };
+        for a in &page.arrows {
+            if !selection.contains(&Selection::Arrow(a.id))
+                && !(included(a.a, &start) && included(a.b, &end))
+            {
+                continue;
+            }
+            let mut arrow = a.clone();
+            for e in [&mut arrow.a, &mut arrow.b] {
+                if e.block().is_some_and(|id| !blocks.contains(&id)) || matches!(e, End::Border(..))
+                {
+                    *e = End::Free(page.pos(*e));
+                }
+            }
+            if a.stream >= 0 {
+                f.items
+                    .entry(a.stream)
+                    .or_insert_with(|| self.project().db.stream_items(a.stream));
+            }
+            f.arrows.push(arrow);
+        }
+        (!f.blocks.is_empty() || !f.notes.is_empty() || !f.arrows.is_empty()).then_some(f)
+    }
+
+    pub fn paste(&mut self, f: &Fragment, delta: Point) -> Result<()> {
+        self.insert_fragment(f, delta, false).map(|_| ())
+    }
+
+    /// Prefer a nearby unoccupied location, returning false if the user
+    /// should resolve an overlap. The entire paste is a single undo step.
+    pub fn paste_near(&mut self, f: &Fragment, delta: Point) -> Result<bool> {
+        self.insert_fragment(f, delta, true)
+    }
+
+    fn insert_fragment(&mut self, f: &Fragment, delta: Point, near: bool) -> Result<bool> {
+        let sheet = self.page_id();
+        let (delta, clear) = f.position(self.page().context("Нет листа")?, delta, near)?;
+        let same = f
+            .origin
+            .upgrade()
+            .is_some_and(|o| Arc::ptr_eq(&o, &self.origin));
+        let selected = self.edit("Вставка", |p| f.insert(p, sheet, delta, same))?;
+        self.select_many(selected);
+        Ok(clear)
+    }
+}
+
+impl Fragment {
+    fn insert(
+        &self,
+        p: &mut Project,
+        page: Id,
+        delta: Point,
+        same: bool,
+    ) -> Result<Vec<Selection>> {
+        let d = p.page(page).context("Нет листа")?;
+        ensure!(
+            d.notation != Notation::Idef0 || self.blocks.iter().all(Block::process),
+            "Объект не поддерживается IDEF0"
+        );
+        let area = d.area();
+        let mut selected = vec![];
+        let remap = self
+            .blocks
+            .iter()
+            .map(|b| (b.id, p.allocate()))
+            .collect::<BTreeMap<_, _>>();
+        let mut moved = BTreeMap::new();
+        for original in &self.blocks {
+            let mut b = original.clone();
+            b.id = remap[&b.id];
+            b.rect = b.rect.moved(delta);
+            for reference in [&mut b.link, &mut b.owner] {
+                if *reference < 0 {
+                    continue;
+                }
+                if let Some(new) = remap.get(reference) {
+                    *reference = *new;
+                } else if !same
+                    || (p.db.element(*reference).is_none()
+                        && p.models
+                            .iter()
+                            .all(|m| m.pages.values().all(|d| d.block(*reference).is_none())))
+                {
+                    *reference = -1;
+                }
+            }
+            moved.insert(b.id, b.rect);
+            selected.push(Selection::Block(b.id));
+            p.page_mut(page).unwrap().blocks.push(b);
+        }
+        let d = p.page_mut(page).unwrap();
+        d.place_blocks(moved, None);
+        for n in &self.notes {
+            selected.push(Selection::Note(d.notes.len()));
+            d.notes.push(Note {
+                rect: n.rect.moved(delta),
+                ..n.clone()
+            });
+        }
+
+        let mut incidence = BTreeMap::<Id, [bool; 2]>::new();
+        let mut named = BTreeSet::new();
+        for a in &self.arrows {
+            if !a.alternative && a.stream >= 0 {
+                named.insert(a.stream);
+            }
+            for (end, port) in a.ends().into_iter().enumerate() {
+                if let End::Joint(j, _) = port {
+                    incidence.entry(j).or_default()[end] = true;
+                }
+            }
+        }
+        let mut joints = BTreeMap::new();
+        let mut streams = BTreeMap::new();
+        let mut bound = BTreeSet::new();
+        if same {
+            for (&old, items) in &self.items {
+                if !items.is_empty() && items.iter().all(|&(key, _)| p.db.element(key).is_some()) {
+                    bound.insert(old);
+                }
+            }
+        }
+        for original in &self.arrows {
+            let mut a = original.clone();
+            a.id = p.allocate();
+            a.stream = if original.stream < 0 {
+                p.allocate()
+            } else {
+                *streams
+                    .entry(original.stream)
+                    .or_insert_with(|| p.allocate())
+            };
+            // A standalone local label becomes the new flow's ordinary name.
+            if original.stream < 0 || named.insert(original.stream) {
+                a.alternative = false;
+            }
+            a.derived &= bound.contains(&original.stream);
+            a.cross = [-1; 2];
+            a.invalidate_caption();
+            a.label = a.label.map(|r| r.moved(delta).inside(area));
+            for (i, e) in [&mut a.a, &mut a.b].into_iter().enumerate() {
+                *e = match *e {
+                    End::Block(id, s, t) => End::Block(remap[&id], s, t),
+                    End::Joint(id, pt) if incidence[&id] == [true, true] => {
+                        let (key, at) = *joints.entry(id).or_insert_with(|| {
+                            let key = p.new_joint();
+                            let at = p.page(page).unwrap().pasted_junction(pt + delta);
+                            (key, at)
+                        });
+                        a.cross[i] = key;
+                        End::Joint(key, at)
+                    }
+                    End::Joint(_, pt) | End::Free(pt) => {
+                        a.tunnel[i] = 0;
+                        let q = pt + delta;
+                        End::Free(Point::new(q.x.clamp(0., area.w), q.y.clamp(0., area.h)))
+                    }
+                    End::Border(..) => unreachable!("frame ports are detached on copy"),
+                };
+            }
+            let d = p.page_mut(page).unwrap();
+            a.translate_bends(delta, area, &d.blocks);
+            if let (Some(first), Some(last)) = (a.points.first(), a.points.last())
+                && (first.distance(d.pos(a.a)) > 0.0001 || last.distance(d.pos(a.b)) > 0.0001)
+            {
+                a.points.clear();
+            }
+            selected.push(Selection::Arrow(a.id));
+            d.arrows.push(a);
+        }
+        if !bound.is_empty() {
+            let attr = p.db.attr("F_STREAM_ADDED");
+            ensure!(attr >= 0, "Атрибут потока отсутствует");
+            for old in bound {
+                for (id, status) in &self.items[&old] {
+                    p.db.add_stream_link(streams[&old], attr, *remap.get(id).unwrap_or(id), status);
+                }
+            }
+            p.refresh_titles();
+        }
+        Ok(selected)
+    }
+}

@@ -502,11 +502,7 @@ impl Editor {
                 _ => "Новый процесс",
             };
             if let Some(id) = self.edit("Добавление блока", |p| {
-                let id = p.add_block(page, at, title, kind)?;
-                if let Some(r) = size {
-                    p.page_mut(page).unwrap().place(id, r);
-                }
-                Ok(id)
+                p.add_block_sized(page, at, title, kind, size)
             }) {
                 self.new_object(Selection::Block(id));
             }
