@@ -87,6 +87,24 @@ impl Target {
 }
 
 fn fold(text: &str) -> String {
+    // A dotted process ordinal is one search key. Keep punctuation
+    // significant for it, unlike dots separating words in normal prose.
+    if text.contains('.') {
+        let q = text.trim();
+        let lead = q.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        let tail = &q[lead.len()..];
+        if !lead.is_empty()
+            && lead.chars().all(char::is_alphabetic)
+            && tail.contains('.')
+            && tail.bytes().any(|b| b.is_ascii_digit())
+        {
+            let prefix = match lead {
+                "а" | "А" => "a".to_owned(),
+                _ => lead.to_lowercase(),
+            };
+            return format!("{prefix}{}", tail.trim_end_matches('.'));
+        }
+    }
     let mut s = String::with_capacity(text.len());
     let mut separate = false;
     for c in text.nfkc().flat_map(char::to_lowercase) {
@@ -205,6 +223,9 @@ impl Phrase {
                 },
                 false,
             ));
+        }
+        if key.code.contains('.') && !s.contains('.') && key.code.replace('.', "") == *s {
+            return Some((3, false));
         }
         if key.name == *s {
             return Some((2, false));

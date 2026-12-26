@@ -331,7 +331,9 @@ pub(super) fn model(m: &Model) -> Result<String> {
             format!("A{rest}")
         };
         if code.len() > 250
-            || !code[1..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
+            || !code[1..]
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'.'))
             || !used.insert(code.clone())
         {
             code = format!("A_{}", node.id);

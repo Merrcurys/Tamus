@@ -1,4 +1,5 @@
 use super::*;
+mod list;
 use tamus::decomposition::{self as plan, Layout};
 
 pub(super) struct Form {
@@ -6,6 +7,10 @@ pub(super) struct Form {
     block: Id,
     notation: Notation,
     layout: Layout,
+    order: plan::Order,
+    focus: Option<usize>,
+    paste_until: Option<f64>,
+    feedback: Option<(String, bool)>,
     keep: bool,
     pub count: usize,
     names: Vec<String>,
@@ -32,6 +37,10 @@ impl Editor {
             count: plan::DEFAULT,
             names: vec![String::new(); plan::MAX],
             fresh: true,
+            order: plan::Order::default(),
+            focus: None,
+            paste_until: None,
+            feedback: None,
             layout: if notation == Notation::Idef0 {
                 Layout::Stairs
             } else {
@@ -66,6 +75,7 @@ impl Editor {
         let w = (ui.ctx().screen_rect().width() - 72.).clamp(625., 837.);
         let h = (ui.ctx().screen_rect().height() - 283.).clamp(197., 322.);
         ui.set_width(w);
+        f.receive_names(ui);
         ui.horizontal(|ui| {
             ui.heading("Декомпозиция");
             ui.add(egui::Label::new(RichText::new(&block.name).color(palette().muted)).truncate())
@@ -80,6 +90,21 @@ impl Editor {
             ui.label("Расположение");
             for layout in [Layout::Stairs, Layout::Grid] {
                 ui.selectable_value(&mut f.layout, layout, layout.title());
+            }
+            if (f.layout == Layout::Grid && f.count > 2) || f.count > 6 {
+                ui.add_space(6.);
+                egui::ComboBox::from_id_salt("numbering")
+                    .selected_text(f.order.title())
+                    .width(124.)
+                    .show_ui(ui, |ui| {
+                        for order in [plan::Order::Columns, plan::Order::Rows] {
+                            ui.selectable_value(&mut f.order, order, order.title());
+                        }
+                    })
+                    .response
+                    .on_hover_text(
+                        "Порядок номеров. При импорте IDL Ramus сортирует блоки по столбцам.",
+                    );
             }
         });
         ui.horizontal(|ui| {
@@ -105,20 +130,30 @@ impl Editor {
             for n in 2..=6 {
                 ui.selectable_value(&mut f.count, n, n.to_string());
             }
-            if f.notation == Notation::Idef0 {
+            if let Some((note, error)) = &f.feedback {
+                let color = if *error {
+                    palette().amber
+                } else {
+                    palette().ocean
+                };
+                ui.add(egui::Label::new(RichText::new(note).color(color)).truncate())
+                    .on_hover_text(note);
+            } else if f.notation == Notation::Idef0 {
                 ui.label(subtle("Для IDEF0 обычно 3–6 блоков"));
             }
         });
         ui.separator();
         let split = (w * 0.42).max(265.);
         let mut hovered = None;
+        let mut editing_name = false;
+        let focus = f.focus.take();
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(
                 vec2(split, h),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     ui.set_width(split);
-                    ui.label(subtle("Названия можно заполнить позже"));
+                    f.list_button(ui);
                     egui::ScrollArea::vertical()
                         .id_salt("decomposition-names")
                         .auto_shrink([false, false])
@@ -134,9 +169,28 @@ impl Editor {
                                     );
                                     let next = ui.add(
                                         egui::TextEdit::singleline(title)
+                                            .id(Form::name_id(f.block, n))
                                             .hint_text(format!("Процесс {}", n + 1))
                                             .desired_width(ui.available_width() - 10.),
                                     );
+                                    if next.changed() {
+                                        f.feedback = None;
+                                    }
+                                    if next.gained_focus() || next.changed() {
+                                        f.paste_until = None;
+                                    }
+                                    if focus == Some(n) {
+                                        next.request_focus();
+                                        next.scroll_to_me(Some(egui::Align::Center));
+                                    }
+                                    if next.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+                                    {
+                                        editing_name = true;
+                                        if n + 1 < f.count {
+                                            f.focus = Some(n + 1);
+                                            ui.ctx().request_repaint();
+                                        }
+                                    }
                                     if next.hovered() || next.has_focus() {
                                         hovered = Some(n);
                                     }
@@ -160,18 +214,26 @@ impl Editor {
                 Color::from_black_alpha(20),
             );
             pen.rect_filled(sheet, 1., palette().paper);
-            if let Ok(rects) = f.layout.boxes(area, f.count) {
+            if let Ok(rects) = f.layout.boxes_in(area, f.count, f.order) {
                 for (i, b) in rects.iter().enumerate() {
                     let r = egui::Rect::from_min_size(
                         sheet.min + vec2(b.x as f32, b.y as f32) * scale,
                         vec2(b.w as f32, b.h as f32) * scale,
                     );
-                    let active = hovered == Some(i);
-                    let radius = if f.notation == Notation::Idef0 {
-                        1.
-                    } else {
-                        5.
-                    };
+                    let item = ui
+                        .interact(r, ui.id().with(("preview-slot", i)), egui::Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(if f.names[i].trim().is_empty() {
+                            format!("Назвать процесс {}", i + 1)
+                        } else {
+                            f.names[i].clone()
+                        });
+                    if item.clicked() {
+                        f.focus = Some(i);
+                        ui.ctx().request_repaint();
+                    }
+                    let active = hovered == Some(i) || item.hovered();
+                    let radius = if f.notation != Notation::Dfd { 1. } else { 5. };
                     pen.rect(
                         r,
                         radius,
@@ -198,8 +260,10 @@ impl Editor {
             }
         });
         ui.separator();
-        let enter =
-            !f.fresh && ui.input(|i| i.key_pressed(Key::Enter)) && !ui.ctx().wants_keyboard_input();
+        let enter = !f.fresh
+            && !editing_name
+            && ui.input(|i| i.key_pressed(Key::Enter))
+            && !ui.ctx().wants_keyboard_input();
         f.fresh = false;
         let mut create = false;
         let mut blank = false;
@@ -220,8 +284,15 @@ impl Editor {
                 if blank {
                     p.decompose(f.parent, f.block, f.notation)
                 } else {
-                    p.decompose_blocks(f.parent, f.block, f.notation, f.layout, &f.names[..f.count])
-                        .map(|_| ())
+                    p.decompose_ordered(
+                        f.parent,
+                        f.block,
+                        f.notation,
+                        f.layout,
+                        f.order,
+                        &f.names[..f.count],
+                    )
+                    .map(|_| ())
                 }
             });
             if self.result(result).is_some() {

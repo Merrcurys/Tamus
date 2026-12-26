@@ -124,9 +124,13 @@ pub(super) fn model(project: &mut Project, mut doc: Document) -> Result<()> {
             let name = if !b.reference.is_empty() {
                 b.reference.clone()
             } else if i == 0 || d.code == format!("{}0", model.letter) {
-                format!("{}{}", model.letter, b.index)
+                format!(
+                    "{}{}",
+                    model.letter,
+                    crate::model::ordinal(b.index as usize)
+                )
             } else {
-                format!("{}{}", d.code, b.index)
+                format!("{}{}", d.code, crate::model::ordinal(b.index as usize))
             };
             ensure!(
                 refs.insert(name.clone(), id).is_none(),

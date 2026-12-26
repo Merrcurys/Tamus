@@ -251,17 +251,19 @@ pub fn select(m: &Model, codes: &[String], under: Option<&str>) -> Result<Vec<Id
         under.is_none() || codes.is_empty(),
         "Выберите список листов или одну ветку"
     );
-    let pages = sheets(m);
+    let tree = m.tree();
+    let printable =
+        |n: &TreeNode| n.id == m.root || m.pages.get(&n.id).is_some_and(Page::has_content);
+    let pages = tree
+        .iter()
+        .filter(|n| printable(n))
+        .cloned()
+        .collect::<Vec<_>>();
     let resolve = |code: &str| -> Result<Id> {
-        let mut found = pages
-            .iter()
-            .filter(|n| n.code.eq_ignore_ascii_case(code.trim()));
-        let id = found
-            .next()
+        Ok(TreeNode::by_code(&tree, code)?
+            .filter(|n| printable(n))
             .with_context(|| format!("Нет заполненного листа «{code}»"))?
-            .id;
-        ensure!(found.next().is_none(), "Код листа «{code}» неоднозначен");
-        Ok(id)
+            .id)
     };
     let selected = if let Some(code) = under {
         branch(&pages, resolve(code)?)

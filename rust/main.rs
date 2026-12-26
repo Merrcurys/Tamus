@@ -481,15 +481,9 @@ fn selected_node(p: &Project, model: usize, code: Option<&str>) -> Result<tamus:
         .get(model.wrapping_sub(1))
         .context("Нет такой модели")?;
     let Some(code) = code else { return Ok(m.root) };
-    let mut nodes = m.tree().into_iter().filter(|n| n.code == code);
-    let id = nodes
-        .next()
+    Ok(tamus::model::TreeNode::by_code(&m.tree(), code)?
         .context("Укажите код процесса из дерева модели")?
-        .id;
-    if nodes.next().is_some() {
-        bail!("Код процесса неоднозначен")
-    }
-    Ok(id)
+        .id)
 }
 
 fn save_transfer(p: &Project, output: &Path) -> Result<()> {
@@ -1065,16 +1059,10 @@ fn run() -> Result<()> {
                 .models
                 .get(model.wrapping_sub(1))
                 .context("Нет такой модели")?;
-            let mut nodes = m
-                .tree()
-                .into_iter()
-                .filter(|n| n.parent >= 0 && n.code == node);
-            let block = nodes
-                .next()
+            let nodes = m.tree();
+            let block = tamus::model::TreeNode::by_code(&nodes, &node)?
+                .filter(|n| n.parent >= 0)
                 .context("Укажите код процесса из дерева модели")?;
-            if nodes.next().is_some() {
-                bail!("Код процесса неоднозначен")
-            }
             let (page, id) = (block.parent, block.id);
             match action {
                 LevelOperation::Insert => {
@@ -1159,9 +1147,7 @@ fn run() -> Result<()> {
                 let id = match page {
                     None => m.root,
                     Some(code) => {
-                        m.tree()
-                            .into_iter()
-                            .find(|n| n.code == code)
+                        tamus::model::TreeNode::by_code(&m.tree(), &code)?
                             .context("Нет такого листа")?
                             .id
                     }

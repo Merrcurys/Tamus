@@ -526,6 +526,48 @@ pub struct TreeNode {
     pub code: String,
     pub name: String,
 }
+/// Ramus encloses multi-digit IDEF0 ordinal numbers in dots so that
+/// A.11. (the eleventh child) cannot collide with A11 (one then one).
+pub(crate) fn ordinal(n: usize) -> String {
+    if n >= 10 {
+        format!(".{n}.")
+    } else {
+        n.to_string()
+    }
+}
+
+impl TreeNode {
+    /// Prefer the full code. A legacy compact spelling is accepted only
+    /// when it identifies a single entry in the complete tree.
+    pub fn by_code<'a>(nodes: &'a [Self], input: &str) -> Result<Option<&'a Self>> {
+        let code = input.trim();
+        let other = if let Some(rest) = code.strip_prefix(['А', 'а']) {
+            format!("A{rest}")
+        } else {
+            code.to_owned()
+        };
+        let mut exact = None;
+        let mut compact = None;
+        let mut conflict = false;
+        for node in nodes {
+            if node.code.eq_ignore_ascii_case(code) || node.code.eq_ignore_ascii_case(&other) {
+                ensure!(exact.is_none(), "Код «{code}» неоднозначен");
+                exact = Some(node);
+            } else if node.code.contains('.')
+                && !code.contains('.')
+                && node.code.replace('.', "").eq_ignore_ascii_case(&other)
+            {
+                conflict |= compact.replace(node).is_some();
+            }
+        }
+        ensure!(
+            exact.is_some() || !conflict,
+            "Уточните код «{code}» с точками, как в дереве модели"
+        );
+        Ok(exact.or(compact))
+    }
+}
+
 impl Model {
     pub fn new(root: Id, qualifier: Id, name: impl Into<String>, notation: Notation) -> Self {
         let name = name.into();
@@ -579,8 +621,14 @@ impl Model {
                         };
                     let code = if node.depth > 256 {
                         format!("…{}", b.id)
+                    } else if page.notation == Notation::Dfds {
+                        if prefix == &self.letter {
+                            format!("{prefix}{number}")
+                        } else {
+                            format!("{prefix}.{number}")
+                        }
                     } else {
-                        format!("{prefix}{number}")
+                        format!("{prefix}{}", ordinal(number))
                     };
                     pending.push(TreeNode {
                         id: b.id,

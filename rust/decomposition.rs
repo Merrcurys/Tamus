@@ -12,6 +12,22 @@ pub enum Layout {
     Stairs,
     Grid,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
+pub enum Order {
+    /// Ramus sorts on the left coordinate, then the top coordinate,
+    /// whenever an IDL import assigns rectangles to the new functions.
+    #[default]
+    Columns,
+    Rows,
+}
+impl Order {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Columns => "По столбцам",
+            Self::Rows => "По строкам",
+        }
+    }
+}
 impl Layout {
     pub fn title(self) -> &'static str {
         match self {
@@ -22,6 +38,9 @@ impl Layout {
     /// Reserve an empty band for the incoming and outgoing boundary stubs.
     /// Long staircases wrap so all twenty blocks remain individually legible.
     pub fn boxes(self, area: Rect, count: usize) -> Result<Vec<Rect>> {
+        self.boxes_in(area, count, Order::default())
+    }
+    pub fn boxes_in(self, area: Rect, count: usize, order: Order) -> Result<Vec<Rect>> {
         ensure!(
             (MIN..=MAX).contains(&count),
             "Выберите от {MIN} до {MAX} блоков"
@@ -59,7 +78,7 @@ impl Layout {
         let step = if self == Self::Stairs { ch * 0.23 } else { 0. };
         let w = (cw - 22.).min(144.);
         let h = (ch - 16. - step).min(w * 5. / 9.).min(80.);
-        Ok((0..count)
+        let mut boxes = (0..count)
             .map(|i| {
                 let (r, c) = (i / cols, i % cols);
                 let columns = (count - r * cols).min(cols);
@@ -68,7 +87,11 @@ impl Layout {
                 let y = inner.y + (r as f64 + 0.5) * ch + step * dx / (cols - 1) as f64;
                 Rect::at(Point::new(x, y), w, h)
             })
-            .collect())
+            .collect::<Vec<_>>();
+        if order == Order::Columns {
+            boxes.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+        }
+        Ok(boxes)
     }
 }
 impl Project {
@@ -80,6 +103,17 @@ impl Project {
         id: Id,
         notation: Notation,
         layout: Layout,
+        names: &[String],
+    ) -> Result<Vec<Id>> {
+        self.decompose_ordered(parent, id, notation, layout, Order::default(), names)
+    }
+    pub fn decompose_ordered(
+        &mut self,
+        parent: Id,
+        id: Id,
+        notation: Notation,
+        layout: Layout,
+        order: Order,
         names: &[String],
     ) -> Result<Vec<Id>> {
         ensure!(
@@ -96,7 +130,7 @@ impl Project {
             .page(id)
             .map(Page::area)
             .unwrap_or_else(|| Page::new(id, notation).area());
-        let positions = layout.boxes(area, names.len())?;
+        let positions = layout.boxes_in(area, names.len(), order)?;
         self.decompose(parent, id, notation)?;
         let mut blocks = Vec::with_capacity(names.len());
         for (i, (pos, name)) in positions.into_iter().zip(names).enumerate() {

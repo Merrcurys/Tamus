@@ -1373,6 +1373,38 @@ mod tests {
     }
 
     #[test]
+    fn paste_into_decomposition_expands_the_preview_and_enter_stays_in_the_form() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        let mods = Modifiers::default();
+        app.request(Request::Demo);
+        let slice = app.doc.page().unwrap().blocks[0].id;
+        let child = app.project().page(slice).unwrap().blocks[0].id;
+        app.go(slice, Some(Selection::Block(child)));
+        let dirty = app.doc.dirty();
+        app.activate();
+        run(&ctx, &mut app, vec![], mods);
+        run(
+            &ctx,
+            &mut app,
+            vec![Event::Paste(
+                "Заказ\tСборка\r\nПроверка\tУпаковка\r\nДоставка\tОплата\n".into(),
+            )],
+            mods,
+        );
+        assert!(matches!(&app.dialog,Some(Dialog::Decompose(f)) if f.count==6));
+        assert!(ctx.wants_keyboard_input());
+        key(&ctx, &mut app, Key::Enter, mods);
+        assert!(matches!(&app.dialog, Some(Dialog::Decompose(f)) if f.count==6));
+        assert_eq!(app.doc.page_id(), slice);
+        key(&ctx, &mut app, Key::Escape, mods);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.doc.dirty(), dirty);
+        assert!(app.project().page(child).is_none_or(|d| !d.has_content()));
+    }
+
+    #[test]
     fn editor_keyboard_pointer_and_navigation() {
         let ctx = Context::default();
         theme::install(&ctx);
