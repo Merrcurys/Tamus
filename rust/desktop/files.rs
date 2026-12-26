@@ -2,7 +2,7 @@ use super::*;
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use tamus::{storage::write_file, templates::Example};
+use tamus::{storage::write_file, templates::Example, working::WorkingCopy};
 
 #[derive(Clone, Debug)]
 pub(super) enum Request {
@@ -223,12 +223,6 @@ impl Preferences {
 fn modified(path: &Path) -> Option<std::time::SystemTime> {
     fs::metadata(path).ok()?.modified().ok()
 }
-fn is_rsf(path: &Path) -> bool {
-    path.is_file()
-        && path
-            .extension()
-            .is_some_and(|s| s.eq_ignore_ascii_case("rsf"))
-}
 
 impl Editor {
     pub(super) fn display_name(&self) -> String {
@@ -248,17 +242,23 @@ impl Editor {
     }
     fn accept(&mut self, action: Request) {
         let mut example = None;
+        let mut working = None;
         let (project, path, clean) = match action {
             Request::Open(path) => {
-                let Some(p) = self.result(
-                    Project::open(&path)
+                let Some((p, binding)) = self.result(
+                    WorkingCopy::open(&path)
                         .with_context(|| format!("Не удалось открыть {}", path.display())),
                 ) else {
                     return;
                 };
+                let path = if let Some(copy) = binding.as_ref().filter(|b| b.is_directory()) {
+                    copy.path().to_owned()
+                } else {
+                    path
+                };
                 self.prefs.remember(&path);
-                let rsf = is_rsf(&path);
-                (p, rsf.then_some(path), true)
+                working = binding;
+                (p, working.is_some().then_some(path), true)
             }
             Request::Recover(path) => {
                 let Some(p) = self.result(Project::open(&path)) else {
@@ -283,6 +283,7 @@ impl Editor {
                 self.prefs.clear_backup();
                 self.doc = Session::new(Project::empty(), true);
                 self.file = None;
+                self.working = None;
                 self.view = View::Home;
                 self.finder = Default::default();
                 self.flow = None;
@@ -299,7 +300,7 @@ impl Editor {
         self.prefs.clear_backup();
         self.doc = Session::new(project, clean);
         self.file = path;
-        self.modified = self.file.as_deref().and_then(modified);
+        self.working = working;
         self.view = if self.doc.page().is_some() {
             View::Diagram
         } else {
@@ -339,13 +340,38 @@ impl Editor {
     }
     pub(super) fn save(&mut self, save_as: bool) -> bool {
         if !save_as && let Some(path) = self.file.clone() {
-            if self.modified != modified(&path) {
-                self.dialog=Some(Dialog::Error("Файл изменился на диске. Чтобы сохранить обе версии, используйте «Сохранить как…».".into()));
-                return false;
-            }
-            return self.execute(FileTask::Save, path);
+            return self.save_current(path);
         }
         self.file_task(FileTask::Save)
+    }
+    fn save_current(&mut self, path: PathBuf) -> bool {
+        let Some(copy) = self.working.as_mut() else {
+            return false;
+        };
+        let directory = copy.is_directory();
+        let result = copy.save(self.doc.project());
+        let Some(saved) = self.result(result) else {
+            return false;
+        };
+        let label = if directory {
+            format!(
+                "Проект сохранён · Изменено файлов {} · {}",
+                saved.changed.len(),
+                path.display()
+            )
+        } else {
+            format!("Сохранено · {}", path.display())
+        };
+        self.finish_save(path);
+        self.notify(label);
+        true
+    }
+    fn finish_save(&mut self, path: PathBuf) {
+        self.doc.mark_saved();
+        self.prefs.remember(&path);
+        self.file = Some(path);
+        self.prefs.clear_backup();
+        self.backed_up = None;
     }
     pub(super) fn file_task(&mut self, task: FileTask) -> bool {
         // XDG portals need a desktop bus. Headless/minimal desktops still
@@ -470,8 +496,24 @@ impl Editor {
             self.notify(format!("Сохранено · {}", path.display()));
             return true;
         }
+        if task == FileTask::Save {
+            if self
+                .working
+                .as_ref()
+                .is_some_and(|copy| copy.matches_path(&path))
+                || self.file.as_ref() == Some(&path)
+            {
+                return self.save_current(path);
+            }
+            let Some(copy) = self.result(WorkingCopy::save_as_rsf(&path, self.project())) else {
+                return false;
+            };
+            self.working = Some(copy);
+            self.finish_save(path.clone());
+            self.notify(format!("Сохранено · {}", path.display()));
+            return true;
+        }
         let result = match task {
-            FileTask::Save => self.project().rsf(),
             FileTask::Idl(encoding) => self
                 .doc
                 .model()
@@ -483,14 +525,6 @@ impl Editor {
         .and_then(|b| write_file(&path, &b));
         if self.result(result).is_none() {
             return false;
-        }
-        if task == FileTask::Save {
-            self.doc.mark_saved();
-            self.modified = modified(&path);
-            self.file = Some(path.clone());
-            self.prefs.remember(&path);
-            self.prefs.clear_backup();
-            self.backed_up = None;
         }
         self.notify(format!("Сохранено · {}", path.display()));
         true
@@ -791,6 +825,48 @@ mod tests {
         assert_eq!(p.models[0].pages[&p.models[0].root].status, 1);
     }
     #[test]
+    fn folder_save_tracks_the_opened_tree_and_save_as_detaches() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Закупки.ramus");
+        Project::demo().write_directory(&folder).unwrap();
+        let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
+        editor.request(Request::Open(folder.join("project.ramus")));
+        assert_eq!(editor.display_name(), "Закупки.ramus");
+        let page = editor.doc.page_id();
+        editor.edit_page("Статус", |p| p.status = 2);
+        assert!(editor.save(false));
+        assert_eq!(
+            Project::open(&folder).unwrap().page(page).unwrap().status,
+            2
+        );
+        assert!(!editor.doc.dirty());
+        editor.history(false);
+        assert!(editor.doc.dirty());
+        let target = dir.path().join("Копия.rsf");
+        assert!(editor.choose_path(FileTask::Save, target.clone(), false));
+        assert_eq!(
+            Project::open(&target).unwrap().page(page).unwrap().status,
+            0
+        );
+        assert_eq!(
+            Project::open(&folder).unwrap().page(page).unwrap().status,
+            2
+        );
+        editor.edit_page("Статус", |p| p.status = 1);
+        assert!(editor.save(false));
+        assert_eq!(
+            Project::open(&target).unwrap().page(page).unwrap().status,
+            1
+        );
+        assert_eq!(
+            Project::open(&folder).unwrap().page(page).unwrap().status,
+            2
+        );
+        editor.request(Request::Home);
+        assert!(editor.working.is_none());
+    }
+
+    #[test]
     fn lost_update_conflict_and_recovery() {
         let dir = tempfile::tempdir().unwrap();
         let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
@@ -809,7 +885,10 @@ mod tests {
             editor.dialog,
             Some(Dialog::Confirm(Request::Home))
         ));
-        editor.modified = None;
+        let original = fs::read(&path).unwrap();
+        let mut external = Project::open(&path).unwrap();
+        external.models[0].author = "Другой редактор".into();
+        fs::write(&path, external.rsf().unwrap()).unwrap();
         assert!(!editor.save(false));
         assert!(matches!(editor.dialog, Some(Dialog::Error(_))));
         assert_eq!(
@@ -820,7 +899,13 @@ mod tests {
                 .status,
             0
         );
-        editor.modified = modified(&path);
+        assert!(!editor.choose_path(FileTask::Save, path.clone(), true));
+        assert_eq!(
+            Project::open(&path).unwrap().models[0].author,
+            "Другой редактор"
+        );
+        fs::write(&path, original).unwrap();
+        editor.dialog = None;
         assert!(editor.save(false) && !editor.doc.dirty());
         assert!(!again.recovery[0].exists());
         assert_eq!(

@@ -41,7 +41,8 @@ fn sorted(rows: &[Row], key: fn(&Row) -> Id) -> Vec<&Row> {
 }
 
 struct Writer<'a> {
-    root: &'a Path,
+    root: Option<&'a Path>,
+    stamps: super::Snapshot,
     db: &'a Database,
     codec: Encoder<'a>,
     attrs: BTreeMap<Id, String>,
@@ -49,7 +50,7 @@ struct Writer<'a> {
 }
 
 impl<'a> Writer<'a> {
-    fn new(root: &'a Path, db: &'a Database) -> Self {
+    fn new(root: Option<&'a Path>, db: &'a Database) -> Self {
         let mut counts = BTreeMap::new();
         let all = sorted(db.rows("attributes"), Row::attr);
         for attr in &all {
@@ -70,6 +71,7 @@ impl<'a> Writer<'a> {
             .collect();
         Self {
             root,
+            stamps: Default::default(),
             db,
             attrs,
             codec: Encoder::new(db),
@@ -81,7 +83,11 @@ impl<'a> Writer<'a> {
             safe_path(relative) && self.written.insert(relative.to_lowercase()),
             "Недопустимый или повторный путь {relative}"
         );
-        let path = self.root.join(relative);
+        if relative != ".gitignore" {
+            self.stamps.insert(relative.to_owned(), super::digest(data));
+        }
+        let Some(root) = self.root else { return Ok(()) };
+        let path = root.join(relative);
         fs::create_dir_all(path.parent().unwrap())?;
         let mut file =
             fs::File::create_new(&path).with_context(|| format!("Создание {}", path.display()))?;
@@ -281,7 +287,7 @@ impl<'a> Writer<'a> {
         self.save(".local/streams.yaml", &emit(local))?;
         Ok(())
     }
-    fn write(mut self) -> Result<()> {
+    fn write(mut self) -> Result<super::Snapshot> {
         self.save("project.ramus", &emit(self.manifest()))?;
         self.save("attributes.yaml", &emit(self.attributes()?))?;
         self.streams()?;
@@ -293,10 +299,17 @@ impl<'a> Writer<'a> {
             );
             self.save(&path, &emit(self.qualifier(q)?))?;
         }
-        self.save(".gitignore", b".local/\n")
+        self.save(".gitignore", b".local/\n")?;
+        Ok(self.stamps)
     }
 }
 impl Project {
+    pub(super) fn render_directory(&self, root: Option<&Path>) -> Result<super::Snapshot> {
+        let mut db = self.to_database()?;
+        db.expand_schema()?;
+        db.retain_cell_rules()?;
+        Writer::new(root, &db).write()
+    }
     /// Publish only a complete tree. Existing directories (including Git
     /// working copies) are never recursively replaced or cleaned.
     pub fn write_directory(&self, path: &Path) -> Result<()> {
@@ -312,10 +325,7 @@ impl Project {
         let stage = tempfile::Builder::new()
             .prefix(".tamus-")
             .tempdir_in(parent)?;
-        let mut db = self.to_database()?;
-        db.expand_schema()?;
-        db.retain_cell_rules()?;
-        Writer::new(stage.path(), &db).write()?;
+        self.render_directory(Some(stage.path()))?;
         ensure!(!path.try_exists()?, "Каталог уже существует");
         fs::rename(stage.path(), path).context("Не удалось сохранить каталог проекта")?;
         Ok(())

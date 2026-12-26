@@ -15,6 +15,46 @@ fn iso(value: &str) -> String {
     }
 }
 
+/// Names are classifier values. Editing them alone must not upgrade a
+/// binary v1 diagram, allocate ordinates or introduce new system attributes.
+/// Compare the full models after applying the patch to catch *any* other
+/// modification, including future fields, and fall back to regular storage.
+fn only_block_names<'a>(old: &Model, new: &'a Model) -> Option<Vec<(Id, &'a str)>> {
+    if old.root != new.root || old.pages.len() != new.pages.len() {
+        return None;
+    }
+    let mut changes = vec![];
+    for (id, page) in &new.pages {
+        let before = old.pages.get(id)?;
+        if before.blocks.len() != page.blocks.len() {
+            return None;
+        }
+        for (i, (a, b)) in before.blocks.iter().zip(&page.blocks).enumerate() {
+            if a.id != b.id || a.rect != b.rect {
+                return None;
+            }
+            if a.name != b.name {
+                changes.push((*id, i, b));
+            }
+        }
+    }
+    if changes.is_empty() {
+        return None;
+    }
+    let mut candidate = old.clone();
+    for &(id, i, b) in &changes {
+        candidate.pages.get_mut(&id)?.blocks[i]
+            .name
+            .clone_from(&b.name);
+    }
+    (&candidate == new).then(|| {
+        changes
+            .into_iter()
+            .map(|(_, _, b)| (b.id, b.name.as_str()))
+            .collect()
+    })
+}
+
 impl Project {
     pub fn to_database(&self) -> Result<Database> {
         let mut db = self.db.clone();
@@ -24,9 +64,22 @@ impl Project {
             .iter()
             .filter(|m| !self.original.iter().any(|o| o == *m))
             .collect();
-        if changed.is_empty() && self.original.len() == self.models.len() {
-            db.fill_model_tree(&self.models, &mut next_id)?;
-            return Ok(db);
+        if self.original.len() == self.models.len() {
+            let patches = changed
+                .iter()
+                .map(|model| {
+                    let old = self.original.iter().find(|old| old.root == model.root)?;
+                    only_block_names(old, model)
+                })
+                .collect::<Option<Vec<_>>>();
+            if let Some(patches) = patches {
+                for (id, name) in patches.into_iter().flatten() {
+                    ensure!(db.element(id).is_some(), "Нет блока {id}");
+                    db.rename_element(id, name);
+                }
+                db.fill_model_tree(&self.models, &mut next_id)?;
+                return Ok(db);
+            }
         }
         db.expand_schema()?;
         db.fill_model_tree(&self.models, &mut next_id)?;

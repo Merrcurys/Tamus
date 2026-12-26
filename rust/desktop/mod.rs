@@ -144,7 +144,7 @@ enum Tool {
 struct Editor {
     doc: Session,
     file: Option<PathBuf>,
-    modified: Option<std::time::SystemTime>,
+    working: Option<tamus::working::WorkingCopy>,
     view: View,
     canvas: Canvas,
     tabs: tabs::Tabs,
@@ -177,7 +177,7 @@ impl Editor {
         Self {
             doc: Session::new(Project::empty(), true),
             file: None,
-            modified: None,
+            working: None,
             view: View::Home,
             canvas: Canvas::default(),
             tabs: Default::default(),

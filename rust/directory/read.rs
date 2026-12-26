@@ -14,13 +14,14 @@ use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
-struct Source {
+pub(super) struct Source {
     root: PathBuf,
     remaining: u64,
     count: usize,
+    files: Option<super::Snapshot>,
 }
 
-fn linked(meta: &fs::Metadata) -> bool {
+pub(super) fn linked(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -31,7 +32,15 @@ fn linked(meta: &fs::Metadata) -> bool {
     meta.is_symlink()
 }
 impl Source {
-    fn checked(&self, name: &str, dir: bool) -> Result<Option<PathBuf>> {
+    pub(super) fn new(root: PathBuf, tracked: bool) -> Self {
+        Self {
+            root,
+            remaining: MAX_BYTES,
+            count: 0,
+            files: tracked.then(super::Snapshot::new),
+        }
+    }
+    pub(super) fn checked(&self, name: &str, dir: bool) -> Result<Option<PathBuf>> {
         ensure!(safe_path(name), "Недопустимый путь «{name}»");
         let mut path = self.root.clone();
         let mut parts = name.split('/').peekable();
@@ -57,7 +66,7 @@ impl Source {
         );
         Ok(Some(final_path))
     }
-    fn read(&mut self, name: &str) -> Result<Vec<u8>> {
+    pub(super) fn read(&mut self, name: &str) -> Result<Vec<u8>> {
         let path = self
             .checked(name, false)?
             .with_context(|| format!("Файл {name} не найден"))?;
@@ -71,6 +80,9 @@ impl Source {
             .remaining
             .checked_sub(buf.len() as u64)
             .context("Слишком большой объём данных проекта")?;
+        if let Some(files) = &mut self.files {
+            files.insert(name.to_string(), super::digest(&buf));
+        }
         Ok(buf)
     }
     fn document(&mut self, name: &str) -> Result<Y> {
@@ -254,6 +266,12 @@ impl Reader {
 impl Project {
     /// Accept either the directory itself or its project.ramus manifest.
     pub fn open_directory(path: &Path) -> Result<Self> {
+        Ok(Self::read_directory(path, false)?.0)
+    }
+    pub(super) fn read_directory(
+        path: &Path,
+        tracked: bool,
+    ) -> Result<(Self, PathBuf, super::Snapshot)> {
         let dir = if path.is_dir() {
             path
         } else {
@@ -265,11 +283,7 @@ impl Project {
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or(Path::new("."))
         };
-        let mut src = Source {
-            root: dir.canonicalize()?,
-            remaining: MAX_BYTES,
-            count: 0,
-        };
+        let mut src = Source::new(dir.canonicalize()?, tracked);
         let mut db = BASE.clone();
         db.streams.clear();
         db.sequences.clear();
@@ -290,6 +304,10 @@ impl Project {
         }
         reader.streams(&mut src, "streams.yaml")?;
         reader.streams(&mut src, ".local/streams.yaml")?;
-        Self::from_database(reader.db)
+        Ok((
+            Self::from_database(reader.db)?,
+            src.root,
+            src.files.unwrap_or_default(),
+        ))
     }
 }
