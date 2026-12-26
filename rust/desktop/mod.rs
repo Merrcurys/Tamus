@@ -12,8 +12,10 @@ mod navigation;
 mod navigator;
 mod organize;
 mod panels;
+mod print;
 mod properties;
 mod reports;
+mod spool;
 mod start;
 mod table;
 mod tabs;
@@ -90,6 +92,9 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         }
                         "join" | "team" | "team-publish" | "team-conflict" | "team-merge"
                         | "team-review" => app.test_team(&view),
+                        "print" | "print-grid" | "print-portrait" | "print-printer" => {
+                            app.test_print(&view)
+                        }
                         "home-recent" => app.request(Request::Home),
                         "quick" => app.quick_open("план"),
                         "commands" => app.quick_open("> "),
@@ -154,6 +159,7 @@ struct Editor {
     working: Option<tamus::working::WorkingCopy>,
     versions: versions::Browser,
     team: team::Desk,
+    printing: print::Panel,
     view: View,
     canvas: Canvas,
     tabs: tabs::Tabs,
@@ -189,6 +195,7 @@ impl Editor {
             working: None,
             versions: Default::default(),
             team: Default::default(),
+            printing: Default::default(),
             view: View::Home,
             canvas: Canvas::default(),
             tabs: Default::default(),
@@ -464,7 +471,7 @@ impl Editor {
                     self.export_report("pdf");
                     return;
                 }
-                self.file_task(FileTask::Export("pdf", true));
+                self.open_print();
                 return;
             }
         }
@@ -650,7 +657,10 @@ impl Editor {
         }
         self.compact = compact;
         self.check_team(ctx);
-        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.team.writing() {
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.quitting
+            && (self.team.writing() || self.printing.busy())
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         } else if ctx.input(|i| i.viewport().close_requested())
             && !self.quitting
@@ -761,6 +771,14 @@ impl eframe::App for Editor {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Team)),
                         "Не открылось окно совместной работы"
+                    );
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("print" | "print-grid" | "print-portrait" | "print-printer")
+                ) {
+                    assert!(
+                        matches!(self.dialog, Some(Dialog::Print)) && self.printing.has_preview(),
+                        "Не открылся предпросмотр"
                     );
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("chart-edit") {
                     assert!(
@@ -987,6 +1005,23 @@ mod tests {
             "Новая версия"
         );
         assert_eq!(app.doc.page().unwrap().blocks[0].name, "Новая версия");
+    }
+
+    #[test]
+    fn print_shortcut_previews_without_modifying_or_submitting() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Example(tamus::templates::Example::Order));
+        let page = app.doc.page_id();
+        let before = app.doc.revision();
+        run(&ctx, &mut app, vec![], Modifiers::default());
+        key(&ctx, &mut app, Key::P, Modifiers::COMMAND);
+        assert!(matches!(app.dialog, Some(Dialog::Print)));
+        assert!(app.printing.has_preview() && !app.printing.busy());
+        key(&ctx, &mut app, Key::Escape, Modifiers::default());
+        assert!(app.dialog.is_none());
+        assert_eq!((app.doc.page_id(), app.doc.revision()), (page, before));
     }
 
     #[test]

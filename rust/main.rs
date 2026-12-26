@@ -2,6 +2,7 @@
 #![cfg_attr(all(windows, feature = "windowed"), windows_subsystem = "windows")]
 #[cfg(feature = "desktop")]
 mod desktop;
+mod print_cli;
 mod team_cli;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -109,6 +110,8 @@ impl TransferFlags {
 // even --version. Flattening keeps the public command line unchanged.
 #[derive(Subcommand)]
 enum Command {
+    /// Подготовить PDF для печати с выбором листов, бумаги и полей
+    Print(print_cli::Print),
     /// Локальное управление общим проектом
     Server {
         #[command(subcommand)]
@@ -500,6 +503,7 @@ fn run() -> Result<()> {
     let mut output_stream = std::io::stdout();
     let cli = Cli::parse();
     match cli.cmd {
+        Some(Command::Print(job)) => job.run(&mut output_stream),
         Some(Command::Server { action }) => action.run(&mut output_stream),
         Some(Command::Team(team)) => team.run(&mut output_stream),
         Some(Command::ProjectFiles(ProjectFilesCmd::Demo { output, example })) => {

@@ -66,7 +66,7 @@ Description: Native IDEF0 and DFD modeller for Ramus projects
 Section: graphics
 Priority: optional
 Depends: libc6, libgcc-s1, libgl1, libegl1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0
-Recommends: xdg-desktop-portal, zenity
+Recommends: xdg-desktop-portal, zenity, cups-client
 CONTROL
             dpkg-deb --root-owner-group --build "$tree" "$out/$name.deb"
         fi

@@ -78,8 +78,13 @@ impl Editor {
             if menu(ui, "Печать отчёта в PDF…", "Ctrl+P", true) {
                 self.export_report("pdf");
             }
-        } else if menu(ui, "Печать в PDF…", "Ctrl+P", self.doc.page().is_some()) {
-            self.file_task(FileTask::Export("pdf", true));
+        } else if menu(
+            ui,
+            "Предпросмотр и печать…",
+            "Ctrl+P",
+            self.doc.page().is_some(),
+        ) {
+            self.open_print();
         }
         ui.separator();
         if menu(ui, "Закрыть проект", "", true) {

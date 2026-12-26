@@ -94,9 +94,9 @@ jobs:
         run: |
           rustup component add clippy rustfmt
           cargo fmt --all -- --check
-          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Native tests
-        run: cargo test --locked
+        run: cargo test --locked --workspace
       - name: Build native UI test and convert the demo
         shell: bash
         run: |
@@ -135,6 +135,8 @@ jobs:
           target/debug/tamus convert target/sample.rsf target/sample.ramus
           target/debug/tamus export target/sample.ramus target/sheets.pdf --all
           test -s target/sheets.pdf
+          target/debug/tamus print target/sample.rsf target/selection.pdf --sheets A-0,A0 --paper A4 --orientation portrait --margin 12 --left 20
+          test -s target/selection.pdf
           target/debug/tamus add-report target/sample.rsf target/book.rsf --name Report --catalog "Выполнить заказ"
           target/debug/tamus report target/book.rsf target/report.pdf --name Report
           test -s target/report.pdf
@@ -213,6 +215,13 @@ jobs:
             target/debug/tamus target/order.rsf
           fi
           test -s target/window-team.png
+          export TAMUS_TEST_VIEW=print TAMUS_SCREENSHOT_TO=target/window-print.png
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/order.rsf
+          else
+            target/debug/tamus target/order.rsf
+          fi
+          test -s target/window-print.png
       - name: Open a Wayland window
         if: runner.os == 'Linux'
         timeout-minutes: 3
@@ -227,6 +236,7 @@ jobs:
           path: |
             target/window*.png
             target/sheets.pdf
+            target/selection.pdf
             target/report.pdf
             target/chart.pdf
             target/project.html

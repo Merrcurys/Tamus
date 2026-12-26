@@ -24,6 +24,7 @@ enum Action {
     Reflow,
     Trace,
     Fit,
+    Print,
     ExportPdf,
     ExportHtml,
     Help,
@@ -155,6 +156,14 @@ impl Command {
             "автоматически выноски расставить текст reflow",
             "",
             Glyph::Arrow,
+        );
+        add(
+            diagram,
+            Print,
+            "Предпросмотр и печать",
+            "принтер ветка выбранные листы print pdf",
+            "Ctrl+P",
+            Glyph::Report,
         );
         add(
             diagram,
@@ -787,6 +796,7 @@ impl Editor {
                     self.switch(View::Diagram);
                     self.edit_page("Разместить подписи стрелок", Page::reflow_captions);
                 }
+                Action::Print => self.open_print(),
                 Action::ExportPdf => {
                     self.file_task(FileTask::Export("pdf", true));
                 }

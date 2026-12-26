@@ -669,41 +669,63 @@ pub(crate) fn export_svg(s: String, ext: &str, scale: f32) -> Result<Vec<u8>> {
 }
 
 pub fn pdf(model: &Model, ids: &[Id]) -> Result<Vec<u8>> {
-    pdf_pages(ids.len(), |i| {
-        let id = ids[i];
-        let (w, h) = if model
-            .pages
-            .get(&id)
-            .context("Нет листа для печати")?
-            .size
-            .starts_with("A3")
-        {
-            (1190.55, 841.89)
-        } else {
-            (841.89, 595.28)
-        };
-        Ok((svg(model, id)?, w, h))
-    })
+    crate::printing::Options::default().pdf(model, ids)
 }
 
 pub(crate) fn pdf_pages(
     count: usize,
     mut scene_for: impl FnMut(usize) -> Result<(String, f32, f32)>,
 ) -> Result<Vec<u8>> {
-    use pdf_writer::{Content, Finish, Name, Pdf, Ref};
+    pdf_document(count, &[], |i| {
+        let (source, w, h) = scene_for(i)?;
+        Ok((source, w, h, crate::printing::Margins::default()))
+    })
+}
+
+pub(crate) fn pdf_document(
+    count: usize,
+    labels: &[String],
+    mut scene_for: impl FnMut(usize) -> Result<(String, f32, f32, crate::printing::Margins)>,
+) -> Result<Vec<u8>> {
+    use pdf_writer::{Content, Finish, Name, Pdf, Ref, TextStr};
     use std::collections::HashMap;
     ensure!(count > 0, "Нет листов для печати");
+    ensure!(
+        labels.is_empty() || labels.len() == count,
+        "Количество заголовков не соответствует числу листов"
+    );
     let mut doc = Pdf::new();
     let mut remap = Ref::new(1);
     let catalog = remap.bump();
     let pages = remap.bump();
     let kids = (0..count).map(|_| remap.bump()).collect::<Vec<_>>();
-    doc.catalog(catalog).pages(pages);
+    if labels.is_empty() {
+        doc.catalog(catalog).pages(pages);
+    } else {
+        let root = remap.bump();
+        let indices = (0..count).map(|_| remap.bump()).collect::<Vec<_>>();
+        doc.catalog(catalog).pages(pages).outlines(root);
+        doc.outline(root)
+            .first(indices[0])
+            .last(indices[count - 1])
+            .count(count.try_into()?);
+        for (i, &item_id) in indices.iter().enumerate() {
+            let mut item = doc.outline_item(item_id);
+            item.title(TextStr(&labels[i])).parent(root);
+            if i > 0 {
+                item.prev(indices[i - 1]);
+            }
+            if i + 1 < count {
+                item.next(indices[i + 1]);
+            }
+            item.dest().page(kids[i]).fit();
+        }
+    }
     doc.pages(pages)
         .kids(kids.iter().copied())
         .count(count.try_into()?);
     for (i, &kid) in kids.iter().enumerate() {
-        let (source, w, h) = scene_for(i)?;
+        let (source, w, h, margins) = scene_for(i)?;
         let scene = tree(&source)?;
         let (chunk, drawing) = svg2pdf::to_chunk(&scene, Default::default())
             .map_err(|e| anyhow::anyhow!("Преобразование в PDF: {e:?}"))?;
@@ -712,11 +734,13 @@ pub(crate) fn pdf_pages(
         let object = map[&drawing];
         let name = Name(b"Diagram");
         let stream = remap.bump();
-        let factor = ((w - 24.) / scene.size().width()).min((h - 24.) / scene.size().height());
-        let (sw, sh) = (
-            scene.size().width() * factor,
-            scene.size().height() * factor,
-        );
+        let layout = crate::printing::Placement::fit(
+            w,
+            h,
+            scene.size().width(),
+            scene.size().height(),
+            margins,
+        )?;
         let mut page = doc.page(kid);
         page.media_box(pdf_writer::Rect::new(0., 0., w, h))
             .parent(pages)
@@ -725,7 +749,14 @@ pub(crate) fn pdf_pages(
         page.finish();
         let mut content = Content::new();
         content
-            .transform([sw, 0., 0., sh, (w - sw) / 2., (h - sh) / 2.])
+            .transform([
+                layout.w,
+                0.,
+                0.,
+                layout.h,
+                layout.x,
+                h - layout.y - layout.h,
+            ])
             .x_object(name);
         doc.stream(stream, &content.finish());
         doc.extend(&data);

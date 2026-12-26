@@ -18,6 +18,7 @@ pub mod line;
 pub mod merge;
 pub mod organize;
 mod persist;
+pub mod printing;
 pub mod project;
 pub use project::Project;
 pub mod catalog;

@@ -20,6 +20,7 @@ pub(super) enum FileTask {
     Open,
     Compare,
     Save,
+    Print,
     Export(&'static str, bool),
     Idl(tamus::idl::Encoding),
     Import(Option<Id>),
@@ -32,6 +33,7 @@ impl FileTask {
     fn ext(self) -> &'static str {
         match self {
             Self::Open | Self::Compare | Self::Save | Self::Import(_) | Self::Branch(..) => "rsf",
+            Self::Print => "pdf",
             Self::Export(ext, _) => ext,
             Self::Idl(_) => "idl",
         }
@@ -43,6 +45,7 @@ impl FileTask {
             Self::Import(_) => "Вставить из файла",
             Self::Branch(..) => "Копировать в файл",
             Self::Save => "Сохранить проект",
+            Self::Print => "Сохранить выбранные листы в PDF",
             Self::Export(_, _) | Self::Idl(_) => "Экспортировать",
         }
     }
@@ -59,6 +62,7 @@ pub(super) enum Dialog {
     DeleteTree,
     Version(versions::Action),
     Team,
+    Print,
     Web(bool),
     Idl(tamus::idl::Encoding),
     Path {
@@ -565,6 +569,11 @@ impl Editor {
                 .model()
                 .context("Выберите модель")
                 .and_then(|m| m.idl(encoding)),
+            FileTask::Print => self
+                .doc
+                .model()
+                .context("Выберите модель")
+                .and_then(|m| self.printing.pdf(m)),
             FileTask::Export(ext, all) => self.export(ext, all),
             _ => unreachable!(),
         }
@@ -711,6 +720,7 @@ impl Editor {
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }
+                Dialog::Print=>{keep=self.print_dialog(ui);}
                 Dialog::Team=>{keep=self.team_dialog(ui);}
                 Dialog::Version(action)=>{keep=self.version_dialog(ui,*action);}
                 Dialog::DeleteTree=>{
@@ -802,7 +812,9 @@ impl Editor {
             }
         });
         if keep
-            && (!modal.should_close() || (matches!(dialog, Dialog::Team) && self.team.writing()))
+            && (!modal.should_close()
+                || (matches!(dialog, Dialog::Team) && self.team.writing())
+                || (matches!(dialog, Dialog::Print) && self.printing.busy()))
             && self.dialog.is_none()
         {
             self.dialog = Some(dialog);
@@ -822,6 +834,9 @@ impl Editor {
             self.accept(request);
         }
         self.clean_team_dialog();
+        if !matches!(self.dialog, Some(Dialog::Print)) {
+            self.printing.release_preview();
+        }
     }
 }
 

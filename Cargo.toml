@@ -1,3 +1,7 @@
+[workspace]
+members = ["rust/winprint"]
+resolver = "3"
+
 [package]
 name = "tamus"
 version = "0.2.0"
@@ -19,7 +23,7 @@ path = "rust/main.rs"
 default = ["desktop"]
 screenshot = ["desktop"]
 windowed = ["desktop"]
-desktop = ["dep:eframe", "dep:rfd", "dep:directories", "dep:wgpu"]
+desktop = ["dep:eframe", "dep:rfd", "dep:directories", "dep:wgpu", "dep:tamus-winprint"]
 
 [dependencies]
 anyhow = "1"
@@ -67,6 +71,7 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # DX12 includes the Windows software adapter when a vendor OpenGL driver
 # isn't installed. Keep glow for machines with older graphics drivers.
 [target.'cfg(windows)'.dependencies]
+tamus-winprint = { path = "rust/winprint", optional = true }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 eframe = { version = "0.32.3", optional = true, default-features = false, features = ["wgpu"] }
 wgpu = { version = "25", optional = true, default-features = false, features = ["dx12"] }
