@@ -12,6 +12,7 @@ mod properties;
 mod reports;
 mod tabs;
 mod theme;
+mod transfer;
 
 use anyhow::{Context as _, Result, ensure};
 use canvas::Canvas;
@@ -80,6 +81,10 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.open_test_chart(&view);
                         }
                         "tabs" => app.test_tabs(),
+                        "branch" => app.copy_dialog(app.doc.page_id()),
+                        "paste" => {
+                            app.import_dialog(app.file.clone().unwrap(), None);
+                        }
                         "model-table" => app.open_model_table(app.doc.page_id(), -1),
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
@@ -629,6 +634,14 @@ impl eframe::App for Editor {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Chart(_))),
                         "Не открылись параметры графика"
+                    );
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("branch" | "paste")
+                ) {
+                    assert!(
+                        matches!(self.dialog, Some(Dialog::Transfer(_))),
+                        "Не открылись параметры переноса"
                     );
                 } else {
                     assert!(self.dialog.is_none(), "Вместо проекта открыт диалог");

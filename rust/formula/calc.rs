@@ -97,7 +97,7 @@ impl Database {
         Some(Formula { source, automatic })
     }
 
-    fn stored_rules(&self) -> Vec<(Target, &str, bool)> {
+    pub(crate) fn stored_rules(&self) -> Vec<(Target, &str, bool)> {
         let mut out = Vec::new();
         let q_id = self.attr("QualifierId");
         for row in self.rows("functions").iter().filter(|r| r.live()) {
@@ -316,6 +316,17 @@ impl Database {
 impl Project {
     /// Empty input removes the rule and retains its latest value.
     pub fn set_formula(&mut self, target: Target, source: &str, automatic: bool) -> Result<usize> {
+        self.put_formula(target, source, automatic, true)
+    }
+    // Imported rules carry their stored results. Do not evaluate a rule
+    // while copying rows from another project.
+    pub(crate) fn put_formula(
+        &mut self,
+        target: Target,
+        source: &str,
+        automatic: bool,
+        calculate: bool,
+    ) -> Result<usize> {
         let mut next = self.clone();
         next.db.expand_schema()?;
         target.check(&next.db)?;
@@ -356,7 +367,11 @@ impl Project {
                 next.sync_dependencies(qualifier, owner, attr);
             }
         }
-        let count = next.db.calculate(Mode::Set(target))?;
+        let count = if calculate {
+            next.db.calculate(Mode::Set(target))?
+        } else {
+            0
+        };
         next.refresh_titles();
         *self = next;
         Ok(count)

@@ -633,6 +633,16 @@ impl Project {
 }
 
 impl Database {
+    // Java treats a present empty string as a real status and renders
+    // empty parentheses. An unassigned status is SQL NULL in RSF.
+    pub(crate) fn add_stream_link(&mut self, stream: Id, attribute: Id, item: Id, status: &str) {
+        let mut row = row! {"ELEMENT_ID":stream,"ATTRIBUTE_ID":attribute,"OTHER_ELEMENT":item};
+        if !status.is_empty() {
+            row.set("ELEMENT_STATUS", status);
+        }
+        self.push("any_to_any_elements", row);
+    }
+
     pub fn stream_items(&self, stream: Id) -> Vec<(Id, String)> {
         let a = self.attr("F_STREAM_ADDED");
         self.rows("any_to_any_elements")
@@ -716,7 +726,7 @@ impl Project {
             .edit("any_to_any_elements")
             .retain(|r| r.element() != stream || r.attr() != a);
         for (id, status) in items {
-            self.db.push("any_to_any_elements",row!{"ELEMENT_ID":stream,"ATTRIBUTE_ID":a,"OTHER_ELEMENT":id,"ELEMENT_STATUS":status});
+            self.db.add_stream_link(stream, a, *id, status);
         }
         for e in self
             .models

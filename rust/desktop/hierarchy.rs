@@ -86,6 +86,18 @@ impl Editor {
                 ui.close();
             }
         }
+        if ui.button("Копировать в файл…").clicked() {
+            self.copy_dialog(id);
+            ui.close();
+        }
+        if ui
+            .add_enabled(!has_child, egui::Button::new("Вставить из файла…"))
+            .on_disabled_hover_text("Выберите процесс с пустой декомпозицией")
+            .clicked()
+        {
+            self.file_task(FileTask::Import(Some(id)));
+            ui.close();
+        }
         if ui.button("Добавить уровень…").clicked() {
             self.dialog = Some(Dialog::Levels(Action::Insert(id)));
             ui.close();

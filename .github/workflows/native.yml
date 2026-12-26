@@ -45,7 +45,7 @@ jobs:
           - { os: ubuntu-24.04-arm, label: linux-arm64 }
           - { os: windows-2022, label: windows-x64 }
           - { os: windows-11-arm, label: windows-arm64 }
-          - { os: macos-26, label: macos-arm64 }
+          - { os: macos-15, label: macos-arm64 }
           - { os: macos-15-intel, label: macos-x86_64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
@@ -65,6 +65,15 @@ jobs:
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
           rustc --version --verbose
+      - name: Verify native macOS toolchain
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          case "${{ matrix.label }}" in
+            macos-arm64)  arch=aarch64 ;;
+            macos-x86_64) arch=x86_64 ;;
+          esac
+          rustc --version --verbose | grep -Fx "host: $arch-apple-darwin"
       - name: Windows 11 ARM64 toolchain
         if: matrix.label == 'windows-arm64'
         shell: pwsh
@@ -91,6 +100,10 @@ jobs:
         run: |
           cargo build --locked --features screenshot
           target/debug/tamus demo target/sample.rsf
+          target/debug/tamus copy target/sample.rsf target/branch.rsf --node A1
+          target/debug/tamus paste target/sample.rsf target/branch.rsf target/joined.rsf --node A2
+          target/debug/tamus info target/joined.rsf >target/joined.txt
+          grep -q 'A21 .*Принять заказ' target/joined.txt
           target/debug/tamus convert target/sample.rsf target/sample.ramus
           target/debug/tamus export target/sample.ramus target/sheets.pdf --all
           test -s target/sheets.pdf

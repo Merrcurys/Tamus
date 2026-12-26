@@ -18,17 +18,24 @@ pub(super) enum FileTask {
     Open,
     Save,
     Export(&'static str, bool),
+    Import(Option<Id>),
+    Branch(Id, tamus::transfer::Options),
 }
 impl FileTask {
+    fn is_open(self) -> bool {
+        matches!(self, Self::Open | Self::Import(_))
+    }
     fn ext(self) -> &'static str {
         match self {
-            Self::Open | Self::Save => "rsf",
+            Self::Open | Self::Save | Self::Import(_) | Self::Branch(..) => "rsf",
             Self::Export(ext, _) => ext,
         }
     }
     fn title(self) -> &'static str {
         match self {
             Self::Open => "Открыть проект",
+            Self::Import(_) => "Вставить из файла",
+            Self::Branch(..) => "Копировать в файл",
             Self::Save => "Сохранить проект",
             Self::Export(_, _) => "Экспортировать",
         }
@@ -61,6 +68,7 @@ pub(super) enum Dialog {
     Report(Box<reports::ReportAction>),
     Chart(Box<charts::ChartAction>),
     Levels(hierarchy::Action),
+    Transfer(Box<transfer::Form>),
     Organize(organize::Form),
     Stream {
         stream: Id,
@@ -276,7 +284,7 @@ impl Editor {
         if let Some(dir) = self.file.as_deref().and_then(Path::parent) {
             d = d.set_directory(dir);
         }
-        let picked = if task == FileTask::Open {
+        let picked = if task.is_open() {
             d.add_filter("Ramus и Tamus", &["rsf", "ramus", "tamus"])
                 .add_filter("Все файлы", &["*"])
                 .pick_file()
@@ -302,6 +310,9 @@ impl Editor {
         if stem.trim().is_empty() {
             stem = "Проект".into();
         }
+        if matches!(task, FileTask::Branch(..)) {
+            stem.push_str(" — копия");
+        }
         format!("{stem}.{}", task.ext())
     }
     pub(super) fn path_dialog(&mut self, task: FileTask) {
@@ -314,7 +325,7 @@ impl Editor {
                     .map(|u| u.document_dir().unwrap_or(u.home_dir()).to_owned())
             })
             .unwrap_or_default();
-        if task != FileTask::Open {
+        if !task.is_open() {
             dir.push(self.default_name(task));
         }
         self.dialog = Some(Dialog::Path {
@@ -323,7 +334,7 @@ impl Editor {
         });
     }
     fn choose_path(&mut self, task: FileTask, mut path: PathBuf, native: bool) -> bool {
-        if task != FileTask::Open {
+        if !task.is_open() {
             let extended = path.extension().is_none();
             if extended {
                 path.set_extension(task.ext());
@@ -348,6 +359,31 @@ impl Editor {
     fn execute(&mut self, task: FileTask, path: PathBuf) -> bool {
         if task == FileTask::Open {
             self.request(Request::Open(path));
+            return true;
+        }
+        if let FileTask::Import(under) = task {
+            return self.import_dialog(path, under);
+        }
+        if let FileTask::Branch(id, options) = task {
+            if self.file.as_deref().is_some_and(|open| {
+                open == path
+                    || fs::canonicalize(open)
+                        .is_ok_and(|f| fs::canonicalize(&path).is_ok_and(|p| f == p))
+            }) {
+                self.dialog = Some(Dialog::Error(
+                    "Выберите отдельный файл для копии. Открытый проект останется без изменений."
+                        .into(),
+                ));
+                return false;
+            }
+            let result = self
+                .project()
+                .copy_branch(id, options)
+                .and_then(|(out, _)| write_file(&path, &out.rsf()?));
+            if self.result(result).is_none() {
+                return false;
+            }
+            self.notify(format!("Копия сохранена · {}", path.display()));
             return true;
         }
         if let FileTask::Export("ramus", _) = task {
@@ -522,6 +558,7 @@ impl Editor {
                 Dialog::Report(action)=>{keep=self.report_dialog(ui,action);}
                 Dialog::Chart(action)=>{keep=self.chart_dialog(ui,action);}
                 Dialog::Organize(action)=>{keep=self.organize_dialog(ui,action);}
+                Dialog::Transfer(form)=>{keep=self.transfer_dialog(ui,form);}
                 Dialog::Levels(action)=>{keep=self.level_dialog(ui,action);}
                 Dialog::Data(form)=>{keep=self.data_form(ui,form);}
                 Dialog::Formula(f)=>{ui.set_width(490.);keep=self.formula_dialog(ui,f);}
@@ -601,6 +638,26 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn copy_does_not_replace_open_file_or_mark_project_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
+        editor.request(Request::Demo);
+        let file = dir.path().join("Модель.rsf");
+        assert!(editor.choose_path(FileTask::Save, file.clone(), false));
+        let content = fs::read(&file).unwrap();
+        editor.edit_page("Черновик", |d| d.status = 1);
+        let task = FileTask::Branch(editor.doc.page_id(), Default::default());
+        assert!(!editor.choose_path(task, file.clone(), true));
+        assert_eq!(fs::read(&file).unwrap(), content);
+        editor.dialog = None;
+        let copy = dir.path().join(editor.default_name(task));
+        assert!(editor.choose_path(task, copy.clone(), false));
+        assert_eq!(editor.file, Some(file));
+        assert!(editor.doc.dirty());
+        let p = Project::open(&copy).unwrap();
+        assert_eq!(p.models[0].pages[&p.models[0].root].status, 1);
+    }
     #[test]
     fn lost_update_conflict_and_recovery() {
         let dir = tempfile::tempdir().unwrap();

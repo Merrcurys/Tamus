@@ -410,7 +410,13 @@ impl Editor {
                             name: String::new(),
                         }));
                     }
+                    if menu(ui, "Вставить модель из файла…", "", true) {
+                        self.file_task(FileTask::Import(None));
+                    }
                     if let Some(root) = self.doc.model().map(|m| m.root) {
+                        if menu(ui, "Копировать модель в файл…", "", true) {
+                            self.copy_dialog(root);
+                        }
                         let tree = self.project().model_tree();
                         let mut command = None;
                         if let Some(e) = tree.iter().find(|e| e.key == root) {

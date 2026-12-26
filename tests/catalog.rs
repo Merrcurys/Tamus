@@ -91,6 +91,14 @@ fn stream_title_from_rows_and_statuses() {
     let title = |p: &Project| p.models[0].pages[&root].arrows[0].name.clone();
     assert_eq!(title(&p), "Опись;\nБланк (Одобрен)");
     assert_eq!(p.db.label(stream), "");
+    let rows = p.db.rows("any_to_any_elements");
+    assert!(
+        !rows
+            .iter()
+            .find(|r| r.element() == stream && r.id("OTHER_ELEMENT") == a)
+            .unwrap()
+            .contains("ELEMENT_STATUS")
+    );
     let col = p.db.columns(q)[0].attr();
     p.db.set_cell(a, col, "Отчёт").unwrap();
     p.refresh_titles();

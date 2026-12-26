@@ -102,7 +102,7 @@ impl Expression {
     pub fn references(&self) -> impl Iterator<Item = Reference> + '_ {
         self.refs.iter().map(|(_, r)| *r)
     }
-    pub(super) fn names(&self, label: impl Fn(Reference) -> String) -> String {
+    pub(crate) fn names(&self, label: impl Fn(Reference) -> String) -> String {
         let mut s = String::new();
         let mut cursor = 0;
         for (span, r) in &self.refs {

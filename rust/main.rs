@@ -47,6 +47,25 @@ enum TreeOperation {
     Remove,
 }
 
+#[derive(clap::Args)]
+struct TransferFlags {
+    /// Включить также классификаторы и строки без связей с выбранной моделью
+    #[arg(long)]
+    all_catalogs: bool,
+    /// Исключить вложения, оставив текстовые описания
+    #[arg(long)]
+    omit_files: bool,
+}
+impl TransferFlags {
+    fn options(self, reuse: bool) -> tamus::transfer::Options {
+        tamus::transfer::Options {
+            all_catalogs: self.all_catalogs,
+            omit_files: self.omit_files,
+            reuse,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Создать учебный проект
@@ -108,6 +127,36 @@ enum Command {
         position: Option<usize>,
         #[arg(long)]
         dfd: bool,
+    },
+    /// Скопировать модель или ветку процесса в новый файл RSF или каталог Ramus
+    Copy {
+        input: PathBuf,
+        output: PathBuf,
+        /// Код процесса из info, без него копируется вся модель
+        #[arg(long)]
+        node: Option<String>,
+        #[arg(long, default_value_t = 1)]
+        model: usize,
+        #[command(flatten)]
+        flags: TransferFlags,
+    },
+    /// Вставить модель из другого проекта и записать результат в новый файл
+    Paste {
+        input: PathBuf,
+        source: PathBuf,
+        output: PathBuf,
+        /// Код пустого процесса назначения, по умолчанию создать новую модель
+        #[arg(long)]
+        node: Option<String>,
+        #[arg(long, requires = "node")]
+        model: Option<usize>,
+        #[arg(long, default_value_t = 1)]
+        source_model: usize,
+        /// Связать с существующими элементами по имени классификатора и полному пути
+        #[arg(long)]
+        reuse: bool,
+        #[command(flatten)]
+        flags: TransferFlags,
     },
     /// Изменить иерархию модели и записать отдельный проект
     Level {
@@ -246,6 +295,29 @@ fn save(p: &Project, path: &Path) -> Result<()> {
         "tamus" => bail!("Для экспорта .tamus нужна одна модель"),
         _ => bail!("Укажите расширение .rsf, .ramus или .tamus"),
     }
+}
+fn selected_node(p: &Project, model: usize, code: Option<&str>) -> Result<tamus::Id> {
+    let m = p
+        .models
+        .get(model.wrapping_sub(1))
+        .context("Нет такой модели")?;
+    let Some(code) = code else { return Ok(m.root) };
+    let mut nodes = m.tree().into_iter().filter(|n| n.code == code);
+    let id = nodes
+        .next()
+        .context("Укажите код процесса из дерева модели")?
+        .id;
+    if nodes.next().is_some() {
+        bail!("Код процесса неоднозначен")
+    }
+    Ok(id)
+}
+
+fn save_transfer(p: &Project, output: &Path) -> Result<()> {
+    if !matches!(extension(output).as_str(), "rsf" | "ramus") {
+        bail!("Для переноса данных нужен .rsf или .ramus")
+    }
+    save(p, output)
 }
 fn main() -> Result<()> {
     match run() {
@@ -539,6 +611,42 @@ fn run() -> Result<()> {
                 TreeOperation::Remove => p.delete_model_entry(resolve(&name)?)?,
             }
             save(&p, &output)
+        }
+        Some(Command::Copy {
+            input,
+            output,
+            node,
+            model,
+            flags,
+        }) => {
+            let p = load(&input)?;
+            let id = selected_node(&p, model, node.as_deref())?;
+            let (out, stats) = p.copy_branch(id, flags.options(false))?;
+            save_transfer(&out, &output)?;
+            writeln!(output_stream, "{stats}")?;
+            Ok(())
+        }
+        Some(Command::Paste {
+            input,
+            source,
+            output,
+            node,
+            model,
+            source_model,
+            reuse,
+            flags,
+        }) => {
+            let mut p = load(&input)?;
+            let src = load(&source)?;
+            let source_root = selected_node(&src, source_model, None)?;
+            let dest = node
+                .as_deref()
+                .map(|code| selected_node(&p, model.unwrap_or(1), Some(code)))
+                .transpose()?;
+            let stats = p.import_model(&src, source_root, dest, flags.options(reuse))?;
+            save_transfer(&p, &output)?;
+            writeln!(output_stream, "{stats}")?;
+            Ok(())
         }
         Some(Command::Level {
             action,

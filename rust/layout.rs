@@ -23,7 +23,10 @@ impl Caption {
             .map(|s| measure(s, size, a.font.style))
             .fold(0., f64::max);
         Self {
-            w: (width + 5.).clamp(28., max_width),
+            // The same rectangle is also consumed by Ramus with Java's
+            // logical font (wider Cyrillic than bundled Liberation Sans).
+            // Leave room for it on generated labels only.
+            w: (width * 1.22 + 6.).clamp(28., max_width * 1.22 + 1.),
             h: (lines.len().max(1) as f64 * size * 1.35 + 1.).max(12.),
         }
     }

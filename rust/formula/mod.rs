@@ -37,7 +37,7 @@ impl Reference {
             Some(Self::Attribute(num(s)?))
         }
     }
-    fn code(self) -> String {
+    pub(crate) fn code(self) -> String {
         match self {
             Self::Cell(e, a) => format!("E{e}A{a}"),
             Self::Attribute(a) => format!("A{a}"),
