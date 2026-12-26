@@ -676,7 +676,26 @@ impl Database {
     }
 
     pub fn next_element(&self) -> Id {
+        // Old projects sometimes retain an attachment or report for an
+        // element no longer present in the table. Reusing its number would
+        // associate someone else's file with the newly created object.
+        let stored = self
+            .streams
+            .keys()
+            .map(String::as_str)
+            .chain(self.rows("streams").iter().map(|r| r.get("STREAM_ID")))
+            .filter_map(|s| {
+                s.trim_start_matches('/')
+                    .strip_prefix("elements/")?
+                    .split_once('/')?
+                    .0
+                    .parse::<Id>()
+                    .ok()
+            })
+            .max()
+            .unwrap_or(0);
         self.next("elements", "ELEMENT_ID")
+            .max(stored.saturating_add(1))
     }
 
     pub fn element(&self, id: Id) -> Option<&Row> {

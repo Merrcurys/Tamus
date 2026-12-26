@@ -396,14 +396,24 @@ pub(super) fn merge_into(
     prefer: Option<Preference>,
     out: &mut impl Write,
 ) -> Result<()> {
-    use tamus::merge::{Choices, Outcome, Pick, reconcile};
+    use tamus::merge::{Choices, Outcome, Pick, prepare};
     ensure!(
         matches!(extension(output).as_str(), "rsf" | "ramus"),
         "Укажите новый RSF или каталог Ramus"
     );
     ensure!(!output.try_exists()?, "Укажите новый путь для результата");
     let mut choices = Choices::new();
-    let result = match reconcile(base, local, remote, &choices)? {
+    let plan = prepare(base, local, remote, &choices)?;
+    if !plan.reassigned.is_empty() {
+        writeln!(
+            out,
+            "Сохраняются объекты обоих авторов. Изменения номеров в локальной копии"
+        )?;
+        for (old, new) in &plan.reassigned {
+            writeln!(out, "    #{old}  →  #{new}")?;
+        }
+    }
+    let result = match plan.outcome {
         Outcome::Ready(p) => p,
         Outcome::Review(items) => {
             writeln!(out, "Спорных значений · {}", items.len())?;
@@ -427,7 +437,7 @@ pub(super) fn merge_into(
                 prefer.is_some(),
                 "Нужен выбор версии для спорных полей. Результат не записан."
             );
-            let Outcome::Ready(p) = reconcile(base, local, remote, &choices)? else {
+            let Outcome::Ready(p) = prepare(base, local, remote, &choices)?.outcome else {
                 anyhow::bail!("Остались спорные поля")
             };
             p

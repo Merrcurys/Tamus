@@ -102,7 +102,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.open_test_chart(&view);
                         }
                         "join" | "team" | "team-publish" | "team-conflict" | "team-merge"
-                        | "team-review" => app.test_team(&view),
+                        | "team-review" | "team-add" => app.test_team(&view),
                         "print" | "print-grid" | "print-portrait" | "print-printer" => {
                             app.test_print(&view)
                         }
@@ -822,7 +822,8 @@ impl eframe::App for Editor {
                         | "team-publish"
                         | "team-conflict"
                         | "team-merge"
-                        | "team-review")
+                        | "team-review"
+                        | "team-add")
                 ) {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Team)),

@@ -334,50 +334,58 @@ impl Project {
     }
 }
 
+// Some older models reference a sibling that was deleted in Ramus.
+// A schema-4 directory writes that predecessor as -1. Keep all chains,
+// even when two of them begin at the same predecessor, in stable ID order.
+pub(crate) fn sibling_order(rows: impl IntoIterator<Item = (Id, Id)>) -> Vec<Id> {
+    let mut list = rows.into_iter().collect::<BTreeMap<_, _>>();
+    let mut next = BTreeMap::<Id, Vec<Id>>::new();
+    let mut roots = vec![];
+    for (&id, &prev) in &list {
+        if prev <= 0 || !list.contains_key(&prev) || prev == id {
+            roots.push(id);
+        } else {
+            next.entry(prev).or_default().push(id);
+        }
+    }
+    roots.reverse();
+    let mut ordered = Vec::with_capacity(list.len());
+    while let Some(id) = roots.pop().or_else(|| list.keys().next().copied()) {
+        if list.remove(&id).is_some() {
+            ordered.push(id);
+            if let Some(children) = next.remove(&id) {
+                roots.extend(children.into_iter().rev());
+            }
+        }
+    }
+    ordered
+}
+
 impl Database {
+    pub(crate) fn levels(&self, qualifier: Id) -> BTreeMap<Id, Vec<(Id, Id)>> {
+        let items = self
+            .items(qualifier)
+            .into_iter()
+            .map(|r| r.element())
+            .collect::<BTreeSet<_>>();
+        let h = self.attr("HierarchicalAttribute");
+        let mut levels = BTreeMap::<Id, Vec<_>>::new();
+        for &id in &items {
+            let r = self.value("hierarchicals", id, h);
+            let parent = r
+                .map(|r| r.id("PARENT_ELEMENT_ID"))
+                .filter(|&p| p != id && items.contains(&p))
+                .unwrap_or(-1);
+            let previous = r.map_or(-1, |r| r.id("PREVIOUS_ELEMENT_ID"));
+            levels.entry(parent).or_default().push((id, previous));
+        }
+        levels
+    }
+
     pub fn children(&self, qualifier: Id, parent: Id) -> Vec<Id> {
-        let tree = self.attr("HierarchicalAttribute");
-        let mut ids: BTreeSet<_> = self
-            .rows("elements")
-            .iter()
-            .filter(|e| e.qualifier() == qualifier && e.live())
-            .map(|e| e.element())
-            .collect();
-        let mut next = BTreeMap::new();
-        for row in self
-            .rows("hierarchicals")
-            .iter()
-            .filter(|r| r.attr() == tree)
-        {
-            if row.id("PARENT_ELEMENT_ID").max(-1) == parent
-                || (parent == -1 && row.id("PARENT_ELEMENT_ID") == 0)
-            {
-                if ids.contains(&row.element()) {
-                    next.insert(row.id("PREVIOUS_ELEMENT_ID"), row.element());
-                }
-            } else {
-                ids.remove(&row.element());
-            }
-        }
-        if parent != -1 {
-            let actual: BTreeSet<_> = self
-                .rows("hierarchicals")
-                .iter()
-                .filter(|r| r.attr() == tree && r.id("PARENT_ELEMENT_ID") == parent)
-                .map(|r| r.element())
-                .collect();
-            ids.retain(|id| actual.contains(id));
-        }
-        let mut out = vec![];
-        let mut last = -1;
-        while let Some(&id) = next.get(&last) {
-            if !ids.remove(&id) {
-                break;
-            }
-            out.push(id);
-            last = id;
-        }
-        out.extend(ids);
-        out
+        self.levels(qualifier)
+            .remove(&parent)
+            .map(sibling_order)
+            .unwrap_or_default()
     }
 }

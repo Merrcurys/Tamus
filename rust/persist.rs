@@ -448,8 +448,15 @@ impl Database {
         }
         e.stroke.save(&mut style);
         self.put_value("sectors", id, attr, style);
-        let pts = geometry.points;
+        let mut pts = geometry.points;
         ensure!(pts.len() >= 2, "Не задан путь стрелки {id}");
+        // An imported manual route can repeat a bend. Java identifies a
+        // point by its pair of ordinate IDs, independently of POSITION.
+        pts.dedup();
+        if pts.len() == 1 {
+            // An overlapped or temporary zero-length sector still has two ends.
+            pts.push(pts[0]);
+        }
         let l = geometry.label;
         self.put_value("sector_properties",id,self.attr("F_SECTOR_PROPERTIES"),row!{
             "SHOW_TEXT":show,"SHOW_TILDA":i32::from(geometry.leader.is_some()),"TILDA_POS":geometry.leader.unwrap_or(e.leader_at),"TRANSPARENT":i32::from(e.transparent),
@@ -481,6 +488,7 @@ impl Database {
         }
         self.edit("sector_points").retain(|r| r.element() != id);
         let mut xy = [-1; 2];
+        let mut written = BTreeSet::new();
         for (i, p) in pts.iter().enumerate() {
             let n = if i + 1 == pts.len() {
                 pts[i - 1]
@@ -502,6 +510,12 @@ impl Database {
                 if joint >= 0 {
                     *value = *coords.entry((joint, axis)).or_insert(*value);
                 }
+            }
+            if !written.insert(xy) {
+                // Both ends can coincide, including a return to the same
+                // junction. Keep their geometry and give the last row its own key.
+                xy[1] = self.sequence("ordinates__sequence")?;
+                ensure!(written.insert(xy), "Повтор точки стрелки {id}");
             }
             self.push("sector_points",row!{"ATTRIBUTE_ID":self.attr("F_SECTOR_POINTS"),"ELEMENT_ID":id,
                 "POINT_TYPE":i32::from(n.x==p.x),"POSITION":i,"X_ORDINATE_ID":xy[0],"X_POSITION":p.x,

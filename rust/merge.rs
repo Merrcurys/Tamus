@@ -1,7 +1,9 @@
 //! Three-way reconciliation of two saved project states with a known base.
 //! Keep original tables and unknown streams. Match data by stable keys,
 //! never by row number. A route, a list of notes or an attachment is one unit.
-//! If IDs were reused or a schema changed concurrently, require manual review.
+//! Preflight can separate new objects whose IDs overlap. It never interprets
+//! an opaque plugin field, nor does it renumber a previously shared object.
+mod renumber;
 use crate::{Database, Id, Project, Row, storage::Table};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
@@ -331,32 +333,95 @@ fn files(
     Ok(())
 }
 
+/// Strict mode for callers that require the original IDs.
 pub fn reconcile(
     base: &Project,
     local: &Project,
     remote: &Project,
     choices: &Choices,
 ) -> Result<Outcome> {
+    Ok(run(base, local, remote, choices, false)?.outcome)
+}
+
+/// A proposed reconciliation. Display the ID changes before applying it.
+/// Compare the merged project with `normalized` when present, so an unrelated
+/// addition by the other author is never shown as an edit of our new object.
+pub struct Plan {
+    pub outcome: Outcome,
+    pub reassigned: Map<Id, Id>,
+    pub normalized: Option<Box<Project>>,
+}
+
+pub fn prepare(
+    base: &Project,
+    local: &Project,
+    remote: &Project,
+    choices: &Choices,
+) -> Result<Plan> {
+    run(base, local, remote, choices, true)
+}
+
+fn run(
+    base: &Project,
+    local: &Project,
+    remote: &Project,
+    choices: &Choices,
+    separate: bool,
+) -> Result<Plan> {
     // Materialize the exact same representation on both sides, including
     // edits still held in the local diagram and legacy storage backfills.
     let [base, local, remote] = [base, local, remote].map(Project::rsf);
     let (b, l, s) = (base?, local?, remote?);
     if let Some(side) = automatic(&b, &l, &s) {
-        return Ok(Outcome::Ready(Box::new(Project::from_rsf(
-            if side == Pick::Local { &l } else { &s },
-        )?)));
+        return Ok(Plan {
+            outcome: Outcome::Ready(Box::new(Project::from_rsf(if side == Pick::Local {
+                &l
+            } else {
+                &s
+            })?)),
+            reassigned: Map::new(),
+            normalized: None,
+        });
     }
-    let base = Database::decode(&b)?;
-    let local = Database::decode(&l)?;
-    let remote = Database::decode(&s)?;
+    let mut base = Database::decode(&b)?;
+    let mut local = Database::decode(&l)?;
+    let mut remote = Database::decode(&s)?;
+    // Schema and deletion checks still apply even when renumbering is enabled.
+    let reassigned = if separate {
+        renumber::elements(&mut base, &mut local, &remote)?
+    } else {
+        Map::new()
+    };
     compatible(&base, &local, &remote)?;
+    if separate {
+        renumber::geometry(&base, &mut local, &mut remote)?;
+    }
+    let outcome = combine(&base, &local, &remote, choices)?;
+    let normalized = if reassigned.is_empty() || matches!(outcome, Outcome::Review(_)) {
+        None
+    } else {
+        Some(Box::new(Project::from_database(local)?))
+    };
+    Ok(Plan {
+        outcome,
+        reassigned,
+        normalized,
+    })
+}
+
+fn combine(
+    base: &Database,
+    local: &Database,
+    remote: &Database,
+    choices: &Choices,
+) -> Result<Outcome> {
     let mut out = remote.clone();
     let mut resolver = Resolver {
         choices,
         pending: Map::new(),
         attachments: Map::new(),
     };
-    attachments(&base, &local, &remote, &mut out, &mut resolver)?;
+    attachments(base, local, remote, &mut out, &mut resolver)?;
     let calculated = base.automatic_cells()?;
     let names = base
         .tables
@@ -378,7 +443,7 @@ pub fn reconcile(
             continue;
         }
         if same(b, s) {
-            replace_table(&mut out, &local, table);
+            replace_table(&mut out, local, table);
             continue;
         }
         let (Some(b), Some(l), Some(s), Some(fields)) = (b, l, s, fields) else {
@@ -417,7 +482,7 @@ pub fn reconcile(
                 // Recompute after combining the inputs instead of asking the user.
                 Pick::Remote
             } else {
-                let (id, title) = name(&base, table, &key);
+                let (id, title) = name(base, table, &key);
                 resolver.choose(Conflict {
                     key: id,
                     title,
@@ -449,13 +514,14 @@ pub fn reconcile(
         Some(Pick::Remote) => {}
         None => bail!("Обе версии изменили состав модулей проекта"),
     }
-    files(&base, &local, &remote, &mut out, &mut resolver)?;
+    files(base, local, remote, &mut out, &mut resolver)?;
     if !resolver.pending.is_empty() {
         return Ok(Outcome::Review(resolver.pending.into_values().collect()));
     }
-    validate_hierarchy(&base, &out)?;
+    renumber::order(base, local, remote, &mut out)?;
+    validate_hierarchy(base, &out)?;
     if !calculated.is_empty() {
-        let inputs = changed_inputs(&base, &out)?;
+        let inputs = changed_inputs(base, &out)?;
         if !inputs.is_empty() {
             out.update_sources(&inputs, |_| Ok(()))?;
         }

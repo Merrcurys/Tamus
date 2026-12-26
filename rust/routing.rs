@@ -205,7 +205,11 @@ pub fn route(page: &Page, start: End, end: End) -> Vec<Point> {
     }
     // Even overlapping blocks must remain editable. Validation reports the
     // intersection rather than silently dropping a link.
-    vec![from, Point::new(to.x, from.y), to]
+    if from.x == to.x || from.y == to.y {
+        vec![from, to]
+    } else {
+        vec![from, Point::new(to.x, from.y), to]
+    }
 }
 
 pub fn nearest_segment(pts: &[Point], p: Point) -> Option<(usize, Point, f64)> {

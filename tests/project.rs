@@ -124,3 +124,65 @@ fn legacy_edit_preserves_other_pages_and_streams() {
         }
     }
 }
+
+#[test]
+fn aligned_obstructed_route_and_coincident_ends_keep_unique_ramus_keys() {
+    use std::collections::BTreeSet;
+    use tamus::Side;
+    let mut p = Project::new("Геометрия", Notation::Idef0);
+    let root = p.models[0].root;
+    let target = p.add_block(root, Point::new(240., 60.), "Цель", 3).unwrap();
+    p.add_block(root, Point::new(140., 60.), "Преграда", 3)
+        .unwrap();
+    let left = End::Border(Side::Left, 60. / 444.);
+    let port = End::Block(target, Side::Left, 0.5);
+    let aligned = p.connect(root, left, port, "Новый").unwrap();
+    let manual = p
+        .connect(
+            root,
+            End::Free(Point::new(70., 125.)),
+            End::Free(Point::new(220., 270.)),
+            "Ручной",
+        )
+        .unwrap();
+    let zero = p
+        .connect(
+            root,
+            End::Free(Point::new(10., 220.)),
+            End::Free(Point::new(150., 220.)),
+            "Нулевой",
+        )
+        .unwrap();
+    let d = p.page_mut(root).unwrap();
+    let path = d.route(d.arrow(aligned).unwrap());
+    assert_eq!(path, vec![d.pos(left), d.pos(port)]);
+    let a = d.arrows.iter_mut().find(|e| e.id == manual).unwrap();
+    let corner = Point::new(220., 125.);
+    a.points = vec![
+        Point::new(70., 125.),
+        corner,
+        corner,
+        Point::new(220., 270.),
+    ];
+    let b = d.arrows.iter_mut().find(|e| e.id == zero).unwrap();
+    b.b = b.a;
+    b.points = vec![Point::new(10., 220.); 2];
+    let loaded = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    let mut keys = BTreeSet::new();
+    for row in loaded.db.rows("sector_points") {
+        assert!(
+            keys.insert((
+                row.attr(),
+                row.element(),
+                row.id("X_ORDINATE_ID"),
+                row.id("Y_ORDINATE_ID"),
+                row.id("VALUE_BRANCH_ID")
+            )),
+            "{row:?}"
+        );
+    }
+    let d = loaded.page(root).unwrap();
+    assert_eq!(d.arrow(aligned).unwrap().points, path);
+    assert_eq!(d.arrow(manual).unwrap().points.len(), 3);
+    assert_eq!(d.arrow(zero).unwrap().points.len(), 2);
+}

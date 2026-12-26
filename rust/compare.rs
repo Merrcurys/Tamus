@@ -454,9 +454,19 @@ impl Records {
             .iter()
             .filter(|r| r.attr() == hierarchy)
             .map(|r| {
+                // Both the Java and Rust schema-4 writers represent missing
+                // references by -1. A removed predecessor cannot position a row.
+                let current = |field| {
+                    let id = r.id(field);
+                    if id > 0 && db.element(id).is_some_and(|e| e.live()) {
+                        id
+                    } else {
+                        -1
+                    }
+                };
                 (
                     r.element(),
-                    (r.id("PARENT_ELEMENT_ID"), r.id("PREVIOUS_ELEMENT_ID")),
+                    (current("PARENT_ELEMENT_ID"), current("PREVIOUS_ELEMENT_ID")),
                 )
             })
             .collect::<Map<_, _>>();

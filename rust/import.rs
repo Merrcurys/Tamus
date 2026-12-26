@@ -16,22 +16,15 @@ fn font(r: &Row, prefix: &str) -> Font {
 }
 
 fn order(blocks: &mut Vec<Block>, hier: &HashMap<Id, &Row>) {
-    let mut next = BTreeMap::new();
-    let mut remaining = BTreeMap::new();
-    for b in blocks.drain(..) {
-        let prev = hier.get(&b.id).map_or(-1, |r| r.id("PREVIOUS_ELEMENT_ID"));
-        next.insert(prev, b.id);
-        remaining.insert(b.id, b);
-    }
-    let mut prev = -1;
-    while let Some(&id) = next.get(&prev) {
-        let Some(block) = remaining.remove(&id) else {
-            break;
-        };
-        blocks.push(block);
-        prev = id;
-    }
-    blocks.extend(remaining.into_values());
+    let mut remaining = blocks
+        .drain(..)
+        .map(|b| (b.id, b))
+        .collect::<BTreeMap<_, _>>();
+    let ids = crate::project::sibling_order(remaining.keys().map(|&id| {
+        let prev = hier.get(&id).map_or(-1, |r| r.id("PREVIOUS_ELEMENT_ID"));
+        (id, prev)
+    }));
+    blocks.extend(ids.into_iter().filter_map(|id| remaining.remove(&id)));
 }
 
 impl Database {

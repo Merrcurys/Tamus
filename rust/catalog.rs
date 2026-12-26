@@ -79,65 +79,26 @@ impl Database {
             .collect()
     }
     pub fn item_tree(&self, q: Id) -> Vec<(Id, usize)> {
-        let ids = self
-            .items(q)
-            .into_iter()
-            .map(Row::element)
-            .collect::<BTreeSet<_>>();
-        let mut levels: BTreeMap<Id, BTreeMap<Id, Id>> = BTreeMap::new();
-        let hier = self.attr("HierarchicalAttribute");
-        for r in self
-            .rows("hierarchicals")
-            .iter()
-            .filter(|r| r.attr() == hier && ids.contains(&r.element()))
-        {
-            let parent = r.id("PARENT_ELEMENT_ID");
-            let prev = r.id("PREVIOUS_ELEMENT_ID");
-            levels
-                .entry(if ids.contains(&parent) { parent } else { -1 })
-                .or_default()
-                .insert(if ids.contains(&prev) { prev } else { -1 }, r.element());
-        }
-        let mut ordered = vec![];
-        let mut seen = BTreeSet::new();
-        let mut queue = vec![(-1, 0)];
-        while let Some((parent, depth)) = queue.pop() {
-            let Some(mut links) = levels.remove(&parent) else {
-                continue;
-            };
-            let mut list = vec![];
-            let mut last = -1;
-            while let Some(id) = links.remove(&last) {
-                list.push(id);
-                last = id;
-            }
-            list.extend(links.into_values());
-            // Append children in linked-list order; the depth-first pass below
-            // also preserves siblings of a collapsed node.
-            for id in list.iter().rev() {
-                queue.push((*id, depth + 1));
-            }
-            for id in list {
-                if seen.insert(id) {
-                    ordered.push((id, parent, depth));
-                }
-            }
-        }
-        let mut children = BTreeMap::<Id, Vec<Id>>::new();
-        for (id, parent, _) in ordered {
-            children.entry(parent).or_default().push(id);
-        }
+        let mut levels = self.levels(q);
         let mut out = vec![];
         let mut walk = vec![(-1, 0)];
-        while let Some((id, d)) = walk.pop() {
+        while let Some((id, depth)) = walk.pop() {
             if id >= 0 {
-                out.push((id, d - 1));
+                out.push((id, depth - 1));
             }
-            if let Some(sub) = children.get(&id) {
-                walk.extend(sub.iter().rev().map(|n| (*n, d + 1)));
+            if let Some(group) = levels.remove(&id) {
+                let sub = crate::project::sibling_order(group);
+                walk.extend(sub.into_iter().rev().map(|child| (child, depth + 1)));
             }
         }
-        out.extend(ids.difference(&seen).map(|id| (*id, 0)));
+        // Keep every member of an invalid parent cycle accessible for repair.
+        let mut disconnected = levels
+            .into_values()
+            .flatten()
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>();
+        disconnected.sort_unstable();
+        out.extend(disconnected.into_iter().map(|id| (id, 0)));
         out
     }
     pub fn parent(&self, id: Id) -> Id {

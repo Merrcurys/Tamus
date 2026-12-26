@@ -173,6 +173,16 @@ fn legacy_in_directory() {
         let copy = Project::open(&base).unwrap();
         assert_eq!(copy.models[0].tree().len(), p.models[0].tree().len());
         assert_eq!(copy.db.rows("sectors").len(), p.db.rows("sectors").len());
+        for q in p.catalogs() {
+            let q = q.qualifier();
+            assert_eq!(p.db.children(q, -1), copy.db.children(q, -1), "{name} {q}");
+            assert_eq!(p.db.item_tree(q), copy.db.item_tree(q), "{name} {q}");
+        }
+        if name == "ru/Model example.rsf" {
+            let q = p.db.element(34).unwrap().qualifier();
+            assert_eq!(p.db.children(q, -1), [31, 32, 34]);
+            assert_eq!(p.db.item_tree(q), [(31, 0), (32, 0), (34, 0)]);
+        }
         for (file, b) in p.db.files() {
             assert_eq!(copy.db.file(file), Some(b));
         }

@@ -67,6 +67,7 @@ struct Proposal {
     head: Revision,
     choices: Choices,
     conflicts: Vec<Conflict>,
+    reassigned: std::collections::BTreeMap<Id, Id>,
     prepared: Option<(Box<Project>, Diff, Diff)>,
 }
 impl Proposal {
@@ -77,17 +78,19 @@ impl Proposal {
         head: Revision,
         choices: Choices,
     ) -> Result<Self> {
+        let proposed = merge::prepare(base, mine, &remote, &choices)?;
         let mut plan = Self {
             remote,
             head,
             choices,
             conflicts: vec![],
+            reassigned: proposed.reassigned,
             prepared: None,
         };
-        match merge::reconcile(base, mine, &plan.remote, &plan.choices)? {
+        match proposed.outcome {
             Outcome::Review(items) => plan.conflicts = items,
             Outcome::Ready(p) => {
-                let received = mine.compare(&p)?;
+                let received = proposed.normalized.as_deref().unwrap_or(mine).compare(&p)?;
                 let written = plan.remote.compare(&p)?;
                 plan.prepared = Some((p, received, written));
             }
@@ -786,8 +789,16 @@ impl Editor {
         let Some((merged, _, _)) = plan.prepared.take() else {
             return false;
         };
+        let page = plan.reassigned.get(&self.doc.page_id()).copied();
         if !self.replace_document(*merged, "Объединить версии") {
             return false;
+        }
+        if let Some(page) = page {
+            self.doc.navigate(page);
+        }
+        // An old local number can now identify a different author's object.
+        if !plan.reassigned.is_empty() {
+            self.visited = Default::default();
         }
         if let Some(link) = self.team.live.as_mut() {
             link.base = plan.head;
@@ -804,6 +815,10 @@ impl Editor {
         let Some(plan) = self.team.proposal.as_mut() else {
             return false;
         };
+        let compact = ui.ctx().screen_rect().height() < 660.;
+        if compact {
+            ui.spacing_mut().item_spacing.y = 5.;
+        }
         ui.heading(format!("Объединить с версией №{}", plan.head.number));
         line(
             ui,
@@ -815,7 +830,22 @@ impl Editor {
         let mut cancel = false;
         let mut resolve = false;
         let mut apply = false;
-        if let Some((_, received, written)) = &plan.prepared {
+        if let Some((merged, received, written)) = &plan.prepared {
+            if !plan.reassigned.is_empty() {
+                ui.menu_button(format!("Новые номера ваших объектов ({})", plan.reassigned.len()), |ui| {
+                    ui.set_max_width(360.);
+                    ui.label(subtle("Номера сервера сохранятся. Ваши ссылки и вложения перейдут к новым номерам."));
+                    ui.separator();
+                    let all = plan.reassigned.iter().collect::<Vec<_>>();
+                    ScrollArea::vertical().max_height(155.).show_rows(ui, 21., all.len(), |ui, range| {
+                        for i in range {
+                            let (before, after) = all[i];
+                            let name = merged.db.label(*after);
+                            line(ui, RichText::new(format!("#{before}  →  #{after}    {name}")));
+                        }
+                    });
+                });
+            }
             let mut rows = |title: &str, diff: &Diff| {
                 section(ui, title);
                 if diff.changes.is_empty() {
@@ -826,7 +856,7 @@ impl Editor {
                 ScrollArea::vertical()
                     .id_salt(title)
                     .auto_shrink([false, true])
-                    .max_height(90.)
+                    .max_height(if compact { 51. } else { 90. })
                     .show(ui, |ui| {
                         for c in diff.changes.iter().take(100) {
                             line(
@@ -843,7 +873,9 @@ impl Editor {
             };
             rows("Что изменится у вас", received);
             rows("Ваши правки относительно сервера", written);
-            ui.label(subtle("Сервер останется без изменений до отдельной публикации. В редакторе объединение можно отменить через Ctrl+Z."));
+            ui.label(subtle(
+                "Публикация выполняется отдельно. Отмена объединения — Ctrl+Z.",
+            ));
             ui.horizontal(|ui| {
                 apply = primary(ui, "Применить в редакторе").clicked();
                 cancel = ui.button("Отмена").clicked();
@@ -1061,9 +1093,21 @@ impl Editor {
                 b.fill = 0xE2EFFF;
             }
         });
-        if matches!(view, "team-conflict" | "team-merge" | "team-review") {
+        if matches!(
+            view,
+            "team-conflict" | "team-merge" | "team-review" | "team-add"
+        ) {
             let mut other = p.clone();
             other.models[0].author = "Илья".into();
+            if view == "team-add" {
+                let root = self.doc.page_id();
+                self.edit("Добавить согласование", |p| {
+                    p.add_block(root, Point::new(230., 132.), "Согласование", 3)
+                });
+                other
+                    .add_block(root, Point::new(420., 332.), "Проверка", 3)
+                    .unwrap();
+            }
             if view == "team-review" {
                 other.page_mut(self.doc.page_id()).unwrap().blocks[0].name =
                     "Принять и обработать заказ".into();
@@ -1183,6 +1227,56 @@ mod tests {
                 .edited(second.doc.revision())
         );
         assert_eq!(second.team.live.as_ref().unwrap().base.number, 2);
+    }
+    #[test]
+    fn simultaneous_additions_keep_the_local_sheet_open_and_are_undoable() {
+        let mut app = editor();
+        app.request(Request::Demo);
+        let base = app.project().clone();
+        let root = base.models[0].root;
+        let mut other = base.clone();
+        let add = |p: &mut Project, name: &str, y: f64| {
+            let b = p.add_block(root, Point::new(230., y), name, 3).unwrap();
+            p.decompose(root, b, Notation::Idef0).unwrap();
+            p.add_block(b, Point::new(240., 218.), name, 3).unwrap();
+            b
+        };
+        let local = app
+            .edit("Создать блок", |p| Ok(add(p, "У меня", 60.)))
+            .unwrap();
+        let remote = add(&mut other, "У коллеги", 340.);
+        assert_eq!(local, remote);
+        app.go(local, None);
+        let head = Revision {
+            number: 2,
+            member: 1,
+            bytes: 1,
+            sha256: String::new(),
+            time: chrono::Utc::now(),
+            author: "Илья".into(),
+            message: "Правки".into(),
+        };
+        let plan = Proposal::build(&base, app.project(), other, head, Choices::new()).unwrap();
+        let fresh = plan.reassigned[&local];
+        assert_ne!(fresh, remote);
+        let (_, received, written) = plan.prepared.as_ref().unwrap();
+        assert_eq!((received.removed, written.removed), (0, 0));
+        assert!(received.added >= 2 && written.added >= 2);
+        app.team.proposal = Some(Box::new(plan));
+        assert_eq!(app.doc.page_id(), local);
+        assert!(app.apply_merge());
+        assert_eq!(app.doc.page_id(), fresh);
+        assert_eq!(app.doc.page().unwrap().blocks[0].name, "У меня");
+        assert_eq!(
+            app.project().page(remote).unwrap().blocks[0].name,
+            "У коллеги"
+        );
+        app.history(false);
+        assert_eq!(app.doc.page_id(), local);
+        assert_eq!(app.doc.page().unwrap().blocks[0].name, "У меня");
+        assert!(app.project().page(fresh).is_none());
+        app.history(true);
+        assert_eq!(app.doc.page_id(), fresh);
     }
     #[test]
     fn background_updates_and_merge_require_an_explicit_publish() {
