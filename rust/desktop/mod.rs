@@ -1,5 +1,7 @@
 //! Native graphical shell. The same document and renderer back all operating
 //! systems, the test harness and the command-line exports.
+#[cfg(target_os = "linux")]
+mod appearance;
 mod canvas;
 mod catalog;
 mod charts;
@@ -85,9 +87,12 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
         Box::new(move |cc| {
             theme::install(&cc.egui_ctx);
             let mut app = Editor::new(Preferences::load());
+            #[cfg(target_os = "linux")]
+            app.appearance.listen(&cc.egui_ctx);
             #[cfg(feature = "screenshot")]
             if std::env::var_os("TAMUS_SCREENSHOT_TO").is_some() {
                 app.prefs = Preferences::default();
+                app.prefs.follow_system = false;
                 app.prefs.dark = std::env::var("TAMUS_TEST_DARK").as_deref() == Ok("1");
             }
             if let Some(path) = file {
@@ -220,6 +225,8 @@ struct Editor {
     status: Option<(String, Instant)>,
     title: String,
     custom_frame: bool,
+    #[cfg(target_os = "linux")]
+    appearance: appearance::Monitor,
     after_save: Option<Request>,
 }
 
@@ -259,6 +266,8 @@ impl Editor {
             status: None,
             title: String::new(),
             custom_frame: window::custom(),
+            #[cfg(target_os = "linux")]
+            appearance: Default::default(),
             after_save: None,
         }
     }
@@ -690,7 +699,7 @@ impl Editor {
         self.set_side(true, true);
     }
     fn frame(&mut self, ctx: &Context) {
-        theme::activate(ctx, self.prefs.dark);
+        theme::activate(ctx, self.effective_dark(ctx));
         let compact = ctx.screen_rect().width() < 1170.;
         if compact && !self.compact {
             self.small_side = if self.prefs.tree {

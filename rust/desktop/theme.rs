@@ -257,6 +257,7 @@ pub enum Glyph {
     Copy,
     Sun,
     Moon,
+    Display,
 }
 
 pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
@@ -273,6 +274,11 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
     };
     use Glyph::*;
     match g {
+        Display => {
+            frame(2., 4., 20., 13.);
+            line(&[(12., 17.), (12., 20.)]);
+            line(&[(7., 20.), (17., 20.)]);
+        }
         Logo => {
             p.rect_filled(r, r.width() / 4., palette().accent);
             p.line_segment(
@@ -580,19 +586,78 @@ pub fn label_at(ui: &Ui, anchor: Pos2, right: f32, text: &str, size: f32, heavy:
 }
 
 impl super::Editor {
-    pub(super) fn toggle_theme(&mut self, ctx: &egui::Context) {
-        self.prefs.dark = !self.prefs.dark;
+    fn system_theme(&self, ctx: &egui::Context) -> Option<egui::Theme> {
+        #[cfg(target_os = "linux")]
+        if let Some(theme) = self.appearance.theme() {
+            return Some(theme);
+        }
+        ctx.system_theme()
+    }
+    pub(super) fn effective_dark(&self, ctx: &egui::Context) -> bool {
+        if self.prefs.follow_system
+            && let Some(theme) = self.system_theme(ctx)
+        {
+            return theme == egui::Theme::Dark;
+        }
+        self.prefs.dark
+    }
+
+    pub(super) fn choose_theme(&mut self, choice: egui::ThemePreference) {
+        self.prefs.follow_system = choice == egui::ThemePreference::System;
+        if !self.prefs.follow_system {
+            self.prefs.dark = choice == egui::ThemePreference::Dark;
+        }
         self.prefs.persist();
+    }
+
+    pub(super) fn toggle_theme(&mut self, ctx: &egui::Context) {
+        self.choose_theme(if self.effective_dark(ctx) {
+            egui::ThemePreference::Light
+        } else {
+            egui::ThemePreference::Dark
+        });
         ctx.request_repaint();
     }
+
+    pub(super) fn theme_menu(&mut self, ui: &mut Ui) {
+        use egui::ThemePreference::{Dark, Light, System};
+        let current = if self.prefs.follow_system {
+            System
+        } else if self.prefs.dark {
+            Dark
+        } else {
+            Light
+        };
+        for (choice, label) in [
+            (System, "Как в системе"),
+            (Light, "Светлая"),
+            (Dark, "Тёмная"),
+        ] {
+            if ui.radio(choice == current, label).clicked() {
+                self.choose_theme(choice);
+                ui.ctx().request_repaint();
+                ui.close();
+            }
+        }
+        if self.system_theme(ui.ctx()).is_none() {
+            ui.separator();
+            ui.label(subtle("Тема ОС недоступна"));
+            ui.label(subtle(if self.prefs.dark {
+                "Сейчас выбрана тёмная"
+            } else {
+                "Сейчас выбрана светлая"
+            }));
+        }
+    }
     pub(super) fn theme_button(&mut self, ui: &mut Ui, rect: Rect) {
-        let (icon, label) = if self.prefs.dark {
+        let (icon, label) = if self.effective_dark(ui.ctx()) {
             (Glyph::Sun, "Светлая тема")
         } else {
             (Glyph::Moon, "Тёмная тема")
         };
         let response = ui.interact(rect, ui.id().with("appearance"), egui::Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+        response.context_menu(|ui| self.theme_menu(ui));
         let color = if response.hovered() || response.has_focus() {
             ui.painter().rect_filled(rect, 6., palette().select);
             palette().accent
@@ -607,7 +672,7 @@ impl super::Editor {
         );
         if response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(label)
+            .on_hover_text(format!("{label}\nПравая кнопка мыши — выбор темы"))
             .clicked()
         {
             self.toggle_theme(ui.ctx());

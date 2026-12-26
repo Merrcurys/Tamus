@@ -23,7 +23,7 @@ path = "rust/main.rs"
 default = ["desktop"]
 screenshot = ["desktop"]
 windowed = ["desktop"]
-desktop = ["dep:eframe", "dep:rfd", "dep:directories", "dep:wgpu", "dep:tamus-winprint"]
+desktop = ["dep:eframe", "dep:rfd", "dep:directories", "dep:wgpu", "dep:tamus-winprint", "dep:ashpd", "dep:futures-lite"]
 
 [dependencies]
 anyhow = "1"
@@ -68,6 +68,12 @@ ureq = { version = "3", default-features = false, features = ["native-tls-no-def
 
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+# winit reports no theme on Linux. Use the same portal and async runtime
+# already used by the file dialog on X11 and Wayland.
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.11", optional = true, default-features = false, features = ["async-std"] }
+futures-lite = { version = "2", optional = true }
 
 # DX12 includes the Windows software adapter when a vendor OpenGL driver
 # isn't installed. Keep glow for machines with older graphics drivers.

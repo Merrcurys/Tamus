@@ -3666,6 +3666,7 @@ name = "tamus"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "ashpd",
  "base64 0.22.1",
  "calamine",
  "chrono",
@@ -3675,6 +3676,7 @@ dependencies = [
  "eframe",
  "encoding_rs",
  "fastrand",
+ "futures-lite",
  "getrandom 0.4.4",
  "html5gum",
  "http-body-util",

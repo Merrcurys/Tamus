@@ -28,6 +28,7 @@ enum Action {
     Print,
     ExportPdf,
     ExportHtml,
+    Appearance(egui::ThemePreference),
     Help,
 }
 #[derive(Clone, Copy)]
@@ -230,6 +231,28 @@ impl Command {
             "Ctrl+Shift+Z",
             Glyph::Redo,
         );
+        for (mode, label, keywords, icon) in [
+            (
+                egui::ThemePreference::System,
+                "Тема как в системе",
+                "системная оформление system auto",
+                Glyph::Display,
+            ),
+            (
+                egui::ThemePreference::Light,
+                "Светлая тема",
+                "дневной режим оформление light",
+                Glyph::Sun,
+            ),
+            (
+                egui::ThemePreference::Dark,
+                "Тёмная тема",
+                "темная ночной режим оформление dark",
+                Glyph::Moon,
+            ),
+        ] {
+            add(true, Appearance(mode), label, keywords, "", icon);
+        }
         add(
             true,
             Help,
@@ -861,6 +884,7 @@ impl Editor {
                 Action::ExportHtml => {
                     self.dialog = Some(Dialog::Web(false));
                 }
+                Action::Appearance(choice) => self.choose_theme(choice),
                 Action::Help => self.dialog = Some(Dialog::Help),
             },
         }

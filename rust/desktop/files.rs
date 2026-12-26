@@ -119,6 +119,9 @@ impl Dialog {
 #[serde(default)]
 pub(super) struct Preferences {
     pub dark: bool,
+    // Settings saved before this choice existed retain their explicit mode.
+    #[serde(default)]
+    pub follow_system: bool,
     pub tree: bool,
     pub inspector: bool,
     pub grid: bool,
@@ -137,6 +140,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             dark: false,
+            follow_system: true,
             tree: true,
             inspector: true,
             grid: false,
@@ -891,6 +895,51 @@ mod tests {
             assert_eq!(source, editor.project().rsf().unwrap());
             assert!(!editor.doc.dirty());
         }
+    }
+
+    #[test]
+    fn appearance_tracks_the_os_until_an_explicit_choice_and_migrates_existing_preferences() {
+        use egui::{Theme, ThemePreference};
+        let dir = tempfile::tempdir().unwrap();
+        let fresh = Preferences::from_dir(dir.path().into());
+        assert!(fresh.follow_system);
+        let mut editor = Editor::new(fresh);
+        editor.request(Request::Demo);
+        let bytes = editor.project().rsf().unwrap();
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let draw = |editor: &mut Editor, theme: Theme, expected| {
+            let input = egui::RawInput {
+                system_theme: Some(theme),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| editor.frame(ctx));
+            assert_eq!(ctx.system_theme(), Some(theme));
+            assert_eq!(palette().dark, expected);
+            assert_eq!(ctx.style().visuals.dark_mode, expected);
+            assert_eq!(editor.project().rsf().unwrap(), bytes);
+            assert!(!editor.doc.dirty());
+        };
+        draw(&mut editor, Theme::Dark, true);
+        draw(&mut editor, Theme::Light, false);
+        draw(&mut editor, Theme::Dark, true);
+        editor.toggle_theme(&ctx);
+        draw(&mut editor, Theme::Dark, false);
+        assert!(!Preferences::from_dir(dir.path().into()).follow_system);
+        editor.choose_theme(ThemePreference::System);
+        assert!(Preferences::from_dir(dir.path().into()).follow_system);
+        draw(&mut editor, Theme::Dark, true);
+        fs::write(
+            dir.path().join("preferences.json"),
+            br#"{"dark":true,"author":"Tamus"}"#,
+        )
+        .unwrap();
+        let restored = Preferences::from_dir(dir.path().into());
+        assert!(!restored.follow_system && restored.dark);
+        editor.prefs = restored;
+        draw(&mut editor, Theme::Light, true);
+        editor.choose_theme(ThemePreference::Light);
+        draw(&mut editor, Theme::Dark, false);
     }
 
     #[test]

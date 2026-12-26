@@ -200,10 +200,7 @@ impl Editor {
                     {
                         self.set_side(true, inspector)
                     }
-                    let mut dark = self.prefs.dark;
-                    if ui.checkbox(&mut dark, "Тёмная тема").changed() {
-                        self.toggle_theme(ui.ctx());
-                    }
+                    ui.menu_button("Тема", |ui| self.theme_menu(ui));
                     ui.checkbox(&mut self.prefs.grid, "Показать сетку");
                     ui.checkbox(&mut self.prefs.snap, "Привязка к сетке");
                     if menu(ui, "Весь лист", "Ctrl+0", true) {
