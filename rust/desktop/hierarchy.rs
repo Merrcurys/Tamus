@@ -2,7 +2,10 @@
 use super::*;
 use tamus::hierarchy::{Interface, Interfaces, Port};
 
+mod pairing;
+
 pub(super) enum Action {
+    Pair(Box<pairing::Form>),
     Insert(Id),
     Remove(Id),
     Through {
@@ -14,6 +17,7 @@ pub(super) enum Action {
 }
 enum LinkAction {
     Open(Port),
+    Review(Port),
     Create(Port),
     Link(Port, Port),
     Detach(Port),
@@ -116,6 +120,7 @@ impl Editor {
         let page = self.doc.page_id();
         let mut keep = true;
         match a {
+            Action::Pair(form) => return self.pair_dialog(ui, form),
             Action::Insert(id) | Action::Remove(id) => {
                 let id = *id;
                 let insert = matches!(a, Action::Insert(_));
@@ -323,6 +328,12 @@ impl Editor {
                     _ => "свободно",
                 };
                 ui.menu_button(format!("{position}  ·  {status}"), |ui| {
+                    if state == Interface::Missing
+                        && ui.button("Сопоставить на двух листах…").clicked()
+                    {
+                        action = Some(LinkAction::Review(p));
+                        ui.close();
+                    }
                     if state != Interface::Local {
                         if ui
                             .button(if end.block().is_some() {
@@ -381,6 +392,7 @@ impl Editor {
         if let Some(cmd) = action {
             match cmd {
                 LinkAction::Open(q) => dest = Some(q),
+                LinkAction::Review(p) => self.open_pair(p),
                 LinkAction::Create(p) => {
                     dest = self.edit("Продолжение стрелки", |d| {
                         d.continue_arrow(p)

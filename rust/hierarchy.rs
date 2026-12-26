@@ -111,6 +111,26 @@ impl<'a> Interfaces<'a> {
             _ => None,
         }
     }
+    /// Where a missing continuation on this port can be drawn.
+    pub fn neighbour(&self, p: Port) -> Option<Id> {
+        self.destination(p).map(|d| d.0)
+    }
+
+    /// The one unpaired end that continue_arrow would reuse. Equal names
+    /// alone are not sufficient to infer a cross-sheet connection.
+    pub fn same_stream(&self, p: Port) -> Option<Port> {
+        let source = self.arrow(p)?;
+        if source.stream < 0 {
+            return None;
+        }
+        let mut same = self
+            .candidates(p)
+            .into_iter()
+            .filter(|&q| self.arrow(q).is_some_and(|e| e.stream == source.stream));
+        let q = same.next()?;
+        same.next().is_none().then_some(q)
+    }
+
     pub fn state(&self, p: Port) -> Interface {
         let Some(a) = self.arrow(p) else {
             return Interface::Local;
@@ -273,16 +293,9 @@ impl Project {
         let (sheet, block, side) = index
             .destination(p)
             .context("У этого конца нет соседней диаграммы")?;
-        let same = index
-            .candidates(p)
-            .into_iter()
-            .filter(|&q| {
-                source.stream >= 0 && index.arrow(q).is_some_and(|e| e.stream == source.stream)
-            })
-            .collect::<Vec<_>>();
-        if let [other] = same.as_slice() {
-            self.link_ports(p, *other)?;
-            return Ok(*other);
+        if let Some(other) = index.same_stream(p) {
+            self.link_ports(p, other)?;
+            return Ok(other);
         }
         let page = self.page(sheet).context("Нет соседнего листа")?;
         let t = match source.ends()[p.end] {

@@ -103,7 +103,8 @@ fn action(rule: Rule) -> Option<&'static str> {
         Rule::BlockName | Rule::FlowName => Some("Задать имя"),
         Rule::MissingControl | Rule::MissingOutput => Some("Провести стрелку"),
         Rule::EmptyPage => Some("Добавить блок"),
-        Rule::MissingContinuation | Rule::SideMismatch => Some("Связи с листами"),
+        Rule::MissingContinuation => Some("Сопоставить…"),
+        Rule::SideMismatch => Some("Связи с листами"),
         Rule::BlockOutside => Some("Вернуть на лист"),
         Rule::Diagonal | Rule::BlockCrossing => Some("Перестроить"),
         _ => None,
@@ -177,7 +178,12 @@ impl Editor {
                 self.canvas.select_tool(Tool::Block(3));
                 self.notify("Укажите место для блока  ·  Esc — отменить");
             }
-            Rule::MissingContinuation | Rule::SideMismatch => {
+            Rule::MissingContinuation => {
+                if let Some((id, end)) = issue.object.zip(issue.end) {
+                    self.open_pair(tamus::hierarchy::Port::new(issue.page, id, end));
+                }
+            }
+            Rule::SideMismatch => {
                 self.open_properties();
                 self.checks.reveal_port = issue.object.zip(issue.end);
             }

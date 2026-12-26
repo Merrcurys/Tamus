@@ -123,6 +123,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "decompose" => app.test_decompose(),
                         "module" => app.open_module(None),
                         "jssp" => app.open_jssp(None, false),
+                        "pair" => app.test_pair(),
                         "issues" => app.checks.open = true,
                         "issues-sample" | "issues-all" => {
                             // Make two local mistakes in the demo without saving it.
@@ -872,6 +873,11 @@ impl eframe::App for Editor {
                         matches!(self.dialog, Some(Dialog::Script(_))),
                         "Не открылся редактор кода"
                     );
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("pair") {
+                    assert!(matches!(
+                        self.dialog,
+                        Some(Dialog::Levels(hierarchy::Action::Pair(_)))
+                    ));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("owners") {
                     assert!(matches!(self.dialog, Some(Dialog::Owners(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("readers") {
