@@ -179,9 +179,11 @@ impl Svg {
         for x in [133.33, 400., 416.65, 551., 686.] {
             self.line(Point::new(x * sx, 0.), Point::new(x * sx, TOP));
         }
-        for (i, end) in [(1, 686.), (2, 551.), (3, 551.)] {
-            let z = TOP / 4. * i as f64;
-            self.line(Point::new(400. * sx, z), Point::new(end * sx, z));
+        // Ramus draws the four equal rows continuously through the
+        // status and reader/date columns, including unfilled reader rows.
+        for i in 1..=3 {
+            let z = TOP / 4. * f64::from(i);
+            self.line(Point::new(400. * sx, z), Point::new(686. * sx, z));
         }
         for x in [160. * sx, 640. * sx] {
             self.line(Point::new(x, y), Point::new(x, y + BOTTOM));
@@ -556,6 +558,12 @@ pub fn svg(m: &Model, page: Id) -> Result<String> {
 }
 pub fn svg_geometry(m: &Model, page: Id) -> Result<(String, Vec<crate::layout::ArrowGeometry>)> {
     let p = m.pages.get(&page).context("Нет листа для вывода")?;
+    sheet_geometry(m, p)
+}
+/// Render transient geometry using the original tree, sheet numbers and
+/// cross-sheet connections, without cloning or mutating the whole model.
+pub fn sheet_geometry(m: &Model, p: &Page) -> Result<(String, Vec<crate::layout::ArrowGeometry>)> {
+    let page = p.id;
     let nodes = m.tree();
     let node = nodes
         .iter()

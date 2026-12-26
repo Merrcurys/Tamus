@@ -803,6 +803,11 @@ impl Editor {
 
     fn status_bar(&mut self, ui: &mut Ui) {
         ui.horizontal_centered(|ui| {
+            if self.view == View::Diagram && self.doc.page().is_some() {
+                self.checks.refresh(&self.doc);
+                self.checks.badge(ui);
+                ui.separator();
+            }
             if let Some(label) = self.team.badge(self.doc.revision()) {
                 if ui
                     .link(bold(label, 13.).color(ACCENT))
@@ -856,7 +861,9 @@ impl Editor {
                     if ui.small_button("−").clicked() {
                         self.canvas.zoom(1. / 1.2);
                     }
-                    if let Some(p) = self.canvas.cursor {
+                    if ui.available_width() > 122.
+                        && let Some(p) = self.canvas.cursor
+                    {
                         ui.label(subtle(format!("X {:.0}   Y {:.0}", p.x, p.y)));
                     }
                 });
@@ -880,13 +887,7 @@ impl Editor {
                     .iter()
                     .find(|n| n.id == issue.page)
                     .map_or("", |n| &n.code);
-                let sel = issue.object.map(|id| {
-                    if m.pages[&issue.page].block(id).is_some() {
-                        Selection::Block(id)
-                    } else {
-                        Selection::Arrow(id)
-                    }
-                });
+                let sel = checks::target(&m.pages[&issue.page], &issue);
                 rows.push((
                     format!("{} · {code}   {}", m.name, issue.message),
                     issue.page,
@@ -921,6 +922,9 @@ impl Editor {
             .exact_height(34.)
             .frame(panel(PAPER, 12, 3))
             .show(ctx, |ui| self.status_bar(ui));
+        if self.view == View::Diagram && self.doc.page().is_some() && self.checks.open {
+            self.sheet_issues(ctx);
+        }
         let (tree, inspector) = self.visible_sides();
         if tree {
             SidePanel::left(if self.compact {

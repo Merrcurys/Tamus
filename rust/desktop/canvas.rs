@@ -174,7 +174,29 @@ impl Transform {
         p.line(pts.into_iter().map(|q| self.point(q)).collect(), stroke);
     }
 }
+#[derive(Clone, Debug, PartialEq)]
+struct Motion {
+    hit: Hit,
+    delta: Point,
+    selected: Vec<Selection>,
+}
+impl Motion {
+    fn apply(&self, original: &Page) -> Page {
+        let mut sheet = original.clone();
+        match self.hit {
+            Hit::Move(_) => sheet.shift_selection(&self.selected, self.delta),
+            Hit::Resize(Selection::Block(id)) => {
+                if let Some(b) = sheet.block(id) {
+                    sheet.place(id, scaled(b.rect, self.delta, sheet.area()));
+                }
+            }
+            _ => {}
+        }
+        sheet
+    }
+}
 struct Raster {
+    motion: Option<Motion>,
     page: Id,
     revision: u64,
     scale: f32,
@@ -308,7 +330,36 @@ impl Canvas {
             .filter(|r| r.page == doc.page_id() && r.revision == doc.revision())
             .map(|r| r.geometry.as_slice())
     }
-    fn image(&mut self, ctx: &Context, doc: &Session, t: Transform) -> Result<egui::TextureId> {
+    fn motion(&self, doc: &Session, snap: bool) -> Option<Motion> {
+        let Gesture::Drag(hit, from) = self.gesture? else {
+            return None;
+        };
+        if !matches!(
+            hit,
+            Hit::Move(Selection::Block(_)) | Hit::Resize(Selection::Block(_))
+        ) && !(matches!(hit, Hit::Move(_))
+            && doc
+                .selection()
+                .iter()
+                .any(|s| matches!(s, Selection::Block(_))))
+        {
+            return None;
+        }
+        let delta = displacement(from, self.cursor?, snap);
+        Some(Motion {
+            hit,
+            delta,
+            selected: doc.selection().to_vec(),
+        })
+    }
+    fn image(
+        &mut self,
+        ctx: &Context,
+        doc: &Session,
+        t: Transform,
+        sheet: &Page,
+        motion: Option<Motion>,
+    ) -> Result<egui::TextureId> {
         let id = doc.page_id();
         let limit = (ctx.input(|i| i.max_texture_side) as f32).min(6000.);
         let w = t.sheet.width() / t.scale;
@@ -318,22 +369,40 @@ impl Canvas {
             .clamp(1.5, 4.))
         .min(limit / w.max(h))
         .min((12_000_000. / (w * h)).sqrt());
+        // A temporary page is only visible during the drag. Cap its raster
+        // cost and restore the sharp full-resolution view on release.
+        let scale = if motion.is_some() {
+            scale.min(1.5).min(1600. / w.max(h))
+        } else {
+            scale
+        };
         if let Some(cache) = &self.raster
+            && cache.motion == motion
             && cache.page == id
             && cache.revision == doc.revision()
             && cache.scale >= scale - 0.01
         {
             return Ok(cache.texture.id());
         }
-        let (scene, geometry) = render::svg_geometry(doc.model().context("Нет модели")?, id)?;
+        let (scene, geometry) = render::sheet_geometry(doc.model().context("Нет модели")?, sheet)?;
         let map = render::pixmap(&scene, scale)?;
         let image = egui::ColorImage::from_rgba_premultiplied(
             [map.width() as usize, map.height() as usize],
             map.data(),
         );
-        let texture = ctx.load_texture("Лист", image, egui::TextureOptions::LINEAR);
+        let texture = if let Some(mut old) = self
+            .raster
+            .take()
+            .filter(|r| r.motion.is_some() && motion.is_some())
+        {
+            old.texture.set(image, egui::TextureOptions::LINEAR);
+            old.texture
+        } else {
+            ctx.load_texture("Лист", image, egui::TextureOptions::LINEAR)
+        };
         let texture_id = texture.id();
         self.raster = Some(Raster {
+            motion,
             page: id,
             revision: doc.revision(),
             scale,
@@ -360,6 +429,10 @@ fn box_between(a: Point, b: Point) -> Rect {
         (a.x - b.x).abs(),
         (a.y - b.y).abs(),
     )
+}
+fn displacement(from: Point, to: Point, snap: bool) -> Point {
+    let d = to - from;
+    if snap { d.grid(5.) } else { d }
 }
 fn scaled(r: Rect, delta: Point, area: Rect) -> Rect {
     Rect::new(r.x, r.y, (r.w + delta.x).max(24.), (r.h + delta.y).max(14.)).inside(area)
@@ -425,11 +498,7 @@ impl Editor {
     fn finish_drag(&mut self, h: Hit, start: Point, q: Point, t: Transform, snap: bool) {
         let page = self.doc.page_id();
         let Some(d) = self.doc.page() else { return };
-        let delta = if snap {
-            (q - start).grid(5.)
-        } else {
-            q - start
-        };
+        let delta = displacement(start, q, snap);
         let dest = start + delta;
         match h {
             Hit::Empty => {
@@ -535,7 +604,7 @@ impl Editor {
         };
         let q = t.doc(pos);
         let in_area = d.area().expand(6.).contains(q);
-        self.canvas.cursor = in_area.then_some(q);
+        self.canvas.cursor = (in_area || response.dragged()).then_some(q);
         let tool = if space || response.dragged_by(PointerButton::Middle) {
             Tool::Pan
         } else {
@@ -907,6 +976,14 @@ impl Editor {
                 PAPER,
             );
         }
+        if self
+            .canvas
+            .raster
+            .as_ref()
+            .is_some_and(|r| r.motion.is_some())
+        {
+            return;
+        }
         match self.canvas.gesture {
             Some(Gesture::Drag(h, from)) => {
                 let delta = if self.prefs.snap && !p.ctx().input(|i| i.modifiers.alt) {
@@ -994,7 +1071,14 @@ impl Editor {
             let r = t.sheet.expand(i as f32).translate(vec2(0., 2.));
             p.rect_filled(r, i as f32, Color::from_black_alpha(6));
         }
-        match self.canvas.image(&ctx, &self.doc, t) {
+        let motion = self.canvas.motion(
+            &self.doc,
+            self.prefs.snap && !ctx.input(|i| i.modifiers.alt),
+        );
+        let original = self.doc.page().unwrap();
+        let preview = motion.as_ref().map(|m| m.apply(original));
+        let sheet = preview.as_ref().unwrap_or(original);
+        match self.canvas.image(&ctx, &self.doc, t, sheet, motion) {
             Ok(texture) => {
                 p.image(
                     texture,
@@ -1013,7 +1097,7 @@ impl Editor {
                 );
             }
         }
-        self.overlay(&p, t, self.doc.page().unwrap());
+        self.overlay(&p, t, sheet);
         response.context_menu(|ui| {
             if self.doc.selected().is_some() {
                 if ui.button("Связи объекта    F4").clicked() {
@@ -1088,6 +1172,97 @@ mod tests {
         c.zoom_at(1.8, pos - vp.center());
         assert!(c.transform(vp, a).point(q).distance(pos) < 0.001);
     }
+    #[test]
+    fn pointer_motion_reroutes_all_four_sides_before_release_with_one_undo() {
+        use egui::{CentralPanel, Event, RawInput};
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        app.prefs.snap = true;
+        let original = app.doc.page().unwrap().clone();
+        let center = original.blocks[0].rect.center();
+        let mut t = None;
+        let mut step = |app: &mut Editor, events| {
+            let input = RawInput {
+                screen_rect: Some(Screen::from_min_size(Pos2::ZERO, vec2(1160., 760.))),
+                events,
+                focused: true,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    t = Some(
+                        app.canvas
+                            .transform(ui.available_rect_before_wrap(), original.area()),
+                    );
+                    app.diagram(ui);
+                });
+            });
+            t.unwrap()
+        };
+        let t = step(&mut app, vec![]);
+        let start = t.point(center);
+        let press = |pos, pressed| {
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                },
+            ]
+        };
+        for cancel in [true, false] {
+            step(&mut app, press(start, true));
+            for delta in [Point::new(-35., 15.), Point::new(50., 45.)] {
+                step(&mut app, vec![Event::PointerMoved(t.point(center + delta))]);
+                assert_eq!(app.doc.page(), Some(&original));
+                assert!(!app.doc.dirty());
+                let raster = app.canvas.raster.as_ref().unwrap();
+                assert_eq!(raster.motion.as_ref().unwrap().delta, delta);
+                for geometry in &raster.geometry {
+                    let arrow = original.arrow(geometry.id).unwrap();
+                    for (i, end) in arrow.ends().iter().enumerate() {
+                        let expected = original.pos(*end)
+                            + if end.block().is_some() {
+                                delta
+                            } else {
+                                Point::default()
+                            };
+                        let actual = if i == 0 {
+                            geometry.points[0]
+                        } else {
+                            *geometry.points.last().unwrap()
+                        };
+                        assert!(
+                            actual.distance(expected) < 0.001,
+                            "{actual:?} != {expected:?}"
+                        );
+                    }
+                }
+            }
+            if cancel {
+                app.canvas.stop();
+            }
+            step(
+                &mut app,
+                press(t.point(center + Point::new(50., 45.)), false),
+            );
+            assert!(app.canvas.raster.as_ref().unwrap().motion.is_none());
+            if !cancel {
+                assert_eq!(
+                    app.doc.page().unwrap().blocks[0].rect.center(),
+                    center + Point::new(50., 45.)
+                );
+                assert!(app.doc.undo());
+            }
+            assert_eq!(app.doc.page(), Some(&original));
+            assert!(!app.doc.dirty() && !app.doc.undo());
+        }
+    }
+
     #[test]
     fn cancel_does_not_split_flow() {
         let mut app = Editor::new(Preferences::default());

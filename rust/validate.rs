@@ -14,10 +14,22 @@ pub struct Issue {
 
 impl Model {
     pub fn issues(&self) -> Vec<Issue> {
+        self.check_pages(None)
+    }
+
+    /// Check the visible page, including its interfaces to neighbouring
+    /// diagrams. Empty placeholders are only hidden in the model-wide list.
+    pub fn page_issues(&self, id: Id) -> Vec<Issue> {
+        self.check_pages(Some(id))
+    }
+
+    fn check_pages(&self, target: Option<Id>) -> Vec<Issue> {
         let mut out = vec![];
         let connections = Interfaces::new(self);
         for (&page, d) in &self.pages {
-            if page != self.root && !d.has_content() {
+            if target.is_some_and(|id| id != page)
+                || (target.is_none() && page != self.root && !d.has_content())
+            {
                 continue;
             }
             let mut add = |object, message: &str| {

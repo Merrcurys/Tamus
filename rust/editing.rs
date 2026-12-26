@@ -53,6 +53,40 @@ impl Selection {
     }
 }
 
+impl Page {
+    /// Apply one displacement relative to the original page. Gesture previews
+    /// and the final undoable edit must produce the exact same geometry.
+    pub fn shift_selection(&mut self, selected: &[Selection], delta: Point) {
+        let d = self;
+        let area = d.area();
+        let geometry = selected
+            .iter()
+            .any(|s| matches!(s, Selection::Arrow(_)))
+            .then(|| d.arrow_geometry());
+        for s in selected {
+            let Some(r) = s.bounds_in(d, geometry.as_deref()) else {
+                continue;
+            };
+            let rect = r.moved(delta).inside(area);
+            match *s {
+                Selection::Block(n) => d.place(n, rect),
+                Selection::Arrow(n) => {
+                    let leader = geometry
+                        .as_ref()
+                        .and_then(|lines| lines.iter().find(|l| l.id == n))
+                        .and_then(|line| line.leader);
+                    d.arrows
+                        .iter_mut()
+                        .find(|a| a.id == n)
+                        .unwrap()
+                        .fix_label(rect, leader)
+                }
+                Selection::Note(i) => d.notes[i].rect = rect,
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct State {
     pub project: Project,
@@ -285,32 +319,7 @@ impl Session {
         let id = self.page_id();
         self.edit_group("Перемещение", group, |p| {
             let d = p.page_mut(id).context("Нет листа")?;
-            let area = d.area();
-            let geometry = selected
-                .iter()
-                .any(|s| matches!(s, Selection::Arrow(_)))
-                .then(|| d.arrow_geometry());
-            for s in &selected {
-                let Some(r) = s.bounds_in(d, geometry.as_deref()) else {
-                    continue;
-                };
-                let rect = r.moved(delta).inside(area);
-                match *s {
-                    Selection::Block(n) => d.place(n, rect),
-                    Selection::Arrow(n) => {
-                        let leader = geometry
-                            .as_ref()
-                            .and_then(|lines| lines.iter().find(|l| l.id == n))
-                            .and_then(|line| line.leader);
-                        d.arrows
-                            .iter_mut()
-                            .find(|a| a.id == n)
-                            .unwrap()
-                            .fix_label(rect, leader)
-                    }
-                    Selection::Note(i) => d.notes[i].rect = rect,
-                }
-            }
+            d.shift_selection(&selected, delta);
             Ok(())
         })
     }

@@ -356,14 +356,10 @@ impl Editor {
                     self.go(id, None);
                 }
             } else {
-                ui.menu_button("Создать декомпозицию…", |ui| {
-                    for n in [Notation::Idef0, Notation::Dfd, Notation::Dfds] {
-                        if ui.button(n.title()).clicked() {
-                            self.descend(id, n);
-                            ui.close();
-                        }
-                    }
-                });
+                if primary(ui, "Создать декомпозицию…").clicked() {
+                    let notation = self.doc.page().map_or(Notation::Idef0, |p| p.notation);
+                    self.descend(id, notation);
+                }
             }
         }
     }

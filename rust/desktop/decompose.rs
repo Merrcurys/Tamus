@@ -1,0 +1,226 @@
+use super::*;
+use tamus::decomposition::{self as plan, Layout};
+
+pub(super) struct Form {
+    parent: Id,
+    block: Id,
+    notation: Notation,
+    layout: Layout,
+    keep: bool,
+    pub count: usize,
+    names: Vec<String>,
+    fresh: bool,
+}
+impl Editor {
+    pub(super) fn descend(&mut self, block: Id, notation: Notation) {
+        self.descend_in(block, notation, false);
+    }
+    pub(super) fn descend_in(&mut self, block: Id, notation: Notation, keep: bool) {
+        if self.project().page(block).is_some_and(Page::has_content) {
+            self.go_tab(block, None, keep);
+            return;
+        }
+        let Some(sheet) = self.doc.page() else { return };
+        if !sheet.block(block).is_some_and(|b| b.process()) {
+            return;
+        }
+        self.dialog = Some(Dialog::Decompose(Form {
+            parent: sheet.id,
+            block,
+            notation,
+            keep,
+            count: plan::DEFAULT,
+            names: vec![String::new(); plan::MAX],
+            fresh: true,
+            layout: if notation == Notation::Idef0 {
+                Layout::Stairs
+            } else {
+                Layout::Grid
+            },
+        }));
+    }
+    #[cfg(feature = "screenshot")]
+    pub(super) fn test_decompose(&mut self) {
+        if let Some(m) = self.doc.model()
+            && let Some(n) = m.tree().into_iter().find(|n| {
+                m.pages
+                    .get(&n.parent)
+                    .and_then(|d| d.block(n.id))
+                    .is_some_and(|b| b.process())
+                    && m.pages.get(&n.id).is_none_or(|d| !d.has_content())
+            })
+        {
+            self.go(n.parent, Some(Selection::Block(n.id)));
+            self.activate();
+        }
+    }
+    pub(super) fn decomposition_dialog(&mut self, ui: &mut Ui, f: &mut Form) -> bool {
+        let Some(block) = self.project().page(f.parent).and_then(|p| p.block(f.block)) else {
+            return false;
+        };
+        let area = self
+            .project()
+            .page(f.block)
+            .map(Page::area)
+            .unwrap_or_else(|| Page::new(f.block, f.notation).area());
+        let w = (ui.ctx().screen_rect().width() - 72.).clamp(625., 837.);
+        let h = (ui.ctx().screen_rect().height() - 283.).clamp(197., 322.);
+        ui.set_width(w);
+        ui.horizontal(|ui| {
+            ui.heading("Декомпозиция");
+            ui.add(egui::Label::new(RichText::new(&block.name).color(MUTED)).truncate())
+                .on_hover_text(&block.name);
+        });
+        ui.horizontal(|ui| {
+            ui.label("Тип");
+            for n in [Notation::Idef0, Notation::Dfd, Notation::Dfds] {
+                ui.selectable_value(&mut f.notation, n, n.title());
+            }
+            ui.add_space(12.);
+            ui.label("Расположение");
+            for layout in [Layout::Stairs, Layout::Grid] {
+                ui.selectable_value(&mut f.layout, layout, layout.title());
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(bold("Блоки", 14.));
+            if ui
+                .add_enabled(f.count > plan::MIN, egui::Button::new("−"))
+                .clicked()
+            {
+                f.count -= 1;
+            }
+            ui.add(
+                egui::DragValue::new(&mut f.count)
+                    .range(plan::MIN..=plan::MAX)
+                    .speed(0.18),
+            );
+            if ui
+                .add_enabled(f.count < plan::MAX, egui::Button::new("+"))
+                .clicked()
+            {
+                f.count += 1;
+            }
+            ui.add_space(9.);
+            for n in 2..=6 {
+                ui.selectable_value(&mut f.count, n, n.to_string());
+            }
+            if f.notation == Notation::Idef0 {
+                ui.label(subtle("Для IDEF0 обычно 3–6 блоков"));
+            }
+        });
+        ui.separator();
+        let split = (w * 0.42).max(265.);
+        let mut hovered = None;
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                vec2(split, h),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(split);
+                    ui.label(subtle("Названия можно заполнить позже"));
+                    egui::ScrollArea::vertical()
+                        .id_salt("decomposition-names")
+                        .auto_shrink([false, false])
+                        .max_height(h - 30.)
+                        .show(ui, |ui| {
+                            for (n, title) in f.names.iter_mut().take(f.count).enumerate() {
+                                ui.horizontal(|ui| {
+                                    ui.add_sized(
+                                        vec2(24., 26.),
+                                        egui::Label::new(
+                                            bold((n + 1).to_string(), 14.).color(ACCENT),
+                                        ),
+                                    );
+                                    let next = ui.add(
+                                        egui::TextEdit::singleline(title)
+                                            .hint_text(format!("Процесс {}", n + 1))
+                                            .desired_width(ui.available_width() - 10.),
+                                    );
+                                    if next.hovered() || next.has_focus() {
+                                        hovered = Some(n);
+                                    }
+                                });
+                            }
+                        });
+                },
+            );
+            let (r, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), h), egui::Sense::hover());
+            let pen = ui.painter();
+            pen.rect_filled(r, 7., BOARD);
+            let scale = ((r.width() - 28.) / area.w as f32).min((r.height() - 28.) / area.h as f32);
+            let sheet = egui::Rect::from_center_size(
+                r.center(),
+                vec2(area.w as f32, area.h as f32) * scale,
+            );
+            pen.rect_filled(
+                sheet.translate(vec2(1., 2.)),
+                0.,
+                Color::from_black_alpha(20),
+            );
+            pen.rect_filled(sheet, 1., PAPER);
+            if let Ok(rects) = f.layout.boxes(area, f.count) {
+                for (i, b) in rects.iter().enumerate() {
+                    let r = egui::Rect::from_min_size(
+                        sheet.min + vec2(b.x as f32, b.y as f32) * scale,
+                        vec2(b.w as f32, b.h as f32) * scale,
+                    );
+                    let active = hovered == Some(i);
+                    let radius = if f.notation == Notation::Idef0 {
+                        1.
+                    } else {
+                        5.
+                    };
+                    pen.rect(
+                        r,
+                        radius,
+                        if active { ACCENT } else { SELECT },
+                        Stroke::new(1.2_f32, ACCENT),
+                        StrokeKind::Inside,
+                    );
+                    pen.text(
+                        r.center(),
+                        egui::Align2::CENTER_CENTER,
+                        (i + 1).to_string(),
+                        bold_font(13.),
+                        if active { Color::WHITE } else { ACCENT },
+                    );
+                }
+            }
+        });
+        ui.separator();
+        let enter =
+            !f.fresh && ui.input(|i| i.key_pressed(Key::Enter)) && !ui.ctx().wants_keyboard_input();
+        f.fresh = false;
+        let mut create = false;
+        let mut blank = false;
+        let mut cancel = false;
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut f.keep, "В новой вкладке");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                create = primary(ui, "Создать").clicked() || enter;
+                cancel = ui.button("Отмена").clicked();
+                blank = ui
+                    .button("Пустой лист")
+                    .on_hover_text("Перенести только граничные стрелки")
+                    .clicked();
+            });
+        });
+        if create || blank {
+            let result = self.doc.edit("Декомпозиция", |p| {
+                if blank {
+                    p.decompose(f.parent, f.block, f.notation)
+                } else {
+                    p.decompose_blocks(f.parent, f.block, f.notation, f.layout, &f.names[..f.count])
+                        .map(|_| ())
+                }
+            });
+            if self.result(result).is_some() {
+                self.go_tab(f.block, None, f.keep);
+            }
+            return false;
+        }
+        !cancel
+    }
+}

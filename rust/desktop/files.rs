@@ -60,6 +60,7 @@ pub(super) enum Dialog {
     },
     Confirm(Request),
     DeleteTree,
+    Decompose(decompose::Form),
     Version(versions::Action),
     Team,
     Print,
@@ -336,6 +337,7 @@ impl Editor {
             View::Catalog
         };
         self.canvas = Canvas::default();
+        self.checks = Default::default();
         self.tabs = Default::default();
         self.status = None;
         self.clip = None;
@@ -721,6 +723,7 @@ impl Editor {
                     });
                 }
                 Dialog::Print=>{keep=self.print_dialog(ui);}
+                Dialog::Decompose(f)=>{keep=self.decomposition_dialog(ui,f);}
                 Dialog::Team=>{keep=self.team_dialog(ui);}
                 Dialog::Version(action)=>{keep=self.version_dialog(ui,*action);}
                 Dialog::DeleteTree=>{

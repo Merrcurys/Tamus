@@ -3,6 +3,8 @@
 mod canvas;
 mod catalog;
 mod charts;
+mod checks;
+mod decompose;
 mod files;
 mod find;
 mod flow;
@@ -95,6 +97,8 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "print" | "print-grid" | "print-portrait" | "print-printer" => {
                             app.test_print(&view)
                         }
+                        "decompose" => app.test_decompose(),
+                        "issues" => app.checks.open = true,
                         "home-recent" => app.request(Request::Home),
                         "quick" => app.quick_open("план"),
                         "commands" => app.quick_open("> "),
@@ -162,6 +166,7 @@ struct Editor {
     printing: print::Panel,
     view: View,
     canvas: Canvas,
+    checks: checks::Sheet,
     tabs: tabs::Tabs,
     visited: navigation::History,
     map: navigator::State,
@@ -198,6 +203,7 @@ impl Editor {
             printing: Default::default(),
             view: View::Home,
             canvas: Canvas::default(),
+            checks: Default::default(),
             tabs: Default::default(),
             visited: Default::default(),
             map: Default::default(),
@@ -309,18 +315,6 @@ impl Editor {
             && node.parent >= 0
         {
             self.go(node.parent, Some(Selection::Block(page)));
-        }
-    }
-    fn descend(&mut self, id: Id, notation: Notation) {
-        let page = self.doc.page_id();
-        if self.project().page(id).is_some_and(Page::has_content)
-            || self
-                .edit("Декомпозиция", |p| {
-                    p.decompose(page, id, notation)
-                })
-                .is_some()
-        {
-            self.go(id, None);
         }
     }
     fn activate(&mut self) {
@@ -780,6 +774,8 @@ impl eframe::App for Editor {
                         matches!(self.dialog, Some(Dialog::Print)) && self.printing.has_preview(),
                         "Не открылся предпросмотр"
                     );
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("decompose") {
+                    assert!(matches!(self.dialog, Some(Dialog::Decompose(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("chart-edit") {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Chart(_))),
@@ -872,6 +868,39 @@ mod tests {
                 modifiers,
             );
         }
+    }
+
+    #[test]
+    fn bottom_check_badge_stays_visible_during_notifications_and_follows_objects() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let d = app.doc.page().unwrap();
+        let (block, arrow) = (d.blocks[0].id, d.arrows[0].id);
+        app.edit_page("Очистить названия", |p| {
+            p.blocks[0].name.clear();
+            p.arrows[0].name.clear();
+        });
+        app.notify("Промежуточное уведомление");
+        let advance = |app: &mut Editor| {
+            for _ in 0..3 {
+                run(&ctx, app, vec![], Modifiers::default());
+            }
+        };
+        advance(&mut app);
+        let button = pos2(68., 764.);
+        click(&ctx, &mut app, button);
+        advance(&mut app);
+        assert!(app.checks.open);
+        let y = ctx.available_rect().bottom();
+        click(&ctx, &mut app, pos2(197., y + 61.));
+        assert_eq!(app.doc.selected(), Some(Selection::Block(block)));
+        click(&ctx, &mut app, pos2(197., y + 90.));
+        assert_eq!(app.doc.selected(), Some(Selection::Arrow(arrow)));
+        click(&ctx, &mut app, button);
+        assert!(!app.checks.open);
+        assert!(app.doc.undo() && !app.doc.dirty());
     }
 
     #[test]
@@ -1185,7 +1214,11 @@ mod tests {
         click(&ctx, &mut app, pos2(600., 405.));
         assert_eq!(app.doc.page_id(), root);
         key(&ctx, &mut app, Key::Enter, mods);
+        assert!(matches!(app.dialog, Some(Dialog::Decompose(_))));
+        assert_eq!(app.doc.page_id(), root);
+        key(&ctx, &mut app, Key::Enter, mods);
         assert_eq!(app.doc.page_id(), id);
+        assert_eq!(app.doc.page().unwrap().blocks.len(), 4);
         key(&ctx, &mut app, Key::PageUp, mods);
         assert_eq!(app.doc.page_id(), root);
         key(&ctx, &mut app, Key::A, mods);

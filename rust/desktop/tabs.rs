@@ -92,17 +92,7 @@ impl Editor {
         if !sheet.block(id).is_some_and(|b| b.process()) {
             return;
         }
-        let page = sheet.id;
-        let notation = sheet.notation;
-        if self.project().page(id).is_some_and(Page::has_content)
-            || self
-                .edit("Декомпозиция", |p| {
-                    p.decompose(page, id, notation)
-                })
-                .is_some()
-        {
-            self.show_sheet(id, true);
-        }
+        self.descend_in(id, sheet.notation, true);
     }
     pub(super) fn next_tab(&mut self, back: bool) {
         self.tabs.sync(&self.doc);
