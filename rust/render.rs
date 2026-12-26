@@ -25,7 +25,7 @@ static FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
     Arc::new(db)
 });
 
-fn measure(s: &str, size: f64, style: i32) -> f64 {
+pub(crate) fn measure(s: &str, size: f64, style: i32) -> f64 {
     let face = &FACES[(style & 3) as usize];
     let units = f64::from(face.units_per_em());
     s.chars()
@@ -535,7 +535,13 @@ fn tree(svg: &str) -> Result<usvg::Tree> {
 }
 
 pub fn pixmap(svg: &str, scale: f32) -> Result<resvg::tiny_skia::Pixmap> {
+    pixmap_bounded(svg, scale, u32::MAX)
+}
+
+/// Bound previews to the actual adapter texture limit, including wide charts.
+pub fn pixmap_bounded(svg: &str, scale: f32, limit: u32) -> Result<resvg::tiny_skia::Pixmap> {
     let t = tree(svg)?;
+    let scale = scale.min(limit as f32 / t.size().width().max(t.size().height()));
     let w = (t.size().width() * scale).round() as u32;
     let h = (t.size().height() * scale).round() as u32;
     ensure!(
@@ -552,7 +558,13 @@ pub fn pixmap(svg: &str, scale: f32) -> Result<resvg::tiny_skia::Pixmap> {
 }
 
 pub fn export(m: &Model, id: Id, ext: &str, scale: f32) -> Result<Vec<u8>> {
-    let s = svg(m, id)?;
+    if ext == "pdf" {
+        pdf(m, &[id])
+    } else {
+        export_svg(svg(m, id)?, ext, scale)
+    }
+}
+pub(crate) fn export_svg(s: String, ext: &str, scale: f32) -> Result<Vec<u8>> {
     match ext {
         "svg" => Ok(s.into_bytes()),
         "png" => Ok(pixmap(&s, scale)?.encode_png()?),
@@ -574,7 +586,6 @@ pub fn export(m: &Model, id: Id, ext: &str, scale: f32) -> Result<Vec<u8>> {
             )?;
             Ok(data)
         }
-        "pdf" => pdf(m, &[id]),
         _ => bail!("Выберите .svg, .png, .jpg или .pdf"),
     }
 }

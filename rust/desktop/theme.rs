@@ -138,6 +138,7 @@ pub enum Glyph {
     Rows,
     Matrix,
     Report,
+    Chart,
     Expand,
     Collapse,
     Remove,
@@ -307,6 +308,25 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
                 }
             }
             p.rect_filled(rect(3., 14., 7., 7.), 1., c);
+        }
+        Chart => {
+            line(&[(20., 13.), (11., 13.), (11., 4.)]);
+            line(
+                &(0..=24)
+                    .map(|i| {
+                        let t = std::f32::consts::PI * 1.5 * (i as f32) / 24.;
+                        (11. + 9. * t.cos(), 13. + 9. * t.sin())
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            line(&[
+                (14., 2.),
+                (14., 10.),
+                (22., 10.),
+                (21., 6.),
+                (18., 3.),
+                (14., 2.),
+            ]);
         }
         Report => {
             frame(4., 2., 16., 20.);

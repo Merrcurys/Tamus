@@ -22,7 +22,7 @@ pub const KINDS: [(&str, &str); 13] = [
 
 // Trim only floating point noise within a single representable step.
 // Retain real high-precision values and never feed this back into storage.
-pub(crate) fn for_display(kind: &str, value: String) -> String {
+pub fn for_display(kind: &str, value: String) -> String {
     if !matches!(kind, "Double" | "Price" | "Currency") {
         return value;
     }
@@ -507,12 +507,22 @@ impl Project {
         Ok(id)
     }
     pub fn add_column(&mut self, q: Id, name: &str, kind: &str, target: Id) -> Result<Id> {
-        ensure!(
-            self.db
-                .qualifier(q)
-                .is_some_and(|r| !r.flag("QUALIFIER_SYSTEM")),
-            "Нет классификатора"
-        );
+        let group = self.db.qualifier(q).context("Нет классификатора")?;
+        if group.flag("QUALIFIER_SYSTEM") {
+            let attribute = group
+                .get("QUALIFIER_NAME")
+                .strip_prefix("TableQualifier_")
+                .and_then(|n| n.parse::<Id>().ok());
+            ensure!(
+                attribute
+                    .is_some_and(|a| self.db.kind(a) == "Table" && self.db.table_group(a) == q),
+                "Нет пользовательской таблицы"
+            );
+            ensure!(
+                !matches!(kind, "Table" | "ElementList"),
+                "Вложенные таблицы и матрицы недоступны для строки"
+            );
+        }
         ensure!(KINDS.iter().any(|(s, _)| *s == kind), "Неизвестный тип");
         ensure!(
             !name.trim().is_empty()

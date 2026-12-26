@@ -98,6 +98,42 @@ enum Command {
         #[arg(long)]
         template: Option<PathBuf>,
     },
+    /// Экспортировать график или набор по названию или #номеру
+    Chart {
+        input: PathBuf,
+        output: PathBuf,
+        #[arg(long)]
+        name: String,
+    },
+    /// Создать график по выбранным столбцам классификатора
+    AddChart {
+        input: PathBuf,
+        output: PathBuf,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        catalog: String,
+        #[arg(long)]
+        key: String,
+        /// Поле значений. Для нескольких рядов повторите --value
+        #[arg(long, required = true)]
+        value: Vec<String>,
+        #[arg(long,default_value="bar",value_parser=["pie","bar","horizontal"])]
+        kind: String,
+        #[arg(long, default_value = "")]
+        x_label: String,
+        #[arg(long, default_value = "")]
+        y_label: String,
+    },
+    /// Объединить графики на листе
+    AddChartSet {
+        input: PathBuf,
+        output: PathBuf,
+        #[arg(long)]
+        name: String,
+        #[arg(long, required = true)]
+        chart: Vec<String>,
+    },
     /// Вычислить выражение Ramus без доступа к проекту
     Eval { expression: String },
     /// Задать формулу столбца или ячейки. Пустая строка удаляет правило
@@ -209,6 +245,19 @@ fn run() -> Result<()> {
                     a.get("ATTRIBUTE_NAME")
                 )?;
             }
+            for e in p.db.charts() {
+                writeln!(
+                    output_stream,
+                    "{} #{}  {}",
+                    if e.set {
+                        "Набор графиков"
+                    } else {
+                        "График"
+                    },
+                    e.id,
+                    e.name
+                )?;
+            }
             for r in p.db.reports() {
                 writeln!(output_stream, "Отчёт #{}  {}  ·  {}", r.id, r.name, r.kind)?;
             }
@@ -221,6 +270,73 @@ fn run() -> Result<()> {
                 data.files().count()
             )?;
             Ok(())
+        }
+        Some(Command::Chart {
+            input,
+            output,
+            name,
+        }) => {
+            let p = load(&input)?;
+            if output.exists() {
+                bail!("Файл уже существует: {}", output.display())
+            }
+            let id = p.db.chart_id(&name)?;
+            write_file(&output, &p.db.export_chart(id, &extension(&output))?)
+        }
+        Some(Command::AddChart {
+            input,
+            output,
+            name,
+            catalog,
+            key,
+            value,
+            kind,
+            x_label,
+            y_label,
+        }) => {
+            use tamus::chart::{Chart, Kind, Source};
+            let mut p = load(&input)?;
+            let q = p
+                .report_sources()
+                .into_iter()
+                .find(|r| {
+                    r.get("QUALIFIER_NAME") == catalog || format!("#{}", r.qualifier()) == catalog
+                })
+                .context("Нет классификатора")?
+                .qualifier();
+            let field = |s: &str| {
+                p.db.columns(q)
+                    .into_iter()
+                    .find(|a| a.get("ATTRIBUTE_NAME") == s || format!("#{}", a.attr()) == s)
+                    .map(|a| a.attr())
+                    .with_context(|| format!("Нет поля «{s}»"))
+            };
+            let source = Source::new(&p.db, q)?;
+            let mut chart = Chart::new(
+                Kind::parse(&kind)?,
+                source,
+                field(&key)?,
+                value.iter().map(|s| field(s)).collect::<Result<Vec<_>>>()?,
+            );
+            chart.x_label = x_label;
+            chart.y_label = y_label;
+            let id = p.add_chart(&name, &chart)?;
+            p.db.chart_svg(id)?;
+            save(&p, &output)
+        }
+        Some(Command::AddChartSet {
+            input,
+            output,
+            name,
+            chart,
+        }) => {
+            let mut p = load(&input)?;
+            let ids = chart
+                .iter()
+                .map(|s| p.db.chart_id(s))
+                .collect::<Result<Vec<_>>>()?;
+            p.add_chart_set(&name, &tamus::chart::layout(&ids))?;
+            save(&p, &output)
         }
         Some(Command::Report {
             input,

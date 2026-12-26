@@ -61,7 +61,13 @@ fn groups(p: &Project) -> Vec<(Id, String)> {
         .map(|q| (q.qualifier(), q.get("QUALIFIER_NAME").to_string()))
         .collect()
 }
-fn combo(ui: &mut Ui, id: &str, value: &mut Id, options: &[(Id, String)], width: f32) -> bool {
+pub(super) fn combo(
+    ui: &mut Ui,
+    id: &str,
+    value: &mut Id,
+    options: &[(Id, String)],
+    width: f32,
+) -> bool {
     let before = *value;
     let selected = options
         .iter()
@@ -78,7 +84,7 @@ fn combo(ui: &mut Ui, id: &str, value: &mut Id, options: &[(Id, String)], width:
         });
     before != *value
 }
-fn cell(
+pub(super) fn cell(
     ui: &mut Ui,
     text: &str,
     width: f32,
@@ -340,21 +346,7 @@ impl Editor {
                     }
                 }
                 let nested = db.qualifier(*q).is_some_and(|r| r.flag("QUALIFIER_SYSTEM"));
-                if nested {
-                    choices.remove(0);
-                    if *existing < 0
-                        && let Some(opt) = choices.first()
-                    {
-                        *existing = opt.0;
-                    }
-                }
-                if nested && choices.is_empty() {
-                    ui.label(
-                        "Создайте атрибут в основном классификаторе, затем добавьте его в таблицу.",
-                    );
-                    return !ui.button("Закрыть").clicked();
-                }
-                if choices.len() > 1 || nested {
+                if choices.len() > 1 {
                     combo(ui, "reuse", existing, &choices, ui.available_width());
                 }
                 if *existing < 0 {
@@ -365,6 +357,9 @@ impl Editor {
                         .selected_text(KINDS[*kind].1)
                         .show_ui(ui, |ui| {
                             for (i, t) in KINDS.iter().enumerate() {
+                                if nested && matches!(t.0, "Table" | "ElementList") {
+                                    continue;
+                                }
                                 ui.selectable_value(kind, i, t.1);
                             }
                         });
@@ -797,6 +792,13 @@ impl Editor {
             }
             if ui.button("+  Атрибут").clicked() {
                 self.new_column(q, 0);
+            }
+            if ui
+                .button("График…")
+                .on_hover_text("Построить график по этой таблице")
+                .clicked()
+            {
+                self.new_chart(q, nested);
             }
             if nested.is_none() {
                 ui.menu_button("Порядок", |ui| {

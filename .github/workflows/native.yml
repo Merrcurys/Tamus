@@ -97,6 +97,12 @@ jobs:
           target/debug/tamus add-report target/sample.rsf target/book.rsf --name Report --catalog "Выполнить заказ"
           target/debug/tamus report target/book.rsf target/report.pdf --name Report
           test -s target/report.pdf
+          printf 'Название\tКоличество\tЦена\tСумма\nМонтаж\t3\t5.4\t0.1\nДоставка\t4\t2.4\t0.1\nСборка\t2\t7.1\t0.1\n' >target/orders.tsv
+          target/debug/tamus import target/orders.tsv target/sales.rsf --name Продажи
+          target/debug/tamus formula target/sales.rsf target/sums.rsf '[Количество]*[Цена]' --catalog Продажи --column Сумма
+          target/debug/tamus add-chart target/sums.rsf target/charts.rsf --name "Доли продаж" --catalog Продажи --kind pie --key Название --value Сумма
+          target/debug/tamus chart target/charts.rsf target/chart.pdf --name "Доли продаж"
+          test -s target/chart.pdf
       - name: Open the converted project in a real window
         timeout-minutes: 3
         shell: bash
@@ -117,6 +123,13 @@ jobs:
             target/debug/tamus target/book.rsf
           fi
           test -s target/window-report.png
+          export TAMUS_TEST_VIEW=chart TAMUS_SCREENSHOT_TO=target/window-chart.png
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1024x768x24 -nolisten tcp' target/debug/tamus target/charts.rsf
+          else
+            target/debug/tamus target/charts.rsf
+          fi
+          test -s target/window-chart.png
       - name: Open a Wayland window
         if: runner.os == 'Linux'
         timeout-minutes: 3
@@ -132,6 +145,7 @@ jobs:
             target/window*.png
             target/sheets.pdf
             target/report.pdf
+            target/chart.pdf
           if-no-files-found: error
           retention-days: 7
       - name: Package Linux and macOS

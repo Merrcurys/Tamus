@@ -57,6 +57,7 @@ pub(super) enum Dialog {
     Data(catalog::Form),
     Formula(formulas::FormulaEditor),
     Report(Box<reports::ReportAction>),
+    Chart(Box<charts::ChartAction>),
     Stream {
         stream: Id,
         items: Vec<(Id, String)>,
@@ -242,6 +243,7 @@ impl Editor {
         self.folded.clear();
         self.catalog = Default::default();
         self.report = Default::default();
+        self.charts = Default::default();
         self.sync_catalog();
         self.backed_up = None;
         self.last_save = Instant::now();
@@ -488,6 +490,7 @@ impl Editor {
                     });
                 }
                 Dialog::Report(action)=>{keep=self.report_dialog(ui,action);}
+                Dialog::Chart(action)=>{keep=self.chart_dialog(ui,action);}
                 Dialog::Data(form)=>{keep=self.data_form(ui,form);}
                 Dialog::Formula(f)=>{ui.set_width(490.);keep=self.formula_dialog(ui,f);}
                 Dialog::Error(e)=>{

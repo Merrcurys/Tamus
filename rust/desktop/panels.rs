@@ -287,7 +287,11 @@ impl Editor {
             self.save(true);
         }
         ui.menu_button("Экспорт", |ui| self.export_menu(ui));
-        if self.view == View::Reports && self.report.id > 0 {
+        if self.view == View::Charts {
+            if menu(ui, "Печать графика в PDF…", "Ctrl+P", self.charts.id > 0) {
+                self.export_chart("pdf");
+            }
+        } else if self.view == View::Reports && self.report.id > 0 {
             if menu(ui, "Печать отчёта в PDF…", "Ctrl+P", true) {
                 self.export_report("pdf");
             }
@@ -304,6 +308,10 @@ impl Editor {
     }
     fn export_menu(&mut self, ui: &mut Ui) {
         ui.set_min_width(238.);
+        if self.view == View::Charts && self.charts.id > 0 {
+            self.chart_export_menu(ui);
+            ui.separator();
+        }
         for (name, ext, all) in [
             ("Модель целиком · PDF", "pdf", true),
             ("Текущий лист · PDF", "pdf", false),
@@ -421,6 +429,9 @@ impl Editor {
                     }
                     if menu(ui, "Отчёты", "", true) {
                         self.switch(View::Reports);
+                    }
+                    if menu(ui, "Графики", "", true) {
+                        self.switch(View::Charts);
                     }
                 });
                 ui.menu_button("Справка", |ui| {
@@ -577,6 +588,25 @@ impl Editor {
                     .map(|(id, name)| (id, name, 0))
                     .collect(),
             ),
+            View::Charts => (
+                self.charts.id,
+                self.project()
+                    .db
+                    .charts()
+                    .into_iter()
+                    .map(|r| {
+                        (
+                            r.id,
+                            if r.set {
+                                format!("Набор · {}", r.name)
+                            } else {
+                                r.name
+                            },
+                            r.depth,
+                        )
+                    })
+                    .collect(),
+            ),
             View::Reports => (
                 self.report.id,
                 self.project()
@@ -624,6 +654,8 @@ impl Editor {
             {
                 if self.view == View::Reports {
                     self.report.preview(id);
+                } else if self.view == View::Charts {
+                    self.charts.select(id);
                 } else {
                     self.select_data_source(id);
                 }
@@ -653,6 +685,7 @@ impl Editor {
             (View::Catalog, Glyph::Rows, "Классификаторы"),
             (View::Matrix, Glyph::Matrix, "Матрицы"),
             (View::Reports, Glyph::Report, "Отчёты"),
+            (View::Charts, Glyph::Chart, "Графики"),
         ] {
             if nav_item(ui, g, name, self.view == view).clicked() {
                 if view == View::Diagram && self.doc.page().is_none() {
@@ -676,7 +709,10 @@ impl Editor {
             .id_salt(("tree", self.view as u8))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                if matches!(self.view, View::Catalog | View::Reports | View::Matrix) {
+                if matches!(
+                    self.view,
+                    View::Catalog | View::Reports | View::Matrix | View::Charts
+                ) {
                     self.data_tree(ui, &query);
                     return;
                 }
@@ -1000,6 +1036,7 @@ impl Editor {
                 View::Catalog => self.catalogue(ui),
                 View::Matrix => self.matrix(ui),
                 View::Reports => self.reports(ui),
+                View::Charts => self.chart_view(ui),
                 View::Home => {}
             });
     }

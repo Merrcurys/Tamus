@@ -2,6 +2,7 @@
 //! systems, the test harness and the command-line exports.
 mod canvas;
 mod catalog;
+mod charts;
 mod files;
 mod formulas;
 mod panels;
@@ -71,6 +72,10 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.switch(View::Reports);
                             app.report.open_form(view == "report-form");
                         }
+                        "chart" | "chart-data" | "chart-set" | "chart-edit" => {
+                            app.switch(View::Charts);
+                            app.open_test_chart(&view);
+                        }
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
                         _ => {}
@@ -90,6 +95,7 @@ enum View {
     Catalog,
     Matrix,
     Reports,
+    Charts,
     Issues,
     Search,
 }
@@ -117,6 +123,7 @@ struct Editor {
     dialog: Option<Dialog>,
     catalog: catalog::CatalogUi,
     report: reports::ReportUi,
+    charts: charts::ChartUi,
     tree_filter: String,
     search: String,
     folded: std::collections::BTreeSet<Id>,
@@ -145,6 +152,7 @@ impl Editor {
             dialog: None,
             catalog: Default::default(),
             report: Default::default(),
+            charts: Default::default(),
             tree_filter: String::new(),
             search: String::new(),
             folded: Default::default(),
@@ -336,6 +344,12 @@ impl Editor {
                 return;
             }
             if pressed(Key::P) {
+                if self.view == View::Charts {
+                    if self.charts.id > 0 {
+                        self.export_chart("pdf");
+                    }
+                    return;
+                }
                 if self.view == View::Reports && self.report.id > 0 {
                     self.export_report("pdf");
                     return;
@@ -573,7 +587,14 @@ impl eframe::App for Editor {
                         && frame.pixels.iter().any(|c| *c != frame.pixels[0]),
                     "Пустой кадр"
                 );
-                assert!(self.dialog.is_none(), "Вместо проекта открыт диалог");
+                if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("chart-edit") {
+                    assert!(
+                        matches!(self.dialog, Some(Dialog::Chart(_))),
+                        "Не открылись параметры графика"
+                    );
+                } else {
+                    assert!(self.dialog.is_none(), "Вместо проекта открыт диалог");
+                }
                 image::save_buffer(
                     path,
                     frame.as_raw(),
@@ -733,6 +754,7 @@ mod tests {
             View::Catalog,
             View::Matrix,
             View::Reports,
+            View::Charts,
             View::Search,
             View::Issues,
             View::Diagram,
