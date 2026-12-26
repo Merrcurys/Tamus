@@ -384,6 +384,9 @@ impl Database {
                         }
                     } else {
                         e.label = Some(label);
+                        if r.id("CREATE_STATE") == -1 && !r.get("STROKE_KIND").is_empty() {
+                            e.check_materialized_label(label);
+                        }
                     }
                 }
             } else if let Some(old) = old {
@@ -395,8 +398,11 @@ impl Database {
             }
             page.arrows.push(e);
         }
-        for model in &models {
+        for model in &mut models {
             model.ensure_consistent()?;
+            for page in model.pages.values_mut() {
+                page.recognize_captions();
+            }
         }
         self.sort_models(&mut models);
         Ok(models)

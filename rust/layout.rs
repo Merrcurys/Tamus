@@ -406,9 +406,48 @@ impl Obstacles {
     }
 }
 impl Arrow {
+    /// Ramus needs explicit coordinates even for generated labels.
+    /// Keep a materialized caption still until its own path changes.
+    pub fn invalidate_caption(&mut self) {
+        if self
+            .cached_label
+            .take()
+            .is_some_and(|r| self.label == Some(r))
+        {
+            self.reset_caption();
+        }
+    }
+
+    pub fn reset_caption(&mut self) {
+        self.cached_label = None;
+        self.label = None;
+        self.leader = false;
+        self.leader_at = 0.;
+    }
+
+    pub fn pin_caption(&mut self) {
+        self.cached_label = None;
+    }
+
+    pub fn reroute(&mut self) {
+        self.points.clear();
+        self.invalidate_caption();
+    }
+
+    /// The RSF sector schema has no automatic/manual flag. Reject non-native
+    /// font metrics before considering a saved caption for exact comparison.
+    pub(crate) fn check_materialized_label(&mut self, r: Rect) {
+        let line = self.font.size.clamp(4, 240) as f64 * 1.35;
+        let h = (((r.h - 1.) / line).round().max(1.) * line + 1.).max(12.);
+        if (h - r.h).abs() < 0.0001 && !self.hidden && !self.name.trim().is_empty() {
+            self.cached_label = Some(r);
+        }
+    }
+
     /// Freeze both the rectangle and its visible leader when the user
     /// drags a generated caption into a manual position.
     pub fn fix_label(&mut self, r: Rect, leader: Option<f64>) {
+        self.pin_caption();
         self.label = Some(r);
         if let Some(t) = leader {
             self.leader = true;
@@ -421,14 +460,51 @@ impl Arrow {
     }
 }
 impl Page {
+    /// Only recognize a position when the *whole* original geometry,
+    /// including leader attachment and size, can be reproduced. A guessed
+    /// match by proximity would destroy manually positioned captions.
+    pub(crate) fn recognize_captions(&mut self) {
+        if !self.arrows.iter().any(|a| a.cached_label.is_some()) {
+            return;
+        }
+        // The layout search is quadratic. Keep the saved positions on
+        // unusually large sheets instead of blocking the entire import.
+        if self.arrows.len() > 160
+            || self.blocks.len() + self.notes.len() > 512
+            || self
+                .arrows
+                .iter()
+                .any(|a| a.name.len() > 4096 || a.points.len() > 128)
+        {
+            for a in &mut self.arrows {
+                a.pin_caption();
+            }
+            return;
+        }
+        let mut sample = self.clone();
+        for a in &mut sample.arrows {
+            a.invalidate_caption();
+        }
+        for (a, geometry) in self.arrows.iter_mut().zip(sample.arrow_geometry()) {
+            if let Some(r) = a.cached_label
+                && (r.min().distance(geometry.label.min()) > 0.0001
+                    || r.max().distance(geometry.label.max()) > 0.0001
+                    || a.leader != geometry.leader.is_some()
+                    || geometry
+                        .leader
+                        .is_some_and(|at| (at - a.leader_at).abs() > 0.0001))
+            {
+                a.pin_caption();
+            }
+        }
+    }
+
     /// Reset only visible captions on this sheet. Never change routing,
     /// the visibility of branch labels or the positions of notes.
     pub fn reflow_captions(&mut self) {
         for a in &mut self.arrows {
             if !a.hidden && !a.name.trim().is_empty() {
-                a.label = None;
-                a.leader = false;
-                a.leader_at = 0.;
+                a.reset_caption();
             }
         }
         // This is an explicit user command, including for older sheets
@@ -438,6 +514,7 @@ impl Page {
         for (a, g) in self.arrows.iter_mut().zip(paths) {
             if !a.hidden && !a.name.trim().is_empty() {
                 a.fix_label(g.label, g.leader);
+                a.cached_label = a.label;
             }
         }
     }

@@ -437,6 +437,7 @@ impl Editor {
         let mut visible = a.leader || automatic.is_some();
         let mut at = automatic.and_then(|g| g.leader).unwrap_or(a.leader_at);
         if ui.checkbox(&mut visible, "Выноска").changed() {
+            a.pin_caption();
             a.leader = visible;
             if let Some(g) = automatic {
                 a.label = Some(g.label);
@@ -455,21 +456,20 @@ impl Editor {
                 )
                 .changed()
         {
+            a.pin_caption();
             a.leader = true;
             a.leader_at = at;
         }
         if (a.label.is_some() || a.leader) && ui.button("Автопозиция подписи").clicked()
         {
-            a.label = None;
-            a.leader = false;
-            a.leader_at = 0.;
+            a.reset_caption();
         }
         arrow_stroke(ui, &mut a);
         font(ui, &mut a.font, &mut a.color);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             if ui.button("Автомаршрут").clicked() {
-                a.points.clear();
+                a.reroute();
             }
             if ui.button("Развернуть").clicked() {
                 a.reversed();
@@ -498,6 +498,9 @@ impl Editor {
                         }
                         if a.alternative {
                             a.derived = false;
+                        }
+                        if a.name != old.name || a.font != old.font {
+                            a.invalidate_caption();
                         }
                         *p.page_mut(sheet)
                             .unwrap()

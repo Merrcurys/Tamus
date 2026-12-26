@@ -275,7 +275,8 @@ impl Page {
         tail.cross[0] = joint;
         tail.tunnel[0] = 0;
         tail.hidden = true;
-        tail.label = None;
+        tail.reset_caption();
+        e.invalidate_caption();
         tail.points = clean([q].into_iter().chain(pts[i + 1..].iter().copied()));
         e.b = end;
         e.cross[1] = joint;
@@ -287,11 +288,15 @@ impl Page {
 
     pub fn move_joint(&mut self, id: Id, point: Point) {
         for arrow in &mut self.arrows {
+            let mut moved = false;
             for end in [&mut arrow.a, &mut arrow.b] {
                 if matches!(*end,End::Joint(n,_) if n==id) {
                     *end = End::Joint(id, point);
-                    arrow.points.clear();
+                    moved = true;
                 }
+            }
+            if moved {
+                arrow.reroute();
             }
         }
     }
@@ -312,7 +317,9 @@ impl Page {
                 || e.b.block() == Some(id)
                 || e.points.windows(2).any(|p| crosses(p[0], p[1], bounds))
             {
-                e.points.clear();
+                e.reroute();
+            } else if e.label.is_some_and(|r| r.overlaps(bounds)) {
+                e.invalidate_caption();
             }
         }
     }

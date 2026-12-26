@@ -435,8 +435,8 @@ impl Fragment {
             a.alternative = false;
             a.derived = false;
             a.cross = [-1; 2];
+            a.reroute();
             a.label = a.label.map(|r| r.moved(delta).inside(area));
-            a.points.clear();
             let shift = |pt: Point| {
                 Point::new(
                     (pt.x + delta.x).clamp(0., area.w),

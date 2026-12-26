@@ -652,7 +652,11 @@ impl Project {
             .flat_map(|p| &mut p.arrows)
         {
             if e.derived && !e.alternative {
-                e.name = titles.get(&e.stream).cloned().unwrap_or_default();
+                let title = titles.get(&e.stream).cloned().unwrap_or_default();
+                if e.name != title {
+                    e.invalidate_caption();
+                    e.name = title;
+                }
             }
         }
     }

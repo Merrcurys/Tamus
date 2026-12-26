@@ -202,12 +202,10 @@ pub(crate) fn segment(source: &Arrow, id: Id, a: End, b: End) -> Arrow {
     copy.a = a;
     copy.b = b;
     copy.points.clear();
-    copy.label = None;
+    copy.reset_caption();
     copy.cross = [-1; 2];
     copy.tunnel = [0; 2];
     copy.hidden = false;
-    copy.leader = false;
-    copy.leader_at = 0.;
     copy
 }
 fn free_position(page: &Page, entry: End) -> Point {
@@ -527,7 +525,7 @@ impl Page {
                 } else {
                     arrow.b = value
                 }
-                arrow.points.clear();
+                arrow.reroute();
                 changes += 1;
             }
         }
@@ -637,7 +635,7 @@ impl Project {
             } else {
                 old.b = border
             }
-            old.points.clear();
+            old.reroute();
         }
         port.assign(self, cross)?;
         self.page_mut(sheet).unwrap().arrows.push(copy);

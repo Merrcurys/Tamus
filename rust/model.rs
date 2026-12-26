@@ -326,6 +326,9 @@ pub struct Arrow {
     pub tunnel: [Id; 2],
     pub points: Vec<Point>,
     pub label: Option<Rect>,
+    /// Coordinates materialized for Ramus, still eligible for relayout.
+    /// A caller assigning a different rectangle always takes precedence.
+    pub(crate) cached_label: Option<Rect>,
     pub hidden: bool,
     pub leader: bool,
     pub leader_at: f64,
@@ -351,6 +354,7 @@ impl Arrow {
             tunnel: [0, 0],
             points: vec![],
             label: None,
+            cached_label: None,
             hidden: false,
             leader: false,
             leader_at: 0.,
@@ -659,6 +663,7 @@ impl Page {
             for pt in &mut a.points {
                 *pt = map(*pt);
             }
+            a.invalidate_caption();
             a.label = a.label.map(rect);
             if let End::Border(side, t) = a.a
                 && let Some(p) = a.points.first_mut()

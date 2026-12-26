@@ -140,6 +140,10 @@ jobs:
           target/debug/tamus add-report target/sample.rsf target/book.rsf --name Report --catalog "Выполнить заказ"
           target/debug/tamus report target/book.rsf target/report.pdf --name Report
           test -s target/report.pdf
+          target/debug/tamus add-report target/order.rsf target/passport.rsf --passport --catalog '#14' --name 'Карта работ'
+          target/debug/tamus report target/passport.rsf target/passport.html --name 'Карта работ'
+          grep -q 'Оператор' target/passport.html
+          grep -q 'Готовый заказ' target/passport.html
           printf 'Название\tКоличество\tЦена\tСумма\nМонтаж\t3\t5.4\t0.1\nДоставка\t4\t2.4\t0.1\nСборка\t2\t7.1\t0.1\n' >target/orders.tsv
           target/debug/tamus import target/orders.tsv target/sales.rsf --name Продажи
           target/debug/tamus formula target/sales.rsf target/sums.rsf '[Количество]*[Цена]' --catalog Продажи --column Сумма
@@ -223,7 +227,7 @@ jobs:
           fi
           test -s target/window-print.png
           export TAMUS_TEST_DARK=1
-          for view in decompose issues-sample readers; do
+          for view in decompose issues-sample readers passport; do
             export TAMUS_TEST_VIEW="$view" TAMUS_SCREENSHOT_TO="target/window-$view.png"
             if [[ "$RUNNER_OS" == Linux ]]; then
               xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/order.rsf

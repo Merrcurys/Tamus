@@ -274,3 +274,64 @@ fn reflow_dense_upstream_projects_without_overlapping_flow_text() {
         }
     }
 }
+
+#[test]
+fn saved_captions_move_with_their_path_in_both_ramus_formats() {
+    let source = Project::demo();
+    let root = source.models[0].root;
+    let original = source.page(root).unwrap();
+    let block = &original.blocks[0];
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("Подписи.ramus");
+    source.write_directory(&dest).unwrap();
+    for mut saved in [
+        Project::from_rsf(&source.rsf().unwrap()).unwrap(),
+        Project::open(&dest).unwrap(),
+    ] {
+        for delta in [Point::new(-95., 40.), Point::new(115., -60.)] {
+            let rect = block.rect.moved(delta);
+            let d = saved.page_mut(root).unwrap();
+            assert!(d.arrows.iter().all(|a| a.label.is_some()));
+            d.place(block.id, rect);
+            let mut fresh = original.clone();
+            fresh.place(block.id, rect);
+            let paths = d.arrow_geometry();
+            for expected in fresh.arrow_geometry() {
+                let actual = paths.iter().find(|g| g.id == expected.id).unwrap();
+                assert_eq!(actual.label, expected.label, "{}", expected.id);
+                assert_eq!(actual.leader, expected.leader);
+            }
+            saved = Project::from_rsf(&saved.rsf().unwrap()).unwrap();
+        }
+    }
+}
+
+#[test]
+fn pinned_caption_and_leader_survive_rerouting_and_import() {
+    let mut p = Project::demo();
+    let root = p.models[0].root;
+    let d = p.page_mut(root).unwrap();
+    d.reflow_captions();
+    let first = &mut d.arrows[0];
+    let id = first.id;
+    let fixed = first.label.unwrap().moved(Point::new(1.0, 3.5));
+    first.fix_label(fixed, Some(0.27));
+    let mut copy = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    for editable in [&mut p, &mut copy] {
+        let d = editable.page_mut(root).unwrap();
+        d.place(
+            d.blocks[0].id,
+            d.blocks[0].rect.moved(Point::new(-110., 50.)),
+        );
+        let arrow = d.arrow(id).unwrap();
+        assert_eq!(arrow.label, Some(fixed));
+        assert!(arrow.leader);
+        assert_eq!(arrow.leader_at, 0.27);
+        assert!(
+            d.arrows
+                .iter()
+                .filter(|a| a.id != id)
+                .all(|a| a.label.is_none())
+        );
+    }
+}

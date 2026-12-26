@@ -165,10 +165,39 @@ fn legacy_standard_reports() {
         let data = p.db.reports();
         assert!(data.len() >= 2);
         for report in data {
-            if report.kind != "XML" {
-                assert!(p.generate_report(report.id, &[]).is_err());
+            if report.kind == "JSSP" {
+                assert_eq!(report.name, "Паспорт процессов (JSSP)");
+                assert!(p.db.report_xml(report.id).is_err());
+                let d = p.generate_report(report.id, &[]).unwrap();
+                let content = rows(&d);
+                // Reference values from Ramus ReportQueryImpl on this exact file.
+                assert_eq!(content.len(), 67);
+                assert_eq!(content.iter().map(Vec::len).sum::<usize>(), 201);
+                assert_eq!(
+                    content[0],
+                    [
+                        "1",
+                        "Данные о условиях кредитования",
+                        "Поставщики отсутствуют"
+                    ]
+                );
+                assert_eq!(
+                    content[66],
+                    ["2", "Сопроводительные документы", "Потребители отсутствуют"]
+                );
+                let headers = d
+                    .blocks
+                    .iter()
+                    .filter_map(|block| match block {
+                        Block::Table(t) => Some(t.headers.len()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(headers, vec![3; 34]);
+                assert!(d.pages().unwrap().len() > 1);
                 continue;
             }
+            assert_eq!(report.kind, "XML");
             let t = p.db.report_template(report.id).unwrap();
             let xml = t.xml().unwrap();
             assert_eq!(Template::parse(&xml).unwrap(), t);

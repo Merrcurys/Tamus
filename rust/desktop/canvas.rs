@@ -587,7 +587,7 @@ impl Editor {
                             a.cross[idx] = if let End::Joint(n, _) = end { n } else { -1 };
                             a.tunnel[idx] = 0;
                         }
-                        a.points.clear();
+                        a.reroute();
                         Ok(())
                     });
                 }
@@ -596,7 +596,9 @@ impl Editor {
                 let Some(a) = d.arrow(id) else { return };
                 let route = routing::move_segment(&d.route(a), i, dest);
                 self.edit_page("Маршрут", |d| {
-                    d.arrows.iter_mut().find(|a| a.id == id).unwrap().points = route
+                    let arrow = d.arrows.iter_mut().find(|a| a.id == id).unwrap();
+                    arrow.invalidate_caption();
+                    arrow.points = route;
                 });
             }
         }
@@ -1228,7 +1230,11 @@ mod tests {
         let mut app = Editor::new(Preferences::default());
         app.request(Request::Demo);
         app.prefs.snap = true;
+        let unsaved = app.doc.page().unwrap().clone();
+        let data = app.project().rsf().unwrap();
+        app.doc = Session::new(Project::from_rsf(&data).unwrap(), true);
         let original = app.doc.page().unwrap().clone();
+        assert!(original.arrows.iter().all(|a| a.label.is_some()));
         let center = original.blocks[0].rect.center();
         let mut t = None;
         let mut step = |app: &mut Editor, events| {
@@ -1271,7 +1277,12 @@ mod tests {
                 assert!(app.canvas.live.is_some());
                 let raster = app.canvas.raster.as_ref().unwrap();
                 assert_eq!(raster.motion.as_ref().unwrap().delta, delta);
+                let mut expected = unsaved.clone();
+                expected.place(original.blocks[0].id, original.blocks[0].rect.moved(delta));
+                let positions = expected.arrow_geometry();
                 for geometry in &raster.geometry {
+                    let from_new = positions.iter().find(|g| g.id == geometry.id).unwrap();
+                    assert_eq!(geometry.label, from_new.label);
                     let arrow = original.arrow(geometry.id).unwrap();
                     for (i, end) in arrow.ends().iter().enumerate() {
                         let expected = original.pos(*end)

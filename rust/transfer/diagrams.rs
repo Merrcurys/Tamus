@@ -42,8 +42,7 @@ pub(super) fn branch(p: &Project, id: Id) -> Result<Model> {
         }
         let mut a = arrow.clone();
         a.points.clear();
-        a.label = None;
-        a.leader = false;
+        a.reset_caption();
         if here[0] != here[1] {
             let end = usize::from(here[0]);
             let side = a.ends()[1 - end].side().unwrap();
@@ -141,7 +140,7 @@ fn balance_context(d: &mut Page, block: Id) -> Result<()> {
             }
             _ => {}
         }
-        a.points.clear();
+        a.reroute();
     }
     Ok(())
 }

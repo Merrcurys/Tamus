@@ -179,7 +179,10 @@ impl Project {
         {
             if a.stream == stream && !a.alternative {
                 a.derived = false;
-                a.name = value.to_string()
+                if a.name != value {
+                    a.invalidate_caption();
+                    a.name = value.to_string();
+                }
             }
         }
     }
