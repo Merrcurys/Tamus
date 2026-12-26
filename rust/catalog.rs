@@ -23,8 +23,15 @@ pub const KINDS: [(&str, &str); 13] = [
 // Trim only floating point noise within a single representable step.
 // Retain real high-precision values and never feed this back into storage.
 pub(crate) fn for_display(kind: &str, value: String) -> String {
-    if matches!(kind, "Double" | "Price" | "Currency")
-        && value.len() > 15
+    if !matches!(kind, "Double" | "Price" | "Currency") {
+        return value;
+    }
+    if let Some(integer) = value.strip_suffix(".0")
+        && integer.parse::<i64>().is_ok()
+    {
+        return integer.to_owned();
+    }
+    if value.len() > 15
         && let Ok(v) = value.parse::<f64>()
         && v.is_finite()
         && v.fract() != 0.

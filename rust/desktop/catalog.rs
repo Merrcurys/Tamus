@@ -9,7 +9,7 @@ pub(super) struct CatalogUi {
     pub q: Id,
     pub item: Id,
     filter: String,
-    projection: Id,
+    pub(super) projection: Id,
     connection: String,
     as_list: bool,
     pub(super) nested: Option<(Id, Id)>,
@@ -129,15 +129,26 @@ fn input(ui: &mut Ui, label: &str, text: &mut String) -> egui::Response {
     ui.label(subtle(label));
     ui.add(TextEdit::singleline(text).desired_width(f32::INFINITY))
 }
-fn save_to(title: &str, ext: &str) -> Option<PathBuf> {
+pub(super) fn save_to(title: &str, ext: &str) -> Option<PathBuf> {
     let safe = title.replace(['\\', '/', ':', '?', '*', '|', '"', '<', '>'], "_");
     rfd::FileDialog::new()
-        .set_title("Экспорт таблицы")
+        .set_title("Экспорт")
         .set_file_name(format!("{safe}.{ext}"))
         .add_filter(ext.to_uppercase(), &[ext])
         .save_file()
 }
 impl Editor {
+    pub(super) fn select_data_source(&mut self, id: Id) {
+        if self.view == View::Matrix {
+            self.catalog.projection = id;
+        } else {
+            self.catalog.q = id;
+            self.catalog.item = -1;
+            self.catalog.filter.clear();
+            self.catalog.nested = None;
+        }
+    }
+
     pub(super) fn sync_catalog(&mut self) {
         let list = groups(self.project());
         if !list.iter().any(|r| r.0 == self.catalog.q) {
@@ -162,7 +173,7 @@ impl Editor {
             self.catalog.projection = matrices.first().map_or(-1, |r| r.0);
         }
     }
-    fn projections(&self) -> Vec<(Id, String)> {
+    pub(super) fn projections(&self) -> Vec<(Id, String)> {
         self.project()
             .db
             .rows("element_list_properties")
@@ -1100,8 +1111,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn reports(&mut self, ui: &mut Ui) {
-        ui.heading("Отчёты");
+    pub(super) fn report_overview(&mut self, ui: &mut Ui) {
         if ui.button("Классификаторы в Excel…").clicked()
             && let Some(path) = save_to("Классификаторы", "xlsx")
         {

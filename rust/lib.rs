@@ -21,5 +21,6 @@ pub mod editing;
 mod exchange;
 pub mod formula;
 pub mod render;
+pub mod report;
 pub mod tabular;
 pub mod validate;

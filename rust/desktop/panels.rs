@@ -287,7 +287,11 @@ impl Editor {
             self.save(true);
         }
         ui.menu_button("Экспорт", |ui| self.export_menu(ui));
-        if menu(ui, "Печать в PDF…", "Ctrl+P", self.doc.page().is_some()) {
+        if self.view == View::Reports && self.report.id > 0 {
+            if menu(ui, "Печать отчёта в PDF…", "Ctrl+P", true) {
+                self.export_report("pdf");
+            }
+        } else if menu(ui, "Печать в PDF…", "Ctrl+P", self.doc.page().is_some()) {
             self.file_task(FileTask::Export("pdf", true));
         }
         ui.separator();
@@ -546,13 +550,92 @@ impl Editor {
                 {
                     self.switch(View::Issues);
                 }
-                if self.doc.page().is_some() {
+                if self.view == View::Diagram && self.doc.page().is_some() {
                     ui.menu_button(RichText::new("Экспорт").color(ACCENT), |ui| {
                         self.export_menu(ui)
                     });
                 }
             });
         });
+    }
+
+    // Keep the side list in the same context as the active workspace.
+    fn data_tree(&mut self, ui: &mut Ui, filter: &str) {
+        let (selected, rows): (Id, Vec<(Id, String, usize)>) = match self.view {
+            View::Catalog => (
+                self.catalog.q,
+                self.project()
+                    .catalogs()
+                    .into_iter()
+                    .map(|r| (r.qualifier(), r.get("QUALIFIER_NAME").to_string(), 0))
+                    .collect(),
+            ),
+            View::Matrix => (
+                self.catalog.projection,
+                self.projections()
+                    .into_iter()
+                    .map(|(id, name)| (id, name, 0))
+                    .collect(),
+            ),
+            View::Reports => (
+                self.report.id,
+                self.project()
+                    .db
+                    .reports()
+                    .into_iter()
+                    .map(|r| (r.id, r.name, r.depth))
+                    .collect(),
+            ),
+            _ => return,
+        };
+        let mut count = 0;
+        for (id, name, depth) in rows {
+            if !filter.is_empty() && !name.to_lowercase().contains(filter) {
+                continue;
+            }
+            count += 1;
+            let (r, response) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 29.), egui::Sense::click());
+            let active = id == selected;
+            if active || response.hovered() {
+                ui.painter()
+                    .rect_filled(r, 5., if active { SELECT } else { BASE });
+            }
+            let x = r.left() + 10. + 12. * (depth.min(8) as f32);
+            let col = if active { ACCENT } else { INK };
+            ui.painter().circle_filled(
+                pos2(x, r.center().y),
+                2.5,
+                if active { ACCENT } else { MUTED },
+            );
+            label_at(
+                ui,
+                pos2(x + 10., r.center().y),
+                r.right() - 6.,
+                &name,
+                13.5,
+                active,
+                col,
+            );
+            if response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(&name)
+                .clicked()
+            {
+                if self.view == View::Reports {
+                    self.report.preview(id);
+                } else {
+                    self.select_data_source(id);
+                }
+            }
+        }
+        if count == 0 {
+            ui.label(subtle(if filter.is_empty() {
+                "Список пока пуст"
+            } else {
+                "Ничего не найдено"
+            }));
+        }
     }
 
     fn tree(&mut self, ui: &mut Ui) {
@@ -590,9 +673,13 @@ impl Editor {
         let query = self.tree_filter.to_lowercase();
         ui.add_space(4.);
         ScrollArea::vertical()
-            .id_salt("tree")
+            .id_salt(("tree", self.view as u8))
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                if matches!(self.view, View::Catalog | View::Reports | View::Matrix) {
+                    self.data_tree(ui, &query);
+                    return;
+                }
                 let mut action = None;
                 for m in &self.doc.project().models {
                     let nodes = m.tree();

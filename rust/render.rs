@@ -39,7 +39,7 @@ fn measure(s: &str, size: f64, style: i32) -> f64 {
         / units
 }
 
-fn wrap(s: &str, width: f64, size: f64, style: i32) -> Vec<String> {
+pub(crate) fn wrap(s: &str, width: f64, size: f64, style: i32) -> Vec<String> {
     let mut lines = vec![];
     let space = measure(" ", size, style);
     for line in s.lines() {
@@ -76,15 +76,23 @@ fn wrap(s: &str, width: f64, size: f64, style: i32) -> Vec<String> {
 }
 
 #[derive(Default)]
-struct Svg(String);
+pub(crate) struct Svg(pub String);
 impl Svg {
-    fn rect(&mut self, r: Rect, fill: &str, stroke: &str, radius: f64) {
+    pub(crate) fn rect(&mut self, r: Rect, fill: &str, stroke: &str, radius: f64) {
         write!(self.0,"<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{radius}\" fill=\"{fill}\" stroke=\"{stroke}\"/>",r.x,r.y,r.w,r.h).unwrap();
     }
     fn line(&mut self, a: Point, b: Point) {
         write!(self.0, "<path d=\"M{} {}L{} {}\"/>", a.x, a.y, b.x, b.y).unwrap();
     }
-    fn text(&mut self, p: Point, anchor: &str, text: &str, size: f64, style: i32, color: u32) {
+    pub(crate) fn text(
+        &mut self,
+        p: Point,
+        anchor: &str,
+        text: &str,
+        size: f64,
+        style: i32,
+        color: u32,
+    ) {
         let weight = if style & 1 != 0 { "bold" } else { "normal" };
         let slant = if style & 2 != 0 { "italic" } else { "normal" };
         write!(self.0,"<text x=\"{}\" y=\"{}\" text-anchor=\"{anchor}\" font-size=\"{size}\" font-weight=\"{weight}\" font-style=\"{slant}\" stroke=\"none\" fill=\"#{color:06x}\">{}</text>",p.x,p.y,escape(text)).unwrap();
@@ -572,20 +580,42 @@ pub fn export(m: &Model, id: Id, ext: &str, scale: f32) -> Result<Vec<u8>> {
 }
 
 pub fn pdf(model: &Model, ids: &[Id]) -> Result<Vec<u8>> {
+    pdf_pages(ids.len(), |i| {
+        let id = ids[i];
+        let (w, h) = if model
+            .pages
+            .get(&id)
+            .context("Нет листа для печати")?
+            .size
+            .starts_with("A3")
+        {
+            (1190.55, 841.89)
+        } else {
+            (841.89, 595.28)
+        };
+        Ok((svg(model, id)?, w, h))
+    })
+}
+
+pub(crate) fn pdf_pages(
+    count: usize,
+    mut scene_for: impl FnMut(usize) -> Result<(String, f32, f32)>,
+) -> Result<Vec<u8>> {
     use pdf_writer::{Content, Finish, Name, Pdf, Ref};
     use std::collections::HashMap;
-    ensure!(!ids.is_empty(), "Нет листов для печати");
+    ensure!(count > 0, "Нет листов для печати");
     let mut doc = Pdf::new();
     let mut remap = Ref::new(1);
     let catalog = remap.bump();
     let pages = remap.bump();
-    let kids = ids.iter().map(|_| remap.bump()).collect::<Vec<_>>();
+    let kids = (0..count).map(|_| remap.bump()).collect::<Vec<_>>();
     doc.catalog(catalog).pages(pages);
     doc.pages(pages)
         .kids(kids.iter().copied())
-        .count(ids.len() as i32);
-    for (&id, &kid) in ids.iter().zip(&kids) {
-        let scene = tree(&svg(model, id)?)?;
+        .count(count.try_into()?);
+    for (i, &kid) in kids.iter().enumerate() {
+        let (source, w, h) = scene_for(i)?;
+        let scene = tree(&source)?;
         let (chunk, drawing) = svg2pdf::to_chunk(&scene, Default::default())
             .map_err(|e| anyhow::anyhow!("Преобразование в PDF: {e:?}"))?;
         let mut map = HashMap::new();
@@ -593,12 +623,6 @@ pub fn pdf(model: &Model, ids: &[Id]) -> Result<Vec<u8>> {
         let object = map[&drawing];
         let name = Name(b"Diagram");
         let stream = remap.bump();
-        let a3 = model.pages[&id].size.starts_with("A3");
-        let (w, h) = if a3 {
-            (1190.55, 841.89)
-        } else {
-            (841.89, 595.28)
-        };
         let factor = ((w - 24.) / scene.size().width()).min((h - 24.) / scene.size().height());
         let (sw, sh) = (
             scene.size().width() * factor,

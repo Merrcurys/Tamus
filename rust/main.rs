@@ -72,6 +72,32 @@ enum Command {
         #[arg(long)]
         matrix: Option<i64>,
     },
+    /// Сформировать отчёт в HTML, PDF, Excel или выгрузить его XML-шаблон
+    Report {
+        input: PathBuf,
+        output: PathBuf,
+        /// Название или #номер отчёта из команды info
+        #[arg(long)]
+        name: String,
+        /// Оставить выбранные элементы базы при раздельной печати
+        #[arg(long, value_delimiter = ',')]
+        elements: Vec<i64>,
+    },
+    /// Добавить стандартный отчёт по классификатору или из XML-шаблона
+    AddReport {
+        input: PathBuf,
+        output: PathBuf,
+        #[arg(long)]
+        name: String,
+        #[arg(
+            long,
+            required_unless_present = "template",
+            conflicts_with = "template"
+        )]
+        catalog: Option<String>,
+        #[arg(long)]
+        template: Option<PathBuf>,
+    },
     /// Вычислить выражение Ramus без доступа к проекту
     Eval { expression: String },
     /// Задать формулу столбца или ячейки. Пустая строка удаляет правило
@@ -183,6 +209,9 @@ fn run() -> Result<()> {
                     a.get("ATTRIBUTE_NAME")
                 )?;
             }
+            for r in p.db.reports() {
+                writeln!(output_stream, "Отчёт #{}  {}  ·  {}", r.id, r.name, r.kind)?;
+            }
             let data = p.to_database()?;
             writeln!(
                 output_stream,
@@ -192,6 +221,49 @@ fn run() -> Result<()> {
                 data.files().count()
             )?;
             Ok(())
+        }
+        Some(Command::Report {
+            input,
+            output,
+            name,
+            elements,
+        }) => {
+            let p = load(&input)?;
+            if output.exists() {
+                bail!("Файл уже существует: {}", output.display())
+            }
+            let id = p.db.report_id(&name)?;
+            let ext = extension(&output);
+            let bytes = if ext == "xml" {
+                p.db.report_xml(id)?.to_vec()
+            } else {
+                p.generate_report(id, &elements)?.export(&ext)?
+            };
+            write_file(&output, &bytes)
+        }
+        Some(Command::AddReport {
+            input,
+            output,
+            name,
+            catalog,
+            template,
+        }) => {
+            let mut p = load(&input)?;
+            let form = if let Some(source) = template {
+                tamus::report::Template::parse(&tamus::storage::read_file(&source)?)?
+            } else {
+                let name = catalog.context("Укажите источник данных")?;
+                let q = p
+                    .report_sources()
+                    .into_iter()
+                    .find(|r| {
+                        r.get("QUALIFIER_NAME") == name || format!("#{}", r.qualifier()) == name
+                    })
+                    .context("Не найден источник отчёта")?;
+                p.standard_report(q.qualifier())?
+            };
+            p.add_report(-1, &name, &form)?;
+            save(&p, &output)
         }
         Some(Command::Check { input, json }) => {
             let p = load(&input)?;

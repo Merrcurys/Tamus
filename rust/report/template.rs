@@ -1,0 +1,253 @@
+//! Standard Ramus report. The spelling of Quary, ColumntWidth and printFor
+//! is part of the interchange format. Old templates may carry type hints.
+use crate::{Id, storage::escape};
+use anyhow::{Context, Result, bail, ensure};
+use roxmltree::{Document, Node, ParsingOptions};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+const MAX_TEMPLATE: usize = 2 * 1024 * 1024;
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Properties {
+    values: BTreeMap<String, String>,
+    types: BTreeMap<String, String>,
+}
+impl Properties {
+    pub fn get(&self, key: &str) -> &str {
+        self.values.get(key).map_or("", String::as_str)
+    }
+    pub fn set(&mut self, key: &str, value: impl ToString) {
+        let value = value.to_string();
+        if value.is_empty() {
+            self.values.remove(key);
+            self.types.remove(key);
+        } else {
+            self.values.insert(key.to_owned(), value);
+        }
+    }
+    pub fn text(text: impl ToString) -> Self {
+        let mut p = Self::default();
+        p.set("Text", text);
+        p
+    }
+    pub fn yes(&self, key: &str) -> bool {
+        matches!(self.get(key), "true" | "1" | "TRUE")
+    }
+    pub fn size(&self) -> f64 {
+        self.get("FontSize")
+            .trim_end_matches("pt")
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .unwrap_or(11.)
+            .clamp(6., 48.)
+    }
+    pub fn style(&self) -> i32 {
+        self.get("FontType").parse::<i32>().unwrap_or(0) & 3
+    }
+    fn parse(node: Node<'_, '_>, allowed: &[&str]) -> Result<Self> {
+        let mut props = Self::default();
+        for entry in node.children().filter(|n| n.is_element()) {
+            let kind = entry.tag_name().name();
+            if kind != "attribute" {
+                ensure!(
+                    allowed.contains(&kind),
+                    "Неподдерживаемый элемент отчёта «{kind}»"
+                );
+                continue;
+            }
+            ensure!(
+                !entry.children().any(|n| n.is_element()),
+                "В атрибуте допустим только текст"
+            );
+            let key = entry
+                .attribute("name")
+                .context("Отсутствует имя атрибута")?;
+            ensure!(
+                !key.is_empty() && key.len() <= 256 && !props.values.contains_key(key),
+                "Отсутствующий или повторный атрибут «{key}»"
+            );
+            let value = entry
+                .children()
+                .filter(|n| n.is_text())
+                .filter_map(|n| n.text())
+                .collect::<String>();
+            props.values.insert(key.to_owned(), value);
+            if let Some(t) = entry.attribute("type") {
+                props.types.insert(key.to_owned(), t.to_owned());
+            }
+        }
+        Ok(props)
+    }
+    pub(super) fn weight(&self) -> usize {
+        self.values
+            .iter()
+            .chain(&self.types)
+            .map(|(k, v)| k.len() + v.len() + 48)
+            .sum::<usize>()
+            + 64
+    }
+    fn write(&self, out: &mut String) {
+        for (k, v) in &self.values {
+            write!(out, "<attribute name=\"{}\"", escape(k)).unwrap();
+            if let Some(t) = self.types.get(k) {
+                write!(out, " type=\"{}\"", escape(t)).unwrap();
+            }
+            write!(out, ">{}</attribute>", escape(v)).unwrap();
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Column {
+    pub title: Properties,
+    pub body: Properties,
+}
+
+impl Column {
+    pub fn new(title: impl ToString, body: impl ToString) -> Self {
+        let mut title = Properties::text(title);
+        title.set("FontType", 1);
+        title.set("TextAlign", "left");
+        Self {
+            title,
+            body: Properties::text(body),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Section {
+    Label(Properties),
+    Table {
+        props: Properties,
+        columns: Vec<Column>,
+    },
+}
+
+impl Section {
+    pub fn label(text: impl ToString) -> Self {
+        Self::Label(Properties::text(text))
+    }
+    pub fn table(query: &str, columns: Vec<Column>) -> Self {
+        let mut props = Properties::default();
+        props.set("Quary", query);
+        props.set("Border", 1);
+        Self::Table { props, columns }
+    }
+    pub fn props(&self) -> &Properties {
+        match self {
+            Self::Label(p) | Self::Table { props: p, .. } => p,
+        }
+    }
+    pub fn props_mut(&mut self) -> &mut Properties {
+        match self {
+            Self::Label(p) | Self::Table { props: p, .. } => p,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Template {
+    pub props: Properties,
+    pub sections: Vec<Section>,
+}
+
+impl Template {
+    pub fn new(qualifier: Id, model: &str) -> Self {
+        let mut t = Self::default();
+        if qualifier >= 0 {
+            t.props.set("BaseRow", qualifier);
+        }
+        t.props.set("ReportFunction", model);
+        t
+    }
+    pub fn qualifier(&self) -> Option<Id> {
+        self.props.get("BaseRow").parse().ok().filter(|&n| n >= 0)
+    }
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        ensure!(bytes.len() <= MAX_TEMPLATE, "Файл отчёта превышает 2 МиБ");
+        let text = std::str::from_utf8(bytes).context("Ожидался отчёт в кодировке UTF-8")?;
+        let doc = Document::parse_with_options(
+            text,
+            ParsingOptions {
+                allow_dtd: false,
+                nodes_limit: 100000,
+                ..Default::default()
+            },
+        )?;
+        let root = doc.root_element();
+        ensure!(
+            root.has_tag_name("Report"),
+            "Ожидался XML стандартного отчёта Ramus версии 1"
+        );
+        let props = Properties::parse(root, &["Table", "Label"])?;
+        let mut sections = Vec::new();
+        for node in root.children().filter(|n| n.is_element()) {
+            match node.tag_name().name() {
+                "attribute" => continue,
+                "Label" => sections.push(Section::Label(Properties::parse(node, &[])?)),
+                "Table" => {
+                    let props = Properties::parse(node, &["TitleElement", "BodyElement"])?;
+                    let parts = |key: &str| {
+                        node.children()
+                            .filter(|n| n.has_tag_name(key))
+                            .map(|n| Properties::parse(n, &[]))
+                            .collect::<Result<Vec<_>>>()
+                    };
+                    let titles = parts("TitleElement")?;
+                    let bodies = parts("BodyElement")?;
+                    ensure!(
+                        titles.len() == bodies.len() && (1..=128).contains(&titles.len()),
+                        "Проверьте число заголовков и ячеек в таблице отчёта"
+                    );
+                    let columns = titles
+                        .into_iter()
+                        .zip(bodies)
+                        .map(|(title, body)| Column { title, body })
+                        .collect();
+                    sections.push(Section::Table { props, columns });
+                }
+                n => bail!("Неизвестный раздел «{n}»"),
+            }
+            ensure!(sections.len() <= 512, "Слишком много разделов отчёта");
+        }
+        Ok(Self { props, sections })
+    }
+    pub fn xml(&self) -> Result<Vec<u8>> {
+        let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Report>");
+        self.props.write(&mut out);
+        for section in &self.sections {
+            match section {
+                Section::Label(properties) => {
+                    out.push_str("<Label>");
+                    properties.write(&mut out);
+                    out.push_str("</Label>");
+                }
+                Section::Table { props, columns } => {
+                    out.push_str("<Table>");
+                    let mut props = props.clone();
+                    if !props.get("ColumnCount").is_empty() {
+                        props.set("ColumnCount", columns.len());
+                    }
+                    props.write(&mut out);
+                    for column in columns {
+                        out.push_str("<TitleElement>");
+                        column.title.write(&mut out);
+                        out.push_str("</TitleElement>");
+                    }
+                    for column in columns {
+                        out.push_str("<BodyElement>");
+                        column.body.write(&mut out);
+                        out.push_str("</BodyElement>");
+                    }
+                    out.push_str("</Table>");
+                }
+            }
+            ensure!(out.len() <= MAX_TEMPLATE, "Шаблон превышает 2 МиБ");
+        }
+        out.push_str("</Report>");
+        Self::parse(out.as_bytes())?;
+        Ok(out.into_bytes())
+    }
+}

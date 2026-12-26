@@ -6,6 +6,7 @@ mod files;
 mod formulas;
 mod panels;
 mod properties;
+mod reports;
 mod theme;
 
 use anyhow::{Context as _, Result, ensure};
@@ -63,6 +64,18 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
             let mut app = Editor::new(Preferences::load());
             if let Some(path) = file {
                 app.request(Request::Open(path));
+                #[cfg(feature = "screenshot")]
+                if let Ok(view) = std::env::var("TAMUS_TEST_VIEW") {
+                    match view.as_str() {
+                        "report" | "report-form" => {
+                            app.switch(View::Reports);
+                            app.report.open_form(view == "report-form");
+                        }
+                        "matrix" => app.switch(View::Matrix),
+                        "catalog" => app.switch(View::Catalog),
+                        _ => {}
+                    }
+                }
             }
             Ok(Box::new(app))
         }),
@@ -103,6 +116,7 @@ struct Editor {
     small_side: Option<bool>,
     dialog: Option<Dialog>,
     catalog: catalog::CatalogUi,
+    report: reports::ReportUi,
     tree_filter: String,
     search: String,
     folded: std::collections::BTreeSet<Id>,
@@ -130,6 +144,7 @@ impl Editor {
             small_side: None,
             dialog: None,
             catalog: Default::default(),
+            report: Default::default(),
             tree_filter: String::new(),
             search: String::new(),
             folded: Default::default(),
@@ -173,6 +188,9 @@ impl Editor {
         });
     }
     fn switch(&mut self, view: View) {
+        if self.view != view {
+            self.tree_filter.clear();
+        }
         self.canvas.stop();
         self.view = view;
         self.doc.end_group();
@@ -318,6 +336,10 @@ impl Editor {
                 return;
             }
             if pressed(Key::P) {
+                if self.view == View::Reports && self.report.id > 0 {
+                    self.export_report("pdf");
+                    return;
+                }
                 self.file_task(FileTask::Export("pdf", true));
                 return;
             }

@@ -1,0 +1,614 @@
+//! Native report browser and form editor. The preview and exported PDF
+//! use exactly the same paginated drawing commands.
+mod form;
+use super::*;
+use egui::{ComboBox, ScrollArea, TextEdit};
+use std::collections::BTreeSet;
+use tamus::report::{self, Template};
+use tamus::storage::{read_file, write_file};
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    Preview,
+    Form,
+    Filter,
+    Xml,
+    Overview,
+}
+
+struct Preview {
+    pages: Vec<String>,
+    texture: Option<(usize, egui::TextureHandle)>,
+}
+
+#[derive(Default)]
+pub(in crate::desktop) struct ReportUi {
+    pub(in crate::desktop) id: Id,
+    tab: Tab,
+    selected: BTreeSet<Id>,
+    filter: String,
+    page: usize,
+    fit: bool,
+    section: usize,
+    column: usize,
+    cache: Option<(u64, Result<Preview, String>)>,
+}
+impl ReportUi {
+    #[cfg(feature = "screenshot")]
+    pub(in crate::desktop) fn open_form(&mut self, form: bool) {
+        self.tab = if form { Tab::Form } else { Tab::Preview };
+    }
+    pub(in crate::desktop) fn preview(&mut self, id: Id) {
+        self.select(id, Tab::Preview)
+    }
+    fn select(&mut self, id: Id, tab: Tab) {
+        *self = Self {
+            id,
+            tab,
+            ..Default::default()
+        };
+    }
+    fn clear(&mut self) {
+        self.cache = None;
+        self.page = 0;
+    }
+    fn selection(&self) -> Vec<Id> {
+        self.selected.iter().copied().collect()
+    }
+}
+pub(in crate::desktop) enum ReportAction {
+    Create {
+        name: String,
+        q: Id,
+        template: Option<Template>,
+        parent: Id,
+    },
+    Rename {
+        id: Id,
+        name: String,
+        parent: Id,
+    },
+    Delete(Id),
+}
+
+impl Editor {
+    fn ask_report(&mut self, a: ReportAction) {
+        self.dialog = Some(Dialog::Report(Box::new(a)));
+    }
+    pub(in crate::desktop) fn report_dialog(&mut self, ui: &mut Ui, a: &mut ReportAction) -> bool {
+        let mut keep = true;
+        match a {
+            ReportAction::Delete(id) => {
+                let id = *id;
+                ui.heading("Удалить отчёт?");
+                ui.label(format!(
+                    "«{}» и его шаблон будут удалены из проекта.",
+                    self.project().db.label(id)
+                ));
+                ui.horizontal(|ui| {
+                    if ui.button(RichText::new("Удалить").color(DANGER)).clicked() {
+                        if self
+                            .edit("Удаление отчёта", |p| p.delete_report(id))
+                            .is_some()
+                        {
+                            self.report = Default::default();
+                        }
+                        keep = false
+                    }
+                    if ui.button("Отмена").clicked() {
+                        keep = false
+                    }
+                });
+            }
+            ReportAction::Create { .. } | ReportAction::Rename { .. } => {
+                let creating = matches!(a, ReportAction::Create { .. });
+                ui.heading(if creating {
+                    "Новый отчёт"
+                } else {
+                    "Параметры отчёта"
+                });
+                let (name, parent, id) = match a {
+                    ReportAction::Create {
+                        q,
+                        name,
+                        template,
+                        parent,
+                    } => {
+                        if template.is_none() {
+                            ui.label("По классификатору или модели");
+                            ComboBox::from_id_salt("report-create-source")
+                                .width(410.)
+                                .selected_text(
+                                    self.project()
+                                        .db
+                                        .qualifier(*q)
+                                        .map_or("Чистый лист", |r| {
+                                            r.get("QUALIFIER_NAME")
+                                        }),
+                                )
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(q, -1, "Чистый лист");
+                                    for row in self.project().report_sources() {
+                                        ui.selectable_value(
+                                            q,
+                                            row.qualifier(),
+                                            row.get("QUALIFIER_NAME"),
+                                        );
+                                    }
+                                });
+                        }
+                        (name, parent, -1)
+                    }
+                    ReportAction::Rename { name, parent, id } => (name, parent, *id),
+                    _ => unreachable!(),
+                };
+                ui.label("Название");
+                let field = ui.add(TextEdit::singleline(name).desired_width(f32::INFINITY));
+                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                if !ui.memory(|m| m.has_focus(field.id)) {
+                    field.request_focus();
+                }
+                let db = &self.project().db;
+                ui.label("Расположение");
+                ComboBox::from_id_salt("report-loc")
+                    .width(410.)
+                    .selected_text(if *parent > 0 {
+                        db.label(*parent)
+                    } else {
+                        "В корне"
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(parent, -1, "В корне");
+                        for r in db.reports().into_iter().filter(|r| r.id != id) {
+                            ui.selectable_value(
+                                parent,
+                                r.id,
+                                format!("{}{}", "  ".repeat(r.depth.min(12)), r.name),
+                            );
+                        }
+                    });
+                let valid = !name.trim().is_empty();
+                let submit = ui
+                    .horizontal(|ui| {
+                        let apply = ui
+                            .add_enabled_ui(valid, |ui| {
+                                primary(
+                                    ui,
+                                    if creating {
+                                        "Создать"
+                                    } else {
+                                        "Применить"
+                                    },
+                                )
+                            })
+                            .inner
+                            .clicked();
+                        if ui.button("Отмена").clicked() {
+                            keep = false
+                        }
+                        valid && (apply || enter)
+                    })
+                    .inner;
+                if submit {
+                    let res = self.edit(
+                        if creating {
+                            "Новый отчёт"
+                        } else {
+                            "Параметры отчёта"
+                        },
+                        |p| match a {
+                            ReportAction::Create {
+                                name,
+                                parent,
+                                q,
+                                template,
+                            } => {
+                                let template = match template {
+                                    Some(t) => t.clone(),
+                                    None if *q >= 0 => p.standard_report(*q)?,
+                                    None => Template::default(),
+                                };
+                                p.add_report(*parent, name.trim(), &template)
+                            }
+                            ReportAction::Rename { id, name, parent } => {
+                                if *parent != p.db.parent(*id) {
+                                    p.db.move_item(*id, *parent, usize::MAX)?;
+                                }
+                                p.rename_report(*id, name.trim())?;
+                                Ok(*id)
+                            }
+                            _ => unreachable!(),
+                        },
+                    );
+                    if let Some(id) = res {
+                        self.report
+                            .select(id, if creating { Tab::Form } else { self.report.tab });
+                    }
+                    keep = false;
+                }
+            }
+        }
+        keep
+    }
+    pub(in crate::desktop) fn export_report(&mut self, ext: &str) {
+        let id = self.report.id;
+        let name = self.project().db.label(id);
+        let Some(path) = catalog::save_to(name, ext) else {
+            return;
+        };
+        let result = if ext == "xml" {
+            self.project()
+                .db
+                .report_xml(id)
+                .and_then(|b| write_file(&path, b))
+        } else {
+            self.project()
+                .generate_report(id, &self.report.selection())
+                .and_then(|doc| doc.export(ext))
+                .and_then(|b| write_file(&path, &b))
+        };
+        if self.result(result).is_some() {
+            self.notify(format!("Сохранено · {}", path.display()));
+        }
+    }
+    fn import_report(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .set_title("Открыть шаблон Ramus")
+            .add_filter("XML", &["xml"])
+            .pick_file()
+        {
+            let result = read_file(&path).and_then(|b| Template::parse(&b));
+            if let Some(t) = self.result(result) {
+                self.ask_report(ReportAction::Create {
+                    name: path
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string(),
+                    q: -1,
+                    parent: -1,
+                    template: Some(t),
+                });
+            }
+        }
+    }
+    pub(in crate::desktop) fn reports(&mut self, ui: &mut Ui) {
+        let list = self.project().db.reports();
+        if !list.iter().any(|r| r.id == self.report.id) {
+            let id = list.first().map_or(-1, |r| r.id);
+            let mode = self.report.tab;
+            self.report.select(id, mode);
+        }
+        let mut current = self.report.id;
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Отчёты");
+            if primary(ui, "+ Создать").clicked() {
+                let q = self
+                    .doc
+                    .model()
+                    .map(|m| m.qualifier)
+                    .or_else(|| self.project().catalogs().first().map(|r| r.qualifier()))
+                    .unwrap_or(-1);
+                self.ask_report(ReportAction::Create {
+                    name: String::new(),
+                    q,
+                    parent: -1,
+                    template: None,
+                });
+            }
+            if ui.button("Импорт XML…").clicked() {
+                self.import_report();
+            }
+            if !list.is_empty() {
+                ComboBox::from_id_salt("report-picker")
+                    .width(245.)
+                    .truncate()
+                    .selected_text(self.project().db.label(current))
+                    .show_ui(ui, |ui| {
+                        for r in &list {
+                            let prefix = if r.kind != "XML" {
+                                format!("{} · ", r.kind)
+                            } else {
+                                String::new()
+                            };
+                            ui.selectable_value(
+                                &mut current,
+                                r.id,
+                                format!("{}{prefix}{}", "    ".repeat(r.depth.min(10)), r.name),
+                            );
+                        }
+                    });
+                if current != self.report.id {
+                    self.report.select(current, Tab::Preview);
+                }
+                if ui.button("Параметры…").clicked() {
+                    let db = &self.project().db;
+                    self.ask_report(ReportAction::Rename {
+                        id: current,
+                        name: db.label(current).to_string(),
+                        parent: db.parent(current),
+                    });
+                }
+                if tool(ui, Glyph::Copy, "Создать копию отчёта", false).clicked()
+                    && let Some(t) = self.result(self.project().db.report_template(current))
+                {
+                    let db = &self.project().db;
+                    self.ask_report(ReportAction::Create {
+                        name: format!("{} · копия", db.label(current)),
+                        q: -1,
+                        parent: db.parent(current),
+                        template: Some(t),
+                    });
+                }
+                if tool(ui, Glyph::Remove, "Удалить отчёт", false).clicked() {
+                    self.ask_report(ReportAction::Delete(current));
+                }
+            }
+        });
+        if list.is_empty() {
+            ui.add_space(12.);
+            ui.label("Создайте отчёт по классификатору или модели. Шаблон можно изменить и сохранить вместе с проектом.");
+            ui.separator();
+            ScrollArea::vertical().show(ui, |ui| self.report_overview(ui));
+            return;
+        }
+        ui.add_space(5.);
+        ui.horizontal_wrapped(|ui| {
+            for (tab, label) in [
+                (Tab::Preview, "Просмотр"),
+                (Tab::Form, "Форма"),
+                (Tab::Filter, "Запрос"),
+                (Tab::Xml, "XML"),
+                (Tab::Overview, "Сводка"),
+            ] {
+                ui.selectable_value(&mut self.report.tab, tab, label);
+            }
+            ui.separator();
+            ui.menu_button(RichText::new("Экспорт").color(ACCENT), |ui| {
+                for (ext, label) in [
+                    ("pdf", "Печать в PDF"),
+                    ("html", "Страница HTML"),
+                    ("xlsx", "Книга Excel"),
+                    ("csv", "CSV"),
+                    ("tsv", "TSV"),
+                    ("xml", "Шаблон XML"),
+                ] {
+                    if ui.button(label).clicked() {
+                        ui.close();
+                        self.export_report(ext);
+                    }
+                }
+            });
+        });
+        ui.separator();
+        if self.report.tab == Tab::Overview {
+            ScrollArea::vertical().show(ui, |ui| self.report_overview(ui));
+            return;
+        }
+        let t = match self.project().db.report_template(current) {
+            Ok(t) => t,
+            Err(e) => {
+                ui.colored_label(AMBER, format!("{e:#}"));
+                return;
+            }
+        };
+        match self.report.tab {
+            Tab::Preview => self.preview_report(ui),
+            Tab::Form => self.report_form(ui, t),
+            Tab::Filter => self.report_filter(ui, &t),
+            Tab::Xml => {
+                if let Ok(bytes) = self.project().db.report_xml(current) {
+                    let xml = String::from_utf8_lossy(bytes).replace("><", ">\n<");
+                    if ui.button("Копировать XML").clicked() {
+                        ui.ctx()
+                            .copy_text(String::from_utf8_lossy(bytes).to_string());
+                    }
+                    ScrollArea::both().show(ui, |ui| {
+                        ui.monospace(xml);
+                    });
+                }
+            }
+            Tab::Overview => {}
+        }
+    }
+    fn report_filter(&mut self, ui: &mut Ui, t: &Template) {
+        if t.props.yes("SameBaseQualifier") {
+            ui.label("Включён единый базовый классификатор. Для отбора отдельных элементов отключите этот режим на вкладке «Форма».");
+            return;
+        }
+        let Some(q) = t.qualifier() else {
+            ui.label("Укажите базовый классификатор в форме отчёта.");
+            return;
+        };
+        let Some(db) = self.result(self.project().to_database()) else {
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(bold(
+                db.qualifier(q)
+                    .map_or("Элементы", |r| r.get("QUALIFIER_NAME")),
+                15.,
+            ));
+            ui.add(
+                TextEdit::singleline(&mut self.report.filter)
+                    .hint_text("Фильтр")
+                    .desired_width(200.),
+            );
+            let count = self.report.selected.len();
+            ui.label(subtle(if count == 0 {
+                "Будут включены все".into()
+            } else {
+                format!("Выбрано · {count}")
+            }));
+            if ui.button("Снять отбор").clicked() {
+                self.report.selected.clear();
+                self.report.clear();
+            }
+        });
+        let filter = self.report.filter.trim().to_lowercase();
+        let items = db
+            .item_tree(q)
+            .into_iter()
+            .filter(|(id, _)| filter.is_empty() || db.label(*id).to_lowercase().contains(&filter))
+            .collect::<Vec<_>>();
+        ScrollArea::vertical()
+            .id_salt(("report-filters", q))
+            .show_rows(ui, 25., items.len(), |ui, range| {
+                for i in range {
+                    let (id, depth) = items[i];
+                    let mut selected = self.report.selected.contains(&id);
+                    ui.horizontal(|ui| {
+                        ui.add_space(depth.min(15) as f32 * 14.);
+                        if ui.checkbox(&mut selected, db.label(id)).changed() {
+                            if selected {
+                                self.report.selected.insert(id);
+                            } else {
+                                self.report.selected.remove(&id);
+                            }
+                            self.report.clear();
+                        }
+                    });
+                }
+            });
+    }
+
+    fn preview_report(&mut self, ui: &mut Ui) {
+        let revision = self.doc.revision();
+        if self
+            .report
+            .cache
+            .as_ref()
+            .is_none_or(|(v, _)| *v != revision)
+        {
+            let result = self
+                .project()
+                .generate_report(self.report.id, &self.report.selection())
+                .and_then(|doc| doc.pages())
+                .map(|pages| Preview {
+                    pages,
+                    texture: None,
+                })
+                .map_err(|e| format!("{e:#}"));
+            self.report.cache = Some((revision, result));
+        }
+        let r = &mut self.report;
+        let cached = &mut r.cache.as_mut().unwrap().1;
+        let preview = match cached {
+            Ok(v) => v,
+            Err(e) => {
+                ui.colored_label(AMBER, e.as_str());
+                return;
+            }
+        };
+        let count = preview.pages.len();
+        r.page = r.page.min(count - 1);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(r.page > 0, egui::Button::new("← Назад"))
+                .clicked()
+            {
+                r.page -= 1;
+            }
+            ui.label(format!("{} / {count}", r.page + 1));
+            if ui
+                .add_enabled(r.page + 1 < count, egui::Button::new("Далее →"))
+                .clicked()
+            {
+                r.page += 1;
+            }
+            ui.separator();
+            ui.selectable_value(&mut r.fit, false, "По ширине");
+            ui.selectable_value(&mut r.fit, true, "Весь лист");
+            if !r.selected.is_empty() {
+                ui.label(subtle(format!("В отборе · {}", r.selected.len())));
+            }
+        });
+        if preview.texture.as_ref().is_none_or(|(n, _)| *n != r.page) {
+            let scale = ui.input(|i| (i.max_texture_side as f32 / 842.).min(2.5));
+            match render::pixmap(&preview.pages[r.page], scale) {
+                Ok(pix) => {
+                    let image = egui::ColorImage::from_rgba_premultiplied(
+                        [pix.width() as usize, pix.height() as usize],
+                        pix.data(),
+                    );
+                    preview.texture = Some((
+                        r.page,
+                        ui.ctx()
+                            .load_texture("report", image, egui::TextureOptions::LINEAR),
+                    ));
+                }
+                Err(e) => {
+                    ui.colored_label(DANGER, e.to_string());
+                    return;
+                }
+            }
+        }
+        let width = (ui.available_width() - 22.).clamp(120., 910.);
+        let width = if r.fit {
+            width.min((ui.available_height() - 6.).max(60.) * 595. / 842.)
+        } else {
+            width
+        };
+        let texture = &preview.texture.as_ref().unwrap().1;
+        ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .id_salt(("report-preview", r.id, r.page, r.fit))
+            .show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.image((texture.id(), vec2(width, width * 842. / 595.)));
+                });
+            });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn report_browser_draws_all_tabs_and_refreshes() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut p = Project::demo();
+        let q = p.models[0].qualifier;
+        let t = p.standard_report(q).unwrap();
+        let id = p.add_report(-1, "Проверка", &t).unwrap();
+        let mut app = Editor::new(Preferences::default());
+        app.doc = Session::new(p, true);
+        app.switch(View::Reports);
+        for tab in [
+            Tab::Preview,
+            Tab::Form,
+            Tab::Filter,
+            Tab::Xml,
+            Tab::Overview,
+        ] {
+            app.report.tab = tab;
+            let output = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1024., 768.))),
+                    focused: true,
+                    ..Default::default()
+                },
+                |ctx| app.frame(ctx),
+            );
+            assert!(!output.shapes.is_empty());
+            assert!(app.dialog.is_none());
+            assert_eq!(app.report.id, id);
+            if tab == Tab::Preview
+                && let Err(msg) = &app.report.cache.as_ref().unwrap().1
+            {
+                panic!("{msg}");
+            }
+        }
+        assert!(!app.doc.dirty());
+        app.doc
+            .edit("Переименовать", |p| {
+                p.rename_report(id, "Другой")
+            })
+            .unwrap();
+        app.report.tab = Tab::Preview;
+        let _ = ctx.run(Default::default(), |ctx| app.frame(ctx));
+        assert_eq!(app.report.cache.as_ref().unwrap().0, app.doc.revision());
+    }
+}
