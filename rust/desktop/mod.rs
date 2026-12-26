@@ -13,6 +13,7 @@ mod hierarchy;
 mod navigation;
 mod navigator;
 mod organize;
+mod owners;
 mod panels;
 mod print;
 mod properties;
@@ -107,6 +108,12 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "print" | "print-grid" | "print-portrait" | "print-printer" => {
                             app.test_print(&view)
                         }
+                        "passport" => {
+                            let q = app.doc.model().unwrap().qualifier;
+                            app.switch(View::Reports);
+                            app.open_passport(q);
+                        }
+                        "owners" => app.open_owners(),
                         "readers" => app.test_readers(),
                         "decompose" => app.test_decompose(),
                         "module" => app.open_module(None),
@@ -189,6 +196,7 @@ struct Editor {
     view: View,
     canvas: Canvas,
     checks: checks::Sheet,
+    owners: owners::Cache,
     tabs: tabs::Tabs,
     visited: navigation::History,
     map: navigator::State,
@@ -227,6 +235,7 @@ impl Editor {
             view: View::Home,
             canvas: Canvas::default(),
             checks: Default::default(),
+            owners: Default::default(),
             tabs: Default::default(),
             visited: Default::default(),
             map: Default::default(),
@@ -841,12 +850,14 @@ impl eframe::App for Editor {
                     );
                 } else if matches!(
                     std::env::var("TAMUS_TEST_VIEW").as_deref(),
-                    Ok("module" | "jssp")
+                    Ok("module" | "jssp" | "passport")
                 ) {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Script(_))),
                         "Не открылся редактор кода"
                     );
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("owners") {
+                    assert!(matches!(self.dialog, Some(Dialog::Owners(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("readers") {
                     assert!(matches!(self.dialog, Some(Dialog::Readers(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("decompose") {

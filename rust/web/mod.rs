@@ -170,6 +170,7 @@ struct Viewer<'a> {
     flows: BTreeMap<String, Vec<(Id, &'a Arrow)>>,
     links: BTreeMap<Id, BTreeSet<(String, String, String)>>,
     matrices: BTreeSet<Id>,
+    owners: crate::responsibility::Responsibilities,
 }
 
 impl<'a> Viewer<'a> {
@@ -184,6 +185,7 @@ impl<'a> Viewer<'a> {
             flows: BTreeMap::new(),
             links: BTreeMap::new(),
             matrices: BTreeSet::new(),
+            owners: p.responsibilities().unwrap_or_default(),
         };
         for m in &p.models {
             let nodes = m.tree();
@@ -225,6 +227,22 @@ impl<'a> Viewer<'a> {
             escape(title)
         } else {
             String::from("—")
+        }
+    }
+    fn owner_names(&self, block: &Block) -> String {
+        let ids = self.owners.get(block);
+        if ids.is_empty() {
+            return "—".into();
+        }
+        let names = ids
+            .iter()
+            .map(|&id| self.item(id))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if block.owner < 0 {
+            format!("{names} <span class=\"muted\">по механизму</span>")
+        } else {
+            names
         }
     }
     fn sheet(&self, id: Id) -> String {

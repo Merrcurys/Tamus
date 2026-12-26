@@ -219,7 +219,23 @@ pub(super) fn member(v: &Val, name: &str, args: &[Val]) -> Result<Val> {
     }
     if let Val::List(list) = v {
         match name {
-            "length" if args.is_empty() => return numeric(list.len() as f64),
+            "length" | "size" if args.is_empty() => return numeric(list.len() as f64),
+            "isEmpty" if args.is_empty() => return Ok(Val::Bool(list.is_empty())),
+            "get" => {
+                let x = one(args)?.number()?;
+                ensure!(x >= 0. && x.fract() == 0., "Недопустимый индекс");
+                return Ok(list.get(x as usize).cloned().unwrap_or(Val::Null));
+            }
+            "indexOf" | "lastIndexOf" => {
+                let key = one(args)?;
+                let matches = |v: &Val| v.same(key, true);
+                let found = if name == "indexOf" {
+                    list.iter().position(matches)
+                } else {
+                    list.iter().rposition(matches)
+                };
+                return numeric(found.map_or(-1., |i| i as f64));
+            }
             "join" if args.len() <= 1 => {
                 let sep = args
                     .first()

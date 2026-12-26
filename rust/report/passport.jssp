@@ -1,0 +1,33 @@
+<%
+var processes = data.getBaseRows();
+if (processes == null) {
+    processes = data.getRows(data.getQualifier(MODEL_ID));
+}
+var model = processes.getQualifierName();
+data.setModelName(model);
+
+function line(label, rows) {
+    if (!rows.isEmpty()) {
+%><tr><td><%= label %></td><td><%= rows %></td></tr><%
+    }
+}
+%>
+<h1>Паспорт процессов</h1>
+<p><%= model %></p>
+<% if (processes.isEmpty()) { %>
+<p>В модели пока нет процессов.</p>
+<% }
+for (var i = 0; i < processes.size(); i++) {
+    var p = processes.get(i);
+%>
+<h2><%= p.getAttribute("КодIDEF0") %>  <%= p %></h2>
+<table>
+<tr><th>Свойство</th><th>Значение</th></tr>
+<%  line("Ответственные", p.getConnection("Собственники"));
+    line("Входы", p.getConnection("Входы"));
+    line("Управление", p.getConnection("Управление"));
+    line("Выходы", p.getConnection("Выходы"));
+    line("Механизмы", p.getConnection("Механизмы"));
+%>
+</table>
+<% } %>

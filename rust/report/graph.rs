@@ -25,6 +25,7 @@ pub(super) struct Graph<'a> {
     codes: BTreeMap<Id, String>,
     idef: BTreeMap<Id, String>,
     groups: BTreeSet<Id>,
+    children: BTreeMap<Id, Vec<Id>>,
     models: BTreeSet<Id>,
     stream: Id,
     statuses: BTreeMap<(Id, Id), &'a str>,
@@ -77,6 +78,7 @@ impl<'a> Graph<'a> {
             codes: BTreeMap::new(),
             idef: BTreeMap::new(),
             groups: BTreeSet::new(),
+            children: BTreeMap::new(),
             models: p.models.iter().map(|m| m.qualifier).collect(),
             stream: db.system("F_STREAMS"),
             statuses: BTreeMap::new(),
@@ -107,8 +109,14 @@ impl<'a> Graph<'a> {
         }
         for q in wanted {
             let mut numbers = Vec::<usize>::new();
+            let mut ancestors = Vec::new();
             for (index, (id, depth)) in db.item_tree(q).into_iter().enumerate() {
                 ensure!(depth <= 256, "В классификаторе слишком много уровней");
+                ancestors.truncate(depth);
+                if let Some(&parent) = ancestors.last() {
+                    g.children.entry(parent).or_default().push(id);
+                }
+                ancestors.push(id);
                 numbers.resize(depth + 1, 0);
                 numbers[depth] += 1;
                 g.order.insert(id, index);
@@ -174,6 +182,7 @@ impl<'a> Graph<'a> {
             }
         }
         let chosen = p.selected_models(model)?;
+        let responsibilities = p.responsibilities().unwrap_or_default();
         let mut nlinks = 0usize;
         for m in &p.models {
             let tree = m.tree();
@@ -189,9 +198,9 @@ impl<'a> Graph<'a> {
             }
             for d in m.pages.values() {
                 for b in &d.blocks {
-                    if b.owner >= 0 {
-                        g.links.owners.entry(b.id).or_default().push(b.owner);
-                        g.links.owners.entry(b.owner).or_default().push(b.id);
+                    for &owner in responsibilities.get(b) {
+                        g.links.owners.entry(b.id).or_default().push(owner);
+                        g.links.owners.entry(owner).or_default().push(b.id);
                     }
                     if b.link >= 0 {
                         g.links.roles.entry(b.id).or_default().push(b.link);
@@ -236,6 +245,14 @@ impl<'a> Graph<'a> {
         Ok(g)
     }
 
+    pub fn children(&self, id: Id) -> &[Id] {
+        self.children.get(&id).map_or(&[], Vec::as_slice)
+    }
+    pub fn level(&self, id: Id) -> usize {
+        self.codes
+            .get(&id)
+            .map_or(1, |code| code.split('.').count())
+    }
     pub fn is_parent(&self, id: Id) -> bool {
         self.groups.contains(&id)
     }
@@ -406,7 +423,7 @@ impl<'a> Graph<'a> {
         }
     }
 
-    fn item_title(&self, id: Id, status: &str) -> String {
+    pub(super) fn item_title(&self, id: Id, status: &str) -> String {
         let label = self.names.get(&id).copied().unwrap_or_default();
         if status.is_empty() {
             label.to_string()

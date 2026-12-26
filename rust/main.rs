@@ -370,6 +370,9 @@ enum ReportsCmd {
         catalog: Option<String>,
         #[arg(long)]
         template: Option<PathBuf>,
+        /// Создать паспорт процессов выбранной модели
+        #[arg(long, requires = "catalog", conflicts_with = "template")]
+        passport: bool,
         /// Формат DocBook в файле JSSP
         #[arg(long, requires = "template")]
         docbook: bool,
@@ -720,6 +723,7 @@ fn run() -> Result<()> {
             name,
             catalog,
             template,
+            passport,
             docbook,
         })) => {
             let mut p = load(&input)?;
@@ -734,6 +738,11 @@ fn run() -> Result<()> {
                         .context("Не найден источник отчёта")
                 })
                 .transpose()?;
+            if passport {
+                let body = p.process_passport(q.context("Укажите модель")?)?;
+                p.add_jssp(-1, &name, &body, q, false)?;
+                return save(&p, &output);
+            }
             let form = if let Some(source) = template {
                 let bytes = tamus::storage::read_file(&source)?;
                 if extension(&source) == "jssp" {

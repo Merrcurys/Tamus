@@ -9,6 +9,8 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeMap, BTreeSet};
+mod table;
+
 const DATA: usize = 0;
 const OUT: usize = 1;
 const MAX_HANDLES: usize = 130_000;
@@ -26,20 +28,32 @@ enum Object {
     Qualifier(Id),
     Item(Row),
     Rows(usize),
+    Table(usize),
 }
 #[derive(Clone)]
 struct Rows {
     qualifier: Id,
     items: Vec<usize>,
     position: usize,
+    handle: Val,
+    // Preserve each path's position, not just the preceding element ID.
+    // The same element can be reached through several distinct branches.
+    parent: Option<usize>,
+    origins: Vec<usize>,
+    depth: usize,
+    default_attr: Option<std::sync::Arc<str>>,
 }
 struct View<'a> {
     db: &'a Database,
+    project: &'a Project,
+    model: String,
+    model_changes: usize,
     graph: Graph<'a>,
     base: Option<Id>,
     selected: BTreeSet<Id>,
     handles: Vec<Object>,
     collections: Vec<Rows>,
+    tables: Vec<table::Table>,
     known: BTreeMap<Row, usize>,
     output: String,
     work: usize,
@@ -98,62 +112,89 @@ impl View<'_> {
             .map(|row| row.get("QUALIFIER_NAME"))
             .context("Классификатор не найден")
     }
-    fn collect(&mut self, mut q: Id, rows: &[Row]) -> Result<Val> {
+    fn store_rows(&mut self, mut rows: Rows) -> Result<usize> {
+        let i = self.collections.len();
+        rows.handle = self.save(Object::Rows(i))?;
+        self.collections.push(rows);
+        Ok(i)
+    }
+    fn collect(
+        &mut self,
+        q: Id,
+        rows: &[Row],
+        parent: Option<usize>,
+        origins: Vec<usize>,
+    ) -> Result<usize> {
         self.charge(rows.len() + 1)?;
-        if let Some(first) = rows.first() {
-            q = self.graph.group(first.id);
-        }
+        let qualifier = rows.first().map_or(q, |first| self.graph.group(first.id));
+        let depth = parent.map_or(1, |i| self.collections[i].depth + 1);
+        ensure!(depth <= 64, "В таблице запроса больше 64 столбцов");
+        ensure!(
+            parent.is_none() || rows.len() == origins.len(),
+            "Нарушена связь между строками"
+        );
         let items = rows
             .iter()
-            .map(|&row| self.key(row))
+            .map(|&r| self.key(r))
             .collect::<Result<Vec<_>>>()?;
-        let i = self.collections.len();
-        self.collections.push(Rows {
+        self.store_rows(Rows {
             items,
-            qualifier: q,
+            qualifier,
+            handle: Val::Null,
             position: 0,
-        });
-        self.save(Object::Rows(i))
+            parent,
+            origins,
+            depth,
+            default_attr: None,
+        })
     }
-    fn follow(&mut self, rows: &[Row], link: &str) -> Result<Vec<Row>> {
-        let mut next = Vec::new();
-        for row in rows {
-            let ids = self.graph.connected(row.id, link)?;
+    fn follow(&mut self, i: usize, link: &str) -> Result<usize> {
+        let mut children = Vec::new();
+        let mut origins = Vec::new();
+        for j in 0..self.collections[i].items.len() {
+            let from = self.get_row(self.collections[i].items[j])?.id;
+            let ids = self.graph.connected(from, link)?;
             self.charge(1 + ids.len())?;
-            next.extend(ids.into_iter().map(|id| Row { id, from: row.id }));
+            origins.resize(children.len() + ids.len(), j);
+            children.extend(ids.into_iter().map(|id| Row { id, from }));
         }
-        Ok(next)
+        self.collect(-1, &children, Some(i), origins)
     }
     fn query(&mut self, start: Option<Row>, path: &str, literal: bool) -> Result<Val> {
         let parts = if literal {
-            vec![path.to_string()]
+            vec![path.to_owned()]
         } else {
             query::words(path)?
         };
-        let mut it = parts.iter();
-        let mut q = -1;
-        let mut rows = if let Some(row) = start {
-            vec![row]
+        let (source, links) = parts.split_first().context("Нужен источник")?;
+        let (q, from, ids) = if let Some(row) = start {
+            // A query on a single row starts with its first connection.
+            // A query on the whole data set starts with the qualifier.
+            (-1, row.id, self.graph.connected(row.id, source)?)
         } else {
-            let source = it.next().context("Нужен источник")?;
             self.charge(self.db.rows("elements").len() + 1)?;
-            q = self.graph.qualifier(source).unwrap_or(-1);
-            let ids = self.graph.source(source)?;
-            self.charge(ids.len())?;
-            ids.into_iter()
-                .filter(|id| {
-                    self.selected.is_empty()
-                        || Some(self.graph.group(*id)) != self.base
-                        || self.selected.contains(id)
-                })
-                .map(|id| Row { id, from: -1 })
-                .collect::<Vec<_>>()
+            (
+                self.graph.qualifier(source).unwrap_or(-1),
+                -1,
+                self.graph.source(source)?,
+            )
         };
-        for link in it {
-            rows = self.follow(&rows, link)?;
-            q = -1;
+        self.charge(ids.len())?;
+        let rows = ids
+            .into_iter()
+            .filter(|id| {
+                start.is_some()
+                    || self.selected.is_empty()
+                    || Some(self.graph.group(*id)) != self.base
+                    || self.selected.contains(id)
+            })
+            .map(|id| Row { id, from })
+            .collect::<Vec<_>>();
+        let mut i = self.collect(q, &rows, None, Vec::new())?;
+        for link in links {
+            i = self.follow(i, link)?;
         }
-        self.collect(q, &rows)
+        Ok(self.collections[i].handle.clone())
     }
     fn source(&self, v: &Val) -> Result<String> {
         match v {
@@ -166,6 +207,16 @@ impl View<'_> {
             Val::Number(_) => Ok(self.qualifier_name(ident(v)?)?.into()),
             _ => v.string(),
         }
+    }
+    // Row.toString/getName use the stream's own label. The virtual field
+    // "Название" may instead expand the list of documents on the stream.
+    fn name(&self, row: Row) -> Result<Val> {
+        let status = self.graph.status(&[row.from, row.id]);
+        let title = self.graph.item_title(row.id, status);
+        if title.is_empty() {
+            return Val::text(self.graph.value(row.id, "Name", status)?);
+        }
+        Val::text(title)
     }
     fn attribute(&mut self, row: Row, field: &str) -> Result<Val> {
         self.reads = self
@@ -200,6 +251,20 @@ impl View<'_> {
     }
     fn data(&mut self, name: &str, args: &[Val]) -> Result<Val> {
         match (name, args) {
+            ("setModelName", [v]) => {
+                let model = v.string()?;
+                if model != self.model {
+                    self.model_changes += 1;
+                    ensure!(
+                        self.model_changes <= 16,
+                        "Слишком много смен модели в одном отчёте"
+                    );
+                    self.charge(self.db.rows("elements").len() + 1)?;
+                    self.graph = Graph::new(self.project, self.db, &model)?;
+                    self.model = model;
+                }
+                Ok(Val::Null)
+            }
             ("getRows" | "getRowSet", [q]) => self.query(None, &self.source(q)?, true),
             ("getRowsByQuery" | "getBaseRowsByQuery", [v]) => self.query(None, &v.string()?, false),
             ("getRowsByQuery", [Val::Host(k), v]) => {
@@ -236,11 +301,33 @@ impl View<'_> {
         let q = self.graph.group(id);
         match (name, args) {
             ("getId" | "id" | "getElementId" | "elementId", []) => Ok(numeric(id)),
-            ("getName" | "name" | "toString", []) => self.attribute(row, "Name"),
+            ("getName" | "name" | "toString", []) => self.name(row),
             ("getCode", []) => self.attribute(row, "Code"),
             ("getAttribute" | "get" | "[]", [v]) => self.attribute(row, &v.string()?),
             ("getElementStatus", []) => Val::text(self.graph.status(&[row.from, id])),
             ("isParent", []) => Ok(Val::Bool(self.graph.is_parent(id))),
+            ("isLeaf", []) => Ok(Val::Bool(self.graph.children(id).is_empty())),
+            ("getChildCount", []) => Ok(numeric(self.graph.children(id).len() as i64)),
+            ("getChildAt", [v]) => {
+                let index = usize::try_from(ident(v)?)?;
+                if let Some(&id) = self.graph.children(id).get(index) {
+                    Ok(Val::Host(self.key(Row { id, from: -1 })?))
+                } else {
+                    Ok(Val::Null)
+                }
+            }
+            ("getAttributeNames", []) => {
+                self.charge(self.db.rows("qualifiers_attributes").len() + 1)?;
+                let attrs = self.db.columns(q);
+                ensure!(attrs.len() <= 8192, "Слишком много атрибутов");
+                let mut values = Vec::with_capacity(attrs.len());
+                for a in attrs {
+                    let name = a.get("ATTRIBUTE_NAME");
+                    self.charge(name.len() / 16 + 1)?;
+                    values.push(Val::text(name)?);
+                }
+                Ok(Val::List(values.into()))
+            }
             ("getElement", []) => Ok(Val::Host(self.key(row)?)),
             ("getQualifier", []) => self.save(Object::Qualifier(q)),
             ("getQualifierId", []) => Ok(numeric(q)),
@@ -258,16 +345,7 @@ impl View<'_> {
                     })?))
                 }
             }
-            ("getLevel", []) => {
-                let mut level = 0;
-                let mut item = id;
-                while self.db.parent(item) >= 0 {
-                    item = self.db.parent(item);
-                    level += 1;
-                    ensure!(level <= 256, "Слишком глубокое дерево объектов");
-                }
-                Ok(numeric(level))
-            }
+            ("getLevel", []) => Ok(numeric(self.graph.level(id) as i64)),
             _ => bail!("Не поддерживается свойство строки {name}"),
         }
     }
@@ -302,31 +380,41 @@ impl View<'_> {
                 Ok(Val::Null)
             }
             ("getConnection", [v]) => {
-                self.charge(len + 1)?;
-                let parents = self.collections[i]
-                    .items
-                    .iter()
-                    .map(|&k| self.get_row(k))
-                    .collect::<Result<Vec<_>>>()?;
-                let children = self.follow(&parents, &v.string()?)?;
-                self.collect(-1, &children)
+                let j = self.follow(i, &v.string()?)?;
+                Ok(self.collections[j].handle.clone())
             }
+            ("toTable" | "asTable", []) => self.make_table(i),
+            ("getUniqueRows" | "sort", []) => self.copy_rows(i, name == "sort"),
+            ("getParent", []) => Ok(r
+                .parent
+                .map_or(Val::Null, |j| self.collections[j].handle.clone())),
+            ("toString", []) => self.join_rows(i),
+            ("getDefaultAttribute", []) => Ok(r.default_attr.clone().map_or(Val::Null, Val::Text)),
+            ("setDefaultAttribute", [Val::Text(field)]) => {
+                self.collections[i].default_attr = Some(field.clone());
+                Ok(Val::Null)
+            }
+            ("getCurrentAttribute", []) => {
+                let field = r.default_attr.clone().context("Не указан атрибут")?;
+                self.attribute(self.get_row(current.context("Не выбрана строка")?)?, &field)
+            }
+            ("indexOf", [v]) => self.index_of(i, v),
             ("iterator", []) => {
                 self.charge(len + 1)?;
                 let mut it = self.collections[i].clone();
                 it.position = 0;
-                let next = self.collections.len();
-                self.collections.push(it);
-                self.save(Object::Rows(next))
+                // Iterating an independent copy must not consume the source.
+                let next = self.store_rows(it)?;
+                Ok(self.collections[next].handle.clone())
             }
             ("hasNext", []) => Ok(Val::Bool(pos < len)),
             ("first", []) => {
-                self.collections[i].position = 0;
+                self.seek(i, 0)?;
                 Ok(Val::Null)
             }
             ("next", []) => {
                 let next = r.items.get(pos).copied();
-                self.collections[i].position = pos + 1;
+                self.seek(i, pos + 1)?;
                 Ok(next.map_or(Val::Null, Val::Host))
             }
             ("getCurrent", []) => Ok(current.map_or(Val::Null, Val::Host)),
@@ -381,6 +469,7 @@ impl Host for View<'_> {
             },
             Object::Item(row) => self.item(row, name, args),
             Object::Rows(i) => self.rows(i, name, args),
+            Object::Table(i) => self.table(i, name, args),
         }
     }
 }
@@ -407,6 +496,16 @@ impl Database {
     }
 }
 impl Project {
+    /// An editable report for the active diagram. The numeric fallback
+    /// keeps the original Ramus engine working when no base rows are set.
+    pub fn process_passport(&self, qualifier: Id) -> Result<String> {
+        ensure!(
+            self.models.iter().any(|m| m.qualifier == qualifier),
+            "Для паспорта процессов выберите модель"
+        );
+        Ok(include_str!("passport.jssp").replace("MODEL_ID", &qualifier.to_string()))
+    }
+
     pub fn add_jssp(
         &mut self,
         parent: Id,
@@ -472,11 +571,15 @@ impl Project {
         );
         let mut view = View {
             db: &db,
+            project: self,
+            model: String::new(),
+            model_changes: 0,
             graph,
             base,
             selected: selection.iter().copied().collect(),
             handles: vec![Object::Data, Object::Output],
             collections: Vec::new(),
+            tables: Vec::new(),
             known: BTreeMap::new(),
             output: String::new(),
             work: 2_000_000,

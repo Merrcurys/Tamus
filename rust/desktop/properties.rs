@@ -332,6 +332,9 @@ impl Editor {
         ui.separator();
         if !self.project().catalogs().is_empty() {
             self.relation(ui, "Ответственный", &mut b.owner);
+            if b.owner < 0 {
+                self.owners.preview(ui, &self.doc, &b);
+            }
             self.relation(ui, "Связанный элемент", &mut b.link);
         }
         if b != old || rank != pos + 1 {

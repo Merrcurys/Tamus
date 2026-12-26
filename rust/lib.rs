@@ -33,6 +33,7 @@ pub mod hierarchy;
 pub mod idl;
 pub mod render;
 pub mod report;
+pub mod responsibility;
 pub mod script;
 pub mod search;
 pub mod tabular;

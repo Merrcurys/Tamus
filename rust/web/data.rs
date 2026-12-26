@@ -69,10 +69,13 @@ impl Viewer<'_> {
         for m in &self.p.models {
             for d in m.pages.values().filter(|d| self.sheets.contains_key(&d.id)) {
                 for block in &d.blocks {
-                    for (to, kind) in [
-                        (block.owner, "Отвечает за блок"),
-                        (block.link, "Связанный блок"),
-                    ] {
+                    for (to, kind) in self
+                        .owners
+                        .get(block)
+                        .iter()
+                        .map(|&id| (id, "Отвечает за блок"))
+                        .chain([(block.link, "Связанный блок")])
+                    {
                         if self.items.contains_key(&to) {
                             self.links.entry(to).or_default().insert((
                                 kind.to_string(),
@@ -223,8 +226,8 @@ impl Viewer<'_> {
             if let Some((_, name)) = TYPES.iter().find(|t| t.0 == block.kind) {
                 row(out, "Тип", name);
             }
-            if block.owner >= 0 {
-                row(out, "Ответственный", &self.item(block.owner));
+            if !self.owners.get(block).is_empty() {
+                row(out, "Ответственный", &self.owner_names(block));
             }
             if block.link >= 0 {
                 row(out, "Связанный элемент", &self.item(block.link));

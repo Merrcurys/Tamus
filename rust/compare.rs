@@ -426,6 +426,7 @@ impl Records {
     }
     fn classifiers(&mut self, p: &Project) {
         let db = &p.db;
+        let owners = p.owner_catalogs().unwrap_or_default();
         let mut labels = Map::new();
         let mut attrs = Set::new();
         let mut nested = Set::new();
@@ -449,6 +450,9 @@ impl Records {
                 (!nested.contains(&code)).then_some(Target::Catalog { qualifier: code }),
             );
             r.put("Название элемента", id(q.id("ATTRIBUTE_FOR_NAME")));
+            if owners.contains(&code) {
+                r.put("Определять ответственных по механизмам", "Да");
+            }
             self.sources.insert(code, key.clone());
             self.all.insert(key, r);
         }

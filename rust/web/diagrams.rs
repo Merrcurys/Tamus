@@ -120,7 +120,7 @@ impl Viewer<'_> {
                     "<tr><td data-key=\"Блок\">{}</td><td data-key=\"Лист\">{}</td><td data-key=\"Ответственный\">{}</td></tr>",
                     self.item(block.id),
                     self.sheet(block.id),
-                    self.item(block.owner)
+                    self.owner_names(block)
                 )?;
             }
             out.push_str("</tbody></table></div>");

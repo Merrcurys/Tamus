@@ -24,6 +24,8 @@ pub(super) enum Op {
     Constant(Val),
     Variable(usize),
     Set(usize),
+    RootVariable(usize),
+    SetRoot(usize),
     Global(String),
     Binary(String),
     Unary(String),
@@ -43,6 +45,7 @@ struct Parser {
     i: usize,
     report: bool,
     locals: BTreeMap<String, usize>,
+    outer: BTreeMap<String, (usize, bool)>,
     constants: BTreeSet<usize>,
     code: Vec<(usize, Op)>,
     breaks: Vec<Vec<usize>>,
@@ -54,6 +57,7 @@ pub(super) fn compile(source: &str, report: bool) -> Result<Module> {
         i: 0,
         report,
         locals: Default::default(),
+        outer: Default::default(),
         constants: Default::default(),
         code: vec![],
         breaks: vec![],
@@ -192,6 +196,13 @@ impl Parser {
                     !builtin(&name) && !functions.contains_key(&name),
                     "Повторное определение {name}"
                 );
+                if self.report {
+                    self.outer = self
+                        .locals
+                        .iter()
+                        .map(|(s, &k)| (s.clone(), (k, self.constants.contains(&k))))
+                        .collect();
+                }
                 let old = (
                     std::mem::take(&mut self.code),
                     std::mem::take(&mut self.locals),
@@ -222,6 +233,7 @@ impl Parser {
                     },
                 );
                 (self.code, self.locals, self.constants) = old;
+                self.outer.clear();
             } else if self.report {
                 self.statement(0)?;
             } else {
@@ -461,13 +473,24 @@ impl Parser {
                 if !prefix {
                     self.i += 1;
                 }
-                let &v = self
-                    .locals
-                    .get(&name)
-                    .with_context(|| format!("Неизвестная переменная {name}"))?;
-                ensure!(!self.constants.contains(&v), "Изменение константы {name}");
+                let (v, outer, constant) = if let Some(&v) = self.locals.get(&name) {
+                    (v, false, self.constants.contains(&v))
+                } else if let Some(&(v, constant)) = self.outer.get(&name) {
+                    (v, true, constant)
+                } else if self.report && op == "=" {
+                    // Older JSSP forms omit var for temporary result rows.
+                    // Keep them local to this invocation.
+                    (self.variable(&name, false, false)?, false, false)
+                } else {
+                    bail!("Неизвестная переменная {name}")
+                };
+                ensure!(!constant, "Изменение константы {name}");
                 if op != "=" {
-                    self.emit(Op::Variable(v));
+                    self.emit(if outer {
+                        Op::RootVariable(v)
+                    } else {
+                        Op::Variable(v)
+                    });
                 }
                 if matches!(op.as_str(), "++" | "--") {
                     self.emit(Op::Constant(Val::Number(1.)));
@@ -477,7 +500,7 @@ impl Parser {
                 if op != "=" {
                     self.emit(Op::Binary(op[..1].into()));
                 }
-                self.emit(Op::Set(v));
+                self.emit(if outer { Op::SetRoot(v) } else { Op::Set(v) });
             } else {
                 self.expression(0, 0)?;
                 self.emit(Op::Drop);
@@ -595,6 +618,8 @@ impl Parser {
                     self.emit(Op::Call(name, count));
                 } else if let Some(&v) = self.locals.get(&name) {
                     self.emit(Op::Variable(v));
+                } else if let Some(&(v, _)) = self.outer.get(&name) {
+                    self.emit(Op::RootVariable(v));
                 } else {
                     self.emit(match name.as_str() {
                         "true" => Op::Constant(Val::Bool(true)),

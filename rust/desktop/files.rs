@@ -62,6 +62,7 @@ pub(super) enum Dialog {
     DeleteTree,
     Decompose(decompose::Form),
     Readers(readers::Form),
+    Owners(owners::Form),
     Version(versions::Action),
     Team,
     Print,
@@ -350,6 +351,7 @@ impl Editor {
         };
         self.canvas = Canvas::default();
         self.checks = Default::default();
+        self.owners = Default::default();
         self.tabs = Default::default();
         self.status = None;
         self.clip = None;
@@ -735,6 +737,7 @@ impl Editor {
                     });
                 }
                 Dialog::Print=>{keep=self.print_dialog(ui);}
+                Dialog::Owners(f)=>{keep=self.owners_dialog(ui,f);}
                 Dialog::Readers(f)=>{keep=self.reader_dialog(ui,f);}
                 Dialog::Script(d)=>{keep=self.script_dialog(ui,d);}
                 Dialog::Decompose(f)=>{keep=self.decomposition_dialog(ui,f);}

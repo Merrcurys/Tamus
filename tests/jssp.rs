@@ -149,3 +149,172 @@ fn project_website_renders_jssp_without_embedding_the_source_or_markup_in_values
     assert!(snippet.contains("Итого 11"));
     assert!(!snippet.contains("data.getRows") && !snippet.contains("<%"));
 }
+
+fn lines(d: &Document) -> Vec<&str> {
+    d.blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Line(l) => Some(l.text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn three_column_path_keeps_branch_positions_through_cursor_sort_and_reuse() {
+    let mut p = Project::demo();
+    let groups = p.add_catalog("Отделы").unwrap();
+    let docs = p.add_catalog("Документы").unwrap();
+    let persons = p.add_catalog("Люди").unwrap();
+    let projection = p.add_column(groups, "Выпуск", "ElementList", docs).unwrap();
+    let owners = p
+        .add_column(docs, "Владелец", "ElementList", persons)
+        .unwrap();
+    let rank = p.add_column(docs, "Приоритет", "Long", -1).unwrap();
+    let _empty = p.add_item(groups, -1, "Пропуск").unwrap();
+    let g1 = p.add_item(groups, -1, "Б").unwrap();
+    let g2 = p.add_item(groups, -1, "А").unwrap();
+    let d1 = p.add_item(docs, -1, "План").unwrap();
+    let d2 = p.add_item(docs, -1, "Заявка").unwrap();
+    let owner = p.add_item(persons, -1, "Ирина").unwrap();
+    p.db.set_cell(d1, rank, "10").unwrap();
+    p.db.set_cell(d2, rank, "2").unwrap();
+    for (attr, a, b) in [
+        (projection, g1, d1),
+        (projection, g1, d2),
+        (projection, g2, d1),
+        (owners, d1, owner),
+        (owners, d2, owner),
+    ] {
+        p.db.link(attr, a, b, Some("R")).unwrap();
+    }
+    let template = r#"<%
+        var rows=data.getRowsByQuery("Отделы.Выпуск.Владелец");
+        var docs=rows.getParent();
+        var groups=docs.getParent();
+        rows.next();
+        var t=rows.toTable();
+        t.removeDublicates();
+        t.sort(1,"Приоритет");
+        %><p><%=t.getColumnCount()%>/<%=t.getRowCount()%> · <%=rows.getUniqueRows().size()%></p>
+        <p><%=rows.getCurrent()%> / <%=docs.getCurrent()%> / <%=groups.getCurrent()%></p>
+        <% rows.first();while(rows.next()!=null) { %>
+        <p><%=groups.getCurrent()%>.<%=docs.getCurrent()%>.<%=rows.getCurrent()%></p>
+        <% } for(var i=0;i<t.getRowCount();i++){%>
+        <p><%=t.getCellAt(i,0)%>-<%=t.getCell(i,1)%>-<%=t.getCell(i,2).getName()%></p>
+        <% } %><p><%=docs.getUniqueRows().sort()%></p>
+        <p><%=docs.indexOf(docs.get(0))%> / <%=groups.get(1).getRowsByQuery("Выпуск.Владелец").asTable().getColumnCount()%></p>"#;
+    let original = p.rsf().unwrap();
+    let report = p.preview_jssp("Пути", template, Some(groups), &[]).unwrap();
+    assert_eq!(
+        lines(&report),
+        [
+            "3/3 · 1",
+            "Ирина / План / Б",
+            "Б.План.Ирина",
+            "Б.Заявка.Ирина",
+            "А.План.Ирина",
+            "Б-Заявка-Ирина",
+            "Б-План-Ирина",
+            "А-План-Ирина",
+            "Заявка; План",
+            "0 / 2"
+        ]
+    );
+    assert_eq!(p.rsf().unwrap(), original);
+    let filtered = p
+        .preview_jssp(
+            "Только А",
+            r#"<%=data.getRowsByQuery("Отделы.Выпуск.Владелец").toTable().getRowCount()%>"#,
+            Some(groups),
+            &[g2],
+        )
+        .unwrap();
+    assert_eq!(lines(&filtered), ["1"]);
+}
+
+#[test]
+fn guide_style_functions_can_read_the_current_model_its_fields_and_its_children() {
+    let (mut p, q, a, _) = source();
+    p.add_item(q, a, "Первая").unwrap();
+    p.add_item(q, a, "Вторая").unwrap();
+    let active = p.models[0].name.clone();
+    let source=r#"<%
+        const field="Штук";
+        var n=0;
+        var model="MODEL";
+        data.setModelName(model);
+        var all=data.getRows("Продажи");
+        all.setDefaultAttribute(field);
+        all.next();
+        var head=all.getCurrent();
+        var cols=head.getAttributeNames();
+        function name(item){return item.getName();}
+        function emit(item){
+            if(item.isLeaf() && cols.indexOf(field)>=0) {
+                n++; tmp=name(item);
+                %><p><%=n%>. <%=tmp%> <%=item.getLevel()%> (<%=item.getParent()%>)</p><%
+            }
+        }
+        for(var i=0;i<head.getChildCount();i++){emit(head.getChildAt(i));}
+        %><p><%=head.getLevel()%>/<%=n%>/<%=all.getCurrentAttribute()%>/<%=cols.get(cols.indexOf(field))%></p>"#.replace("MODEL",&active);
+    let d = p
+        .preview_jssp("Дочерние строки", &source, Some(q), &[])
+        .unwrap();
+    assert_eq!(
+        lines(&d),
+        [
+            "1. Первая 2 (Сплав <A> & B)",
+            "2. Вторая 2 (Сплав <A> & B)",
+            "1/2/3/Штук"
+        ]
+    );
+    assert_eq!(
+        lines(&p.preview_jssp("Повтор", &source, Some(q), &[]).unwrap()),
+        lines(&d)
+    );
+    for invalid in [
+        r#"<% data.setModelName('Нет такой модели'); %>"#,
+        r#"<% const q=1;function f(){q++;}f(); %>"#,
+        r#"<% var t=data.getRows('Продажи').toTable(); t.sort(2); %>"#,
+        r#"<%=data.getRows('Продажи').toTable().getCell(-1,0)%>"#,
+        r#"<%=data.getRows('Продажи').toTable().getCell(0,1)%>"#,
+        r#"<%=data.getRows('Продажи').toTable().getCell(0,0).getClass()%>"#,
+        r#"<% var a=data.getRows('Продажи');for(var i=0;i<100;i++){a=a.getConnection('Входы');} %>"#,
+    ] {
+        assert!(
+            p.preview_jssp("Ошибки", invalid, None, &[]).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn html_and_docbook_lists_keep_numbers_and_independent_nested_sequences() {
+    let p = Project::demo();
+    let source = r#"<ol start="4"><li>План<ul><li>Срок</li></ul></li><li>Отчёт</li>
+       <li value="8"><p>Сводка</p></li><li>Архив</li></ol>
+       <orderedlist startingnumber="7"><listitem><para>Приём</para></listitem><listitem>Выпуск</listitem></orderedlist>
+       <table><tr><td><ol><li>А</li><li>Б</li></ol></td></tr></table>"#;
+    let doc = p.preview_jssp("Списки", source, None, &[]).unwrap();
+    assert_eq!(
+        lines(&doc),
+        [
+            "4. План",
+            "• Срок",
+            "5. Отчёт",
+            "8. Сводка",
+            "9. Архив",
+            "7. Приём",
+            "8. Выпуск"
+        ]
+    );
+    let Block::Table(t) = doc.blocks.last().unwrap() else {
+        panic!()
+    };
+    assert_eq!(t.rows[0][0], "1. А\n2. Б");
+    assert!(
+        p.preview_jssp("Лимит", &"<ol>".repeat(33), None, &[])
+            .is_err()
+    );
+}

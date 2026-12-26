@@ -312,6 +312,17 @@ impl Editor {
             {
                 self.open_jssp(None, false);
             }
+            if let Some(model) = self.doc.model()
+                && ui
+                    .button("Паспорт")
+                    .on_hover_text(format!(
+                        "Подготовить паспорт процессов модели «{}»",
+                        model.name
+                    ))
+                    .clicked()
+            {
+                self.open_passport(model.qualifier);
+            }
             if ui.button("Импорт XML…").clicked() {
                 self.import_report();
             }

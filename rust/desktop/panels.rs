@@ -291,6 +291,14 @@ impl Editor {
                     if menu(ui, "Матрицы", "", true) {
                         self.switch(View::Matrix);
                     }
+                    if menu(
+                        ui,
+                        "Ответственные по механизмам…",
+                        "",
+                        !self.project().catalogs().is_empty(),
+                    ) {
+                        self.open_owners();
+                    }
                     if menu(ui, "Функции проекта…", "", true) {
                         self.open_module(None);
                     }

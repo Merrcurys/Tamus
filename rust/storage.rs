@@ -356,7 +356,7 @@ pub fn escape(s: &str) -> String {
 }
 
 type Properties = BTreeMap<String, String>;
-fn properties(xml: &str) -> Result<Properties> {
+pub(crate) fn properties(xml: &str) -> Result<Properties> {
     // Ramus writes java.util.Properties with an external DTD. Never fetch it.
     let start = xml.find("<properties").context("Нет элемента properties")?;
     let doc = Document::parse_with_options(
@@ -378,7 +378,7 @@ fn properties(xml: &str) -> Result<Properties> {
     Ok(keys)
 }
 
-fn properties_xml(props: &Properties) -> Vec<u8> {
+pub(crate) fn properties_xml(props: &Properties) -> Vec<u8> {
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!DOCTYPE properties SYSTEM \"http://java.sun.com/dtd/properties.dtd\">\n<properties>\n",
     );

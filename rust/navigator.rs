@@ -226,6 +226,7 @@ impl Navigator {
                     .push((document, status));
             }
         }
+        let owners = p.responsibilities().unwrap_or_default();
         for m in &p.models {
             let ports = Interfaces::new(m);
             for d in m.pages.values() {
@@ -241,8 +242,15 @@ impl Navigator {
                         "Декомпозиция",
                         "Родительский процесс",
                     );
-                    if let Some(&owner) = items.get(&b.owner) {
-                        self.pair(block, owner, Owner, "Ответственный", "Отвечает за блок");
+                    for id in owners.get(b) {
+                        if let Some(&owner) = items.get(id) {
+                            let name = if b.owner >= 0 {
+                                "Ответственный"
+                            } else {
+                                "Ответственный по механизму"
+                            };
+                            self.pair(block, owner, Owner, name, "Отвечает за блок");
+                        }
                     }
                     if let Some(&linked) = items.get(&b.link) {
                         self.pair(

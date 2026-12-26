@@ -95,7 +95,7 @@ impl Val {
             _ => "object",
         }
     }
-    fn same(&self, b: &Self, strict: bool) -> bool {
+    pub(super) fn same(&self, b: &Self, strict: bool) -> bool {
         match (self, b) {
             (Self::Null, Self::Null) => true,
             (Self::Text(a), Self::Text(b)) => a == b,
@@ -191,6 +191,16 @@ impl Engine<'_> {
         args: &[Val],
         depth: usize,
     ) -> Result<Val> {
+        self.execute(module, f, args, depth, &mut [])
+    }
+    fn execute(
+        &mut self,
+        module: &Module,
+        f: &Function,
+        args: &[Val],
+        depth: usize,
+        outer: &mut [Val],
+    ) -> Result<Val> {
         ensure!(depth <= 16, "Слишком много вложенных вызовов функций");
         ensure!(
             f.params.len() == args.len(),
@@ -211,6 +221,7 @@ impl Engine<'_> {
                         locals: &mut locals,
                         stack: &mut stack,
                         ip: &mut i,
+                        outer,
                     },
                     op,
                     depth,
@@ -224,11 +235,21 @@ impl Engine<'_> {
         Ok(Val::Null)
     }
     fn step(&mut self, m: &Module, frame: Frame<'_>, op: &Op, depth: usize) -> Result<Option<Val>> {
-        let Frame { locals, stack, ip } = frame;
+        let Frame {
+            locals,
+            stack,
+            ip,
+            outer,
+        } = frame;
         let pop = |s: &mut Vec<Val>| s.pop().context("Нет промежуточного значения");
         let value = match op {
             Op::Constant(v) => v.clone(),
             Op::Variable(k) => locals[*k].clone(),
+            Op::RootVariable(k) => outer.get(*k).context("Нет переменной отчёта")?.clone(),
+            Op::SetRoot(k) => {
+                *outer.get_mut(*k).context("Нет переменной отчёта")? = pop(stack)?;
+                return Ok(None);
+            }
             Op::Set(k) => {
                 locals[*k] = pop(stack)?;
                 return Ok(None);
@@ -291,7 +312,8 @@ impl Engine<'_> {
             Op::Call(name, n) => {
                 let args = tail(stack, *n)?;
                 if let Some(f) = m.functions.get(name) {
-                    self.run(m, f, &args, depth + 1)
+                    let globals = if depth == 0 { locals } else { outer };
+                    self.execute(m, f, &args, depth + 1, globals)
                         .with_context(|| format!("Функция {name}"))?
                 } else {
                     super::methods::builtin(name, &args)?
@@ -319,6 +341,7 @@ struct Frame<'a> {
     locals: &'a mut [Val],
     stack: &'a mut Vec<Val>,
     ip: &'a mut usize,
+    outer: &'a mut [Val],
 }
 fn tail(stack: &mut Vec<Val>, n: usize) -> Result<Vec<Val>> {
     let start = stack

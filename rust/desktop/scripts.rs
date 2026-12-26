@@ -505,6 +505,30 @@ impl Editor {
             self.dialog = Some(Dialog::Script(Box::new(draft)));
         }
     }
+    pub(super) fn open_passport(&mut self, q: Id) {
+        let Some(body) = self.result(self.project().process_passport(q)) else {
+            return;
+        };
+        let title = "Паспорт процессов";
+        let reports = self.project().db.reports();
+        let mut name = title.to_string();
+        let mut n = 1;
+        while reports.iter().any(|r| r.name == name) {
+            n += 1;
+            name = format!("{title} {n}");
+        }
+        let mut draft = Draft {
+            new: true,
+            report: true,
+            base: Some(q),
+            body,
+            name,
+            ..Default::default()
+        };
+        draft.feedback(draft.check(self.project()));
+        self.dialog = Some(Dialog::Script(Box::new(draft)));
+    }
+
     pub(super) fn script_dialog(&mut self, ui: &mut Ui, d: &mut Draft) -> bool {
         let size = ui.ctx().screen_rect().size();
         let width = (size.x - 90.).clamp(670., 954.);

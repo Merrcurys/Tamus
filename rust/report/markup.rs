@@ -14,6 +14,8 @@ struct Sheet {
     header: bool,
     cells: usize,
     pre: bool,
+    lists: Vec<Option<u32>>,
+    marker: Option<String>,
 }
 #[derive(Default)]
 struct PendingTable {
@@ -30,8 +32,12 @@ impl Sheet {
         }
         let text = self.text.trim();
         if !text.is_empty() {
+            let label = match self.marker.take() {
+                Some(marker) => format!("{marker} {text}"),
+                None => text.to_owned(),
+            };
             self.blocks.push(Block::Line(Line {
-                text: text.to_owned(),
+                text: label,
                 props: std::mem::take(&mut self.props),
             }));
         }
@@ -118,7 +124,42 @@ impl Sheet {
         }));
         Ok(())
     }
-    fn tag(&mut self, tag: &str, opening: bool) -> Result<()> {
+    fn tag(&mut self, tag: &str, opening: bool, number: Option<u32>) -> Result<()> {
+        if matches!(tag, "ol" | "ul" | "orderedlist" | "itemizedlist") {
+            self.flush();
+            if opening {
+                ensure!(self.lists.len() < 32, "Слишком много уровней списка");
+                let ordered = matches!(tag, "ol" | "orderedlist");
+                self.lists.push(ordered.then_some(number.unwrap_or(1)));
+            } else {
+                self.lists.pop();
+                self.marker = None;
+            }
+            return Ok(());
+        }
+        if matches!(tag, "li" | "listitem") {
+            self.flush();
+            self.marker = None;
+            if opening {
+                let marker = if let Some(Some(next)) = self.lists.last_mut() {
+                    let value = number.unwrap_or(*next);
+                    *next = value.saturating_add(1);
+                    format!("{value}.")
+                } else {
+                    "•".to_string()
+                };
+                if self.in_cell {
+                    if !self.text.trim().is_empty() && !self.text.ends_with('\n') {
+                        self.text.push('\n');
+                    }
+                    self.text.push_str(&marker);
+                    self.text.push(' ');
+                } else {
+                    self.marker = Some(marker);
+                }
+            }
+            return Ok(());
+        }
         if self.table.is_some() {
             match (tag, opening) {
                 ("table" | "informaltable", true) => {
@@ -167,12 +208,6 @@ impl Sheet {
             }
             "p" | "div" | "para" | "simpara" | "section" | "chapter" | "blockquote" | "article"
             | "address" | "body" | "hr" => self.flush(),
-            "li" | "listitem" => {
-                self.flush();
-                if opening {
-                    self.text.push_str("• ");
-                }
-            }
             "br" if opening => self.text.push('\n'),
             "b" | "strong" | "emphasis" if opening && self.text.trim().is_empty() => {
                 self.props.set("FontType", 1)
@@ -220,15 +255,25 @@ pub(super) fn document(title: &str, source: &str) -> Result<Document> {
                         }
                     }
                 }
-                sheet.tag(&name, true)?;
+                let ordinal = tag.attributes.iter().find_map(|(key, value)| {
+                    if matches!(
+                        (name.as_ref(), key.as_ref()),
+                        ("ol", b"start") | ("li", b"value") | ("orderedlist", b"startingnumber")
+                    ) {
+                        std::str::from_utf8(value).ok()?.trim().parse::<u32>().ok()
+                    } else {
+                        None
+                    }
+                });
+                sheet.tag(&name, true, ordinal)?;
                 if tag.self_closing {
-                    sheet.tag(&name, false)?;
+                    sheet.tag(&name, false, None)?;
                 }
             }
             Token::EndTag(tag) => {
                 let name = String::from_utf8_lossy(&tag.name);
                 if skip.is_empty() {
-                    sheet.tag(&name, false)?;
+                    sheet.tag(&name, false, None)?;
                 } else if name == skip {
                     skip.clear();
                 }
