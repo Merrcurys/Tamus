@@ -124,7 +124,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "module" => app.open_module(None),
                         "jssp" => app.open_jssp(None, false),
                         "issues" => app.checks.open = true,
-                        "issues-sample" => {
+                        "issues-sample" | "issues-all" => {
                             // Make two local mistakes in the demo without saving it.
                             app.edit_page("Проверка замечаний", |p| {
                                 p.arrows
@@ -132,6 +132,9 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                                 p.arrows[0].name.clear();
                             });
                             app.checks.open = true;
+                            if view == "issues-all" {
+                                app.switch(View::Issues);
+                            }
                         }
                         "home-recent" => app.request(Request::Home),
                         "quick" => app.quick_open("план"),
@@ -592,6 +595,10 @@ impl Editor {
             }
             return;
         }
+        if !mods.alt && pressed(Key::F8) {
+            self.step_issue(mods.shift);
+            return;
+        }
         if pressed(Key::F6) {
             self.trace_selected();
             return;
@@ -991,6 +998,51 @@ mod tests {
             run(&ctx, &mut app, events, Modifiers::default());
             assert_eq!(app.doc.dirty(), shift);
         }
+    }
+
+    #[test]
+    fn cycle_findings_forward_and_back_and_cancel_an_assisted_connection() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        app.edit_page("Ошибки", |d| {
+            d.arrows
+                .retain(|a| !matches!(a.b, End::Block(_, Side::Top, _)));
+            d.arrows[0].name.clear();
+        });
+        let original = app.doc.page().unwrap().clone();
+        let block = Some(Selection::Block(original.blocks[0].id));
+        let arrow = Some(Selection::Arrow(original.arrows[0].id));
+        let before = app.doc.revision();
+        let mods = Modifiers::default();
+        for _ in 0..3 {
+            run(&ctx, &mut app, vec![], mods);
+        }
+        for (shift, expected) in [
+            (false, block),
+            (false, arrow),
+            (false, block),
+            (true, arrow),
+        ] {
+            key(&ctx, &mut app, Key::F8, Modifiers { shift, ..mods });
+            assert!(app.checks.open);
+            assert_eq!(app.doc.selected(), expected);
+        }
+        let y = ctx.available_rect().bottom();
+        click(&ctx, &mut app, pos2(1158., y + 61.));
+        assert_eq!(app.canvas.tool, Tool::Arrow);
+        assert_eq!(app.doc.selected(), block);
+        key(&ctx, &mut app, Key::Escape, mods);
+        assert_eq!(app.canvas.tool, Tool::Select);
+        assert_eq!(app.doc.revision(), before);
+        assert_eq!(app.doc.page(), Some(&original));
+        click(&ctx, &mut app, pos2(1158., y + 90.));
+        assert_eq!(app.doc.selected(), arrow);
+        run(&ctx, &mut app, vec![Event::Text("Накладная".into())], mods);
+        assert_eq!(app.doc.page().unwrap().arrows[0].name, "Накладная");
+        assert!(app.doc.undo());
+        assert_eq!(app.doc.page(), Some(&original));
     }
 
     #[test]

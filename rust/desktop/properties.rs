@@ -243,6 +243,7 @@ fn caption(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool, rows: 
     if *focus {
         use egui::text::{CCursor, CCursorRange};
         output.response.request_focus();
+        output.response.scroll_to_me(Some(egui::Align::Center));
         output.state.cursor.set_char_range(Some(CCursorRange::two(
             CCursor::new(0),
             CCursor::new(name.chars().count()),

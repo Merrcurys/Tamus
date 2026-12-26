@@ -274,6 +274,7 @@ impl Editor {
         let index = Interfaces::new(m);
         let mut action = None;
         let mut count = 0;
+        let reveal = self.checks.reveal_port.take();
         for (i, end) in a.ends().into_iter().enumerate() {
             let p = Port::new(page, id, i);
             let state = index.state(p);
@@ -286,6 +287,9 @@ impl Editor {
                 continue;
             }
             count += 1;
+            if reveal == Some((id, i)) {
+                ui.scroll_to_cursor(Some(egui::Align::Center));
+            }
             let position = if i == 0 { "Начало" } else { "Конец" };
             ui.push_id(i, |ui| {
                 if let Some(other) = state.paired() {

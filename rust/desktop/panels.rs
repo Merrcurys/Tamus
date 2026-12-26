@@ -928,39 +928,6 @@ impl Editor {
         });
     }
 
-    fn issues(&mut self, ui: &mut Ui) {
-        ui.heading("Проверка моделей");
-        let mut rows = vec![];
-        for m in &self.project().models {
-            let nodes = m.tree();
-            for issue in m.issues() {
-                let code = nodes
-                    .iter()
-                    .find(|n| n.id == issue.page)
-                    .map_or("", |n| &n.code);
-                let sel = checks::target(&m.pages[&issue.page], &issue);
-                rows.push((
-                    format!("{} · {code}   {}", m.name, issue.message),
-                    issue.page,
-                    sel,
-                ));
-            }
-        }
-        if rows.is_empty() {
-            ui.label(bold("Замечаний нет", 16.).color(palette().ocean));
-        } else {
-            ui.label(subtle(format!("Найдено {}", rows.len())));
-        }
-        ui.separator();
-        ScrollArea::vertical().id_salt("issues").show(ui, |ui| {
-            for (name, page, sel) in rows {
-                if ui.selectable_label(false, name).clicked() {
-                    self.go(page, sel);
-                }
-            }
-        });
-    }
-
     pub(super) fn workspace(&mut self, ctx: &Context) {
         if !self.custom_frame {
             TopBottomPanel::top("menu")
@@ -1023,7 +990,7 @@ impl Editor {
                 View::Navigator => self.map_panel(ui),
                 View::Versions => self.version_panel(ui),
                 View::Search => self.search_results(ui),
-                View::Issues => self.issues(ui),
+                View::Issues => self.project_issues(ui),
                 View::Catalog => self.catalogue(ui),
                 View::Matrix => self.matrix(ui),
                 View::Reports => self.reports(ui),

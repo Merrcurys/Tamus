@@ -218,7 +218,7 @@ pub(super) struct Canvas {
     fit: bool,
     raster: Option<Raster>,
     live: Option<render::LiveSheet>,
-    pending: Option<Selection>,
+    pending: Option<(Selection, Option<Rect>)>,
     pulse: Option<(Rect, Instant)>,
     gesture: Option<Gesture>,
     start: Option<Target>,
@@ -242,15 +242,25 @@ impl Default for Canvas {
 }
 impl Canvas {
     pub fn locate(&mut self, object: Selection) {
-        self.pending = Some(object);
+        self.pending = Some((object, None));
+    }
+    pub fn locate_at(&mut self, object: Selection, spot: Rect) {
+        self.pending = Some((object, Some(spot)));
+    }
+    pub fn begin_arrow(&mut self, end: End) {
+        // Keep the frame visible so the second click can land on a border.
+        self.fit();
+        self.start = Some(Target::Port(end));
+        self.tool = Tool::Arrow;
     }
     fn focus_target(&mut self, doc: &Session, viewport: Screen, t: Transform) -> Transform {
-        let Some(selection) = self.pending.take() else {
+        let Some((selection, spot)) = self.pending.take() else {
             return t;
         };
         let Some(sheet) = doc.page() else { return t };
-        let mut r = selection.bounds_in(sheet, self.geometry(doc));
-        if let Selection::Arrow(id) = selection
+        let mut r = spot.or_else(|| selection.bounds_in(sheet, self.geometry(doc)));
+        if spot.is_none()
+            && let Selection::Arrow(id) = selection
             && let Some(a) = sheet.arrow(id)
             && (a.hidden || a.name.trim().is_empty())
         {
@@ -263,7 +273,7 @@ impl Canvas {
         let Some(r) = r else { return t };
         self.pulse = Some((r, Instant::now()));
         let target = t.rect(r);
-        if viewport.shrink(18.).contains_rect(target) && t.scale >= 0.85 {
+        if self.start.is_some() || viewport.shrink(18.).contains_rect(target) && t.scale >= 0.85 {
             return t;
         }
         let room = viewport.size() - Vec2::splat(88.);
@@ -1210,6 +1220,41 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_suggested_control_or_output_reaches_the_frame_and_reverses_as_needed() {
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        app.edit_page("Удалить связи", |d| {
+            d.arrows.retain(|a| {
+                !matches!(a.b, End::Block(_, Side::Top, _))
+                    && !matches!(a.a, End::Block(_, Side::Right, _))
+            })
+        });
+        let original = app.doc.page().unwrap().clone();
+        let block = original.blocks[0].id;
+        let vp = Screen::from_min_size(Pos2::ZERO, vec2(440., 235.));
+        for (side, n) in [(Side::Top, 1), (Side::Right, 0)] {
+            let at = End::Block(block, side, 0.5);
+            let edge = End::Border(side, 0.5);
+            app.canvas.zoom(1.7);
+            app.canvas.locate_at(
+                Selection::Block(block),
+                Rect::at(original.pos(at), 26., 26.),
+            );
+            app.canvas.begin_arrow(at);
+            let t = app.canvas.transform(vp, original.area());
+            let t = app.canvas.focus_target(&app.doc, vp, t);
+            assert!(vp.contains(t.point(original.pos(edge))));
+            let start = app.canvas.start.take().unwrap();
+            app.connect(start, Target::Port(edge));
+            let ends = app.doc.page().unwrap().arrows.last().unwrap().ends();
+            assert_eq!(ends[n], at);
+            assert_eq!(ends[1 - n], edge);
+            assert!(app.doc.undo());
+            assert_eq!(app.doc.page(), Some(&original));
+        }
+    }
+
     #[test]
     fn cursor_zoom_and_geometry() {
         let mut c = Canvas::default();

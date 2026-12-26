@@ -13,6 +13,7 @@ enum Action {
     Redo,
     Search,
     Checks,
+    NextIssue,
     Diagrams,
     Navigator,
     Versions,
@@ -69,6 +70,14 @@ impl Command {
             "Проверить проект",
             "ошибки замечания диагностика check",
             "",
+            Glyph::Check,
+        );
+        add(
+            diagram,
+            NextIssue,
+            "Следующее замечание на листе",
+            "ошибки проверка диагностика check",
+            "F8",
             Glyph::Check,
         );
         add(
@@ -859,6 +868,7 @@ impl Editor {
                 Action::Undo | Action::Redo => self.history(action == Action::Redo),
                 Action::Search => self.open_search(),
                 Action::Checks => self.switch(View::Issues),
+                Action::NextIssue => self.step_issue(false),
                 Action::Diagrams => self.switch(View::Diagram),
                 Action::Catalogs => self.switch(View::Catalog),
                 Action::Navigator => self.switch(View::Navigator),
