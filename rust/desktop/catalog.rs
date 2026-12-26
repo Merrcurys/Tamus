@@ -4,6 +4,16 @@ use tamus::catalog::KINDS;
 use tamus::storage::{read_file, write_file};
 use tamus::tabular::Grid;
 
+mod pairing;
+
+#[derive(Default, Debug, PartialEq, Eq)]
+enum ProjectionMode {
+    #[default]
+    Grid,
+    Pair,
+    List,
+}
+
 #[derive(Default)]
 pub(super) struct CatalogUi {
     pub q: Id,
@@ -12,7 +22,8 @@ pub(super) struct CatalogUi {
     filter: String,
     pub(super) projection: Id,
     connection: String,
-    as_list: bool,
+    mode: ProjectionMode,
+    pair: pairing::Panel,
     pub(super) nested: Option<(Id, Id)>,
     rows: Option<table::Rows>,
     matrix: Option<table::Projection>,
@@ -46,6 +57,11 @@ pub(super) enum Form {
         a: Id,
         text: String,
         date: String,
+    },
+    Link {
+        attr: Id,
+        pair: (Id, Id),
+        text: String,
     },
     Remove(Id),
     Parent {
@@ -389,6 +405,15 @@ impl Editor {
                     }
                 }
             }
+            Form::Link {
+                pair: (x, y), text, ..
+            } => {
+                ui.heading("Метка связи");
+                let db = &self.project().db;
+                ui.label(format!("{} → {}", db.label(*x), db.label(*y)));
+                input(ui, "Метка", text).request_focus();
+                ui.label(subtle("Пустая метка сохраняет связь."));
+            }
             Form::Cell { id, a, text, date } => {
                 self.formula_button(
                     ui,
@@ -599,6 +624,23 @@ impl Editor {
 
     fn apply_data(&mut self, form: &Form) {
         match form {
+            Form::Link {
+                attr,
+                pair: (x, y),
+                text,
+            } => {
+                if self
+                    .catalog
+                    .matrix
+                    .as_ref()
+                    .is_some_and(|m| m.attribute == *attr && m.value(*x, *y) == Some(text.as_str()))
+                {
+                    return;
+                }
+                self.edit("Метка связи", |p| {
+                    p.db.link(*attr, *x, *y, Some(text))
+                });
+            }
             Form::Catalog { q, name } => {
                 if let Some(q) = q {
                     self.edit("Название классификатора", |p| {
@@ -1015,7 +1057,12 @@ impl Editor {
     }
 
     pub(super) fn matrix(&mut self, ui: &mut Ui) {
+        let compact = ui.available_width() < 720.;
+        if compact {
+            ui.spacing_mut().item_spacing = vec2(5., 4.);
+        }
         let groups = groups(self.project());
+        let options = self.projections();
         ui.horizontal_wrapped(|ui| {
             ui.heading("Матричные проекции");
             if groups.is_empty() {
@@ -1038,8 +1085,10 @@ impl Editor {
             {
                 self.doc.end_group();
             }
+            if compact && !options.is_empty() && ui.button("Excel…").clicked() {
+                self.export_grid(self.catalog.projection, true, "xlsx");
+            }
         });
-        let options = self.projections();
         if options.is_empty() {
             ui.add_space(15.);
             ui.label("Матрица показывает связи между двумя классификаторами.");
@@ -1054,11 +1103,16 @@ impl Editor {
                 "projection",
                 &mut self.catalog.projection,
                 &options,
-                235.,
+                if compact { 145. } else { 235. },
             );
-            ui.selectable_value(&mut self.catalog.as_list, false, "Матрица");
-            ui.selectable_value(&mut self.catalog.as_list, true, "Список связей");
-            if ui.button("Excel…").clicked() {
+            ui.selectable_value(&mut self.catalog.mode, ProjectionMode::Grid, "Матрица");
+            ui.selectable_value(&mut self.catalog.mode, ProjectionMode::Pair, "Два списка");
+            ui.selectable_value(
+                &mut self.catalog.mode,
+                ProjectionMode::List,
+                "Список связей",
+            );
+            if !compact && ui.button("Excel…").clicked() {
                 self.export_grid(self.catalog.projection, true, "xlsx");
             }
         });
@@ -1075,13 +1129,19 @@ impl Editor {
         let right = config.id("QUALIFIER2");
         let group = |q| db.qualifier(q).map_or("—", |r| r.get("QUALIFIER_NAME"));
         ui.horizontal_wrapped(|ui| {
-            ui.label(bold(format!("{} × {}", group(left), group(right)), 14.));
+            if !compact || self.catalog.mode != ProjectionMode::Pair {
+                ui.label(bold(format!("{} × {}", group(left), group(right)), 14.));
+            }
             ui.add(
                 TextEdit::singleline(&mut self.catalog.connection)
                     .hint_text("Метка связи")
                     .desired_width(130.),
             );
-            ui.label(subtle("Щелчок добавляет или удаляет связь"));
+            if self.catalog.mode == ProjectionMode::Pair {
+                ui.label(subtle("Выберите элемент и отметьте связи в другом списке"));
+            } else {
+                ui.label(subtle("Щелчок добавляет или удаляет связь"));
+            }
         });
         ui.separator();
         let projection = table::Projection::get(
@@ -1092,10 +1152,35 @@ impl Editor {
             left,
             right,
         );
+        if self.catalog.mode == ProjectionMode::Pair {
+            let view = pairing::View {
+                db,
+                projection,
+                names: [group(left), group(right)],
+                tag: &self.catalog.connection,
+            };
+            match self.catalog.pair.show(ui, &view) {
+                Some(pairing::Edit::Apply(change)) => {
+                    self.edit("Матричные связи", |p| {
+                        p.db.link_many(a, &change.pairs, change.kind.as_deref())
+                    });
+                }
+                Some(pairing::Edit::Rename(pair, text)) => {
+                    self.dialog = Some(Dialog::Data(Form::Link {
+                        attr: a,
+                        pair,
+                        text,
+                    }));
+                }
+                None => {}
+            }
+            return;
+        }
+        self.catalog.pair.cancel_removal();
         let mut change = None;
         let spacing = ui.spacing().item_spacing;
         ui.spacing_mut().item_spacing = Vec2::ZERO;
-        if self.catalog.as_list {
+        if self.catalog.mode == ProjectionMode::List {
             let headings = [group(left), group(right), "Тип", ""];
             let scroll = ScrollArea::both().id_salt(("links", a));
             table::grid(

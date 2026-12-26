@@ -76,8 +76,8 @@ impl Rows {
 }
 
 pub(super) struct Projection {
-    revision: u64,
-    attribute: Id,
+    pub revision: u64,
+    pub attribute: Id,
     pub rows: Vec<(Id, usize)>,
     pub columns: Vec<(Id, usize)>,
     pub links: Vec<((Id, Id), String)>,

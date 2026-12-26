@@ -132,3 +132,51 @@ fn nested_tables_reuse_columns() {
     p.delete_item(a).unwrap();
     assert!(p.db.element(r).is_none());
 }
+
+#[test]
+fn bulk_projection_validates_first_preserves_other_edges_and_updates_each_pair_once() {
+    let mut p = Project::new("Связи", Notation::Idef0);
+    let staff = p.add_catalog("Отделы").unwrap();
+    let docs = p.add_catalog("Регламенты").unwrap();
+    let one = p.add_item(staff, -1, "Отдел снабжения").unwrap();
+    let two = p.add_item(staff, -1, "Склад").unwrap();
+    let a = p.add_item(docs, -1, "Накладная").unwrap();
+    let b = p.add_item(docs, -1, "Счёт").unwrap();
+    let m = p
+        .add_column(staff, "Проверка", "ElementList", docs)
+        .unwrap();
+    let alt = p.add_column(staff, "Выдача", "ElementList", docs).unwrap();
+    p.db.link(m, one, b, Some("Прежняя")).unwrap();
+    p.db.link(alt, one, a, Some("Выдаёт")).unwrap();
+    let before = p.db.rows("element_lists").to_vec();
+    for invalid in [(one, two), (a, one), (one, -1), (-1, b)] {
+        assert!(
+            p.db.link_many(m, &[(one, a), invalid], Some("Нет"))
+                .is_err()
+        );
+        assert!(p.db.link_many(m, &[(one, b), invalid], None).is_err());
+        assert_eq!(p.db.rows("element_lists"), before);
+    }
+    p.db.link_many(m, &[(one, a), (one, a), (two, a)], Some("Утверждает"))
+        .unwrap();
+    p.db.link_many(m, &[(one, b), (one, a)], Some("Хранит"))
+        .unwrap();
+    let mut p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    let value = |p: &Project, attr, x, y| {
+        p.db.rows("element_lists")
+            .iter()
+            .filter(|r| r.attr() == attr && r.id("ELEMENT1_ID") == x && r.id("ELEMENT2_ID") == y)
+            .map(|r| r.get("CONNECTION_TYPE").to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(value(&p, m, one, a), ["Хранит"]);
+    assert_eq!(value(&p, m, one, b), ["Хранит"]);
+    assert_eq!(value(&p, m, two, a), ["Утверждает"]);
+    assert_eq!(value(&p, alt, one, a), ["Выдаёт"]);
+    p.db.link_many(m, &[(one, b), (two, a), (one, b)], None)
+        .unwrap();
+    assert_eq!(p.db.connected(m, one), [a]);
+    assert_eq!(p.db.connected(m, a), [one]);
+    assert_eq!(value(&p, alt, one, a), ["Выдаёт"]);
+    assert!(p.db.connected(m, b).is_empty());
+}

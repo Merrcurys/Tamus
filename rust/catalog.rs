@@ -348,28 +348,55 @@ impl Database {
     }
 
     pub fn link(&mut self, attr: Id, a: Id, b: Id, kind: Option<&str>) -> Result<()> {
-        self.update_sources(&[(a, attr), (b, attr)], |db| db.link_raw(attr, a, b, kind))
+        self.link_many(attr, &[(a, b)], kind)
     }
-    fn link_raw(&mut self, attr: Id, a: Id, b: Id, kind: Option<&str>) -> Result<()> {
+
+    /// Set one annotation for the specified row/column pairs or remove them.
+    /// Validate every endpoint before changing the first one. Recalculate
+    /// dependent cells for both classifiers only once for the whole edit.
+    pub fn link_many(&mut self, attr: Id, pairs: &[(Id, Id)], kind: Option<&str>) -> Result<()> {
+        if pairs.is_empty() {
+            return Ok(());
+        }
         let config = self
             .rows("element_list_properties")
             .iter()
             .find(|r| r.attr() == attr)
             .context("Матрица не найдена")?;
-        ensure!(
-            self.element(a).context("Нет строки")?.qualifier() == config.id("QUALIFIER1")
-                && self.element(b).context("Нет столбца")?.qualifier() == config.id("QUALIFIER2"),
-            "Несовместимые классификаторы"
-        );
-        self.edit("element_lists")
-            .retain(|r| r.attr() != attr || r.id("ELEMENT1_ID") != a || r.id("ELEMENT2_ID") != b);
-        if let Some(s) = kind {
-            self.push(
-                "element_lists",
-                row! {"ATTRIBUTE_ID":attr,"ELEMENT1_ID":a,"ELEMENT2_ID":b,"CONNECTION_TYPE":s},
+        let (left, right) = (config.id("QUALIFIER1"), config.id("QUALIFIER2"));
+        let mut pending = BTreeSet::new();
+        let mut sources = BTreeSet::new();
+        for &(a, b) in pairs {
+            if !pending.insert((a, b)) {
+                continue;
+            }
+            ensure!(
+                self.element(a).context("Нет строки")?.qualifier() == left
+                    && self.element(b).context("Нет столбца")?.qualifier() == right,
+                "Несовместимые классификаторы"
             );
+            sources.extend([(a, attr), (b, attr)]);
         }
-        Ok(())
+        self.update_sources(&sources.into_iter().collect::<Vec<_>>(), |db| {
+            db.edit("element_lists").retain_mut(|row| {
+                if row.attr() != attr || !row.live() {
+                    return true;
+                }
+                let key = (row.id("ELEMENT1_ID"),row.id("ELEMENT2_ID"));
+                if let Some(text) = kind {
+                    if pending.remove(&key) { row.set("CONNECTION_TYPE", text); }
+                    true
+                } else {
+                    !pending.contains(&key)
+                }
+            });
+            if let Some(text) = kind {
+                for (a,b) in pending {
+                    db.push("element_lists",row!{"ATTRIBUTE_ID":attr, "ELEMENT1_ID":a, "ELEMENT2_ID":b, "CONNECTION_TYPE":text});
+                }
+            }
+            Ok(())
+        })
     }
 
     pub fn move_item(&mut self, id: Id, parent: Id, index: usize) -> Result<()> {
