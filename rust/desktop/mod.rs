@@ -3,6 +3,7 @@
 mod canvas;
 mod catalog;
 mod files;
+mod formulas;
 mod panels;
 mod properties;
 mod theme;
@@ -98,6 +99,8 @@ struct Editor {
     clip: Option<Fragment>,
     paste_offset: u32,
     prefs: Preferences,
+    compact: bool,
+    small_side: Option<bool>,
     dialog: Option<Dialog>,
     catalog: catalog::CatalogUi,
     tree_filter: String,
@@ -123,6 +126,8 @@ impl Editor {
             clip: None,
             paste_offset: 0,
             prefs,
+            compact: false,
+            small_side: None,
             dialog: None,
             catalog: Default::default(),
             tree_filter: String::new(),
@@ -225,7 +230,7 @@ impl Editor {
             self.descend(id, page.notation);
         } else {
             self.focus_name = true;
-            self.prefs.inspector = true;
+            self.open_properties();
         }
     }
     fn delete(&mut self) {
@@ -380,7 +385,7 @@ impl Editor {
         }
         if pressed(Key::F2) {
             self.focus_name = true;
-            self.prefs.inspector = true;
+            self.open_properties();
         }
         if pressed(Key::PageUp) || mods.alt && pressed(Key::ArrowUp) {
             self.up();
@@ -416,7 +421,43 @@ impl Editor {
         }
     }
 
+    fn visible_sides(&self) -> (bool, bool) {
+        if self.compact && self.view == View::Diagram {
+            return match self.small_side {
+                Some(false) => (true, false),
+                Some(true) => (false, true),
+                None => (false, false),
+            };
+        }
+        (
+            self.prefs.tree,
+            self.prefs.inspector && self.view == View::Diagram,
+        )
+    }
+
+    fn set_side(&mut self, properties: bool, show: bool) {
+        if self.compact && self.view == View::Diagram {
+            self.small_side = show.then_some(properties);
+        } else if properties {
+            self.prefs.inspector = show;
+        } else {
+            self.prefs.tree = show;
+        }
+    }
+
+    fn open_properties(&mut self) {
+        self.set_side(true, true);
+    }
     fn frame(&mut self, ctx: &Context) {
+        let compact = ctx.screen_rect().width() < 1170.;
+        if compact && !self.compact {
+            self.small_side = if self.prefs.tree {
+                Some(false)
+            } else {
+                self.prefs.inspector.then_some(true)
+            };
+        }
+        self.compact = compact;
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.doc.dirty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request(Request::Quit);
@@ -582,6 +623,39 @@ mod tests {
                 modifiers,
             );
         }
+    }
+
+    #[test]
+    fn compact_diagram_keeps_large_window_preferences() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        app.prefs.tree = true;
+        app.prefs.inspector = true;
+        let mods = Modifiers::default();
+        run(&ctx, &mut app, vec![], mods);
+        assert_eq!(app.visible_sides(), (true, true));
+        let compact = |app: &mut Editor| {
+            let _ = ctx.run(
+                RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1024., 768.))),
+                    focused: true,
+                    ..Default::default()
+                },
+                |ctx| app.frame(ctx),
+            );
+        };
+        compact(&mut app);
+        assert_eq!(app.visible_sides(), (true, false));
+        app.open_properties();
+        compact(&mut app);
+        assert_eq!(app.visible_sides(), (false, true));
+        app.set_side(true, false);
+        compact(&mut app);
+        assert_eq!(app.visible_sides(), (false, false));
+        run(&ctx, &mut app, vec![], mods);
+        assert_eq!(app.visible_sides(), (true, true));
     }
 
     #[test]

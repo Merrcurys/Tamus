@@ -3253,6 +3253,7 @@ dependencies = [
  "csv",
  "directories",
  "eframe",
+ "fastrand",
  "image",
  "pdf-writer",
  "resvg",

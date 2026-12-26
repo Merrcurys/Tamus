@@ -72,6 +72,26 @@ enum Command {
         #[arg(long)]
         matrix: Option<i64>,
     },
+    /// Вычислить выражение Ramus без доступа к проекту
+    Eval { expression: String },
+    /// Задать формулу столбца или ячейки. Пустая строка удаляет правило
+    Formula {
+        input: PathBuf,
+        output: PathBuf,
+        expression: String,
+        #[arg(long)]
+        catalog: String,
+        #[arg(long)]
+        column: String,
+        /// Название элемента или #номер. По умолчанию весь столбец
+        #[arg(long)]
+        element: Option<String>,
+        /// Отключить автопересчёт
+        #[arg(long)]
+        manual: bool,
+    },
+    /// Пересчитать все формулы проекта, включая ручные
+    Recalculate { input: PathBuf, output: PathBuf },
     /// Преобразовать формат проекта или сохранить новую копию
     Convert { input: PathBuf, output: PathBuf },
 }
@@ -289,6 +309,67 @@ fn run() -> Result<()> {
                 bail!("Укажите --catalog или книгу .xlsx для всех классификаторов")
             };
             write_file(&output, &bytes)
+        }
+        Some(Command::Eval { expression }) => {
+            writeln!(
+                output_stream,
+                "{}",
+                tamus::formula::evaluate(&expression)?.as_text()
+            )?;
+            Ok(())
+        }
+        Some(Command::Recalculate { input, output }) => {
+            let mut p = load(&input)?;
+            let n = p.recalculate()?;
+            save(&p, &output)?;
+            writeln!(output_stream, "Пересчитано ячеек · {n}")?;
+            Ok(())
+        }
+        Some(Command::Formula {
+            input,
+            output,
+            catalog,
+            column,
+            element,
+            expression,
+            manual,
+        }) => {
+            use tamus::formula::Target;
+            let mut p = load(&input)?;
+            let qualifier = p
+                .catalogs()
+                .into_iter()
+                .find(|r| {
+                    r.get("QUALIFIER_NAME") == catalog || format!("#{}", r.qualifier()) == catalog
+                })
+                .context("Нет такого классификатора")?
+                .qualifier();
+            let attribute = p
+                .db
+                .columns(qualifier)
+                .into_iter()
+                .find(|r| r.get("ATTRIBUTE_NAME") == column || format!("#{}", r.attr()) == column)
+                .context("Нет такого столбца")?
+                .attr();
+            let target = if let Some(name) = element {
+                let mut options = p.db.items(qualifier).into_iter().filter(|r| {
+                    r.get("ELEMENT_NAME") == name || format!("#{}", r.element()) == name
+                });
+                let element = options.next().context("Нет такого элемента")?.element();
+                if options.next().is_some() {
+                    bail!("Несколько элементов с этим именем. Укажите #номер")
+                }
+                Target::Cell { element, attribute }
+            } else {
+                Target::Column {
+                    qualifier,
+                    attribute,
+                }
+            };
+            let n = p.set_formula(target, &expression, !manual)?;
+            save(&p, &output)?;
+            writeln!(output_stream, "Пересчитано ячеек · {n}")?;
+            Ok(())
         }
         Some(Command::Convert { input, output }) => save(&load(&input)?, &output),
         #[cfg(feature = "desktop")]

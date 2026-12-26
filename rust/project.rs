@@ -15,7 +15,8 @@ pub struct Project {
 }
 
 impl Project {
-    pub fn from_database(db: Database) -> Result<Self> {
+    pub fn from_database(mut db: Database) -> Result<Self> {
+        db.restore_cell_rules()?;
         let models = db.models()?;
         let next_id = db.next_element();
         let next_cross = db.next("sector_borders", "CROSSPOINT").max(

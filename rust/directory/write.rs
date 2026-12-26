@@ -314,6 +314,7 @@ impl Project {
             .tempdir_in(parent)?;
         let mut db = self.to_database()?;
         db.expand_schema()?;
+        db.retain_cell_rules()?;
         Writer::new(stage.path(), &db).write()?;
         ensure!(!path.try_exists()?, "Каталог уже существует");
         fs::rename(stage.path(), path).context("Не удалось сохранить каталог проекта")?;

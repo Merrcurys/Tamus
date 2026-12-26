@@ -309,7 +309,7 @@ impl Editor {
     }
     fn new_object(&mut self, s: Selection) {
         self.doc.select(Some(s));
-        self.prefs.inspector = true;
+        self.open_properties();
         self.focus_name = true;
         self.canvas.select_tool(Tool::Select);
     }
@@ -765,7 +765,7 @@ impl Editor {
         response.context_menu(|ui| {
             if self.doc.selected().is_some() {
                 if ui.button("Свойства    F2").clicked() {
-                    self.prefs.inspector = true;
+                    self.open_properties();
                     self.focus_name = true;
                     ui.close();
                 }

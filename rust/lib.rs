@@ -19,6 +19,7 @@ pub mod catalog;
 pub mod directory;
 pub mod editing;
 mod exchange;
+pub mod formula;
 pub mod render;
 pub mod tabular;
 pub mod validate;

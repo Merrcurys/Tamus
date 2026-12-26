@@ -55,6 +55,7 @@ pub(super) enum Dialog {
     Help,
     About,
     Data(catalog::Form),
+    Formula(formulas::FormulaEditor),
     Stream {
         stream: Id,
         items: Vec<(Id, String)>,
@@ -485,6 +486,7 @@ impl Editor {
                     });
                 }
                 Dialog::Data(form)=>{keep=self.data_form(ui,form);}
+                Dialog::Formula(f)=>{ui.set_width(490.);keep=self.formula_dialog(ui,f);}
                 Dialog::Error(e)=>{
                     ui.heading(RichText::new("Не удалось выполнить действие").color(DANGER));
                     egui::ScrollArea::vertical().max_height(280.).show(ui,|ui|{ui.label(e.as_str());});

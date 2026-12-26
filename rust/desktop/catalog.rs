@@ -12,7 +12,7 @@ pub(super) struct CatalogUi {
     projection: Id,
     connection: String,
     as_list: bool,
-    nested: Option<(Id, Id)>,
+    pub(super) nested: Option<(Id, Id)>,
 }
 
 pub(super) enum Form {
@@ -291,9 +291,15 @@ impl Editor {
                     self.project().db.label(*id)
                 ));
             }
-            Form::Attribute { name, rank, q, .. } => {
+            Form::Attribute {
+                name,
+                rank,
+                q,
+                attr,
+            } => {
                 ui.heading("Параметры атрибута");
                 input(ui, "Название во всех классификаторах", name);
+                self.formula_button(ui, self.column_target(*q, *attr));
                 ui.horizontal(|ui| {
                     ui.label("Порядок в этом классификаторе");
                     ui.add(
@@ -364,6 +370,13 @@ impl Editor {
                 }
             }
             Form::Cell { id, a, text, date } => {
+                self.formula_button(
+                    ui,
+                    tamus::formula::Target::Cell {
+                        element: *id,
+                        attribute: *a,
+                    },
+                );
                 let db = &self.project().db;
                 let Some(col) = db.attribute(*a) else {
                     return false;
@@ -679,6 +692,15 @@ impl Editor {
             if primary(ui, "+  Классификатор").clicked() {
                 self.new_catalog();
             }
+            if !self.project().db.formula_targets().is_empty()
+                && ui
+                    .button("Пересчитать")
+                    .on_hover_text("Обновить все формулы проекта")
+                    .clicked()
+                && let Some(n) = self.edit("Пересчёт формул", Project::recalculate)
+            {
+                self.notify(format!("Пересчитано ячеек · {n}"));
+            }
             if ui.button("Импорт…").clicked() {
                 self.dialog = Some(Dialog::Data(Form::Import {
                     path: String::new(),
@@ -814,9 +836,11 @@ impl Editor {
         if !self.catalog.filter.trim().is_empty() {
             let filter = self.catalog.filter.to_lowercase();
             rows.retain(|(id, _)| {
-                columns
-                    .iter()
-                    .any(|a| db.cell(*id, a.attr()).to_lowercase().contains(&filter))
+                columns.iter().any(|a| {
+                    db.display_cell(*id, a.attr())
+                        .to_lowercase()
+                        .contains(&filter)
+                })
             });
         }
         ui.label(subtle(format!(
@@ -825,6 +849,14 @@ impl Editor {
         )));
         ui.separator();
         let mut select = None;
+        let formulas = db
+            .formula_targets()
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>();
+        let calculated: Vec<bool> = columns
+            .iter()
+            .map(|a| formulas.contains(&self.column_target(q, a.attr())))
+            .collect();
         let mut settings = None;
         let mut delete = None;
         let original_spacing = ui.spacing().item_spacing;
@@ -839,8 +871,20 @@ impl Editor {
                             cell(ui, "№", 49., 0, false, true);
                             for (k, a) in columns.iter().enumerate() {
                                 let title = a.get("ATTRIBUTE_NAME");
-                                if cell(ui, title, if k == 0 { 255. } else { 166. }, 0, false, true)
-                                    .clicked()
+                                let label = if calculated[k] {
+                                    format!("ƒ  {title}")
+                                } else {
+                                    title.to_owned()
+                                };
+                                if cell(
+                                    ui,
+                                    &label,
+                                    if k == 0 { 255. } else { 166. },
+                                    0,
+                                    false,
+                                    true,
+                                )
+                                .clicked()
                                 {
                                     settings = Some(Form::Attribute {
                                         attr: a.attr(),
@@ -859,7 +903,15 @@ impl Editor {
                                 self.catalog.item = id;
                             }
                             for (k, a) in columns.iter().enumerate() {
-                                let data = db.cell(id, a.attr());
+                                let data = db.display_cell(id, a.attr());
+                                let data = if formulas.contains(&tamus::formula::Target::Cell {
+                                    element: id,
+                                    attribute: a.attr(),
+                                }) {
+                                    format!("ƒ  {data}")
+                                } else {
+                                    data
+                                };
                                 let visible = if data.is_empty() { "—" } else { &data };
                                 if cell(
                                     ui,

@@ -23,6 +23,7 @@ desktop = ["dep:eframe", "dep:rfd", "dep:directories", "dep:wgpu"]
 
 [dependencies]
 anyhow = "1"
+fastrand = "2"
 ttf-parser = "0.25"
 pdf-writer = "0.12"
 base64 = "0.22"

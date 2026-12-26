@@ -369,8 +369,15 @@ impl Editor {
                 ui.menu_button("Файл", |ui| self.file_menu(ui));
                 ui.menu_button("Правка", |ui| self.edit_menu(ui));
                 ui.menu_button("Вид", |ui| {
-                    ui.checkbox(&mut self.prefs.tree, "Дерево проекта");
-                    ui.checkbox(&mut self.prefs.inspector, "Свойства");
+                    let (mut tree, mut inspector) = self.visible_sides();
+                    if ui.checkbox(&mut tree, "Дерево проекта").changed() {
+                        self.set_side(false, tree)
+                    }
+                    if self.view == View::Diagram
+                        && ui.checkbox(&mut inspector, "Свойства").changed()
+                    {
+                        self.set_side(true, inspector)
+                    }
                     ui.checkbox(&mut self.prefs.grid, "Показать сетку");
                     ui.checkbox(&mut self.prefs.snap, "Привязка к сетке");
                     if menu(ui, "Весь лист", "Ctrl+0", true) {
@@ -448,8 +455,9 @@ impl Editor {
     fn toolbar(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.x = 3.;
         ui.horizontal_centered(|ui| {
-            if tool(ui, Glyph::Tree, "Дерево проекта", self.prefs.tree).clicked() {
-                self.prefs.tree = !self.prefs.tree;
+            let (tree, inspector) = self.visible_sides();
+            if tool(ui, Glyph::Tree, "Дерево проекта", tree).clicked() {
+                self.set_side(false, !tree);
             }
             ui.separator();
             for (g, redo, can) in [
@@ -513,9 +521,9 @@ impl Editor {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.view == View::Diagram
-                    && tool(ui, Glyph::Inspect, "Свойства", self.prefs.inspector).clicked()
+                    && tool(ui, Glyph::Inspect, "Свойства", inspector).clicked()
                 {
-                    self.prefs.inspector = !self.prefs.inspector;
+                    self.set_side(true, !inspector);
                 }
                 if tool(
                     ui,
@@ -866,26 +874,35 @@ impl Editor {
             .exact_height(34.)
             .frame(panel(PAPER, 12, 3))
             .show(ctx, |ui| self.status_bar(ui));
-        if self.prefs.tree {
-            SidePanel::left("navigator")
-                .resizable(true)
-                .default_width(238.)
-                .width_range(162. ..=360.)
-                .frame(panel(PAPER, 10, 10))
-                .show(ctx, |ui| self.tree(ui));
+        let (tree, inspector) = self.visible_sides();
+        if tree {
+            SidePanel::left(if self.compact {
+                "small navigator"
+            } else {
+                "navigator"
+            })
+            .resizable(true)
+            .default_width(if self.compact { 198. } else { 238. })
+            .width_range(162. ..=if self.compact { 270. } else { 360. })
+            .frame(panel(PAPER, 10, 10))
+            .show(ctx, |ui| self.tree(ui));
         }
-        if self.prefs.inspector && self.view == View::Diagram {
-            SidePanel::right("properties")
-                .resizable(true)
-                .default_width(265.)
-                .width_range(214. ..=400.)
-                .frame(panel(PAPER, 13, 11))
-                .show(ctx, |ui| {
-                    ScrollArea::vertical()
-                        .id_salt("properties")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| self.properties(ui));
-                });
+        if inspector {
+            SidePanel::right(if self.compact {
+                "small properties"
+            } else {
+                "properties"
+            })
+            .resizable(true)
+            .default_width(if self.compact { 238. } else { 265. })
+            .width_range(214. ..=if self.compact { 300. } else { 400. })
+            .frame(panel(PAPER, 13, 11))
+            .show(ctx, |ui| {
+                ScrollArea::vertical()
+                    .id_salt("properties")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.properties(ui));
+            });
         }
         let margin = if self.view == View::Diagram { 0 } else { 18 };
         egui::CentralPanel::default()

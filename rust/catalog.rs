@@ -20,6 +20,23 @@ pub const KINDS: [(&str, &str); 13] = [
     ("Table", "Таблица"),
 ];
 
+// Trim only floating point noise within a single representable step.
+// Retain real high-precision values and never feed this back into storage.
+pub(crate) fn for_display(kind: &str, value: String) -> String {
+    if matches!(kind, "Double" | "Price" | "Currency")
+        && value.len() > 15
+        && let Ok(v) = value.parse::<f64>()
+        && v.is_finite()
+        && v.fract() != 0.
+        && let Ok(short) = format!("{v:.14e}").parse::<f64>()
+        && v.to_bits().abs_diff(short.to_bits()) <= 1
+        && short.to_string().len() + 2 < value.len()
+    {
+        return short.to_string();
+    }
+    value
+}
+
 fn scalar(kind: &str) -> Option<&'static str> {
     match kind {
         "Text" => Some("texts"),
@@ -133,6 +150,10 @@ impl Database {
             .map_or("", |r| r.get("ATTRIBUTE_TYPE_NAME"))
     }
 
+    pub fn display_cell(&self, id: Id, attr: Id) -> String {
+        for_display(self.kind(attr), self.cell(id, attr))
+    }
+
     pub fn cell(&self, id: Id, attr: Id) -> String {
         let kind = self.kind(attr);
         if kind == "Table" {
@@ -189,6 +210,9 @@ impl Database {
     }
 
     pub fn set_cell(&mut self, id: Id, attr: Id, text: &str) -> Result<()> {
+        self.update_sources(&[(id, attr)], |db| db.set_cell_raw(id, attr, text))
+    }
+    pub(crate) fn set_cell_raw(&mut self, id: Id, attr: Id, text: &str) -> Result<()> {
         let q = self.element(id).context("Элемент не найден")?.qualifier();
         ensure!(
             self.columns(q).iter().any(|a| a.attr() == attr),
@@ -230,7 +254,7 @@ impl Database {
                     .context("Ожидалось число")?;
                 ensure!(f.is_finite(), "Некорректное число");
                 if kind == "Price" {
-                    return self.set_price(id, attr, &timestamp()[..10], f);
+                    return self.set_price_raw(id, attr, &timestamp()[..10], f);
                 }
                 row! {"VALUE":f}
             }
@@ -296,6 +320,9 @@ impl Database {
     }
 
     pub fn set_price(&mut self, id: Id, attr: Id, date: &str, value: f64) -> Result<()> {
+        self.update_sources(&[(id, attr)], |db| db.set_price_raw(id, attr, date, value))
+    }
+    fn set_price_raw(&mut self, id: Id, attr: Id, date: &str, value: f64) -> Result<()> {
         ensure!(
             self.kind(attr) == "Price" && value.is_finite(),
             "Некорректная цена"
@@ -355,6 +382,9 @@ impl Database {
     }
 
     pub fn link(&mut self, attr: Id, a: Id, b: Id, kind: Option<&str>) -> Result<()> {
+        self.update_sources(&[(a, attr), (b, attr)], |db| db.link_raw(attr, a, b, kind))
+    }
+    fn link_raw(&mut self, attr: Id, a: Id, b: Id, kind: Option<&str>) -> Result<()> {
         let config = self
             .rows("element_list_properties")
             .iter()
@@ -459,7 +489,14 @@ impl Project {
         ensure!(!name.trim().is_empty(), "Укажите название элемента");
         let prev = self.db.children(q, parent).last().copied().unwrap_or(-1);
         let id = self.allocate();
-        self.db.put_element(id, q, name, parent, prev);
+        if self.db.contains_formulas() {
+            let mut next = self.db.clone();
+            next.put_element(id, q, name, parent, prev);
+            next.init_formulas(id)?;
+            self.db = next;
+        } else {
+            self.db.put_element(id, q, name, parent, prev);
+        }
         Ok(id)
     }
     pub fn add_column(&mut self, q: Id, name: &str, kind: &str, target: Id) -> Result<Id> {
@@ -836,12 +873,14 @@ impl Project {
         let q = self.db.table_group(a);
         ensure!(q >= 0 && self.db.kind(a) == "Table", "Нет таблицы");
         let row = self.allocate();
-        self.db.push(
+        let mut next = self.db.clone();
+        next.push(
             "elements",
             row! {"ELEMENT_ID":row,"QUALIFIER_ID":q,"ELEMENT_NAME":""},
         );
-        self.db
-            .set_simple("longs", row, "TableElementIdAttribute", id);
+        next.set_simple("longs", row, "TableElementIdAttribute", id);
+        next.init_formulas(row)?;
+        self.db = next;
         Ok(row)
     }
     pub fn delete_table_row(&mut self, id: Id, a: Id, row: Id) -> Result<()> {
