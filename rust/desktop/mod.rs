@@ -25,6 +25,7 @@ mod team;
 mod theme;
 mod transfer;
 mod versions;
+mod window;
 
 use anyhow::{Context as _, Result, ensure};
 use canvas::Canvas;
@@ -67,6 +68,8 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
         renderer: windows_renderer(),
         viewport: egui::ViewportBuilder::default()
             .with_title("Tamus")
+            .with_decorations(!window::custom())
+            .with_resizable(true)
             .with_inner_size([1390., 872.])
             .with_min_inner_size([820., 560.])
             .with_app_id("org.tamus.Tamus")
@@ -79,6 +82,11 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
         Box::new(move |cc| {
             theme::install(&cc.egui_ctx);
             let mut app = Editor::new(Preferences::load());
+            #[cfg(feature = "screenshot")]
+            if std::env::var_os("TAMUS_SCREENSHOT_TO").is_some() {
+                app.prefs = Preferences::default();
+                app.prefs.dark = std::env::var("TAMUS_TEST_DARK").as_deref() == Ok("1");
+            }
             if let Some(path) = file {
                 app.request(Request::Open(path));
                 #[cfg(feature = "screenshot")]
@@ -99,6 +107,15 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         }
                         "decompose" => app.test_decompose(),
                         "issues" => app.checks.open = true,
+                        "issues-sample" => {
+                            // Make two local mistakes in the demo without saving it.
+                            app.edit_page("Проверка замечаний", |p| {
+                                p.arrows
+                                    .retain(|a| !matches!(a.b, End::Block(_, Side::Top, _)));
+                                p.arrows[0].name.clear();
+                            });
+                            app.checks.open = true;
+                        }
                         "home-recent" => app.request(Request::Home),
                         "quick" => app.quick_open("план"),
                         "commands" => app.quick_open("> "),
@@ -189,6 +206,7 @@ struct Editor {
     focus_name: bool,
     status: Option<(String, Instant)>,
     title: String,
+    custom_frame: bool,
     after_save: Option<Request>,
 }
 
@@ -226,6 +244,7 @@ impl Editor {
             focus_name: false,
             status: None,
             title: String::new(),
+            custom_frame: window::custom(),
             after_save: None,
         }
     }
@@ -641,6 +660,7 @@ impl Editor {
         self.set_side(true, true);
     }
     fn frame(&mut self, ctx: &Context) {
+        theme::activate(ctx, self.prefs.dark);
         let compact = ctx.screen_rect().width() < 1170.;
         if compact && !self.compact {
             self.small_side = if self.prefs.tree {
@@ -707,12 +727,18 @@ impl Editor {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+        if self.custom_frame {
+            self.window_bar(ctx);
+        }
         if self.view == View::Home {
             self.home(ctx);
         } else {
             self.workspace(ctx);
         }
         self.show_dialog(ctx);
+        if self.custom_frame {
+            self.window_edges(ctx);
+        }
         self.autosave(ctx);
         if self.view != View::Home && ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let p = ctx.layer_painter(egui::LayerId::new(
@@ -725,7 +751,7 @@ impl Editor {
                 egui::Align2::CENTER_CENTER,
                 "Отпустите файл, чтобы открыть проект",
                 bold_font(23.),
-                PAPER,
+                Color::WHITE,
             );
         }
     }
@@ -753,6 +779,24 @@ impl eframe::App for Editor {
                         && frame.pixels.iter().any(|c| *c != frame.pixels[0]),
                     "Пустой кадр"
                 );
+                if std::env::var("TAMUS_TEST_DARK").as_deref() == Ok("1") {
+                    assert!(ctx.style().visuals.dark_mode && palette().dark);
+                }
+                if cfg!(windows) {
+                    assert!(self.custom_frame);
+                }
+                if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("issues-sample") {
+                    assert!(
+                        self.checks.open
+                            && self
+                                .doc
+                                .model()
+                                .unwrap()
+                                .page_issues(self.doc.page_id())
+                                .len()
+                                >= 2
+                    );
+                }
                 if matches!(
                     std::env::var("TAMUS_TEST_VIEW").as_deref(),
                     Ok("join"

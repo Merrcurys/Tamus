@@ -184,7 +184,7 @@ impl Editor {
                     .any(|e| e.key != key && e.name == name.trim())
                 {
                     valid = false;
-                    ui.colored_label(DANGER, "Это название уже есть в дереве");
+                    ui.colored_label(palette().danger, "Это название уже есть в дереве");
                 }
                 if create {
                     "Создать"
@@ -221,7 +221,7 @@ impl Editor {
                 ));
                 if self.project().page(*key).is_some_and(Page::has_content) {
                     ui.colored_label(
-                        DANGER,
+                        palette().danger,
                         "Стрелки и надписи контекстной диаграммы тоже будут удалены.",
                     );
                 }
@@ -231,7 +231,8 @@ impl Editor {
         let mut keep = true;
         ui.horizontal(|ui| {
             let confirm = if matches!(f, Form::Remove { .. }) {
-                ui.button(RichText::new(action).color(DANGER)).clicked()
+                ui.button(RichText::new(action).color(palette().danger))
+                    .clicked()
             } else {
                 ui.add_enabled_ui(valid, |ui| primary(ui, action).clicked())
                     .inner

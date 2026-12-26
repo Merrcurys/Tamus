@@ -257,7 +257,10 @@ fn source_fields(ui: &mut Ui, p: &Project, c: &mut Chart, filter: &mut String) {
         .filter(|(a, _)| chart::numeric(db.kind(*a)))
         .collect::<Vec<_>>();
     if numeric.is_empty() {
-        ui.colored_label(AMBER, "Добавьте в источник поле с числом или ценой.");
+        ui.colored_label(
+            palette().amber,
+            "Добавьте в источник поле с числом или ценой.",
+        );
     }
     ui.horizontal_wrapped(|ui| {
         for (a, name) in numeric {
@@ -425,7 +428,10 @@ impl Editor {
                 "График будет удалён из всех наборов. Данные в таблицах сохранятся."
             });
             ui.horizontal(|ui| {
-                if ui.button(RichText::new("Удалить").color(DANGER)).clicked() {
+                if ui
+                    .button(RichText::new("Удалить").color(palette().danger))
+                    .clicked()
+                {
                     if self
                         .edit("Удаление графика", |p| p.delete_chart(id))
                         .is_some()
@@ -696,9 +702,10 @@ impl Editor {
                 self.dialog = Some(Dialog::Chart(Box::new(ChartAction::Delete(current.id))));
             }
             ui.separator();
-            ui.menu_button(RichText::new("Экспорт").color(ACCENT), |ui| {
-                self.chart_export_menu(ui)
-            });
+            ui.menu_button(
+                RichText::new("Экспорт").color(palette().accent),
+                |ui| self.chart_export_menu(ui),
+            );
         });
         if self.charts.id != current.id {
             return;
@@ -788,7 +795,7 @@ impl Editor {
         let grid = match &self.charts.grid.as_ref().unwrap().1 {
             Ok(g) => g,
             Err(e) => {
-                ui.colored_label(AMBER, e);
+                ui.colored_label(palette().amber, e);
                 return;
             }
         };
@@ -852,7 +859,7 @@ impl Editor {
         let texture = match &self.charts.preview.as_ref().unwrap().1 {
             Ok(t) => t,
             Err(e) => {
-                ui.colored_label(AMBER, e);
+                ui.colored_label(palette().amber, e);
                 return;
             }
         };

@@ -139,3 +139,76 @@ fn temporary_page_moves_actual_arrow_ports_and_matches_the_saved_edit() {
     assert_eq!(doc.page().unwrap(), &before);
     assert!(!doc.dirty());
 }
+
+#[test]
+fn night_display_keeps_paths_custom_hues_and_the_entire_original_export() {
+    use tamus::render::SheetStyle;
+    let mut p = Project::demo();
+    let root = p.models[0].root;
+    let page = p.page_mut(root).unwrap();
+    page.blocks[0].fill = 0x00ff00;
+    page.arrows[0].color = 0xff0000;
+    page.arrows[1].color = 0x0000ff;
+    page.arrows[2].transparent = false;
+    let m = &p.models[0];
+    let d = &m.pages[&root];
+    let raw = p.rsf().unwrap();
+    let (original, normal) = render::svg_geometry(m, root).unwrap();
+    assert!(original.contains("#ffffeb") && original.contains("#00ff00"));
+    let (dark, night) = render::display_sheet(m, d, SheetStyle::Dark).unwrap();
+    assert_ne!(dark, original);
+    assert!(!dark.contains("#ffffeb") && !dark.contains("#000000"));
+    assert!(dark.contains("#1a2738") && dark.contains("#e2edfc"));
+    assert!(dark.contains("#115822") && !dark.contains("#00ff00"));
+    assert!(dark.contains("#ff9b9b") || dark.contains("#ff9c9c"));
+    assert!(dark.contains("#aaaaff") || dark.contains("#ababff"));
+    assert_eq!(normal.len(), night.len());
+    for (a, b) in normal.iter().zip(night.iter()) {
+        assert_eq!((a.id, &a.points, a.label), (b.id, &b.points, b.label));
+    }
+    let bitmap = render::pixmap(&dark, 1.).unwrap();
+    assert!(bitmap.width() > 600);
+    assert_eq!(original, render::svg(m, root).unwrap());
+    assert_eq!(raw, p.rsf().unwrap());
+}
+
+#[test]
+fn moving_an_obstacle_detours_only_routes_that_it_blocks() {
+    use tamus::routing::crosses;
+    let mut p = Project::new("Продажа", Notation::Idef0);
+    let id = p.models[0].root;
+    let block = p
+        .add_block(id, Point::new(390., 100.), "Проверить", 3)
+        .unwrap();
+    for y in [0.5, 0.87] {
+        p.connect(
+            id,
+            End::Border(Side::Left, y),
+            End::Border(Side::Right, y),
+            "Поток",
+        )
+        .unwrap();
+    }
+    let page = p.page_mut(id).unwrap();
+    for i in 0..2 {
+        page.arrows[i].points = page.route(&page.arrows[i]);
+    }
+    let mut session = Session::new(p, true);
+    session.select(Some(Selection::Block(block)));
+    let original = session.page().unwrap().clone();
+    session.shift(Point::default(), None).unwrap();
+    assert!(!session.dirty());
+    let delta = Point::new(0., original.area().center().y - 100.);
+    let mut preview = original.clone();
+    preview.shift_selection(session.selection(), delta);
+    assert!(preview.arrows[0].points.is_empty());
+    assert_eq!(original.arrows[1], preview.arrows[1]);
+    let detour = preview.route(&preview.arrows[0]);
+    assert!(detour.len() >= 4);
+    let bounds = preview.blocks[0].rect;
+    assert!(!detour.windows(2).any(|r| crosses(r[0], r[1], bounds)));
+    session.shift(delta, None).unwrap();
+    assert_eq!(session.page().unwrap(), &preview);
+    assert!(session.undo());
+    assert_eq!(session.page().unwrap(), &original);
+}

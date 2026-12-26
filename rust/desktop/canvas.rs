@@ -196,6 +196,7 @@ impl Motion {
     }
 }
 struct Raster {
+    style: render::SheetStyle,
     motion: Option<Motion>,
     page: Id,
     revision: u64,
@@ -376,7 +377,9 @@ impl Canvas {
         } else {
             scale
         };
+        let style = sheet_style();
         if let Some(cache) = &self.raster
+            && cache.style == style
             && cache.motion == motion
             && cache.page == id
             && cache.revision == doc.revision()
@@ -384,7 +387,8 @@ impl Canvas {
         {
             return Ok(cache.texture.id());
         }
-        let (scene, geometry) = render::sheet_geometry(doc.model().context("Нет модели")?, sheet)?;
+        let (scene, geometry) =
+            render::display_sheet(doc.model().context("Нет модели")?, sheet, style)?;
         let map = render::pixmap(&scene, scale)?;
         let image = egui::ColorImage::from_rgba_premultiplied(
             [map.width() as usize, map.height() as usize],
@@ -402,6 +406,7 @@ impl Canvas {
         };
         let texture_id = texture.id();
         self.raster = Some(Raster {
+            style,
             motion,
             page: id,
             revision: doc.revision(),
@@ -517,6 +522,9 @@ impl Editor {
                 self.result(r);
             }
             Hit::Resize(s) => {
+                if delta == Point::default() {
+                    return;
+                }
                 let Some(r) = s.bounds_in(d, self.canvas.geometry(&self.doc)) else {
                     return;
                 };
@@ -754,7 +762,7 @@ impl Editor {
         let Some(geometry) = self.canvas.geometry(&self.doc) else {
             return;
         };
-        p.rect_filled(t.rect(d.area()), 0., Color::from_white_alpha(114));
+        p.rect_filled(t.rect(d.area()), 0., palette().paper.gamma_multiply(0.45));
         let reveal = |rect: Screen| {
             if rect.is_positive()
                 && let Some(img) = self.canvas.raster.as_ref()
@@ -764,7 +772,7 @@ impl Editor {
                     img.texture.id(),
                     rect,
                     Screen::from_min_max(uv(rect.min), uv(rect.max)),
-                    PAPER,
+                    Color::WHITE,
                 );
             }
         };
@@ -788,7 +796,7 @@ impl Editor {
             };
             let active = self.doc.selected() == Some(Selection::Arrow(g.id));
             let color = if active {
-                ACCENT
+                palette().accent
             } else {
                 flow::tint(direction)
             };
@@ -796,7 +804,7 @@ impl Editor {
             let points = g.points.iter().map(|&q| t.point(q)).collect::<Vec<_>>();
             p.line(
                 points.clone(),
-                Stroke::new(width + 4., Color::from_white_alpha(203)),
+                Stroke::new(width + 4., palette().paper.gamma_multiply(0.80)),
             );
             p.line(points.clone(), Stroke::new(width, color));
             if let Some(last) = points.last().copied()
@@ -841,25 +849,30 @@ impl Editor {
                     g.points.last()
                 }
             {
-                p.circle(t.point(q), 4.6, PAPER, Stroke::new(2.7_f32, color));
+                p.circle(
+                    t.point(q),
+                    4.6,
+                    palette().paper,
+                    Stroke::new(2.7_f32, color),
+                );
             }
         }
     }
     fn overlay(&self, p: &Painter, t: Transform, d: &Page) {
-        let pen = Stroke::new(1.7_f32, ACCENT);
-        let fill = Color::from_rgba_unmultiplied(35, 97, 212, 24);
+        let pen = Stroke::new(1.7_f32, palette().accent);
+        let fill = palette().accent.gamma_multiply(0.10);
         let highlight = |r: Screen| {
             p.rect(r, 2., fill, pen, StrokeKind::Middle);
             p.rect(
                 Screen::from_center_size(r.max, Vec2::splat(8.)),
                 1.,
-                PAPER,
+                palette().paper,
                 pen,
                 StrokeKind::Middle,
             );
         };
         let dot = |q: Point, c: Color| {
-            p.circle(t.point(q), 4.3, PAPER, Stroke::new(2_f32, c));
+            p.circle(t.point(q), 4.3, palette().paper, Stroke::new(2_f32, c));
         };
         if self.prefs.grid && t.scale > 0.42 {
             let area = t.rect(d.area()).intersect(p.clip_rect());
@@ -872,7 +885,7 @@ impl Editor {
                         p.circle_filled(
                             t.point(Point::new(f64::from(i) * step, f64::from(j) * step)),
                             0.85,
-                            Color::from_black_alpha(53),
+                            palette().ink.gamma_multiply(0.26),
                         );
                     }
                 }
@@ -883,7 +896,7 @@ impl Editor {
             let fraction = when.elapsed().as_secs_f32() / 1.25;
             if fraction < 1. {
                 let b = t.rect(r).expand(5. + fraction * 12.);
-                let stroke = Stroke::new(2.4_f32, ACCENT.gamma_multiply(1. - fraction));
+                let stroke = Stroke::new(2.4_f32, palette().accent.gamma_multiply(1. - fraction));
                 p.rect_stroke(b, 6., stroke, StrokeKind::Outside);
                 p.ctx().request_repaint_after(Duration::from_millis(32));
             }
@@ -907,10 +920,13 @@ impl Editor {
                     t.path(
                         p,
                         pts.clone(),
-                        Stroke::new(visual_width.max(1.) + 5., ACCENT.gamma_multiply(0.18)),
+                        Stroke::new(
+                            visual_width.max(1.) + 5.,
+                            palette().accent.gamma_multiply(0.18),
+                        ),
                     );
-                    dot(*first, ACCENT);
-                    dot(*last, ACCENT);
+                    dot(*first, palette().accent);
+                    dot(*last, palette().accent);
                 }
                 if a.hidden || a.name.is_empty() {
                     continue;
@@ -931,15 +947,15 @@ impl Editor {
                 if b.rect.expand(24.).contains(q) {
                     p.rect_stroke(t.rect(b.rect), 1., pen, StrokeKind::Outside);
                     for side in Side::ALL {
-                        dot(b.rect.at_side(side, 0.5), ACCENT);
+                        dot(b.rect.at_side(side, 0.5), palette().accent);
                     }
                 }
             }
             let point = d.pos(target.preview());
             let col = match target {
-                Target::Split(..) => AMBER,
-                Target::Port(End::Free(_)) => MUTED,
-                _ => OCEAN,
+                Target::Split(..) => palette().amber,
+                Target::Port(End::Free(_)) => palette().muted,
+                _ => palette().ocean,
             };
             if let Some(from) = start {
                 let (a, b) = End::directed(from.preview(), target.preview(), d.notation);
@@ -951,7 +967,7 @@ impl Editor {
                     p.arrow(t.point(pts[n - 1]) - v, v, pen);
                 }
                 t.path(p, pts, pen);
-                dot(d.pos(from.preview()), ACCENT);
+                dot(d.pos(from.preview()), palette().accent);
             }
             dot(point, col);
             let text = match target {
@@ -973,7 +989,7 @@ impl Editor {
                 egui::Align2::CENTER_CENTER,
                 text,
                 bold_font(12.5),
-                PAPER,
+                palette().paper,
             );
         }
         if self
@@ -1023,7 +1039,7 @@ impl Editor {
                             let mut ends = a.ends();
                             ends[idx] = Target::at(d, q, Some(id), t.threshold()).preview();
                             t.path(p, routing::route(d, ends[0], ends[1]), pen);
-                            dot(d.pos(ends[idx]), OCEAN);
+                            dot(d.pos(ends[idx]), palette().ocean);
                         }
                     }
                 }
@@ -1066,7 +1082,7 @@ impl Editor {
             return;
         }
         let p = ui.painter_at(viewport);
-        p.rect_filled(viewport, 0., BOARD);
+        p.rect_filled(viewport, 0., palette().board);
         for i in (1..=5).rev() {
             let r = t.sheet.expand(i as f32).translate(vec2(0., 2.));
             p.rect_filled(r, i as f32, Color::from_black_alpha(6));
@@ -1084,7 +1100,7 @@ impl Editor {
                     texture,
                     t.sheet,
                     Screen::from_min_max(Pos2::ZERO, pos2(1., 1.)),
-                    PAPER,
+                    Color::WHITE,
                 );
             }
             Err(e) => {
@@ -1093,7 +1109,7 @@ impl Editor {
                     egui::Align2::CENTER_CENTER,
                     e.to_string(),
                     FontId::proportional(14.),
-                    DANGER,
+                    palette().danger,
                 );
             }
         }
@@ -1136,7 +1152,10 @@ impl Editor {
                     self.paste();
                     ui.close();
                 }
-                if ui.button(RichText::new("Удалить").color(DANGER)).clicked() {
+                if ui
+                    .button(RichText::new("Удалить").color(palette().danger))
+                    .clicked()
+                {
                     self.delete();
                     ui.close();
                 }

@@ -68,7 +68,7 @@ impl Editor {
         ui.set_width(w);
         ui.horizontal(|ui| {
             ui.heading("Декомпозиция");
-            ui.add(egui::Label::new(RichText::new(&block.name).color(MUTED)).truncate())
+            ui.add(egui::Label::new(RichText::new(&block.name).color(palette().muted)).truncate())
                 .on_hover_text(&block.name);
         });
         ui.horizontal(|ui| {
@@ -129,7 +129,7 @@ impl Editor {
                                     ui.add_sized(
                                         vec2(24., 26.),
                                         egui::Label::new(
-                                            bold((n + 1).to_string(), 14.).color(ACCENT),
+                                            bold((n + 1).to_string(), 14.).color(palette().accent),
                                         ),
                                     );
                                     let next = ui.add(
@@ -148,7 +148,7 @@ impl Editor {
             let (r, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), h), egui::Sense::hover());
             let pen = ui.painter();
-            pen.rect_filled(r, 7., BOARD);
+            pen.rect_filled(r, 7., palette().board);
             let scale = ((r.width() - 28.) / area.w as f32).min((r.height() - 28.) / area.h as f32);
             let sheet = egui::Rect::from_center_size(
                 r.center(),
@@ -159,7 +159,7 @@ impl Editor {
                 0.,
                 Color::from_black_alpha(20),
             );
-            pen.rect_filled(sheet, 1., PAPER);
+            pen.rect_filled(sheet, 1., palette().paper);
             if let Ok(rects) = f.layout.boxes(area, f.count) {
                 for (i, b) in rects.iter().enumerate() {
                     let r = egui::Rect::from_min_size(
@@ -175,8 +175,12 @@ impl Editor {
                     pen.rect(
                         r,
                         radius,
-                        if active { ACCENT } else { SELECT },
-                        Stroke::new(1.2_f32, ACCENT),
+                        if active {
+                            palette().accent
+                        } else {
+                            palette().select
+                        },
+                        Stroke::new(1.2_f32, palette().accent),
                         StrokeKind::Inside,
                     );
                     pen.text(
@@ -184,7 +188,11 @@ impl Editor {
                         egui::Align2::CENTER_CENTER,
                         (i + 1).to_string(),
                         bold_font(13.),
-                        if active { Color::WHITE } else { ACCENT },
+                        if active {
+                            palette().paper
+                        } else {
+                            palette().accent
+                        },
                     );
                 }
             }

@@ -87,7 +87,10 @@ impl Editor {
                     self.project().db.label(id)
                 ));
                 ui.horizontal(|ui| {
-                    if ui.button(RichText::new("Удалить").color(DANGER)).clicked() {
+                    if ui
+                        .button(RichText::new("Удалить").color(palette().danger))
+                        .clicked()
+                    {
                         if self
                             .edit("Удаление отчёта", |p| p.delete_report(id))
                             .is_some()
@@ -365,21 +368,24 @@ impl Editor {
                 ui.selectable_value(&mut self.report.tab, tab, label);
             }
             ui.separator();
-            ui.menu_button(RichText::new("Экспорт").color(ACCENT), |ui| {
-                for (ext, label) in [
-                    ("pdf", "Печать в PDF"),
-                    ("html", "Страница HTML"),
-                    ("xlsx", "Книга Excel"),
-                    ("csv", "CSV"),
-                    ("tsv", "TSV"),
-                    ("xml", "Шаблон XML"),
-                ] {
-                    if ui.button(label).clicked() {
-                        ui.close();
-                        self.export_report(ext);
+            ui.menu_button(
+                RichText::new("Экспорт").color(palette().accent),
+                |ui| {
+                    for (ext, label) in [
+                        ("pdf", "Печать в PDF"),
+                        ("html", "Страница HTML"),
+                        ("xlsx", "Книга Excel"),
+                        ("csv", "CSV"),
+                        ("tsv", "TSV"),
+                        ("xml", "Шаблон XML"),
+                    ] {
+                        if ui.button(label).clicked() {
+                            ui.close();
+                            self.export_report(ext);
+                        }
                     }
-                }
-            });
+                },
+            );
         });
         ui.separator();
         if self.report.tab == Tab::Overview {
@@ -389,7 +395,7 @@ impl Editor {
         let t = match self.project().db.report_template(current) {
             Ok(t) => t,
             Err(e) => {
-                ui.colored_label(AMBER, format!("{e:#}"));
+                ui.colored_label(palette().amber, format!("{e:#}"));
                 return;
             }
         };
@@ -497,7 +503,7 @@ impl Editor {
         let preview = match cached {
             Ok(v) => v,
             Err(e) => {
-                ui.colored_label(AMBER, e.as_str());
+                ui.colored_label(palette().amber, e.as_str());
                 return;
             }
         };
@@ -539,7 +545,7 @@ impl Editor {
                     ));
                 }
                 Err(e) => {
-                    ui.colored_label(DANGER, e.to_string());
+                    ui.colored_label(palette().danger, e.to_string());
                     return;
                 }
             }

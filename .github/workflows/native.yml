@@ -222,6 +222,16 @@ jobs:
             target/debug/tamus target/order.rsf
           fi
           test -s target/window-print.png
+          export TAMUS_TEST_DARK=1
+          for view in decompose issues-sample; do
+            export TAMUS_TEST_VIEW="$view" TAMUS_SCREENSHOT_TO="target/window-$view.png"
+            if [[ "$RUNNER_OS" == Linux ]]; then
+              xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/order.rsf
+            else
+              target/debug/tamus target/order.rsf
+            fi
+            test -s "$TAMUS_SCREENSHOT_TO"
+          done
       - name: Open a Wayland window
         if: runner.os == 'Linux'
         timeout-minutes: 3

@@ -41,20 +41,31 @@ fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
         for kind in [Kind::Basic, Kind::Way, Kind::Arrowed] {
             let (r, response) = ui.allocate_exact_size(vec2(w, 31.), egui::Sense::click());
             let active = a.stroke.kind == kind;
-            let col = if active { ACCENT } else { INK };
-            let bg = if active {
-                SELECT
-            } else if response.hovered() {
-                BASE
+            let col = if active {
+                palette().accent
             } else {
-                PAPER
+                palette().ink
+            };
+            let bg = if active {
+                palette().select
+            } else if response.hovered() {
+                palette().base
+            } else {
+                palette().paper
             };
             let p = ui.painter();
             p.rect(
                 r,
                 6.,
                 bg,
-                Stroke::new(1_f32, if active { ACCENT } else { LINE }),
+                Stroke::new(
+                    1_f32,
+                    if active {
+                        palette().accent
+                    } else {
+                        palette().line
+                    },
+                ),
                 StrokeKind::Inside,
             );
             let start = r.left_center() + vec2(8., 0.);
@@ -264,7 +275,7 @@ impl Editor {
                 ui.selectable_value(target, -1, "Не задано");
                 for q in self.project().catalogs() {
                     let group = q.qualifier();
-                    ui.label(bold(q.get("QUALIFIER_NAME"), 13.).color(MUTED));
+                    ui.label(bold(q.get("QUALIFIER_NAME"), 13.).color(palette().muted));
                     for (id, depth) in db.item_tree(group) {
                         ui.selectable_value(
                             target,
@@ -395,7 +406,7 @@ impl Editor {
             ui.checkbox(&mut a.alternative, "Отдельное название");
         }
         if ui
-            .button(RichText::new("Проследить поток   F6").color(ACCENT))
+            .button(RichText::new("Проследить поток   F6").color(palette().accent))
             .clicked()
         {
             self.trace_arrow(id);
@@ -613,7 +624,7 @@ impl Editor {
                     }
                 });
                 if chrono::NaiveDate::parse_from_str(&r.date, "%Y-%m-%d").is_err() {
-                    ui.colored_label(DANGER, "Дата в формате ГГГГ-ММ-ДД");
+                    ui.colored_label(palette().danger, "Дата в формате ГГГГ-ММ-ДД");
                 }
             }
             if let Some(i) = remove {

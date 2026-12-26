@@ -55,8 +55,11 @@ impl Editor {
             .horizontal(|ui| {
                 let clicked = ui.button(label).clicked();
                 if let Some(f) = existing {
-                    ui.add(egui::Label::new(RichText::new(&f.source).color(ACCENT)).truncate())
-                        .on_hover_text(f.source);
+                    ui.add(
+                        egui::Label::new(RichText::new(&f.source).color(palette().accent))
+                            .truncate(),
+                    )
+                    .on_hover_text(f.source);
                 }
                 clicked
             })
@@ -263,7 +266,7 @@ impl Editor {
         );
         ui.separator();
         if let Some(error) = &f.error {
-            ui.colored_label(DANGER, error);
+            ui.colored_label(palette().danger, error);
         } else if f.source.trim().is_empty() {
             ui.label(subtle(
                 "Пустая формула удаляет правило и оставляет текущее значение.",
@@ -272,13 +275,15 @@ impl Editor {
             match db.preview_formula(target, &f.source, f.example) {
                 Ok(result) => {
                     ui.add(
-                        egui::Label::new(bold(format!("Результат · {result}"), 15.).color(OCEAN))
-                            .truncate(),
+                        egui::Label::new(
+                            bold(format!("Результат · {result}"), 15.).color(palette().ocean),
+                        )
+                        .truncate(),
                     )
                     .on_hover_text(&result);
                 }
                 Err(e) => {
-                    ui.colored_label(AMBER, format!("{e:#}"));
+                    ui.colored_label(palette().amber, format!("{e:#}"));
                 }
             }
         }

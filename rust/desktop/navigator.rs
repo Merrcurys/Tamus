@@ -5,9 +5,6 @@ use tamus::{
     navigator::{Link, Navigator, Relation},
     search::{Entry, Group, Target},
 };
-const PURPLE: Color = Color::from_rgb(112, 60, 182);
-const MINT: Color = Color::from_rgb(231, 248, 244);
-const LILAC: Color = Color::from_rgb(244, 239, 254);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 enum Mode {
@@ -155,10 +152,10 @@ fn help(e: &Entry) -> String {
 }
 fn accent(t: Target) -> Color {
     match t.group() {
-        Group::Diagrams | Group::Blocks => ACCENT,
-        Group::Flows => OCEAN,
-        Group::Data => PURPLE,
-        Group::Outputs => AMBER,
+        Group::Diagrams | Group::Blocks => palette().accent,
+        Group::Flows => palette().ocean,
+        Group::Data => palette().purple,
+        Group::Outputs => palette().amber,
     }
 }
 fn hit(ui: &Ui, r: egui::Rect, e: &Entry, id: impl std::hash::Hash) -> Response {
@@ -192,11 +189,11 @@ fn picker_row(ui: &mut Ui, e: &Entry, active: bool, wide: bool) -> Response {
             r,
             5.,
             if active {
-                SELECT
+                palette().select
             } else if wide {
-                PAPER
+                palette().paper
             } else {
-                BASE
+                palette().base
             },
         );
     }
@@ -214,7 +211,11 @@ fn picker_row(ui: &mut Ui, e: &Entry, active: bool, wide: bool) -> Response {
         &heading(e),
         13.3,
         active,
-        if active { ACCENT } else { INK },
+        if active {
+            palette().accent
+        } else {
+            palette().ink
+        },
     );
     label_at(
         ui,
@@ -223,7 +224,7 @@ fn picker_row(ui: &mut Ui, e: &Entry, active: bool, wide: bool) -> Response {
         &detail(e),
         11.7,
         false,
-        MUTED,
+        palette().muted,
     );
     response
 }
@@ -483,16 +484,16 @@ fn card(ui: &Ui, r: egui::Rect, e: &Entry, link: &Link, ordinal: usize) -> Respo
     let response = hit(ui, r, e, ("connection", ordinal, link.inbound));
     let hover = response.hovered() || response.has_focus();
     let (main, bg) = if link.inbound {
-        (OCEAN, MINT)
+        (palette().ocean, palette().mint)
     } else {
-        (PURPLE, LILAC)
+        (palette().purple, palette().lilac)
     };
     let p = ui.painter();
     p.rect(
         r,
         9.,
-        PAPER,
-        Stroke::new(1.3_f32, if hover { main } else { LINE }),
+        palette().paper,
+        Stroke::new(1.3_f32, if hover { main } else { palette().line }),
         StrokeKind::Inside,
     );
     let center = r.left_center() + vec2(23., 0.);
@@ -516,7 +517,7 @@ fn card(ui: &Ui, r: egui::Rect, e: &Entry, link: &Link, ordinal: usize) -> Respo
         &heading(e),
         14.5,
         true,
-        if hover { main } else { INK },
+        if hover { main } else { palette().ink },
     );
     label_at(
         ui,
@@ -525,7 +526,7 @@ fn card(ui: &Ui, r: egui::Rect, e: &Entry, link: &Link, ordinal: usize) -> Respo
         &detail(e),
         12.,
         false,
-        MUTED,
+        palette().muted,
     );
     response
 }
@@ -534,13 +535,13 @@ fn action(ui: &Ui, r: egui::Rect, label: &str, key: impl std::hash::Hash, accent
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     let hover = response.hovered() || response.has_focus();
     ui.painter()
-        .rect_filled(r, 6., if hover { accent } else { SELECT });
+        .rect_filled(r, 6., if hover { accent } else { palette().select });
     ui.painter().text(
         r.center(),
         Align2::CENTER_CENTER,
         label,
         bold_font(13.),
-        if hover { PAPER } else { accent },
+        if hover { palette().paper } else { accent },
     );
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -556,14 +557,14 @@ fn hero(ui: &Ui, rect: egui::Rect, e: &Entry) -> Option<Pick> {
     p.rect(
         rect,
         12.,
-        PAPER,
-        Stroke::new(1.8_f32, ACCENT),
+        palette().paper,
+        Stroke::new(1.8_f32, palette().accent),
         StrokeKind::Inside,
     );
     let r = rect.shrink(14.);
     let icon = egui::Rect::from_min_size(r.min, Vec2::splat(34.));
-    p.rect_filled(icon, 8., SELECT);
-    glyph(p, icon.shrink(5.), ACCENT, glyph_for(e.target));
+    p.rect_filled(icon, 8., palette().select);
+    glyph(p, icon.shrink(5.), palette().accent, glyph_for(e.target));
     let kind = if e.code.is_empty() {
         e.target.kind().to_string()
     } else {
@@ -576,13 +577,14 @@ fn hero(ui: &Ui, rect: egui::Rect, e: &Entry) -> Option<Pick> {
         &kind,
         13.2,
         true,
-        ACCENT,
+        palette().accent,
     );
-    let mut job = egui::text::LayoutJob::simple(short(&e.title), bold_font(17.5), INK, r.width());
+    let mut job =
+        egui::text::LayoutJob::simple(short(&e.title), bold_font(17.5), palette().ink, r.width());
     job.wrap.max_rows = 3;
     job.wrap.break_anywhere = false;
     let galley = p.layout_job(job);
-    p.galley(r.min + vec2(0., 44.), galley, INK);
+    p.galley(r.min + vec2(0., 44.), galley, palette().ink);
     let y = r.bottom() - 31.;
     label_at(
         ui,
@@ -591,7 +593,7 @@ fn hero(ui: &Ui, rect: egui::Rect, e: &Entry) -> Option<Pick> {
         &short(&e.context),
         12.5,
         false,
-        MUTED,
+        palette().muted,
     );
     let hit = ui.interact(
         egui::Rect::from_min_max(r.min, pos2(r.right(), y - 3.)),
@@ -601,10 +603,10 @@ fn hero(ui: &Ui, rect: egui::Rect, e: &Entry) -> Option<Pick> {
     hit.on_hover_text(help(e));
     let button = egui::Rect::from_min_max(pos2(r.left(), y), r.max);
     if let Target::Arrow { page, arrow } = e.target {
-        if action(ui, button, "Путь потока", "trace", ACCENT) {
+        if action(ui, button, "Путь потока", "trace", palette().accent) {
             return Some(Pick::Trace(page, arrow));
         }
-    } else if action(ui, button, "Открыть в редакторе", "open", ACCENT) {
+    } else if action(ui, button, "Открыть в редакторе", "open", palette().accent) {
         return Some(Pick::Open(e.target));
     }
     None
@@ -627,9 +629,17 @@ fn map(ui: &mut Ui, n: &Navigator, current: &Entry) -> Option<Pick> {
     for (i, column) in sides.iter().enumerate() {
         let left = i == 0;
         let (heading, main, line) = if left {
-            ("Входящие", OCEAN, Color::from_rgb(146, 201, 194))
+            (
+                "Входящие",
+                palette().ocean,
+                tone([146, 201, 194], [49, 118, 120]),
+            )
         } else {
-            ("Исходящие", PURPLE, Color::from_rgb(194, 174, 230))
+            (
+                "Исходящие",
+                palette().purple,
+                tone([194, 174, 230], [108, 88, 146]),
+            )
         };
         let count = capacity.min(column.len());
         let x = if left {
@@ -655,7 +665,7 @@ fn map(ui: &mut Ui, n: &Navigator, current: &Entry) -> Option<Pick> {
                 "Нет связей",
                 13.,
                 false,
-                MUTED,
+                palette().muted,
             );
         }
         let source = if left {
@@ -684,7 +694,7 @@ fn map(ui: &mut Ui, n: &Navigator, current: &Entry) -> Option<Pick> {
                 Color::TRANSPARENT,
                 pen,
             ));
-            p.circle(edge, 3., PAPER, Stroke::new(1.5_f32, c));
+            p.circle(edge, 3., palette().paper, Stroke::new(1.5_f32, c));
             if let Some(pick) = choice(ui, &hit, entry.target) {
                 next = Some(pick);
             }
@@ -695,7 +705,7 @@ fn map(ui: &mut Ui, n: &Navigator, current: &Entry) -> Option<Pick> {
                 egui::Rect::from_min_size(pos2(x, top + 80. * count as f32), vec2(w, 28.)),
                 &format!("Ещё {}  ·  Весь список", column.len() - count),
                 ("all", i),
-                ACCENT,
+                palette().accent,
             )
         {
             next = Some(Pick::List);
@@ -708,7 +718,7 @@ fn map(ui: &mut Ui, n: &Navigator, current: &Entry) -> Option<Pick> {
             Align2::CENTER_CENTER,
             "У этого объекта пока нет связей",
             FontId::proportional(13.),
-            MUTED,
+            palette().muted,
         );
     }
     center.or(next)
@@ -719,13 +729,25 @@ fn top_card(ui: &mut Ui, e: &Entry) -> Option<Pick> {
     ui.painter().rect(
         r,
         9.,
-        PAPER,
-        Stroke::new(1.2_f32, if response.hovered() { ACCENT } else { LINE }),
+        palette().paper,
+        Stroke::new(
+            1.2_f32,
+            if response.hovered() {
+                palette().accent
+            } else {
+                palette().line
+            },
+        ),
         StrokeKind::Inside,
     );
     let icon = egui::Rect::from_center_size(r.left_center() + vec2(32., 0.), Vec2::splat(40.));
-    ui.painter().rect_filled(icon, 9., SELECT);
-    glyph(ui.painter(), icon.shrink(8.), ACCENT, glyph_for(e.target));
+    ui.painter().rect_filled(icon, 9., palette().select);
+    glyph(
+        ui.painter(),
+        icon.shrink(8.),
+        palette().accent,
+        glyph_for(e.target),
+    );
     let origin = r.left_center() + vec2(64., 0.);
     label_at(
         ui,
@@ -734,7 +756,7 @@ fn top_card(ui: &mut Ui, e: &Entry) -> Option<Pick> {
         &heading(e),
         16.,
         true,
-        INK,
+        palette().ink,
     );
     label_at(
         ui,
@@ -743,7 +765,7 @@ fn top_card(ui: &mut Ui, e: &Entry) -> Option<Pick> {
         &detail(e),
         13.,
         false,
-        MUTED,
+        palette().muted,
     );
     response.clicked().then_some(Pick::Open(e.target))
 }
@@ -758,7 +780,7 @@ fn compact_map(ui: &mut Ui, n: &Navigator, entry: &Entry) -> Option<Pick> {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.), Sense::hover());
     let start = r.center_top() - vec2(0., ui.spacing().item_spacing.y);
     let p = ui.painter();
-    for (i, color) in [OCEAN, PURPLE].into_iter().enumerate() {
+    for (i, color) in [palette().ocean, palette().purple].into_iter().enumerate() {
         let x = r.left() + r.width() * (0.25 + 0.5 * i as f32);
         p.add(egui::Shape::line(
             vec![
@@ -775,9 +797,9 @@ fn compact_map(ui: &mut Ui, n: &Navigator, entry: &Entry) -> Option<Pick> {
         for (i, col) in cols.iter_mut().enumerate() {
             let links = &sides[i];
             let (title, color) = if i == 0 {
-                ("Входящие", OCEAN)
+                ("Входящие", palette().ocean)
             } else {
-                ("Исходящие", PURPLE)
+                ("Исходящие", palette().purple)
             };
             col.vertical_centered(|ui| {
                 ui.label(bold(format!("{title}   ·   {}", links.len()), 13.5).color(color));
@@ -938,15 +960,23 @@ fn path(
                                 },
                             ),
                         ],
-                        Stroke::new(1.5_f32, LINE),
+                        Stroke::new(1.5_f32, palette().line),
                     );
-                    p.circle_filled(c, 14., if i == path.len() - 1 { OCEAN } else { ACCENT });
+                    p.circle_filled(
+                        c,
+                        14.,
+                        if i == path.len() - 1 {
+                            palette().ocean
+                        } else {
+                            palette().accent
+                        },
+                    );
                     p.text(
                         c,
                         Align2::CENTER_CENTER,
                         (i + 1).to_string(),
                         bold_font(13.),
-                        PAPER,
+                        palette().paper,
                     );
                     let r = egui::Rect::from_min_max(r.min + vec2(46., 0.), r.max);
                     let response = card(ui, r, e, link, i);

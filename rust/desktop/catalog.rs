@@ -106,25 +106,27 @@ pub(super) fn cell(
             r,
             0.,
             if header {
-                BOARD
+                palette().board
             } else if active {
-                SELECT
+                palette().select
             } else if s.hovered() {
-                BASE
+                palette().base
             } else {
-                PAPER
+                palette().paper
             },
         );
-        ui.painter()
-            .line_segment([r.right_top(), r.right_bottom()], Stroke::new(1_f32, LINE));
+        ui.painter().line_segment(
+            [r.right_top(), r.right_bottom()],
+            Stroke::new(1_f32, palette().line),
+        );
         ui.painter().line_segment(
             [r.left_bottom(), r.right_bottom()],
-            Stroke::new(1_f32, LINE),
+            Stroke::new(1_f32, palette().line),
         );
         let offset = depth.min(9) as f32 * 12.;
         if offset > 0. {
             ui.painter()
-                .circle_filled(r.left_center() + vec2(offset, 0.), 2., MUTED);
+                .circle_filled(r.left_center() + vec2(offset, 0.), 2., palette().muted);
         }
         label_at(
             ui,
@@ -133,7 +135,11 @@ pub(super) fn cell(
             text.lines().next().unwrap_or_default(),
             13.5,
             header,
-            if active { ACCENT } else { INK },
+            if active {
+                palette().accent
+            } else {
+                palette().ink
+            },
         );
     }
     s.on_hover_cursor(egui::CursorIcon::PointingHand)

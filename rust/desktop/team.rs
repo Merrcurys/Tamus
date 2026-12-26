@@ -330,7 +330,7 @@ fn card(ui: &mut Ui, color: Color, contents: impl FnOnce(&mut Ui)) {
         .fill(color)
         .inner_margin(10)
         .corner_radius(8.)
-        .stroke(Stroke::new(1.0_f32, LINE))
+        .stroke(Stroke::new(1.0_f32, palette().line))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 5.;
@@ -339,20 +339,28 @@ fn card(ui: &mut Ui, color: Color, contents: impl FnOnce(&mut Ui)) {
 }
 fn revision_row(ui: &mut Ui, r: &Revision, base: bool) -> bool {
     let mut compare = false;
-    card(ui, if base { SELECT } else { PAPER }, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(bold(format!("№{}", r.number), 15.).color(ACCENT));
-            ui.label(subtle(stamp(r)));
-            if base {
-                ui.label(bold("Ваша версия", 13.).color(ACCENT));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                compare = ui.small_button("Сравнить").clicked();
+    card(
+        ui,
+        if base {
+            palette().select
+        } else {
+            palette().paper
+        },
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.label(bold(format!("№{}", r.number), 15.).color(palette().accent));
+                ui.label(subtle(stamp(r)));
+                if base {
+                    ui.label(bold("Ваша версия", 13.).color(palette().accent));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    compare = ui.small_button("Сравнить").clicked();
+                });
             });
-        });
-        line(ui, bold(&r.message, 15.));
-        line(ui, subtle(&r.author));
-    });
+            line(ui, bold(&r.message, 15.));
+            line(ui, subtle(&r.author));
+        },
+    );
     compare
 }
 
@@ -558,7 +566,7 @@ impl Editor {
         let max_h = ui.ctx().screen_rect().height() - 46.;
         ScrollArea::vertical().id_salt("team-dialog-scroll").max_height(max_h).auto_shrink([false,true]).show(ui,|ui|{
             if let Some(error)=self.team.error.as_ref() {
-                ui.colored_label(DANGER,error);
+                ui.colored_label(palette().danger,error);
             }
             if self.team.live.is_none() || self.team.reconnect {
                 return self.connect_form(ui);
@@ -751,7 +759,7 @@ impl Editor {
             .is_some_and(|l| l.edited(self.doc.revision()))
         {
             ui.colored_label(
-                AMBER,
+                palette().amber,
                 "У вас есть свои правки. Сравните их или сохраните локальную копию перед заменой.",
             );
         }
@@ -849,7 +857,7 @@ impl Editor {
                 .max_height(height)
                 .show(ui, |ui| {
                     for c in &plan.conflicts {
-                        card(ui, BASE, |ui| {
+                        card(ui, palette().base, |ui| {
                             line(ui, bold(&c.title, 15.));
                             line(ui, subtle(format!("Было    ·    {}", c.original)));
                             ui.columns(2, |cols| {
@@ -934,9 +942,10 @@ impl Editor {
         );
         if link.behind() {
             let r = &link.info.head;
-            card(ui, Color::from_rgb(255, 245, 222), |ui| {
+            card(ui, tone([255, 245, 222], [64, 46, 28]), |ui| {
                 ui.label(
-                    bold(format!("Есть версия №{}  ·  {}", r.number, r.author), 15.).color(AMBER),
+                    bold(format!("Есть версия №{}  ·  {}", r.number, r.author), 15.)
+                        .color(palette().amber),
                 );
                 line(ui, RichText::new(&r.message));
                 if link.edited(rev) {
@@ -959,9 +968,9 @@ impl Editor {
                 "Вы можете читать журнал, сравнивать версии и сохранить личную копию проекта.",
             );
         } else if link.edited(rev) {
-            card(ui, SELECT, |ui| {
+            card(ui, palette().select, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(bold("У вас есть правки", 15.).color(ACCENT));
+                    ui.label(bold("У вас есть правки", 15.).color(palette().accent));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         publish = primary(ui, "Проверить и опубликовать…").clicked();
                     });
@@ -969,7 +978,7 @@ impl Editor {
                 ui.label(subtle("Ctrl+S сохраняет только локальную копию."));
             });
         } else {
-            ui.label(bold("Вы открыли последнюю версию", 14.).color(OCEAN));
+            ui.label(bold("Вы открыли последнюю версию", 14.).color(palette().ocean));
         }
         section(ui, "Журнал версий");
         let height = (ui.ctx().screen_rect().height() - 442.).clamp(88., 290.);

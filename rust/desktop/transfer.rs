@@ -187,16 +187,16 @@ impl Editor {
                 }
                 if s.external > 0 {
                     ui.colored_label(
-                        DANGER,
+                        palette().danger,
                         format!("Внешние ссылки без цели будут сняты · {}", s.external),
                     );
                 }
                 if !importing && s.files > 0 {
-                    ui.colored_label(DANGER, "В копию попадут прикреплённые файлы.");
+                    ui.colored_label(palette().danger, "В копию попадут прикреплённые файлы.");
                 }
             }
             Err(e) => {
-                ui.colored_label(DANGER, format!("{e:#}"));
+                ui.colored_label(palette().danger, format!("{e:#}"));
             }
         }
         let mut keep = true;

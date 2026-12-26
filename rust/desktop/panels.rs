@@ -14,7 +14,7 @@ fn panel(color: Color, x: i8, y: i8) -> Frame {
     Frame::NONE
         .fill(color)
         .inner_margin(Margin::symmetric(x, y))
-        .stroke(Stroke::new(1_f32, LINE))
+        .stroke(Stroke::new(1_f32, palette().line))
 }
 impl Editor {
     fn file_menu(&mut self, ui: &mut Ui) {
@@ -169,10 +169,10 @@ impl Editor {
             self.open_search();
         }
     }
-    fn top(&mut self, ui: &mut Ui) {
+    pub(super) fn top(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let (r, s) = ui.allocate_exact_size(Vec2::splat(28.), egui::Sense::click());
-            glyph(ui.painter(), r, PAPER, Glyph::Logo);
+            glyph(ui.painter(), r, palette().paper, Glyph::Logo);
             if s.on_hover_text("Начальный экран").clicked() {
                 self.request(Request::Home);
             }
@@ -199,6 +199,10 @@ impl Editor {
                         && ui.checkbox(&mut inspector, "Свойства").changed()
                     {
                         self.set_side(true, inspector)
+                    }
+                    let mut dark = self.prefs.dark;
+                    if ui.checkbox(&mut dark, "Тёмная тема").changed() {
+                        self.toggle_theme(ui.ctx());
                     }
                     ui.checkbox(&mut self.prefs.grid, "Показать сетку");
                     ui.checkbox(&mut self.prefs.snap, "Привязка к сетке");
@@ -304,6 +308,8 @@ impl Editor {
                 });
                 self.quick_button(ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let (_, rect) = ui.allocate_space(Vec2::splat(30.));
+                    self.theme_button(ui, rect);
                     if tool(ui, Glyph::Save, "Сохранить  ·  Ctrl+S", false).clicked() {
                         self.save(false);
                     }
@@ -315,11 +321,15 @@ impl Editor {
                         if self.doc.dirty() { "•  " } else { "" },
                         self.display_name()
                     );
+                    if self.custom_frame {
+                        self.caption(ui, &label);
+                        return;
+                    }
                     ui.add(
                         egui::Label::new(RichText::new(&label).color(if self.doc.dirty() {
-                            ACCENT
+                            palette().accent
                         } else {
-                            MUTED
+                            palette().muted
                         }))
                         .truncate(),
                     )
@@ -432,9 +442,10 @@ impl Editor {
                     self.switch(View::Issues);
                 }
                 if self.view == View::Diagram && self.doc.page().is_some() {
-                    ui.menu_button(RichText::new("Экспорт").color(ACCENT), |ui| {
-                        self.export_menu(ui)
-                    });
+                    ui.menu_button(
+                        RichText::new("Экспорт").color(palette().accent),
+                        |ui| self.export_menu(ui),
+                    );
                 }
             });
         });
@@ -497,15 +508,30 @@ impl Editor {
                 ui.allocate_exact_size(vec2(ui.available_width(), 29.), egui::Sense::click());
             let active = id == selected;
             if active || response.hovered() {
-                ui.painter()
-                    .rect_filled(r, 5., if active { SELECT } else { BASE });
+                ui.painter().rect_filled(
+                    r,
+                    5.,
+                    if active {
+                        palette().select
+                    } else {
+                        palette().base
+                    },
+                );
             }
             let x = r.left() + 10. + 12. * (depth.min(8) as f32);
-            let col = if active { ACCENT } else { INK };
+            let col = if active {
+                palette().accent
+            } else {
+                palette().ink
+            };
             ui.painter().circle_filled(
                 pos2(x, r.center().y),
                 2.5,
-                if active { ACCENT } else { MUTED },
+                if active {
+                    palette().accent
+                } else {
+                    palette().muted
+                },
             );
             label_at(
                 ui,
@@ -621,7 +647,7 @@ impl Editor {
                         );
                         let x = r.left() + 4. + (entry.depth.min(6) as f32) * 12.;
                         if s.hovered() {
-                            ui.painter().rect_filled(r, 5., BASE);
+                            ui.painter().rect_filled(r, 5., palette().base);
                         }
                         let icon = |off| {
                             egui::Rect::from_center_size(
@@ -632,10 +658,10 @@ impl Editor {
                         glyph(
                             ui.painter(),
                             icon(7.),
-                            MUTED,
+                            palette().muted,
                             if open { Glyph::Collapse } else { Glyph::Expand },
                         );
-                        glyph(ui.painter(), icon(25.), ACCENT, Glyph::Folder);
+                        glyph(ui.painter(), icon(25.), palette().accent, Glyph::Folder);
                         label_at(
                             ui,
                             pos2(x + 38., r.center().y),
@@ -643,7 +669,7 @@ impl Editor {
                             &entry.name,
                             13.5,
                             true,
-                            INK,
+                            palette().ink,
                         );
                         let s = s
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -700,8 +726,15 @@ impl Editor {
                             egui::Sense::click(),
                         );
                         if selected || s.hovered() {
-                            ui.painter()
-                                .rect_filled(r, 5., if selected { SELECT } else { BASE });
+                            ui.painter().rect_filled(
+                                r,
+                                5.,
+                                if selected {
+                                    palette().select
+                                } else {
+                                    palette().base
+                                },
+                            );
                         }
                         let x = r.left() + 4. + ((entry.depth + n.depth).min(6) as f32) * 12.;
                         let icon = egui::Rect::from_center_size(
@@ -712,11 +745,12 @@ impl Editor {
                             glyph(
                                 ui.painter(),
                                 icon,
-                                MUTED,
+                                palette().muted,
                                 if open { Glyph::Collapse } else { Glyph::Expand },
                             );
                         } else {
-                            ui.painter().circle_filled(icon.center(), 2., MUTED);
+                            ui.painter()
+                                .circle_filled(icon.center(), 2., palette().muted);
                         }
                         let off = 21. + n.code.chars().count() as f32 * 7.7;
                         label_at(
@@ -726,7 +760,11 @@ impl Editor {
                             &n.code,
                             12.5,
                             true,
-                            if selected { ACCENT } else { MUTED },
+                            if selected {
+                                palette().accent
+                            } else {
+                                palette().muted
+                            },
                         );
                         label_at(
                             ui,
@@ -735,7 +773,11 @@ impl Editor {
                             &n.name,
                             13.5,
                             n.depth == 0,
-                            if selected { ACCENT } else { INK },
+                            if selected {
+                                palette().accent
+                            } else {
+                                palette().ink
+                            },
                         );
                         let s = s
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -810,7 +852,7 @@ impl Editor {
             }
             if let Some(label) = self.team.badge(self.doc.revision()) {
                 if ui
-                    .link(bold(label, 13.).color(ACCENT))
+                    .link(bold(label, 13.).color(palette().accent))
                     .on_hover_text("Совместная работа · Ctrl+Shift+J")
                     .clicked()
                 {
@@ -823,7 +865,7 @@ impl Editor {
             {
                 ui.ctx()
                     .request_repaint_after(Duration::from_secs(5).saturating_sub(when.elapsed()));
-                ui.add(egui::Label::new(RichText::new(text).color(OCEAN)).truncate());
+                ui.add(egui::Label::new(RichText::new(text).color(palette().ocean)).truncate());
                 return;
             }
             if self.view == View::Diagram {
@@ -834,7 +876,8 @@ impl Editor {
                         .and_then(|m| m.tree().into_iter().find(|n| n.id == page.id))
                         .map_or_else(String::new, |n| n.code);
                     ui.label(
-                        bold(format!("{}  ·  {}", page.notation.title(), node), 13.).color(ACCENT),
+                        bold(format!("{}  ·  {}", page.notation.title(), node), 13.)
+                            .color(palette().accent),
                     );
                     ui.separator();
                     ui.label(subtle(format!(
@@ -896,7 +939,7 @@ impl Editor {
             }
         }
         if rows.is_empty() {
-            ui.label(bold("Замечаний нет", 16.).color(OCEAN));
+            ui.label(bold("Замечаний нет", 16.).color(palette().ocean));
         } else {
             ui.label(subtle(format!("Найдено {}", rows.len())));
         }
@@ -911,16 +954,18 @@ impl Editor {
     }
 
     pub(super) fn workspace(&mut self, ctx: &Context) {
-        TopBottomPanel::top("menu")
-            .frame(panel(PAPER, 13, 6))
-            .show(ctx, |ui| self.top(ui));
+        if !self.custom_frame {
+            TopBottomPanel::top("menu")
+                .frame(panel(palette().paper, 13, 6))
+                .show(ctx, |ui| self.top(ui));
+        }
         TopBottomPanel::top("tools")
             .exact_height(43.)
-            .frame(panel(BASE, 10, 5))
+            .frame(panel(palette().base, 10, 5))
             .show(ctx, |ui| self.toolbar(ui));
         TopBottomPanel::bottom("status")
             .exact_height(34.)
-            .frame(panel(PAPER, 12, 3))
+            .frame(panel(palette().paper, 12, 3))
             .show(ctx, |ui| self.status_bar(ui));
         if self.view == View::Diagram && self.doc.page().is_some() && self.checks.open {
             self.sheet_issues(ctx);
@@ -935,7 +980,7 @@ impl Editor {
             .resizable(true)
             .default_width(if self.compact { 198. } else { 238. })
             .width_range(162. ..=if self.compact { 270. } else { 360. })
-            .frame(panel(PAPER, 10, 10))
+            .frame(panel(palette().paper, 10, 10))
             .show(ctx, |ui| self.tree(ui));
         }
         if inspector {
@@ -947,7 +992,7 @@ impl Editor {
             .resizable(true)
             .default_width(if self.compact { 238. } else { 265. })
             .width_range(214. ..=if self.compact { 300. } else { 400. })
-            .frame(panel(PAPER, 13, 11))
+            .frame(panel(palette().paper, 13, 11))
             .show(ctx, |ui| {
                 if self.flow.is_some() {
                     self.flow_panel(ui);
@@ -961,7 +1006,7 @@ impl Editor {
         }
         let margin = if self.view == View::Diagram { 0 } else { 18 };
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(BASE).inner_margin(margin))
+            .frame(Frame::NONE.fill(palette().base).inner_margin(margin))
             .show(ctx, |ui| match self.view {
                 View::Diagram => {
                     self.sheet_tabs(ui);

@@ -174,12 +174,12 @@ impl Editor {
                     egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label)
                 });
                 let fg = if !enabled {
-                    Color::from_rgb(180, 193, 210)
+                    tone([180, 193, 210], [73, 92, 116])
                 } else if hit.hovered() || hit.has_focus() {
-                    ui.painter().rect_filled(r, 5., SELECT);
-                    ACCENT
+                    ui.painter().rect_filled(r, 5., palette().select);
+                    palette().accent
                 } else {
-                    INK
+                    palette().ink
                 };
                 let c = r.center();
                 let dx = if forward { 6.5 } else { -6.5 };

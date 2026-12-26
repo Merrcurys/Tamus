@@ -57,6 +57,9 @@ impl Page {
     /// Apply one displacement relative to the original page. Gesture previews
     /// and the final undoable edit must produce the exact same geometry.
     pub fn shift_selection(&mut self, selected: &[Selection], delta: Point) {
+        if delta == Point::default() {
+            return;
+        }
         let d = self;
         let area = d.area();
         let geometry = selected
@@ -315,6 +318,9 @@ impl Session {
     }
 
     pub fn shift(&mut self, delta: Point, group: Option<u64>) -> Result<()> {
+        if delta == Point::default() || self.selection().is_empty() {
+            return Ok(());
+        }
         let selected = self.selection().to_vec();
         let id = self.page_id();
         self.edit_group("Перемещение", group, |p| {

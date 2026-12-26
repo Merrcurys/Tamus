@@ -47,10 +47,13 @@ fn number(v: f64) -> String {
     }
 }
 fn start(w: f64, h: f64, title: &str) -> Svg {
-    let mut s = Svg(format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"Liberation Sans, Arial, sans-serif\"><title>{}</title>",
-        escape(title)
-    ));
+    let mut s = Svg(
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"Liberation Sans, Arial, sans-serif\"><title>{}</title>",
+            escape(title)
+        ),
+        Default::default(),
+    );
     s.rect(Rect::new(0., 0., w, h), "#ffffff", "none", 0.);
     s
 }

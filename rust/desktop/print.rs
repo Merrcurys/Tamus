@@ -211,9 +211,9 @@ impl Panel {
                     format!("Выбрано {} из {}", self.marked.len(), self.sheets.len()),
                     14.,
                 )
-                .color(OCEAN),
+                .color(palette().ocean),
             );
-            ui.add(egui::Label::new(RichText::new(&m.name).color(MUTED)).truncate())
+            ui.add(egui::Label::new(RichText::new(&m.name).color(palette().muted)).truncate())
                 .on_hover_text(&m.name);
         });
         let busy = self.busy();
@@ -241,7 +241,7 @@ impl Panel {
             #[cfg(not(windows))]
             if self.queues.is_some(){self.choose_queue(ui);}
             if !self.error.is_empty(){
-                ui.add(egui::Label::new(RichText::new(&self.error).color(DANGER)).truncate()).on_hover_text(&self.error);
+                ui.add(egui::Label::new(RichText::new(&self.error).color(palette().danger)).truncate()).on_hover_text(&self.error);
             }
             let valid=self.validate(m);
             ui.horizontal(|ui|{
@@ -249,7 +249,7 @@ impl Panel {
                 if busy{
                     ui.spinner();ui.label("Ожидание службы печати…");
                 }else if let Err(e)=&valid{
-                    ui.colored_label(AMBER,e.to_string());
+                    ui.colored_label(palette().amber,e.to_string());
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                     ui.add_enabled_ui(valid.is_ok(),|ui|{
@@ -414,7 +414,11 @@ impl Panel {
                         }
                     }
                     ui.add_space(n.depth.min(5) as f32 * 7.);
-                    let txt = RichText::new(&label).color(if mark { INK } else { MUTED });
+                    let txt = RichText::new(&label).color(if mark {
+                        palette().ink
+                    } else {
+                        palette().muted
+                    });
                     let button = egui::Button::selectable(self.active == i, txt).truncate();
                     let hit = ui
                         .add_sized(vec2((ui.available_width() - 8.).max(50.), 27.), button)
@@ -467,7 +471,7 @@ impl Panel {
         let h = (height - (ui.cursor().min.y - start)).max(90.);
         let w = ui.available_width();
         let r = egui::Rect::from_min_size(ui.cursor().min, vec2(w, h));
-        ui.painter().rect_filled(r, 7., BOARD);
+        ui.painter().rect_filled(r, 7., palette().board);
         if self.mode == Mode::Grid {
             self.grid(ui, m, w, h);
         } else {
@@ -491,7 +495,7 @@ impl Panel {
                     egui::Align2::CENTER_CENTER,
                     title,
                     bold_font(13.),
-                    MUTED,
+                    palette().muted,
                 );
             }
             let scale = if self.mode == Mode::Zoom { 1.5 } else { 1. };
@@ -516,7 +520,7 @@ impl Panel {
                 egui::Align2::CENTER_CENTER,
                 "Выберите листы слева",
                 bold_font(14.),
-                MUTED,
+                palette().muted,
             );
             return;
         }
@@ -542,7 +546,7 @@ impl Panel {
                                 ui.painter().rect_stroke(
                                     r.shrink(4.),
                                     6.,
-                                    Stroke::new(1.5_f32, ACCENT),
+                                    Stroke::new(1.5_f32, palette().accent),
                                     StrokeKind::Inside,
                                 );
                             }
@@ -554,7 +558,7 @@ impl Panel {
                                 egui::Align2::CENTER_CENTER,
                                 &self.sheets[i].code,
                                 bold_font(13.),
-                                INK,
+                                palette().ink,
                             );
                             if hit.on_hover_text(&self.sheets[i].name).clicked() {
                                 self.active = i;
@@ -578,7 +582,7 @@ impl Panel {
                     egui::Align2::CENTER_CENTER,
                     "Нет предпросмотра",
                     FontId::proportional(14.),
-                    AMBER,
+                    palette().amber,
                 );
                 if !small && self.validate(m).is_ok() {
                     self.error = e.to_string();

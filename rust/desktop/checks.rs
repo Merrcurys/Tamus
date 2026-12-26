@@ -54,7 +54,7 @@ impl Sheet {
         } else {
             format!("Замечания · {}", self.rows.len())
         };
-        let color = if ok { OCEAN } else { AMBER };
+        let color = if ok { palette().ocean } else { palette().amber };
         let galley = ui
             .painter()
             .layout_no_wrap(label.clone(), bold_font(13.), color);
@@ -100,16 +100,16 @@ impl Editor {
             .height_range(90. ..=(ctx.screen_rect().height() * 0.42).max(100.))
             .frame(
                 Frame::NONE
-                    .fill(PAPER)
+                    .fill(palette().paper)
                     .inner_margin(Margin::symmetric(14, 6))
-                    .stroke(Stroke::new(1_f32, LINE)),
+                    .stroke(Stroke::new(1_f32, palette().line)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(bold("Проверка листа", 14.));
                     let count = self.checks.rows.len();
                     if count > 0 {
-                        ui.label(bold(count.to_string(), 13.).color(AMBER));
+                        ui.label(bold(count.to_string(), 13.).color(palette().amber));
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.button("×").on_hover_text("Свернуть").clicked() {
@@ -120,7 +120,7 @@ impl Editor {
                 });
                 ui.separator();
                 if self.checks.rows.is_empty() {
-                    ui.label(RichText::new("На этом листе ошибок нет").color(OCEAN));
+                    ui.label(RichText::new("На этом листе ошибок нет").color(palette().ocean));
                     return;
                 }
                 let d = self.doc.page().unwrap();
@@ -139,9 +139,17 @@ impl Editor {
                             );
                             let p = ui.painter();
                             if active || response.hovered() {
-                                p.rect_filled(r, 4., if active { SELECT } else { BASE });
+                                p.rect_filled(
+                                    r,
+                                    4.,
+                                    if active {
+                                        palette().select
+                                    } else {
+                                        palette().base
+                                    },
+                                );
                             }
-                            symbol(p, r.left_center() + vec2(14., 0.), false, AMBER);
+                            symbol(p, r.left_center() + vec2(14., 0.), false, palette().amber);
                             let what = match selection {
                                 Some(Selection::Block(_)) => "Блок",
                                 Some(Selection::Arrow(_)) => "Стрелка",
@@ -154,7 +162,7 @@ impl Editor {
                                 what,
                                 13.,
                                 false,
-                                MUTED,
+                                palette().muted,
                             );
                             label_at(
                                 ui,
@@ -163,7 +171,7 @@ impl Editor {
                                 &issue.message,
                                 14.,
                                 false,
-                                INK,
+                                palette().ink,
                             );
                             response.widget_info(|| {
                                 egui::WidgetInfo::labeled(

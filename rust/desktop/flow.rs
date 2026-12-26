@@ -4,13 +4,12 @@ use egui::{Align, Align2, Layout, ScrollArea, Sense};
 use std::collections::BTreeMap;
 use tamus::trace::{Direction, Segment, Stop, Terminal, Trace};
 
-const OUT: Color = Color::from_rgb(112, 60, 182);
 pub(super) fn tint(d: Direction) -> Color {
     match d {
-        Direction::Upstream => OCEAN,
-        Direction::Downstream => OUT,
-        Direction::Both => AMBER,
-        Direction::Selected => ACCENT,
+        Direction::Upstream => palette().ocean,
+        Direction::Downstream => palette().purple,
+        Direction::Both => palette().amber,
+        Direction::Selected => palette().accent,
     }
 }
 const fn caption(direction: Direction) -> &'static str {
@@ -37,7 +36,11 @@ struct Item {
 }
 impl Item {
     fn terminal(t: &Terminal, color: Color) -> Self {
-        let color = if t.stop.unfinished() { AMBER } else { color };
+        let color = if t.stop.unfinished() {
+            palette().amber
+        } else {
+            color
+        };
         let code = if t.block_code.is_empty() {
             &t.code
         } else {
@@ -72,9 +75,9 @@ impl Item {
         let active = self.id.page == current && selected == Some(self.selection());
         let hover = hit.hovered() || hit.has_focus();
         let bg = if active {
-            SELECT
+            palette().select
         } else if hover {
-            BASE
+            palette().base
         } else {
             Color::TRANSPARENT
         };
@@ -91,7 +94,7 @@ impl Item {
             p.circle(
                 c,
                 4.2,
-                if active { self.color } else { PAPER },
+                if active { self.color } else { palette().paper },
                 Stroke::new(1.7_f32, self.color),
             );
         }
@@ -103,16 +106,28 @@ impl Item {
             &self.text,
             13.4,
             true,
-            if active { ACCENT } else { INK },
+            if active {
+                palette().accent
+            } else {
+                palette().ink
+            },
         );
-        label_at(ui, c + vec2(13., 9.), edge, &self.info, 12., false, MUTED);
+        label_at(
+            ui,
+            c + vec2(13., 9.),
+            edge,
+            &self.info,
+            12.,
+            false,
+            palette().muted,
+        );
         if hover {
             p.text(
                 r.right_center() - vec2(5., 0.),
                 Align2::RIGHT_CENTER,
                 "›",
                 FontId::proportional(17.),
-                ACCENT,
+                palette().accent,
             );
         }
         hit.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -123,6 +138,7 @@ impl Item {
     }
 }
 pub(super) struct Flow {
+    dark: bool,
     revision: u64,
     pub data: Trace,
     by_page: BTreeMap<Id, Marks>,
@@ -133,7 +149,10 @@ impl Flow {
     fn new(data: Trace, revision: u64) -> Self {
         let mut by_page = BTreeMap::<Id, Marks>::new();
         let mut rows = vec![];
-        for (end, terminals, color) in [(0, &data.sources, OCEAN), (1, &data.destinations, OUT)] {
+        for (end, terminals, color) in [
+            (0, &data.sources, palette().ocean),
+            (1, &data.destinations, palette().purple),
+        ] {
             for t in terminals {
                 let item = Item::terminal(t, color);
                 let marks = by_page.entry(t.segment.page).or_default();
@@ -165,6 +184,7 @@ impl Flow {
             });
         }
         Self {
+            dark: palette().dark,
             revision,
             data,
             by_page,
@@ -201,11 +221,11 @@ impl Flow {
                             && mark.arrows.contains_key(&s.arrow)
                         {
                             let color = if t.stop.unfinished() {
-                                AMBER
+                                palette().amber
                             } else if end == 0 {
-                                OCEAN
+                                palette().ocean
                             } else {
-                                OUT
+                                palette().purple
                             };
                             mark.ends.push((s.arrow, end, color));
                             if let Some(id) = t.block {
@@ -249,7 +269,7 @@ impl Editor {
         let start = flow.data.selected;
         if !model.pages.contains_key(&start.page) || self.view != View::Diagram {
             self.flow = None;
-        } else if self.doc.revision() != flow.revision {
+        } else if self.doc.revision() != flow.revision || flow.dark != palette().dark {
             self.flow = model
                 .trace(start.page, start.arrow)
                 .ok()
@@ -277,7 +297,7 @@ impl Editor {
         } else {
             &data.name
         };
-        ui.add(egui::Label::new(bold(name, 14.).color(ACCENT)).truncate())
+        ui.add(egui::Label::new(bold(name, 14.).color(palette().accent)).truncate())
             .on_hover_text(name);
         ui.label(subtle(format!(
             "Листов {}   ·   Участков {}",
@@ -285,10 +305,13 @@ impl Editor {
             data.steps.len()
         )));
         if data.cycle {
-            ui.colored_label(AMBER, "Есть замкнутый путь");
+            ui.colored_label(palette().amber, "Есть замкнутый путь");
         }
         if data.unfinished() > 0 {
-            ui.colored_label(AMBER, format!("Незавершённых концов {}", data.unfinished()));
+            ui.colored_label(
+                palette().amber,
+                format!("Незавершённых концов {}", data.unfinished()),
+            );
         }
         let page = self.doc.page_id();
         let selection = self.doc.selected();
@@ -309,11 +332,11 @@ impl Editor {
             .show_rows(ui, 43., flow.rows.len() + 3, |ui, range| {
                 for n in range {
                     let header = if n == 0 {
-                        Some(("Источники", src, OCEAN))
+                        Some(("Источники", src, palette().ocean))
                     } else if n == src + 1 {
-                        Some(("Получатели", dst, OUT))
+                        Some(("Получатели", dst, palette().purple))
                     } else if n == src + dst + 2 {
-                        Some(("Участки пути", data.steps.len(), INK))
+                        Some(("Участки пути", data.steps.len(), palette().ink))
                     } else {
                         None
                     };

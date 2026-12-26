@@ -139,7 +139,7 @@ impl Editor {
         let scroll = self.tabs.reveal;
         self.tabs.reveal = false;
         egui::Frame::NONE
-            .fill(PAPER)
+            .fill(palette().paper)
             .inner_margin(egui::Margin::symmetric(8, 4))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -152,8 +152,16 @@ impl Editor {
                                 let Some(n) = nodes.get(&id) else { continue };
                                 let active = current == id;
                                 let name = format!("{}   {}", n.code, n.name);
-                                let fill = if active { SELECT } else { BASE };
-                                let color = if active { ACCENT } else { INK };
+                                let fill = if active {
+                                    palette().select
+                                } else {
+                                    palette().base
+                                };
+                                let color = if active {
+                                    palette().accent
+                                } else {
+                                    palette().ink
+                                };
                                 ui.push_id(id, |ui| {
                                     egui::Frame::NONE
                                         .fill(fill)
@@ -194,7 +202,7 @@ impl Editor {
                                                         egui::Button::new(
                                                             RichText::new("×")
                                                                 .size(17.)
-                                                                .color(MUTED),
+                                                                .color(palette().muted),
                                                         )
                                                         .frame(false),
                                                     )

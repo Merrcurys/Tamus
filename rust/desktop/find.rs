@@ -328,18 +328,42 @@ fn row(
     };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &title));
     let p = ui.painter();
-    let col = if selected { ACCENT } else { INK };
+    let col = if selected {
+        palette().accent
+    } else {
+        palette().ink
+    };
     if selected || hover {
-        p.rect_filled(r, 7., if selected { SELECT } else { BASE });
+        p.rect_filled(
+            r,
+            7.,
+            if selected {
+                palette().select
+            } else {
+                palette().base
+            },
+        );
     }
     let a = r.left_center();
     let b = r.right_center();
     let bg = egui::Rect::from_center_size(a + vec2(23., 0.), Vec2::splat(32.));
-    p.rect_filled(bg, 6., if selected { PAPER } else { BASE });
+    p.rect_filled(
+        bg,
+        6.,
+        if selected {
+            palette().paper
+        } else {
+            palette().base
+        },
+    );
     glyph(
         p,
         bg.shrink(6.),
-        if selected { ACCENT } else { MUTED },
+        if selected {
+            palette().accent
+        } else {
+            palette().muted
+        },
         icon,
     );
     let note = if extra.is_empty() || context.contains(extra) {
@@ -348,7 +372,10 @@ fn row(
         format!("{context}    ·    {extra}")
     };
     let size = FontId::proportional(12.5);
-    let width = p.layout_no_wrap(side.clone(), size.clone(), MUTED).size().x;
+    let width = p
+        .layout_no_wrap(side.clone(), size.clone(), palette().muted)
+        .size()
+        .x;
     let right = b.x - width - 24.;
     label_at(
         ui,
@@ -366,14 +393,18 @@ fn row(
         &note.replace(['\r', '\n'], " "),
         12.5,
         false,
-        MUTED,
+        palette().muted,
     );
     p.text(
         b - vec2(12., 0.),
         Align2::RIGHT_CENTER,
         side,
         size,
-        if selected { ACCENT } else { MUTED },
+        if selected {
+            palette().accent
+        } else {
+            palette().muted
+        },
     );
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -468,15 +499,15 @@ impl List {
             "Фраза, код листа или номер объекта"
         };
         let field = Frame::NONE
-            .fill(BASE)
+            .fill(palette().base)
             .corner_radius(8.)
-            .stroke(Stroke::new(1_f32, LINE))
+            .stroke(Stroke::new(1_f32, palette().line))
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(20.), Sense::hover());
-                    glyph(ui.painter(), r, MUTED, Glyph::Search);
+                    glyph(ui.painter(), r, palette().muted, Glyph::Search);
                     let width = (ui.available_width() - 35.).max(40.);
                     let input = ui.add_sized(
                         [width, 28.],
@@ -665,8 +696,10 @@ impl Editor {
         true
     }
     pub(super) fn quick_button(&mut self, ui: &mut Ui) {
-        let wide = ui.available_width() > 474.;
-        if ui.available_width() < 270. {
+        // Reserve room for the Windows title drag area next to the file actions.
+        let space = ui.available_width() - if self.custom_frame { 106. } else { 0. };
+        let wide = space > 474.;
+        if space < 270. {
             return;
         }
         let (r, response) =
@@ -676,12 +709,27 @@ impl Editor {
         });
         let p = ui.painter();
         let hover = response.hovered() || response.has_focus();
-        let color = if hover { ACCENT } else { MUTED };
+        let color = if hover {
+            palette().accent
+        } else {
+            palette().muted
+        };
         p.rect(
             r,
             6.,
-            if hover { SELECT } else { BASE },
-            Stroke::new(1_f32, if hover { ACCENT } else { LINE }),
+            if hover {
+                palette().select
+            } else {
+                palette().base
+            },
+            Stroke::new(
+                1_f32,
+                if hover {
+                    palette().accent
+                } else {
+                    palette().line
+                },
+            ),
             StrokeKind::Inside,
         );
         glyph(

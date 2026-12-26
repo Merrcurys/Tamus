@@ -51,16 +51,16 @@ fn stamp(v: &Version) -> String {
 }
 fn color(s: State) -> Color {
     match s {
-        State::Removed => DANGER,
-        State::Added => OCEAN,
-        State::Edited => ACCENT,
+        State::Removed => palette().danger,
+        State::Added => palette().ocean,
+        State::Edited => palette().accent,
     }
 }
 fn tint(s: State) -> Color {
     match s {
-        State::Removed => Color::from_rgb(255, 235, 237),
-        State::Added => Color::from_rgb(223, 247, 239),
-        State::Edited => SELECT,
+        State::Removed => tone([255, 235, 237], [68, 34, 49]),
+        State::Added => tone([223, 247, 239], [20, 59, 54]),
+        State::Edited => palette().select,
     }
 }
 fn snippet(value: &str) -> String {
@@ -334,7 +334,7 @@ impl Editor {
                     view.preview = None;
                 }
                 Err(e) => {
-                    ui.colored_label(DANGER, e.to_string());
+                    ui.colored_label(palette().danger, e.to_string());
                     return;
                 }
             }
@@ -401,15 +401,33 @@ fn version_row(ui: &mut Ui, title: &str, detail: &str, active: bool, interactive
         },
     );
     if active || hit.hovered() {
-        ui.painter()
-            .rect_filled(r, 7., if active { SELECT } else { BASE });
+        ui.painter().rect_filled(
+            r,
+            7.,
+            if active {
+                palette().select
+            } else {
+                palette().base
+            },
+        );
     }
     let center = r.left_center() + vec2(13., 0.);
     ui.painter().circle(
         center,
         4.2,
-        if active { ACCENT } else { PAPER },
-        Stroke::new(1.6_f32, if active { ACCENT } else { MUTED }),
+        if active {
+            palette().accent
+        } else {
+            palette().paper
+        },
+        Stroke::new(
+            1.6_f32,
+            if active {
+                palette().accent
+            } else {
+                palette().muted
+            },
+        ),
     );
     let start = center + vec2(12., 0.);
     label_at(
@@ -419,7 +437,11 @@ fn version_row(ui: &mut Ui, title: &str, detail: &str, active: bool, interactive
         title,
         13.,
         true,
-        if active { ACCENT } else { INK },
+        if active {
+            palette().accent
+        } else {
+            palette().ink
+        },
     );
     label_at(
         ui,
@@ -428,7 +450,7 @@ fn version_row(ui: &mut Ui, title: &str, detail: &str, active: bool, interactive
         detail,
         12.,
         false,
-        MUTED,
+        palette().muted,
     );
     hit.on_hover_text(title).clicked()
 }
@@ -543,10 +565,14 @@ impl Comparison {
                 p.rect(
                     r,
                     9.,
-                    PAPER,
+                    palette().paper,
                     Stroke::new(
                         if active { 1.7_f32 } else { 1. },
-                        if active { ACCENT } else { LINE },
+                        if active {
+                            palette().accent
+                        } else {
+                            palette().line
+                        },
                     ),
                     StrokeKind::Inside,
                 );
@@ -569,7 +595,7 @@ impl Comparison {
                     &format!("{} · #{}", c.kind.title(), c.id),
                     12.,
                     false,
-                    MUTED,
+                    palette().muted,
                 );
                 label_at(
                     ui,
@@ -578,7 +604,11 @@ impl Comparison {
                     &snippet(&c.title),
                     14.,
                     true,
-                    if active { ACCENT } else { INK },
+                    if active {
+                        palette().accent
+                    } else {
+                        palette().ink
+                    },
                 );
                 label_at(
                     ui,
@@ -587,7 +617,7 @@ impl Comparison {
                     &snippet(&c.context),
                     12.5,
                     false,
-                    MUTED,
+                    palette().muted,
                 );
                 if hit
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -623,13 +653,13 @@ impl Comparison {
             .show(ui, |ui| {
                 for f in &c.fields {
                     Frame::NONE
-                        .fill(PAPER)
+                        .fill(palette().paper)
                         .corner_radius(8.)
                         .inner_margin(12)
-                        .stroke(Stroke::new(1.0_f32, LINE))
+                        .stroke(Stroke::new(1.0_f32, palette().line))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.label(bold(&f.name, 13.).color(MUTED));
+                            ui.label(bold(&f.name, 13.).color(palette().muted));
                             ui.add_space(3.);
                             ui.columns(2, |cols| {
                                 for (i, col) in cols.iter_mut().enumerate() {
@@ -698,7 +728,7 @@ impl Comparison {
         if self
             .preview
             .as_ref()
-            .is_none_or(|p| p.selected != self.selected)
+            .is_none_or(|p| p.selected != self.selected || p.style != sheet_style())
         {
             self.preview = Some(Preview::load(
                 ui.ctx(),
@@ -732,9 +762,9 @@ impl Comparison {
         ui.columns(2, |cols| {
             for (i, (ui, pic)) in cols.iter_mut().zip(&preview.images).enumerate() {
                 let (main, title) = if i == 0 {
-                    (DANGER, "Предыдущая версия")
+                    (palette().danger, "Предыдущая версия")
                 } else {
-                    (OCEAN, "Текущий проект")
+                    (palette().ocean, "Текущий проект")
                 };
                 ui.label(bold(title, 13.).color(main));
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
@@ -746,11 +776,11 @@ impl Comparison {
                             Align2::CENTER_CENTER,
                             "В этой версии листа нет",
                             FontId::proportional(14.),
-                            MUTED,
+                            palette().muted,
                         );
                     }
                     Err(e) => {
-                        ui.colored_label(DANGER, e);
+                        ui.colored_label(palette().danger, e);
                     }
                 }
             }
@@ -760,6 +790,7 @@ impl Comparison {
 }
 
 struct Preview {
+    style: render::SheetStyle,
     selected: usize,
     images: [Result<Option<Picture>, String>; 2],
 }
@@ -791,14 +822,18 @@ impl Preview {
                     .map(Some)
                     .map_err(|e| e.to_string())
             });
-        Self { selected, images }
+        Self {
+            selected,
+            images,
+            style: sheet_style(),
+        }
     }
 }
 impl Picture {
     fn load(ctx: &Context, p: &Project, page: Id, selection: Option<Selection>) -> Result<Self> {
         let m = p.model(page).context("Нет листа")?;
         let d = &m.pages[&page];
-        let (scene, geometry) = render::svg_geometry(m, page)?;
+        let (scene, geometry) = render::display_sheet(m, d, sheet_style())?;
         let limit = ctx.input(|i| i.max_texture_side.min(2200)) as u32;
         let pix = render::pixmap_bounded(&scene, 2.6, limit)?;
         let image = egui::ColorImage::from_rgba_premultiplied(
@@ -830,7 +865,13 @@ impl Picture {
     }
     fn draw(&self, ui: &Ui, r: egui::Rect, main: Color, focus: Option<egui::Rect>) {
         let p = ui.painter_at(r);
-        p.rect(r, 7., PAPER, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+        p.rect(
+            r,
+            7.,
+            palette().paper,
+            Stroke::new(1.0_f32, palette().line),
+            StrokeKind::Inside,
+        );
         let mut uv = egui::Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
         if let Some(b) = focus {
             let size = (b.size() * 1.3 + vec2(0.12, 0.15)).clamp(Vec2::splat(0.3), Vec2::splat(1.));
@@ -842,7 +883,7 @@ impl Picture {
         let fit = r.shrink(8.).size() / (self.texture.size_vec2() * uv.size());
         let size = self.texture.size_vec2() * uv.size() * fit.x.min(fit.y);
         let view = egui::Rect::from_center_size(r.center(), size);
-        p.image(self.texture.id(), view, uv, PAPER);
+        p.image(self.texture.id(), view, uv, Color::WHITE);
         let value = |q: Pos2| view.min + (q - uv.min) * size / uv.size();
         if let Some(bounds) = self.bounds {
             let rect = egui::Rect::from_min_max(value(bounds.min), value(bounds.max)).expand(4.);

@@ -1,0 +1,408 @@
+//! Draw the Windows caption inside the existing menu strip. Leave drag,
+//! snap, maximize, minimize and edge resizing to the OS via winit.
+use super::*;
+use egui::{
+    CursorIcon, Frame, PointerButton, Rect as BoxRect, ResizeDirection, Sense, UiBuilder,
+    ViewportCommand as Cmd,
+};
+
+const BUTTON: f32 = 46.;
+const EDGE: f32 = 5.;
+const CORNER: f32 = 11.;
+
+pub(super) fn custom() -> bool {
+    if cfg!(test) {
+        return false;
+    }
+    #[cfg(feature = "screenshot")]
+    if std::env::var("TAMUS_TEST_FRAME").as_deref() == Ok("1") {
+        return true;
+    }
+    cfg!(windows)
+}
+
+fn maximized(ctx: &Context) -> bool {
+    ctx.input(|i| i.viewport().maximized.unwrap_or(false))
+}
+
+fn edge(r: BoxRect, p: Pos2) -> Option<(ResizeDirection, CursorIcon)> {
+    use ResizeDirection::*;
+    if !r.contains(p) {
+        return None;
+    }
+    let (x, y) = (p.x - r.left(), p.y - r.top());
+    let (right, bottom) = (r.right() - p.x, r.bottom() - p.y);
+    if x.min(y).min(right).min(bottom) > EDGE {
+        return None;
+    }
+    Some(
+        match (x < CORNER, right < CORNER, y < CORNER, bottom < CORNER) {
+            (true, _, true, _) => (NorthWest, CursorIcon::ResizeNwSe),
+            (true, _, _, true) => (SouthWest, CursorIcon::ResizeNeSw),
+            (_, true, true, _) => (NorthEast, CursorIcon::ResizeNeSw),
+            (_, true, _, true) => (SouthEast, CursorIcon::ResizeNwSe),
+            (true, _, _, _) => (West, CursorIcon::ResizeHorizontal),
+            (_, true, _, _) => (East, CursorIcon::ResizeHorizontal),
+            (_, _, true, _) => (North, CursorIcon::ResizeVertical),
+            _ => (South, CursorIcon::ResizeVertical),
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    Minimize,
+    Toggle,
+    Close,
+}
+impl Action {
+    fn label(self, full: bool) -> &'static str {
+        match self {
+            Self::Minimize => "Свернуть",
+            Self::Toggle if full => "Восстановить",
+            Self::Toggle => "Развернуть",
+            Self::Close => "Закрыть",
+        }
+    }
+
+    fn draw(self, ui: &Ui, r: BoxRect, full: bool, hover: bool, down: bool) {
+        let p = ui.painter();
+        let close = matches!(self, Self::Close);
+        let fg = if hover && close {
+            Color::WHITE
+        } else {
+            palette().ink
+        };
+        if hover || down {
+            let paint = match (close, down) {
+                (true, true) => Color::from_rgb(182, 33, 49),
+                (true, false) => Color::from_rgb(220, 43, 61),
+                (false, true) => palette().select,
+                _ => tone([225, 235, 248], [46, 65, 88]),
+            };
+            p.rect_filled(r, 0., paint);
+        }
+        let c = r.center();
+        let pen = Stroke::new(1.25_f32, fg);
+        let line = |x: f32, y: f32, xx: f32, yy: f32| {
+            p.line_segment([c + vec2(x, y), c + vec2(xx, yy)], pen);
+        };
+        match self {
+            Self::Minimize => line(-5.4, 0.5, 5.4, 0.5),
+            Self::Toggle if full => {
+                let box1 = BoxRect::from_center_size(c + vec2(-1.5, 1.5), Vec2::splat(8.));
+                p.rect_stroke(box1, 1.2, pen, StrokeKind::Middle);
+                p.line(
+                    vec![
+                        c + vec2(-2.5, -4.),
+                        c + vec2(-2.5, -5.5),
+                        c + vec2(5.5, -5.5),
+                        c + vec2(5.5, 2.5),
+                        c + vec2(4., 2.5),
+                    ],
+                    pen,
+                );
+            }
+            Self::Toggle => {
+                p.rect_stroke(
+                    BoxRect::from_center_size(c, Vec2::splat(10.)),
+                    1.4,
+                    pen,
+                    StrokeKind::Middle,
+                );
+            }
+            Self::Close => {
+                line(-5., -5., 5., 5.);
+                line(5., -5., -5., 5.);
+            }
+        }
+    }
+}
+
+impl Editor {
+    fn window_action(&mut self, ctx: &Context, action: Action) {
+        match action {
+            Action::Minimize => ctx.send_viewport_cmd(Cmd::Minimized(true)),
+            Action::Toggle => ctx.send_viewport_cmd(Cmd::Maximized(!maximized(ctx))),
+            Action::Close if self.team.writing() || self.printing.busy() => {
+                self.notify("Дождитесь завершения операции");
+            }
+            Action::Close => {
+                self.request(Request::Quit);
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    pub(super) fn drag_strip(&mut self, ui: &mut Ui, rect: BoxRect) {
+        let response = ui.interact(rect, ui.id().with("window-drag"), Sense::click_and_drag());
+        if response.double_clicked_by(PointerButton::Primary) {
+            self.window_action(ui.ctx(), Action::Toggle);
+        } else if response.drag_started_by(PointerButton::Primary) {
+            ui.ctx().send_viewport_cmd(Cmd::StartDrag);
+        }
+        response.context_menu(|ui| {
+            let full = maximized(ui.ctx());
+            for action in [Action::Minimize, Action::Toggle, Action::Close] {
+                if ui.button(action.label(full)).clicked() {
+                    ui.close();
+                    self.window_action(ui.ctx(), action);
+                }
+            }
+        });
+    }
+
+    pub(super) fn caption(&mut self, ui: &mut Ui, name: &str) {
+        let width = ui.available_width().max(0.);
+        let (r, _) = ui.allocate_exact_size(vec2(width, 30.), Sense::hover());
+        if width <= 5. {
+            return;
+        }
+        let mut touch = r.expand2(vec2(0., 6.));
+        if !maximized(ui.ctx()) {
+            touch.min.y = touch.min.y.max(EDGE);
+        }
+        self.drag_strip(ui, touch);
+        let color = if self.doc.dirty() {
+            palette().accent
+        } else {
+            palette().muted
+        };
+        let galley =
+            ui.painter()
+                .layout_no_wrap(name.to_owned(), FontId::proportional(13.5), color);
+        let x = r.center().x - galley.size().x.min(r.width() - 6.) * 0.5;
+        label_at(
+            ui,
+            pos2(x, r.center().y),
+            r.right() - 3.,
+            name,
+            13.5,
+            false,
+            color,
+        );
+    }
+
+    pub(super) fn window_bar(&mut self, ctx: &Context) {
+        let home = self.view == View::Home;
+        let h = if home { 55. } else { 44. };
+        let full = maximized(ctx);
+        egui::TopBottomPanel::top("window-bar")
+            .exact_height(h)
+            .frame(Frame::NONE.fill(palette().paper))
+            .show(ctx, |ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
+                let mut strip = r;
+                strip.max.x -= 3. * BUTTON + 7.;
+                if !home {
+                    strip.min += vec2(13., 7.);
+                    strip.max.y -= 7.;
+                }
+                let mut child = ui.new_child(UiBuilder::new().max_rect(strip));
+                if home {
+                    self.banner(&mut child);
+                } else {
+                    self.top(&mut child);
+                }
+                let p = ui.painter();
+                let x = strip.right() + 6.;
+                p.line_segment(
+                    [pos2(x, r.top() + 10.), pos2(x, r.bottom() - 10.)],
+                    Stroke::new(1_f32, palette().line),
+                );
+                for (i, action) in [Action::Close, Action::Toggle, Action::Minimize]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let mut area = r;
+                    area.max.x -= i as f32 * BUTTON;
+                    area.min.x = area.max.x - BUTTON;
+                    let mut hit = area;
+                    if !full {
+                        hit.min.y += EDGE;
+                        hit.max.x = hit.max.x.min(r.right() - EDGE);
+                    }
+                    let response =
+                        ui.interact(hit, ui.id().with(("caption-action", i)), Sense::click());
+                    let label = action.label(full);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label)
+                    });
+                    action.draw(
+                        ui,
+                        area,
+                        full,
+                        response.hovered() || response.has_focus(),
+                        response.is_pointer_button_down_on(),
+                    );
+                    if response.on_hover_text(label).clicked() {
+                        self.window_action(ctx, action);
+                    }
+                }
+                p.line_segment(
+                    [r.left_bottom(), r.right_bottom()],
+                    Stroke::new(1_f32, palette().line),
+                );
+            });
+    }
+
+    pub(super) fn window_edges(&self, ctx: &Context) {
+        if maximized(ctx) || ctx.input(|i| i.viewport().fullscreen == Some(true)) {
+            return;
+        }
+        let screen = ctx.screen_rect();
+        let pen = if ctx.input(|i| i.focused) {
+            tone([152, 183, 224], [54, 79, 115])
+        } else {
+            palette().line
+        };
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            "frame-edge".into(),
+        ))
+        .rect_stroke(screen, 0., Stroke::new(1_f32, pen), StrokeKind::Inside);
+        if self.dialog.is_some() || egui::Popup::is_any_open(ctx) {
+            return;
+        }
+        let (pos, press, down) = ctx.input(|i| {
+            (
+                i.pointer.hover_pos(),
+                i.pointer.primary_pressed(),
+                i.pointer.any_down(),
+            )
+        });
+        if down && !press {
+            return;
+        }
+        if let Some((dir, cursor)) = pos.and_then(|p| edge(screen, p)) {
+            ctx.set_cursor_icon(cursor);
+            if press {
+                ctx.send_viewport_cmd(Cmd::BeginResize(dir));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, RawInput, ViewportId};
+
+    fn frame(ctx: &Context, app: &mut Editor, full: bool, events: Vec<Event>) -> Vec<Cmd> {
+        let mut input = RawInput {
+            screen_rect: Some(BoxRect::from_min_size(Pos2::ZERO, vec2(820., 560.))),
+            events,
+            focused: true,
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&ViewportId::ROOT)
+            .unwrap()
+            .maximized = Some(full);
+        let output = ctx.run(input, |ctx| app.frame(ctx));
+        output.viewport_output[&ViewportId::ROOT].commands.clone()
+    }
+    fn button(pos: Pos2, pressed: bool) -> Vec<Event> {
+        vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            },
+        ]
+    }
+    fn click(ctx: &Context, app: &mut Editor, pos: Pos2, full: bool) -> Vec<Cmd> {
+        frame(ctx, app, full, button(pos, true));
+        frame(ctx, app, full, button(pos, false))
+    }
+    fn editor(home: bool) -> (Context, Editor) {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.custom_frame = true;
+        if !home {
+            app.request(Request::Demo);
+        }
+        for _ in 0..3 {
+            frame(&ctx, &mut app, false, vec![]);
+        }
+        (ctx, app)
+    }
+
+    #[test]
+    fn native_caption_commands_are_independent_from_save_and_undo() {
+        for home in [true, false] {
+            let (ctx, mut app) = editor(home);
+            let invoke = |app: &mut Editor, i: f32, full| {
+                click(&ctx, app, pos2(820. - (i + 0.5) * BUTTON, 22.), full)
+            };
+            assert!(invoke(&mut app, 2., false).contains(&Cmd::Minimized(true)));
+            assert!(invoke(&mut app, 1., false).contains(&Cmd::Maximized(true)));
+            assert!(invoke(&mut app, 1., true).contains(&Cmd::Maximized(false)));
+            assert!(!app.doc.dirty() && !app.quitting && app.dialog.is_none());
+            if !home {
+                app.edit_page("Изменить статус", |d| d.status = 1);
+                assert!(app.doc.dirty());
+                assert!(!invoke(&mut app, 0., false).contains(&Cmd::Close));
+                assert!(matches!(app.dialog, Some(Dialog::Confirm(Request::Quit))));
+                assert!(app.doc.dirty() && !app.quitting);
+            } else {
+                invoke(&mut app, 0., false);
+                assert!(app.quitting);
+                assert!(frame(&ctx, &mut app, false, vec![]).contains(&Cmd::Close));
+            }
+        }
+    }
+
+    #[test]
+    fn caption_double_click_drag_theme_and_edge_resize() {
+        for home in [true, false] {
+            let (ctx, mut app) = editor(home);
+            let p = pos2(if home { 282. } else { 510. }, 22.);
+            click(&ctx, &mut app, p, false);
+            assert!(
+                click(&ctx, &mut app, p, false).contains(&Cmd::Maximized(true)),
+                "home={home}"
+            );
+            frame(&ctx, &mut app, false, button(p, true));
+            let q = p + vec2(28., 15.);
+            assert!(
+                frame(&ctx, &mut app, false, vec![Event::PointerMoved(q)])
+                    .contains(&Cmd::StartDrag)
+            );
+            frame(&ctx, &mut app, false, button(q, false));
+            let mode = pos2(if home { 427. } else { 660. }, 22.);
+            click(&ctx, &mut app, mode, false);
+            assert!(app.prefs.dark);
+            let e = pos2(818., 558.);
+            let resize = Cmd::BeginResize(ResizeDirection::SouthEast);
+            assert!(frame(&ctx, &mut app, false, button(e, true)).contains(&resize));
+            frame(&ctx, &mut app, false, button(e, false));
+            assert!(!frame(&ctx, &mut app, true, button(e, true)).contains(&resize));
+            assert!(!app.quitting && !app.doc.dirty());
+        }
+    }
+
+    #[test]
+    fn resize_hotspots_are_limited_to_the_perimeter() {
+        use ResizeDirection::*;
+        let rect = BoxRect::from_min_size(pos2(0., 0.), vec2(820., 560.));
+        for (x, y, dir) in [
+            (0., 1., NorthWest),
+            (8., 558., SouthWest),
+            (819., 554., SouthEast),
+            (817., 2., NorthEast),
+            (3., 135., West),
+            (819., 76., East),
+            (300., 2., North),
+            (225., 559., South),
+        ] {
+            assert_eq!(edge(rect, pos2(x, y)).map(|a| a.0), Some(dir));
+        }
+        assert!(edge(rect, pos2(800., 21.)).is_none());
+        assert!(edge(rect, pos2(-1., 1.)).is_none());
+    }
+}

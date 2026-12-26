@@ -12,24 +12,24 @@ fn example_art(ui: &Ui, r: BoxRect, example: Example, hover: bool) {
     use Example::*;
     let (wash, accent, tint) = match example {
         Order => (
-            Color::from_rgb(231, 241, 255),
-            ACCENT,
-            Color::from_rgb(174, 208, 255),
+            tone([231, 241, 255], [32, 54, 84]),
+            palette().accent,
+            tone([174, 208, 255], [62, 103, 163]),
         ),
         Helpdesk => (
-            Color::from_rgb(222, 247, 241),
-            OCEAN,
-            Color::from_rgb(139, 222, 202),
+            tone([222, 247, 241], [22, 57, 57]),
+            palette().ocean,
+            tone([139, 222, 202], [34, 109, 96]),
         ),
         Team => (
-            Color::from_rgb(241, 235, 255),
-            Color::from_rgb(108, 66, 182),
-            Color::from_rgb(202, 180, 254),
+            tone([241, 235, 255], [50, 42, 78]),
+            tone([108, 66, 182], [198, 169, 255]),
+            tone([202, 180, 254], [93, 73, 148]),
         ),
         Cost => (
-            Color::from_rgb(255, 239, 222),
-            Color::from_rgb(174, 77, 21),
-            Color::from_rgb(255, 188, 128),
+            tone([255, 239, 222], [64, 44, 38]),
+            tone([174, 77, 21], [255, 179, 110]),
+            tone([255, 188, 128], [133, 79, 45]),
         ),
     };
     let p = ui.painter().with_clip_rect(ui.clip_rect().intersect(r));
@@ -89,8 +89,8 @@ fn example_art(ui: &Ui, r: BoxRect, example: Example, hover: bool) {
             right(90., 26.32);
             for (i, x) in [-56., 0., 56.].into_iter().enumerate() {
                 let y = x * 0.47;
-                panel(x, y, 36., 24., 3., [Color::WHITE, accent, tint][i]);
-                let pen = Stroke::new(s * 1.75, if i == 1 { PAPER } else { accent });
+                panel(x, y, 36., 24., 3., [palette().paper, accent, tint][i]);
+                let pen = Stroke::new(s * 1.75, if i == 1 { palette().paper } else { accent });
                 for (yy, dx) in [(-3., 9.), (3., 3.)] {
                     p.line_segment([pt(x - 10., y + yy), pt(x + dx, y + yy)], pen);
                 }
@@ -107,7 +107,7 @@ fn example_art(ui: &Ui, r: BoxRect, example: Example, hover: bool) {
             path(&[(-61.5, 19.), (-58., 15.), (-54.5, 19.)]);
             path(&[(0., -9.), (0., 7.)]);
             path(&[(-3.5, 3.), (0., 7.), (3.5, 3.)]);
-            panel(-58., 0., 32., 28., 1., PAPER);
+            panel(-58., 0., 32., 28., 1., palette().paper);
             p.circle_filled(pt(-58., -4.), s * 3.7, accent);
             path(&[
                 (-65., 7.),
@@ -118,20 +118,24 @@ fn example_art(ui: &Ui, r: BoxRect, example: Example, hover: bool) {
                 (-51., 7.),
             ]);
             panel(0., -23., 38., 26., 7., accent);
-            text(0., -23., "1", PAPER);
+            text(0., -23., "1", palette().paper);
             panel(0., 21., 38., 26., 7., tint);
             text(0., 21., "2", accent);
-            p.rect_filled(rect(67., 21., 38., 24.), 0., PAPER);
+            p.rect_filled(rect(67., 21., 38., 24.), 0., palette().paper);
             path(&[(86., 9.), (48., 9.), (48., 33.), (86., 33.)]);
             path(&[(56., 9.), (56., 33.)]);
             text(71., 21., "D1", accent);
         }
         Team => {
-            panel(0., 0., 144., 76., 5., PAPER);
+            panel(0., 0., 144., 76., 5., palette().paper);
             p.rect_filled(rect(0., -27., 141., 19.), 4., tint);
             for i in 0..4 {
                 let x = -34.5 + i as f32 * 30.;
-                p.circle_filled(pt(x, -27.), s * 4., if i == 0 { PAPER } else { accent });
+                p.circle_filled(
+                    pt(x, -27.),
+                    s * 4.,
+                    if i == 0 { palette().paper } else { accent },
+                );
                 path(&[(x - 15., -17.), (x - 15., 38.)]);
                 for j in 0..3 {
                     let y = -8. + j as f32 * 18.5;
@@ -143,7 +147,12 @@ fn example_art(ui: &Ui, r: BoxRect, example: Example, hover: bool) {
                     if mark == "R" {
                         p.rect_filled(rect(x, y, 28., 17.), 3., accent);
                     }
-                    text(x, y, mark, if mark == "R" { PAPER } else { accent });
+                    text(
+                        x,
+                        y,
+                        mark,
+                        if mark == "R" { palette().paper } else { accent },
+                    );
                 }
             }
             for y in [-17., 1.5, 20.] {
@@ -162,13 +171,13 @@ fn example_art(ui: &Ui, r: BoxRect, example: Example, hover: bool) {
                     17.,
                     h,
                     2.,
-                    [PAPER, tint, PAPER, tint, accent][i],
+                    [palette().paper, tint, palette().paper, tint, accent][i],
                 );
                 plot.push((x, 19. - h));
             }
             path(&plot);
             for (x, y) in plot {
-                p.circle(pt(x, y), 3.3 * s, PAPER, line);
+                p.circle(pt(x, y), 3.3 * s, palette().paper, line);
             }
         }
     }
@@ -189,10 +198,14 @@ fn example_card(ui: &mut Ui, example: Example, h: f32) -> bool {
     p.rect(
         r,
         12.,
-        PAPER,
+        palette().paper,
         Stroke::new(
             if hover { 1.5_f32 } else { 1_f32 },
-            if hover { ACCENT } else { LINE },
+            if hover {
+                palette().accent
+            } else {
+                palette().line
+            },
         ),
         StrokeKind::Inside,
     );
@@ -217,7 +230,11 @@ fn example_card(ui: &mut Ui, example: Example, h: f32) -> bool {
         example.title(),
         if compact { 14. } else { 16. },
         true,
-        if hover { ACCENT } else { INK },
+        if hover {
+            palette().accent
+        } else {
+            palette().ink
+        },
     );
     label_at(
         ui,
@@ -226,15 +243,15 @@ fn example_card(ui: &mut Ui, example: Example, h: f32) -> bool {
         note,
         if compact { 12. } else { 13. },
         false,
-        MUTED,
+        palette().muted,
     );
     if hover {
         let c = r.right_top() + vec2(-21., 21.);
-        p.circle_filled(c, 10., PAPER);
+        p.circle_filled(c, 10., palette().paper);
         p.arrow(
             c + vec2(-4., 4.),
             vec2(8., -8.),
-            Stroke::new(1.6_f32, ACCENT),
+            Stroke::new(1.6_f32, palette().accent),
         );
     }
     response
@@ -253,10 +270,14 @@ fn action(ui: &mut Ui, create: bool) -> bool {
     res.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     let hover = res.hovered() || res.has_focus();
     let (bg, fg, stroke) = match (create, hover) {
-        (true, true) => (Color::from_rgb(18, 65, 161), PAPER, ACCENT),
-        (true, _) => (ACCENT, PAPER, ACCENT),
-        (_, true) => (SELECT, ACCENT, ACCENT),
-        _ => (PAPER, INK, LINE),
+        (true, true) => (
+            tone([18, 65, 161], [158, 200, 255]),
+            palette().paper,
+            palette().accent,
+        ),
+        (true, _) => (palette().accent, palette().paper, palette().accent),
+        (_, true) => (palette().select, palette().accent, palette().accent),
+        _ => (palette().paper, palette().ink, palette().line),
     };
     let p = ui.painter();
     p.rect(r, 8., bg, Stroke::new(1_f32, stroke), StrokeKind::Inside);
@@ -283,7 +304,7 @@ fn action(ui: &mut Ui, create: bool) -> bool {
         if create {
             Color::from_white_alpha(34)
         } else {
-            BASE
+            palette().base
         },
     );
     p.text(
@@ -291,7 +312,11 @@ fn action(ui: &mut Ui, create: bool) -> bool {
         Align2::CENTER_CENTER,
         shortcut,
         FontId::proportional(11.5),
-        if create { PAPER } else { MUTED },
+        if create {
+            palette().paper
+        } else {
+            palette().muted
+        },
     );
     res.on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
@@ -312,13 +337,13 @@ fn stamp(time: Option<i64>) -> String {
 }
 
 fn star(p: &egui::Painter, c: Pos2, pinned: bool, hover: bool) {
-    let gold = Color::from_rgb(212, 132, 22);
+    let gold = tone([212, 132, 22], [255, 186, 85]);
     let pen = if pinned {
         gold
     } else if hover {
-        ACCENT
+        palette().accent
     } else {
-        MUTED
+        palette().muted
     };
     let mut points = (0..10)
         .map(|i| {
@@ -340,15 +365,19 @@ fn star(p: &egui::Painter, c: Pos2, pinned: bool, hover: bool) {
 }
 
 impl Editor {
-    fn banner(&mut self, ui: &mut Ui) {
+    pub(super) fn banner(&mut self, ui: &mut Ui) {
         let w = ui.available_width();
-        let (r, _) = ui.allocate_exact_size(vec2(w, 60.), Sense::hover());
-        let a = r.left_center() + vec2(inset(w), 0.);
+        let (r, _) = ui.allocate_exact_size(
+            vec2(w, if self.custom_frame { 55. } else { 60. }),
+            Sense::hover(),
+        );
+        let margin = if self.custom_frame { 14. } else { inset(w) };
+        let a = r.left_center() + vec2(margin, 0.);
         let p = ui.painter();
         glyph(
             p,
             BoxRect::from_center_size(a + vec2(16., 0.), Vec2::splat(33.)),
-            PAPER,
+            palette().paper,
             Glyph::Logo,
         );
         p.text(
@@ -356,20 +385,30 @@ impl Editor {
             Align2::LEFT_CENTER,
             "Tamus",
             bold_font(23.),
-            INK,
+            palette().ink,
         );
         p.line_segment(
             [a + vec2(135., -10.), a + vec2(135., 10.)],
-            Stroke::new(1_f32, LINE),
+            Stroke::new(1_f32, palette().line),
         );
         p.text(
             a + vec2(151., 0.),
             Align2::LEFT_CENTER,
             "Моделирование процессов",
             FontId::proportional(14.),
-            MUTED,
+            palette().muted,
         );
-        let b = r.right_center() - vec2(inset(w), 0.);
+        let b = r.right_center() - vec2(margin, 0.);
+        if self.custom_frame {
+            let mut grab = r;
+            grab.max.x = b.x - 260.;
+            grab.min.y += 4.;
+            self.drag_strip(ui, grab);
+        }
+        self.theme_button(
+            ui,
+            BoxRect::from_center_size(b - vec2(234., 0.), Vec2::splat(34.)),
+        );
         let p = ui.painter().clone();
         for (x, w, label, dialog) in [
             (0., 114., "О программе", Dialog::About),
@@ -381,10 +420,10 @@ impl Editor {
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
             let fg = if hit.hovered() || hit.has_focus() {
-                p.rect_filled(rc, 6., SELECT);
-                ACCENT
+                p.rect_filled(rc, 6., palette().select);
+                palette().accent
             } else {
-                MUTED
+                palette().muted
             };
             p.text(
                 rc.center(),
@@ -408,17 +447,17 @@ impl Editor {
         let p = ui.painter();
         let hover = hit.hovered() || hit.has_focus();
         let c = if hover {
-            ACCENT
+            palette().accent
         } else {
-            Color::from_rgb(180, 198, 219)
+            tone([180, 198, 219], [72, 92, 118])
         };
         p.rect_filled(
             r,
             10.,
             if hover {
-                Color::from_rgb(240, 246, 255)
+                tone([240, 246, 255], [31, 51, 79])
             } else {
-                PAPER
+                palette().paper
             },
         );
         let mut path = vec![];
@@ -447,12 +486,12 @@ impl Editor {
         p.rect_filled(
             BoxRect::from_center_size(origin, Vec2::splat(58.)),
             14.,
-            SELECT,
+            palette().select,
         );
         glyph(
             p,
             BoxRect::from_center_size(origin, Vec2::splat(31.)),
-            ACCENT,
+            palette().accent,
             Glyph::Folder,
         );
         let a = origin + vec2(48., -13.);
@@ -461,14 +500,18 @@ impl Editor {
             Align2::LEFT_CENTER,
             "Перетащите файл сюда или выберите его",
             bold_font(16.),
-            if hover { ACCENT } else { INK },
+            if hover {
+                palette().accent
+            } else {
+                palette().ink
+            },
         );
         p.text(
             a + vec2(0., 26.),
             Align2::LEFT_CENTER,
             "RSF, Tamus, IDL или папка с файлом project.ramus",
             FontId::proportional(13.5),
-            MUTED,
+            palette().muted,
         );
         if hit
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -508,11 +551,18 @@ impl Editor {
             r,
             9.,
             if hover {
-                Color::from_rgb(240, 246, 255)
+                tone([240, 246, 255], [31, 51, 79])
             } else {
-                PAPER
+                palette().paper
             },
-            Stroke::new(1_f32, if hover { ACCENT } else { LINE }),
+            Stroke::new(
+                1_f32,
+                if hover {
+                    palette().accent
+                } else {
+                    palette().line
+                },
+            ),
             StrokeKind::Inside,
         );
         let badge = BoxRect::from_center_size(left + vec2(40., 0.), vec2(54., 34.));
@@ -525,9 +575,9 @@ impl Editor {
             badge,
             6.,
             if pinned {
-                Color::from_rgb(224, 246, 240)
+                tone([224, 246, 240], [22, 59, 55])
             } else {
-                SELECT
+                palette().select
             },
         );
         label_at(
@@ -537,7 +587,11 @@ impl Editor {
             &ext,
             11.5,
             true,
-            if pinned { OCEAN } else { ACCENT },
+            if pinned {
+                palette().ocean
+            } else {
+                palette().accent
+            },
         );
         let a = left + vec2(83., -11.);
         label_at(
@@ -547,7 +601,11 @@ impl Editor {
             &name,
             15.,
             true,
-            if hover { ACCENT } else { INK },
+            if hover {
+                palette().accent
+            } else {
+                palette().ink
+            },
         );
         let dir = path.parent().unwrap_or(Path::new("")).display().to_string();
         label_at(
@@ -557,17 +615,17 @@ impl Editor {
             &dir,
             12.5,
             false,
-            MUTED,
+            palette().muted,
         );
         p.text(
             right - vec2(74., 0.),
             Align2::RIGHT_CENTER,
             stamp(self.prefs.opened.get(&path).copied()),
             FontId::proportional(13.),
-            MUTED,
+            palette().muted,
         );
         if pin.hovered() || pin.has_focus() {
-            p.rect_filled(pin_box, 6., SELECT);
+            p.rect_filled(pin_box, 6., palette().select);
         }
         star(p, pin_box.center(), pinned, pin.hovered());
         if pin.clicked() {
@@ -622,7 +680,7 @@ impl Editor {
                     self.file_task(FileTask::Open);
                 }
                 if ui
-                    .link(bold("Общий проект", 15.).color(ACCENT))
+                    .link(bold("Общий проект", 15.).color(palette().accent))
                     .on_hover_text("Подключиться к серверу Tamus · Ctrl+Shift+J")
                     .clicked()
                 {
@@ -638,13 +696,13 @@ impl Editor {
                 .map(chrono::DateTime::<chrono::Local>::from)
                 .map(|d| d.timestamp());
             Frame::NONE
-                .fill(Color::from_rgb(255, 244, 218))
+                .fill(tone([255, 244, 218], [64, 45, 28]))
                 .inner_margin(10)
                 .corner_radius(8.)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.label(bold("Найдена несохранённая копия", 14.).color(AMBER));
+                        ui.label(bold("Найдена несохранённая копия", 14.).color(palette().amber));
                         ui.label(subtle(stamp(time)));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui.button("Восстановить копию").clicked() {
@@ -690,13 +748,19 @@ impl Editor {
         ui.add_space(26.);
     }
     pub(super) fn home(&mut self, ctx: &Context) {
-        egui::TopBottomPanel::top("welcome")
-            .frame(Frame::NONE.fill(PAPER).stroke(Stroke::new(1_f32, LINE)))
-            .show(ctx, |ui| {
-                self.banner(ui);
-            });
+        if !self.custom_frame {
+            egui::TopBottomPanel::top("welcome")
+                .frame(
+                    Frame::NONE
+                        .fill(palette().paper)
+                        .stroke(Stroke::new(1_f32, palette().line)),
+                )
+                .show(ctx, |ui| {
+                    self.banner(ui);
+                });
+        }
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(BASE))
+            .frame(Frame::NONE.fill(palette().base))
             .show(ctx, |ui| {
                 let h = ui.available_height();
                 let x = inset(ui.available_width());
@@ -720,11 +784,15 @@ impl Editor {
                 egui::Id::new("drop-file"),
             ));
             let rect = ctx.screen_rect();
-            p.rect_filled(rect, 0., Color::from_rgba_unmultiplied(234, 244, 255, 238));
+            p.rect_filled(
+                rect,
+                0.,
+                tone([234, 244, 255], [31, 53, 80]).gamma_multiply(0.94),
+            );
             p.rect_stroke(
                 rect.shrink(16.),
                 12.,
-                Stroke::new(2_f32, ACCENT),
+                Stroke::new(2_f32, palette().accent),
                 StrokeKind::Inside,
             );
             p.text(
@@ -732,7 +800,7 @@ impl Editor {
                 Align2::CENTER_CENTER,
                 "Отпустите файл, чтобы открыть проект",
                 bold_font(24.),
-                ACCENT,
+                palette().accent,
             );
         }
     }

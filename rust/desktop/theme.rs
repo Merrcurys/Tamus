@@ -3,17 +3,89 @@ use eframe::egui::{
 };
 use tamus::render;
 
-pub const INK: Color = Color::from_rgb(25, 41, 62);
-pub const MUTED: Color = Color::from_rgb(87, 107, 130);
-pub const LINE: Color = Color::from_rgb(215, 224, 233);
-pub const PAPER: Color = Color::WHITE;
-pub const BASE: Color = Color::from_rgb(247, 249, 252);
-pub const BOARD: Color = Color::from_rgb(228, 234, 242);
-pub const SELECT: Color = Color::from_rgb(221, 235, 255);
-pub const ACCENT: Color = Color::from_rgb(30, 90, 197);
-pub const OCEAN: Color = Color::from_rgb(6, 119, 108);
-pub const DANGER: Color = Color::from_rgb(176, 45, 57);
-pub const AMBER: Color = Color::from_rgb(164, 91, 16);
+pub struct Palette {
+    pub dark: bool,
+    pub ink: Color,
+    pub muted: Color,
+    pub line: Color,
+    pub paper: Color,
+    pub base: Color,
+    pub board: Color,
+    pub select: Color,
+    pub accent: Color,
+    pub ocean: Color,
+    pub danger: Color,
+    pub amber: Color,
+    pub purple: Color,
+    pub mint: Color,
+    pub lilac: Color,
+}
+const LIGHT: Palette = Palette {
+    dark: false,
+    ink: Color::from_rgb(25, 41, 62),
+    muted: Color::from_rgb(87, 107, 130),
+    line: Color::from_rgb(215, 224, 233),
+    paper: Color::WHITE,
+    base: Color::from_rgb(247, 249, 252),
+    board: Color::from_rgb(228, 234, 242),
+    select: Color::from_rgb(221, 235, 255),
+    accent: Color::from_rgb(30, 90, 197),
+    ocean: Color::from_rgb(6, 119, 108),
+    danger: Color::from_rgb(176, 45, 57),
+    amber: Color::from_rgb(164, 91, 16),
+    purple: Color::from_rgb(112, 60, 182),
+    mint: Color::from_rgb(231, 248, 244),
+    lilac: Color::from_rgb(244, 239, 254),
+};
+const DARK: Palette = Palette {
+    dark: true,
+    ink: Color::from_rgb(231, 239, 251),
+    muted: Color::from_rgb(166, 185, 208),
+    line: Color::from_rgb(52, 69, 90),
+    paper: Color::from_rgb(24, 34, 48),
+    base: Color::from_rgb(18, 27, 40),
+    board: Color::from_rgb(11, 17, 27),
+    select: Color::from_rgb(32, 59, 96),
+    accent: Color::from_rgb(133, 184, 255),
+    ocean: Color::from_rgb(91, 220, 192),
+    danger: Color::from_rgb(255, 137, 147),
+    amber: Color::from_rgb(255, 190, 103),
+    purple: Color::from_rgb(198, 166, 255),
+    mint: Color::from_rgb(23, 61, 57),
+    lilac: Color::from_rgb(53, 42, 80),
+};
+
+// Painting helpers run on the egui thread. Set this once per frame, even
+// when switching between two editor contexts hosted by the same thread.
+thread_local! {
+    static CURRENT: std::cell::Cell<&'static Palette> = const { std::cell::Cell::new(&LIGHT) };
+}
+pub fn palette() -> &'static Palette {
+    CURRENT.get()
+}
+pub fn sheet_style() -> render::SheetStyle {
+    if palette().dark {
+        render::SheetStyle::Dark
+    } else {
+        render::SheetStyle::Original
+    }
+}
+pub fn tone(light: [u8; 3], dark: [u8; 3]) -> Color {
+    let [r, g, b] = if palette().dark { dark } else { light };
+    Color::from_rgb(r, g, b)
+}
+pub fn activate(ctx: &egui::Context, dark: bool) {
+    CURRENT.set(if dark { &DARK } else { &LIGHT });
+    let mode = if dark {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    };
+    if ctx.theme() != mode {
+        ctx.set_theme(mode);
+        ctx.request_repaint();
+    }
+}
 
 pub fn install(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -41,7 +113,16 @@ pub fn install(ctx: &egui::Context) {
         .families
         .insert(egui::FontFamily::Name("Bold".into()), bold);
     ctx.set_fonts(fonts);
+    for (mode, palette) in [(egui::Theme::Dark, &DARK), (egui::Theme::Light, &LIGHT)] {
+        CURRENT.set(palette);
+        ctx.set_style_of(mode, style(palette.dark));
+    }
     ctx.set_theme(egui::Theme::Light);
+    // Keep application zoom independent from diagram zoom.
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
+}
+
+fn style(dark: bool) -> egui::Style {
     let mut style = egui::Style::default();
     use egui::TextStyle::*;
     style.text_styles.insert(Body, FontId::proportional(14.));
@@ -54,28 +135,54 @@ pub fn install(ctx: &egui::Context) {
     style.spacing.menu_margin = egui::Margin::same(6);
     style.spacing.window_margin = egui::Margin::same(18);
     let v = &mut style.visuals;
-    *v = egui::Visuals::light();
-    v.panel_fill = PAPER;
-    v.window_fill = PAPER;
-    v.extreme_bg_color = PAPER;
-    v.faint_bg_color = BASE;
-    v.code_bg_color = BASE;
-    v.hyperlink_color = ACCENT;
-    v.selection.bg_fill = SELECT;
-    v.selection.stroke = Stroke::new(1.3_f32, ACCENT);
-    v.window_stroke = Stroke::new(1_f32, LINE);
+    *v = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    v.warn_fg_color = palette().amber;
+    v.error_fg_color = palette().danger;
+    v.panel_fill = palette().paper;
+    v.window_fill = palette().paper;
+    v.extreme_bg_color = palette().paper;
+    v.faint_bg_color = palette().base;
+    v.code_bg_color = palette().base;
+    v.hyperlink_color = palette().accent;
+    v.selection.bg_fill = palette().select;
+    v.selection.stroke = Stroke::new(1.3_f32, palette().accent);
+    v.window_stroke = Stroke::new(1_f32, palette().line);
     v.window_corner_radius = 10.into();
     for (w, fill, fg, stroke) in [
-        (&mut v.widgets.noninteractive, PAPER, INK, LINE),
-        (&mut v.widgets.inactive, BASE, INK, LINE),
+        (
+            &mut v.widgets.noninteractive,
+            palette().paper,
+            palette().ink,
+            palette().line,
+        ),
+        (
+            &mut v.widgets.inactive,
+            palette().base,
+            palette().ink,
+            palette().line,
+        ),
         (
             &mut v.widgets.hovered,
-            SELECT,
-            ACCENT,
-            Color::from_rgb(150, 185, 235),
+            palette().select,
+            palette().accent,
+            tone([150, 185, 235], [78, 118, 170]),
         ),
-        (&mut v.widgets.active, SELECT, ACCENT, ACCENT),
-        (&mut v.widgets.open, SELECT, ACCENT, SELECT),
+        (
+            &mut v.widgets.active,
+            palette().select,
+            palette().accent,
+            palette().accent,
+        ),
+        (
+            &mut v.widgets.open,
+            palette().select,
+            palette().accent,
+            palette().select,
+        ),
     ] {
         w.weak_bg_fill = fill;
         w.bg_fill = fill;
@@ -84,9 +191,7 @@ pub fn install(ctx: &egui::Context) {
         w.corner_radius = 5.into();
         w.expansion = 0.;
     }
-    ctx.set_style(style);
-    // Keep application zoom independent from diagram zoom.
-    ctx.options_mut(|o| o.zoom_with_keyboard = false);
+    style
 }
 
 pub fn bold_font(size: f32) -> FontId {
@@ -96,17 +201,17 @@ pub fn bold(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text).font(bold_font(size))
 }
 pub fn subtle(text: impl Into<String>) -> RichText {
-    RichText::new(text).color(MUTED).size(12.5)
+    RichText::new(text).color(palette().muted).size(12.5)
 }
 pub fn section(ui: &mut Ui, label: &str) {
     ui.add_space(5.);
-    ui.label(bold(label, 13.).color(MUTED));
+    ui.label(bold(label, 13.).color(palette().muted));
 }
 pub fn primary(ui: &mut Ui, text: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(bold(text, 14.).color(PAPER))
+        egui::Button::new(bold(text, 14.).color(palette().paper))
             .min_size(vec2(0., 30.))
-            .fill(ACCENT)
+            .fill(palette().accent)
             .stroke(Stroke::NONE),
     )
 }
@@ -150,6 +255,8 @@ pub enum Glyph {
     Remove,
     Plus,
     Copy,
+    Sun,
+    Moon,
 }
 
 pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
@@ -167,9 +274,15 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
     use Glyph::*;
     match g {
         Logo => {
-            p.rect_filled(r, r.width() / 4., ACCENT);
-            p.line_segment([pt(6., 8.), pt(18., 8.)], Stroke::new(2.6 * scale, PAPER));
-            p.line_segment([pt(12., 8.), pt(12., 18.)], Stroke::new(2.6 * scale, PAPER));
+            p.rect_filled(r, r.width() / 4., palette().accent);
+            p.line_segment(
+                [pt(6., 8.), pt(18., 8.)],
+                Stroke::new(2.6 * scale, palette().paper),
+            );
+            p.line_segment(
+                [pt(12., 8.), pt(12., 18.)],
+                Stroke::new(2.6 * scale, palette().paper),
+            );
             for (x, y) in [(6., 8.), (18., 8.), (12., 18.)] {
                 p.circle_filled(
                     pt(x, y),
@@ -177,7 +290,7 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
                     if y > 14. {
                         Color::from_rgb(98, 239, 201)
                     } else {
-                        PAPER
+                        palette().paper
                     },
                 );
             }
@@ -185,9 +298,9 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
         Links => {
             for (x, y) in [(5., 5.), (19., 5.), (5., 19.), (19., 19.)] {
                 line(&[(12., 12.), (x, y)]);
-                p.circle(pt(x, y), 2.6 * scale, PAPER, pen);
+                p.circle(pt(x, y), 2.6 * scale, palette().paper, pen);
             }
-            p.circle(pt(12., 12.), 3.8 * scale, PAPER, pen);
+            p.circle(pt(12., 12.), 3.8 * scale, palette().paper, pen);
         }
         Folder => {
             line(&[
@@ -360,9 +473,27 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
             line(&[(4., 12.), (20., 12.)]);
             line(&[(12., 4.), (12., 20.)]);
         }
+        Sun => {
+            p.circle_stroke(pt(12., 12.), 4.25 * scale, pen);
+            for i in 0..8 {
+                let v = Vec2::angled(std::f32::consts::FRAC_PI_4 * i as f32) * scale;
+                p.line_segment([pt(12., 12.) + v * 7., pt(12., 12.) + v * 10.], pen);
+            }
+        }
+        Moon => {
+            let outer = (0..=24).map(|i| {
+                let a = 0.13 + (4.38 - 0.13) * i as f32 / 24.;
+                pt(12., 12.) + Vec2::angled(a) * (8.9 * scale)
+            });
+            let inner = (1..=15).map(|i| {
+                let a = 3.2 - 2.08 * i as f32 / 16.;
+                pt(17.4, 4.2) + Vec2::angled(a) * (8.6 * scale)
+            });
+            p.add(egui::Shape::closed_line(outer.chain(inner).collect(), pen));
+        }
         Copy => {
             frame(3., 3., 13., 14.);
-            p.rect_filled(rect(8., 8., 13., 14.), 1., PAPER);
+            p.rect_filled(rect(8., 8., 13., 14.), 1., palette().paper);
             frame(8., 8., 13., 14.);
         }
     }
@@ -371,15 +502,22 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
 pub fn tool(ui: &mut Ui, g: Glyph, help: &str, active: bool) -> egui::Response {
     let (r, response) = ui.allocate_exact_size(Vec2::splat(30.), egui::Sense::click());
     if active || response.hovered() {
-        ui.painter()
-            .rect_filled(r, 5., if active { SELECT } else { BOARD });
+        ui.painter().rect_filled(
+            r,
+            5.,
+            if active {
+                palette().select
+            } else {
+                palette().board
+            },
+        );
     }
     let col = if active {
-        ACCENT
+        palette().accent
     } else if ui.is_enabled() {
-        INK
+        palette().ink
     } else {
-        LINE
+        palette().line
     };
     glyph(ui.painter(), r.shrink(5.), col, g);
     response
@@ -390,10 +528,21 @@ pub fn nav_item(ui: &mut Ui, icon: Glyph, name: &str, active: bool) -> egui::Res
     let (r, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), 31.), egui::Sense::click());
     if active || response.hovered() {
-        ui.painter()
-            .rect_filled(r, 5., if active { SELECT } else { BASE });
+        ui.painter().rect_filled(
+            r,
+            5.,
+            if active {
+                palette().select
+            } else {
+                palette().base
+            },
+        );
     }
-    let c = if active { ACCENT } else { INK };
+    let c = if active {
+        palette().accent
+    } else {
+        palette().ink
+    };
     glyph(
         ui.painter(),
         Rect::from_min_size(pos2(r.left() + 8., r.top() + 6.), Vec2::splat(18.)),
@@ -428,4 +577,40 @@ pub fn label_at(ui: &Ui, anchor: Pos2, right: f32, text: &str, size: f32, heavy:
     job.wrap = egui::text::TextWrapping::truncate_at_width(width);
     let galley = p.layout_job(job);
     p.galley(anchor - vec2(0., galley.size().y * 0.5), galley, col);
+}
+
+impl super::Editor {
+    pub(super) fn toggle_theme(&mut self, ctx: &egui::Context) {
+        self.prefs.dark = !self.prefs.dark;
+        self.prefs.persist();
+        ctx.request_repaint();
+    }
+    pub(super) fn theme_button(&mut self, ui: &mut Ui, rect: Rect) {
+        let (icon, label) = if self.prefs.dark {
+            (Glyph::Sun, "Светлая тема")
+        } else {
+            (Glyph::Moon, "Тёмная тема")
+        };
+        let response = ui.interact(rect, ui.id().with("appearance"), egui::Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+        let color = if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 6., palette().select);
+            palette().accent
+        } else {
+            palette().ink
+        };
+        glyph(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), Vec2::splat(21.)),
+            color,
+            icon,
+        );
+        if response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(label)
+            .clicked()
+        {
+            self.toggle_theme(ui.ctx());
+        }
+    }
 }

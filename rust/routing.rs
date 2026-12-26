@@ -293,13 +293,22 @@ impl Page {
     }
 
     pub fn place(&mut self, id: Id, rect: Rect) {
-        let area = self.area();
-        if let Some(b) = self.blocks.iter_mut().find(|b| b.id == id) {
-            b.rect = rect.inside(area.expand(-3.));
+        let bounds = rect.inside(self.area().expand(-3.));
+        let Some(block) = self.blocks.iter_mut().find(|b| b.id == id) else {
+            return;
+        };
+        if block.rect == bounds {
+            return;
         }
+        block.rect = bounds;
         for e in &mut self.arrows {
-            if e.a.block() == Some(id) || e.b.block() == Some(id) {
-                e.points.clear()
+            // Imported and manually bent routes have saved points. Keep them
+            // until a port moves or the block actually obstructs their path.
+            if e.a.block() == Some(id)
+                || e.b.block() == Some(id)
+                || e.points.windows(2).any(|p| crosses(p[0], p[1], bounds))
+            {
+                e.points.clear();
             }
         }
     }

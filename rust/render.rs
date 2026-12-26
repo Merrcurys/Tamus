@@ -80,8 +80,63 @@ pub(crate) fn wrap(s: &str, width: f64, size: f64, style: i32) -> Vec<String> {
     lines
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SheetStyle {
+    #[default]
+    Original,
+    Dark,
+}
+
+impl SheetStyle {
+    fn sheet(self) -> &'static str {
+        match self {
+            Self::Original => "#ffffeb",
+            Self::Dark => "#1a2738",
+        }
+    }
+    fn line(self) -> &'static str {
+        match self {
+            Self::Original => "black",
+            Self::Dark => "#aabdd4",
+        }
+    }
+    fn cutout(self) -> &'static str {
+        match self {
+            Self::Original => "white",
+            Self::Dark => self.sheet(),
+        }
+    }
+    fn block(self, rgb: u32) -> u32 {
+        if self == Self::Original {
+            return rgb;
+        }
+        if matches!(rgb, 0xffffff | 0xffffeb) {
+            return 0x2d435f;
+        }
+        // Keep custom fills visibly distinct and sufficiently dark for labels.
+        let [_, r, g, b] = rgb.to_be_bytes();
+        u32::from_be_bytes([0, 17 + r / 4, 25 + g / 4, 34 + b / 4])
+    }
+    fn ink(self, rgb: u32) -> u32 {
+        if self == Self::Original {
+            return rgb;
+        }
+        if rgb == 0 {
+            return 0xe2edfc;
+        }
+        let [_, r, g, b] = rgb.to_be_bytes();
+        let luma = (54 * u32::from(r) + 183 * u32::from(g) + 19 * u32::from(b)) / 256;
+        if luma >= 175 {
+            return rgb;
+        }
+        // Mix dark pens with white, preserving hue and leaving bright pens alone.
+        let brighten = |v| (255 - (255 - u32::from(v)) * 79 / (255 - luma)) as u8;
+        u32::from_be_bytes([0, brighten(r), brighten(g), brighten(b)])
+    }
+}
+
 #[derive(Default)]
-pub(crate) struct Svg(pub String);
+pub(crate) struct Svg(pub String, pub SheetStyle);
 impl Svg {
     pub(crate) fn rect(&mut self, r: Rect, fill: &str, stroke: &str, radius: f64) {
         write!(self.0,"<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{radius}\" fill=\"{fill}\" stroke=\"{stroke}\"/>",r.x,r.y,r.w,r.h).unwrap();
@@ -98,6 +153,7 @@ impl Svg {
         style: i32,
         color: u32,
     ) {
+        let color = self.1.ink(color);
         let weight = if style & 1 != 0 { "bold" } else { "normal" };
         let slant = if style & 2 != 0 { "italic" } else { "normal" };
         write!(self.0,"<text x=\"{}\" y=\"{}\" text-anchor=\"{anchor}\" font-size=\"{size}\" font-weight=\"{weight}\" font-style=\"{slant}\" stroke=\"none\" fill=\"#{color:06x}\">{}</text>",p.x,p.y,escape(text)).unwrap();
@@ -166,11 +222,11 @@ impl Svg {
         let w = p.area().w;
         let y = TOP + p.area().h;
         let sx = w / 800.;
-        self.rect(Rect::new(0., 0., w, y + BOTTOM), "#ffffeb", "none", 0.);
+        self.rect(Rect::new(0., 0., w, y + BOTTOM), self.1.sheet(), "none", 0.);
         self.rect(
             Rect::new(0.35, 0.35, w - 0.7, y + BOTTOM - 0.7),
             "none",
-            "black",
+            self.1.line(),
             0.,
         );
         for top in [TOP, y] {
@@ -192,7 +248,7 @@ impl Svg {
         let mark = p.status.clamp(0, 3) as f64;
         self.rect(
             Rect::new(400. * sx, mark * TOP / 4., 16.65 * sx, TOP / 4.),
-            "black",
+            self.1.line(),
             "none",
             0.,
         );
@@ -285,8 +341,12 @@ impl Svg {
                         r.w * 103. * sx / a.w,
                         r.h * 46. / a.h,
                     ),
-                    if b.id == node.id { "black" } else { "none" },
-                    "black",
+                    if b.id == node.id {
+                        self.1.line()
+                    } else {
+                        "none"
+                    },
+                    self.1.line(),
                     0.,
                 );
             }
@@ -313,8 +373,8 @@ impl Svg {
 
     fn block(&mut self, b: &Block, notation: Notation, leaf: bool, code: &str) {
         let r = b.rect;
-        let fill = format!("#{:06x}", b.fill);
-        let ink = format!("#{:06x}", b.ink);
+        let fill = format!("#{:06x}", self.1.block(b.fill));
+        let ink = format!("#{:06x}", self.1.ink(b.ink));
         let mut name_rect = r.expand(-3.);
         let dfd = notation != Notation::Idef0;
         write!(self.0, "<g stroke=\"{ink}\" stroke-width=\"0.7\">").unwrap();
@@ -377,6 +437,7 @@ impl Svg {
         interfaces: &Interfaces<'_>,
         nodes: &[TreeNode],
     ) {
+        let ink = self.1.ink(e.color);
         let Some(first) = pts.first() else { return };
         let last = *pts.last().unwrap();
         let mut line = pts.to_vec();
@@ -414,10 +475,10 @@ impl Svg {
             }
         }
         let finish = *line.last().unwrap();
-        write!(self.0, "<g stroke=\"#{:06x}\">", e.color).unwrap();
+        write!(self.0, "<g stroke=\"#{:06x}\">", ink).unwrap();
         if repeated {
             flat.push(finish);
-            e.stroke.pattern(&mut self.0, &flat, e.color);
+            e.stroke.pattern(&mut self.0, &flat, ink);
         } else if line.len() > 1 {
             write!(path, " L{} {}", finish.x, finish.y).unwrap();
             let dash = e
@@ -449,7 +510,7 @@ impl Svg {
             write!(
                 self.0,
                 "<path d=\"M{} {}L{} {}L{} {}Z\" fill=\"#{:06x}\" stroke=\"none\"/>",
-                last.x, last.y, a.x, a.y, b.x, b.y, e.color
+                last.x, last.y, a.x, a.y, b.x, b.y, ink
             )
             .unwrap();
         }
@@ -495,7 +556,14 @@ impl Svg {
             } else if let Interface::Through(dest) = status {
                 let v = end.normal();
                 let center = p + v * 5.;
-                write!(self.0,"<circle data-interface=\"through\" cx=\"{}\" cy=\"{}\" r=\"5\" fill=\"white\"/>",center.x,center.y).unwrap();
+                write!(
+                    self.0,
+                    "<circle data-interface=\"through\" cx=\"{}\" cy=\"{}\" r=\"5\" fill=\"{}\"/>",
+                    center.x,
+                    center.y,
+                    self.1.cutout()
+                )
+                .unwrap();
                 if let Some(target) = nodes.iter().find(|n| n.id == dest.page) {
                     let offset = if v.x == 0. {
                         Point::new(8., 3.)
@@ -508,14 +576,14 @@ impl Svg {
                         &target.code,
                         10.,
                         0,
-                        e.color,
+                        ink,
                     );
                 }
             } else if matches!(end, End::Joint(..)) {
                 write!(
                     self.0,
                     "<circle cx=\"{}\" cy=\"{}\" r=\"1.3\" fill=\"#{:06x}\"/>",
-                    p.x, p.y, e.color
+                    p.x, p.y, ink
                 )
                 .unwrap();
             }
@@ -529,7 +597,7 @@ impl Svg {
             return;
         }
         if !e.transparent {
-            self.rect(r, "#ffffeb", "none", 0.);
+            self.rect(r, self.1.sheet(), "none", 0.);
         }
         if let Some((anchor, edge)) = path.callout() {
             let mid = (anchor + edge) * 0.5;
@@ -539,7 +607,15 @@ impl Svg {
             write!(
                 self.0,
                 "<path stroke=\"#{:06x}\" stroke-width=\"0.45\" d=\"M{} {}L{} {}L{} {}L{} {}\"/>",
-                e.color, anchor.x, anchor.y, a.x, a.y, b.x, b.y, edge.x, edge.y
+                self.1.ink(e.color),
+                anchor.x,
+                anchor.y,
+                a.x,
+                a.y,
+                b.x,
+                b.y,
+                edge.x,
+                edge.y
             )
             .unwrap();
         }
@@ -563,6 +639,16 @@ pub fn svg_geometry(m: &Model, page: Id) -> Result<(String, Vec<crate::layout::A
 /// Render transient geometry using the original tree, sheet numbers and
 /// cross-sheet connections, without cloning or mutating the whole model.
 pub fn sheet_geometry(m: &Model, p: &Page) -> Result<(String, Vec<crate::layout::ArrowGeometry>)> {
+    display_sheet(m, p, SheetStyle::Original)
+}
+
+/// The interactive canvas can adapt its colours without modifying any stored
+/// block, pen, caption or note. All file exports use the original palette.
+pub fn display_sheet(
+    m: &Model,
+    p: &Page,
+    style: SheetStyle,
+) -> Result<(String, Vec<crate::layout::ArrowGeometry>)> {
     let page = p.id;
     let nodes = m.tree();
     let node = nodes
@@ -576,10 +662,14 @@ pub fn sheet_geometry(m: &Model, p: &Page) -> Result<(String, Vec<crate::layout:
         .count()
         + 1;
     let (w, h) = (p.area().w, p.area().h + TOP + BOTTOM);
-    let mut s = Svg(format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"Liberation Sans, Arial, sans-serif\" stroke=\"black\" stroke-width=\"0.6\" fill=\"none\"><title>{}</title>",
-        escape(&node.name)
-    ));
+    let mut s = Svg(
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"Liberation Sans, Arial, sans-serif\" stroke=\"{}\" stroke-width=\"0.6\" fill=\"none\"><title>{}</title>",
+            style.line(),
+            escape(&node.name)
+        ),
+        style,
+    );
     s.frame(m, p, node, number);
     write!(s.0, "<g transform=\"translate(0 {TOP})\">").unwrap();
     let lines = p.arrow_geometry();

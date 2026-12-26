@@ -107,6 +107,7 @@ impl Dialog {
 #[derive(Deserialize, Serialize)]
 #[serde(default)]
 pub(super) struct Preferences {
+    pub dark: bool,
     pub tree: bool,
     pub inspector: bool,
     pub grid: bool,
@@ -124,6 +125,7 @@ pub(super) struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            dark: false,
             tree: true,
             inspector: true,
             grid: false,
@@ -683,7 +685,7 @@ impl Editor {
                                 self.after_save=Some(request.clone());keep=false;
                             }
                         }
-                        if ui.button(RichText::new("Не сохранять").color(DANGER)).clicked(){self.accept(request.clone());keep=false;}
+                        if ui.button(RichText::new("Не сохранять").color(palette().danger)).clicked(){self.accept(request.clone());keep=false;}
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }
@@ -713,7 +715,7 @@ impl Editor {
                     ui.heading("Копия проекта для браузера");
                     ui.label("В один HTML-файл войдут все модели, таблицы и связи, доступные отчёты и графики. Файл откроется без интернета.");
                     ui.checkbox(attachments,"Добавить вложения для скачивания");
-                    if *attachments{ui.colored_label(DANGER,"Получатель сможет скачать прикреплённые документы.");}
+                    if *attachments{ui.colored_label(palette().danger,"Получатель сможет скачать прикреплённые документы.");}
                     ui.horizontal(|ui|{
                         if primary(ui,"Сохранить HTML…").clicked(){
                             self.file_task(FileTask::Export("html",*attachments));
@@ -730,7 +732,7 @@ impl Editor {
                     ui.heading("Удалить блок с декомпозицией?");
                     ui.label("Выбранные блоки, их дочерние листы и связанные стрелки будут удалены. Действие можно отменить.");
                     ui.horizontal(|ui|{
-                        if ui.button(RichText::new("Удалить").color(DANGER)).clicked(){let r=self.doc.remove();self.result(r);keep=false;}
+                        if ui.button(RichText::new("Удалить").color(palette().danger)).clicked(){let r=self.doc.remove();self.result(r);keep=false;}
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }
@@ -761,7 +763,7 @@ impl Editor {
                 Dialog::Data(form)=>{keep=self.data_form(ui,form);}
                 Dialog::Formula(f)=>{ui.set_width(490.);keep=self.formula_dialog(ui,f);}
                 Dialog::Error(e)=>{
-                    ui.heading(RichText::new("Не удалось выполнить действие").color(DANGER));
+                    ui.heading(RichText::new("Не удалось выполнить действие").color(palette().danger));
                     egui::ScrollArea::vertical().max_height(280.).show(ui,|ui|{ui.label(e.as_str());});
                     if primary(ui,"Закрыть").clicked(){keep=false;}
                 }
@@ -800,7 +802,7 @@ impl Editor {
                     ui.separator();ui.add(egui::TextEdit::singleline(filter).hint_text("Найти элемент").desired_width(f32::INFINITY));
                     egui::ScrollArea::vertical().id_salt("available").max_height(205.).show(ui,|ui|{
                         for q in self.project().catalogs(){
-                            ui.label(bold(q.get("QUALIFIER_NAME"),13.).color(MUTED));
+                            ui.label(bold(q.get("QUALIFIER_NAME"),13.).color(palette().muted));
                             for e in self.project().db.items(q.qualifier()){
                                 if !items.iter().any(|i|i.0==e.element())&&e.get("ELEMENT_NAME").to_lowercase().contains(&filter.to_lowercase())
                                     &&ui.selectable_label(false,format!("+  {}",e.get("ELEMENT_NAME"))).clicked(){items.push((e.element(),String::new()));}
@@ -846,6 +848,35 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn theme_switch_preserves_user_settings_files_and_original_diagram() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("preferences.json"),
+            br#"{"author":"Tamus","grid":true}"#,
+        )
+        .unwrap();
+        let prefs = Preferences::from_dir(dir.path().into());
+        assert!(!prefs.dark);
+        let mut editor = Editor::new(prefs);
+        editor.request(Request::Demo);
+        let source = editor.project().rsf().unwrap();
+        let ctx = Context::default();
+        theme::install(&ctx);
+        for dark in [true, false] {
+            editor.toggle_theme(&ctx);
+            let restored = Preferences::from_dir(dir.path().into());
+            assert_eq!(restored.dark, dark);
+            assert!(restored.grid && restored.author == "Tamus");
+            let _ = ctx.run(egui::RawInput::default(), |ctx| editor.frame(ctx));
+            assert_eq!(ctx.style().visuals.dark_mode, dark);
+            assert_eq!(palette().dark, dark);
+            assert_eq!(ctx.style().visuals.panel_fill, palette().paper);
+            assert_eq!(source, editor.project().rsf().unwrap());
+            assert!(!editor.doc.dirty());
+        }
+    }
+
     #[test]
     fn pinned_files_survive_rotation_and_removal_leaves_disk_untouched() {
         let dir = tempfile::tempdir().unwrap();
