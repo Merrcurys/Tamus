@@ -299,6 +299,9 @@ impl Records {
             ] {
                 r.put(name, value);
             }
+            if m.term_attribute >= 0 {
+                r.put("Атрибут срока", id(m.term_attribute));
+            }
             self.sources.insert(m.qualifier, key.clone());
             self.all.insert(key, r);
             for d in m.pages.values() {
@@ -333,6 +336,7 @@ impl Records {
                     r.put("Лист", id(page));
                     r.put("Порядок", i + 1);
                     r.put("Положение и размер", rect(b.rect));
+                    r.put("Описание DFDS", &b.long_name);
                     r.put("Тип", b.kind);
                     r.put("Ответственный", id(b.owner));
                     r.put("Ссылка", id(b.link));

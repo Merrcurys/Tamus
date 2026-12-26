@@ -38,10 +38,12 @@ fn only_block_names<'a>(old: &Model, new: &'a Model) -> Option<Vec<(Id, &'a str)
             }
         }
     }
-    if changes.is_empty() {
+    if changes.is_empty() && old.display == new.display {
         return None;
     }
     let mut candidate = old.clone();
+    // Display data is already held in the source attribute tables.
+    candidate.display.clone_from(&new.display);
     for &(id, i, b) in &changes {
         candidate.pages.get_mut(&id)?.blocks[i]
             .name
@@ -219,7 +221,7 @@ impl Database {
             .map(|r| r.id("ATTRIBUTE_FOR_NAME"))
             .filter(|a| *a >= 0)
         {
-            self.put_value("texts", id, a, row! {"VALUE":name});
+            self.put_primary_name(id, a, name);
         }
     }
 
@@ -246,6 +248,7 @@ impl Database {
                 || old.created != m.created
                 || old.updated != m.updated
                 || old.letter != m.letter
+                || old.term_attribute != m.term_attribute
                 || old.pages[&old.root].size != m.pages[&m.root].size
         });
         if changed {
@@ -260,9 +263,7 @@ impl Database {
                 &m.updated
             };
             let attr = self.attr("F_PROJECT_PREFERENCES");
-            let term = self
-                .value("model_preferences", m.root, attr)
-                .map_or(-1, |r| r.id("TERM_ATTRIBUTE"));
+            let term = m.term_attribute;
             self.put_value(
             "model_preferences",
             m.root,
@@ -354,9 +355,19 @@ impl Database {
         }
         let parent = if id == m.root { -1 } else { id };
         let mut prev = -1;
+        let title = self.dfds_title(m.qualifier);
         for block in &page.blocks {
             let b = block.id;
             self.put_element(b, m.qualifier, &block.name, parent, prev);
+            if let Some(attr) = title {
+                self.put_long_name(b, attr, &block.long_name);
+            } else {
+                ensure!(
+                    block.long_name.is_empty(),
+                    "Включите составные названия DFDS для модели «{}»",
+                    m.name
+                );
+            }
             prev = b;
             self.put_value(
                 "rectangles",

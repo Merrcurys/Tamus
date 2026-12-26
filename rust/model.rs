@@ -297,6 +297,9 @@ impl Default for Font {
 pub struct Block {
     pub id: Id,
     pub name: String,
+    /// Optional second part of Ramus IDEF0.DFDSName. Never flatten
+    /// into the title, even when viewing the page in another notation.
+    pub long_name: String,
     pub rect: Rect,
     pub kind: Id,
     pub fill: u32,
@@ -310,6 +313,7 @@ impl Block {
         Self {
             id,
             name: name.into(),
+            long_name: String::new(),
             rect: Rect::at(center, 144., 80.),
             kind: 3,
             fill: WHITE,
@@ -525,6 +529,8 @@ pub struct Model {
     pub created: String,
     pub updated: String,
     pub letter: String,
+    pub term_attribute: Id,
+    pub(crate) display: std::sync::Arc<crate::dfds::Labels>,
     pub pages: BTreeMap<Id, Page>,
 }
 #[derive(Clone, Debug)]
@@ -592,6 +598,8 @@ impl Model {
             created: now.clone(),
             updated: now,
             letter: "A".into(),
+            term_attribute: -1,
+            display: Default::default(),
             pages: BTreeMap::from([(root, Page::new(root, notation))]),
         }
     }

@@ -274,6 +274,7 @@ impl Session {
     ) -> Result<T> {
         let mut next = self.state.project.clone();
         let value = f(&mut next)?;
+        next.refresh_display();
         let merge = group.is_some()
             && self.group == group
             && self.past.back().is_some_and(|(l, _)| *l == label);

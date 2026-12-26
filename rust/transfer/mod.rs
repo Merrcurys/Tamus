@@ -159,6 +159,16 @@ impl Project {
             let root = self.add_model(&name, model.pages[&model.root].notation)?;
             (root, self.model(root).unwrap().qualifier)
         };
+        if !new_model && db.dfds_title(model.qualifier).is_some() && self.db.dfds_title(q).is_none()
+        {
+            let target = self
+                .models
+                .iter()
+                .find(|m| m.qualifier == q)
+                .context("Нет модели назначения")?
+                .root;
+            self.enable_dfds_names(target)?;
+        }
         let mut copy = Copy {
             src: db,
             dst: self,

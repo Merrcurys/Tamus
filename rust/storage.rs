@@ -497,18 +497,18 @@ impl Database {
             .filter(|r| r.live() && r.id("ATTRIBUTE_FOR_NAME") >= 0)
             .map(|r| (r.qualifier(), r.id("ATTRIBUTE_FOR_NAME")))
             .collect::<BTreeMap<_, _>>();
-        let names = self
-            .rows("texts")
-            .iter()
-            .filter(|r| {
+        let names = [("texts", "VALUE"), ("dfds_names", "SHORT_NAME")]
+            .into_iter()
+            .flat_map(|(table, field)| self.rows(table).iter().map(move |r| (r, field)))
+            .filter(|&(r, field)| {
                 r.live()
-                    && !r.get("VALUE").is_empty()
+                    && !r.get(field).is_empty()
                     && missing
                         .get(&r.element())
                         .and_then(|q| attrs.get(q))
                         .is_some_and(|&a| a == r.attr())
             })
-            .map(|r| (r.element(), r.get("VALUE").to_owned()))
+            .map(|(r, field)| (r.element(), r.get(field).to_owned()))
             .collect::<BTreeMap<_, _>>();
         if !names.is_empty()
             && let Some(table) = self.tables.get_mut("elements")
@@ -971,7 +971,7 @@ impl Database {
         );
         let a = self.qualifier(q).map_or(-1, |r| r.id("ATTRIBUTE_FOR_NAME"));
         if a >= 0 {
-            self.put_value("texts", id, a, row! {"VALUE":name});
+            self.put_primary_name(id, a, name);
         }
     }
 

@@ -16,7 +16,14 @@ pub struct Fragment {
     blocks: Vec<Block>,
     arrows: Vec<Arrow>,
     notes: Vec<Note>,
+    terms: BTreeMap<Id, Term>,
     items: BTreeMap<Id, Vec<(Id, String)>>,
+}
+
+#[derive(Clone)]
+struct Term {
+    kind: String,
+    value: String,
 }
 
 fn reach(page: &Page, blocks: &BTreeSet<Id>, reverse: bool) -> BTreeSet<Id> {
@@ -55,6 +62,24 @@ impl Session {
             if selection.contains(&Selection::Block(b.id)) {
                 blocks.insert(b.id);
                 f.blocks.push(b.clone());
+                if let Some(model) = self.model()
+                    && model.term_attribute >= 0
+                {
+                    let db = &self.project().db;
+                    let kind = db.kind(model.term_attribute);
+                    if matches!(kind, "Text" | "Date" | "Double" | "Long") {
+                        let value = db.cell(b.id, model.term_attribute);
+                        if !value.is_empty() {
+                            f.terms.insert(
+                                b.id,
+                                Term {
+                                    kind: kind.into(),
+                                    value,
+                                },
+                            );
+                        }
+                    }
+                }
             }
         }
         for (i, n) in page.notes.iter().enumerate() {
@@ -129,6 +154,9 @@ impl Fragment {
             "Объект не поддерживается IDEF0"
         );
         let area = d.area();
+        if self.blocks.iter().any(|b| !b.long_name.is_empty()) {
+            p.enable_dfds_names(page)?;
+        }
         let mut selected = vec![];
         let remap = self
             .blocks
@@ -249,6 +277,27 @@ impl Fragment {
             }
             p.refresh_titles();
         }
+        self.insert_terms(p, page, &remap)?;
         Ok(selected)
+    }
+
+    fn insert_terms(&self, p: &mut Project, page: Id, ids: &BTreeMap<Id, Id>) -> Result<()> {
+        if self.terms.is_empty() || p.page(page).is_none_or(|d| d.notation != Notation::Dfds) {
+            return Ok(());
+        }
+        let mut a = p.model(page).context("Нет модели")?.term_attribute;
+        if a < 0 {
+            a = p.create_term_column(page)?;
+        }
+        let kind = p.db.kind(a);
+        ensure!(
+            kind == "Text" || self.terms.values().all(|t| t.kind == kind),
+            "Сроки в буфере и на листе имеют разные форматы. Выберите текстовый столбец для сроков."
+        );
+        p.materialize()?;
+        for (old, term) in &self.terms {
+            p.db.set_cell(ids[old], a, &term.value)?;
+        }
+        Ok(())
     }
 }

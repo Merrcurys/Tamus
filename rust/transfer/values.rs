@@ -26,6 +26,7 @@ impl Copy<'_> {
         // display strings. This preserves price history, UTC dates and nulls.
         for table in [
             "texts",
+            "dfds_names",
             "longs",
             "doubles",
             "dates",
@@ -45,6 +46,17 @@ impl Copy<'_> {
                 else {
                     continue;
                 };
+                // The diagram store has already written each block's title
+                // using the naming convention of the destination model.
+                if self.plan.blocks.contains(&element)
+                    && self
+                        .src
+                        .element(element)
+                        .and_then(|r| self.src.qualifier(r.qualifier()))
+                        .is_some_and(|q| q.id("ATTRIBUTE_FOR_NAME") == src.attr())
+                {
+                    continue;
+                }
                 if table == "attached_files" && self.options.omit_files {
                     continue;
                 }

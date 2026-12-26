@@ -207,7 +207,7 @@ fn name(db: &Database, table: &str, key: &[Id]) -> (String, String) {
     let element = key[0];
     let attribute = key.get(1).copied().unwrap_or(-1);
     let primary = table == "elements"
-        || (table == "texts"
+        || (matches!(table, "texts" | "dfds_names")
             && db
                 .element(element)
                 .and_then(|e| db.qualifier(e.qualifier()))

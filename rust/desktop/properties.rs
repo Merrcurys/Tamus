@@ -1,4 +1,5 @@
 use super::*;
+mod dfds;
 use egui::{CollapsingHeader, ComboBox, DragValue, TextEdit};
 
 fn color(ui: &mut Ui, label: &str, rgb: &mut u32) {
@@ -308,6 +309,14 @@ impl Editor {
                 .map_or("Объект", |t| t.1)
         });
         caption(ui, &mut b.name, "Название", &mut self.focus_name, 2);
+        let dfds = if notation == Notation::Dfds && process {
+            self.dfds_options(ui, Some(&mut b))
+        } else {
+            if !b.long_name.is_empty() {
+                caption(ui, &mut b.long_name, "Описание DFDS", &mut false, 3);
+            }
+            None
+        };
         ui.label(subtle("Тип блока"));
         ComboBox::from_id_salt("kind")
             .width(ui.available_width())
@@ -358,6 +367,9 @@ impl Editor {
                         Ok(())
                     });
             self.result(result);
+        }
+        if let Some(change) = dfds {
+            self.change_dfds(change);
         }
         ui.add_space(5.);
         if ui
@@ -665,6 +677,11 @@ impl Editor {
         ui.add_space(9.);
         ui.separator();
         ui.add_space(3.);
+        if notation == Notation::Dfds
+            && let Some(change) = self.dfds_options(ui, None)
+        {
+            self.change_dfds(change);
+        }
         if let Some(cell) = edit_readers {
             self.open_readers(cell);
         }

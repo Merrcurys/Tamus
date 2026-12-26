@@ -73,6 +73,7 @@ impl Database {
                 model.project = r.get("PROJECT_NAME").into();
                 model.description = r.get("DEFINITION").into();
                 model.used_at = r.get("USED_AT").into();
+                model.term_attribute = r.id("TERM_ATTRIBUTE");
                 model.created = r.get("CREATE_DATE").into();
                 model.updated = r.get("CHANGE_DATE").into();
                 if !r.get("MODEL_LETTER").is_empty() {
@@ -109,6 +110,13 @@ impl Database {
                 owners.insert(r.element(), i);
             }
         }
+        let dfds_names = index("dfds_names");
+        let titles = self
+            .rows("qualifiers")
+            .iter()
+            .filter(|q| q.live())
+            .map(|q| (q.qualifier(), q.id("ATTRIBUTE_FOR_NAME")))
+            .collect::<HashMap<_, _>>();
         for r in self.rows("rectangles") {
             let id = r.element();
             let Some(&i) = owners.get(&id) else { continue };
@@ -125,6 +133,15 @@ impl Database {
             let rect = Rect::new(r.num("X"), r.num("Y"), r.num("WIDTH"), r.num("HEIGHT"));
             ensure!(rect.valid(), "Недопустимый размер блока {id}");
             let mut block = Block::new(id, elements[&id].get("ELEMENT_NAME"), rect.center());
+            if let Some(name) = titles
+                .get(&m.qualifier)
+                .and_then(|a| dfds_names.get(&(id, *a)))
+            {
+                if name.contains("SHORT_NAME") {
+                    block.name = name.get("SHORT_NAME").into();
+                }
+                block.long_name = name.get("LONG_NAME").into();
+            }
             block.rect = rect;
             block.kind = types.get(&id).map_or(1, |r| r.id("TYPE"));
             block.fill = colors.get(&(id, background)).map_or(WHITE, |r| color(r));
@@ -400,6 +417,7 @@ impl Database {
         }
         for model in &mut models {
             model.ensure_consistent()?;
+            model.refresh_display(self);
             for page in model.pages.values_mut() {
                 page.recognize_captions();
             }

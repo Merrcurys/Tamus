@@ -95,7 +95,11 @@ impl Project {
         self.prepare_tree()?;
         let q = self.db.next("qualifiers", "QUALIFIER_ID");
         let root = self.allocate();
-        let name_attr = self.name_attribute();
+        let name_attr = if notation == Notation::Dfds {
+            self.db.dfds_attribute("Название DFDS")
+        } else {
+            self.name_attribute()
+        };
         self.db.push("qualifiers",row!{"QUALIFIER_ID":q,"QUALIFIER_NAME":name,"QUALIFIER_SYSTEM":"FALSE","ATTRIBUTE_FOR_NAME":name_attr});
         self.db.attach_function_attrs(q);
         self.db.associate(q, name_attr, false);

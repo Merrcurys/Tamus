@@ -28,6 +28,7 @@ pub(super) fn branch(p: &Project, id: Id) -> Result<Model> {
     };
     let mut m = Model::new(src.root, src.qualifier, title, parent.notation);
     m.letter.clone_from(&src.letter);
+    m.term_attribute = src.term_attribute;
     m.author.clone_from(&src.author);
     let root = m.pages.get_mut(&m.root).unwrap();
     root.size.clone_from(&parent.size);
@@ -213,13 +214,19 @@ impl Copy<'_> {
             .iter_mut()
             .find(|m| m.qualifier == self.groups[&model.qualifier])
             .context("Нет модели назначения")?;
+        let term = self.attrs.get(&model.term_attribute).copied().unwrap_or(-1);
         if new_model {
+            model.term_attribute = term;
+            model.display = Default::default();
             model.name.clone_from(&m.name);
             model.root = root;
             model.qualifier = m.qualifier;
             model.pages = mapped;
             *m = model;
         } else {
+            if m.term_attribute < 0 {
+                m.term_attribute = term;
+            }
             m.pages.extend(mapped);
         }
         m.ensure_consistent()?;

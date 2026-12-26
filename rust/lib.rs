@@ -25,6 +25,7 @@ pub mod catalog;
 pub mod chart;
 pub mod compare;
 pub mod decomposition;
+pub mod dfds;
 pub mod directory;
 pub mod editing;
 mod exchange;

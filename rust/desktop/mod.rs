@@ -118,6 +118,17 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.switch(View::Reports);
                             app.open_passport(q);
                         }
+                        "dfds" => {
+                            if let Some(b) = app
+                                .doc
+                                .page()
+                                .and_then(|d| d.blocks.iter().find(|b| b.process()))
+                            {
+                                app.doc.select(Some(Selection::Block(b.id)));
+                                app.prefs.inspector = true;
+                                app.prefs.tree = false;
+                            }
+                        }
                         "owners" => app.open_owners(),
                         "readers" => app.test_readers(),
                         "decompose" => app.test_decompose(),

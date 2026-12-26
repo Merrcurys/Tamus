@@ -602,11 +602,13 @@ impl Index {
                         codes.get(&b.id).copied().unwrap_or_default().into()
                     };
                     let mut extra = values.remove(&b.id).unwrap_or_default();
-                    if !look(b.owner).is_empty() {
-                        if !extra.is_empty() {
-                            extra.push_str(" · ");
+                    for value in [b.long_name.as_str(), look(b.owner)] {
+                        if !value.is_empty() {
+                            if !extra.is_empty() {
+                                extra.push_str(" · ");
+                            }
+                            extra.push_str(value);
                         }
-                        extra.push_str(look(b.owner));
                     }
                     index.add(Block { page, block: b.id }, &b.name, &code, &context, extra);
                 }

@@ -47,6 +47,7 @@ pub fn for_display(kind: &str, value: String) -> String {
 fn scalar(kind: &str) -> Option<&'static str> {
     match kind {
         "Text" => Some("texts"),
+        "DFDSName" => Some("dfds_names"),
         "Long" => Some("longs"),
         "Double" => Some("doubles"),
         "Boolean" => Some("booleans"),
@@ -147,6 +148,7 @@ impl Database {
             return String::new();
         };
         match kind {
+            "DFDSName" => r.get("SHORT_NAME").into(),
             "Boolean" => if r.flag("VALUE") { "Да" } else { "Нет" }.into(),
             "OtherElement" => self.label(r.id("OTHER_ELEMENT")).into(),
             "Variant" => self
@@ -209,6 +211,7 @@ impl Database {
         let v = text.trim();
         let row = match kind.as_str() {
             "Text" => row! {"VALUE":text},
+            "DFDSName" => row! {"SHORT_NAME":text},
             "Long" => row! {"VALUE":v.parse::<i64>().context("Ожидалось целое число")?},
             "Double" | "Currency" | "Price" => {
                 let f = v
@@ -644,6 +647,7 @@ impl Database {
 }
 impl Project {
     pub fn refresh_titles(&mut self) {
+        self.refresh_display();
         let titles = self.db.stream_titles();
         for e in self
             .models

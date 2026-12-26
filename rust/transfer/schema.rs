@@ -63,6 +63,10 @@ impl Copy<'_> {
             if src >= 0
                 && dst >= 0
                 && (self.existing_groups.contains(&q)
+                    || (self.src.dfds_title(q).is_some()
+                        && self.dst.db.dfds_title(self.groups[&q]).is_some()
+                        && self.src.attribute(src).map(|a| a.get("ATTRIBUTE_NAME"))
+                            == self.dst.db.attribute(dst).map(|a| a.get("ATTRIBUTE_NAME")))
                     || self
                         .src
                         .attribute(src)
@@ -233,6 +237,11 @@ impl Copy<'_> {
                     "Ссылка ведёт в другой классификатор"
                 );
             }
+            return Ok(Some(id));
+        }
+        if kind == "DFDSName" && attr.get("ATTRIBUTE_TYPE_PLUGIN_NAME") == "IDEF0" {
+            let id = self.dst.db.dfds_attribute(name);
+            self.dst.db.associate(left, id, false);
             return Ok(Some(id));
         }
         ensure!(

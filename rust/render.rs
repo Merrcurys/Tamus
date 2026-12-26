@@ -11,6 +11,7 @@ use resvg::usvg;
 use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
 
+mod dfds;
 mod preview;
 pub use preview::LiveSheet;
 
@@ -369,7 +370,7 @@ impl Svg {
         );
     }
 
-    fn block(&mut self, b: &Block, notation: Notation, leaf: bool, code: &str) {
+    fn block(&mut self, m: &Model, b: &Block, notation: Notation, leaf: bool, code: &str) {
         let r = b.rect;
         let fill = format!("#{:06x}", self.1.block(b.fill));
         let ink = format!("#{:06x}", self.1.ink(b.ink));
@@ -409,10 +410,9 @@ impl Svg {
                     let k = 4_f64.min(r.w).min(r.h);
                     self.line(top - Point::new(k, 0.), top + Point::new(0., k));
                 }
-                let font_size = f64::from(b.font.size.clamp(4, 240));
-                let lines = wrap(&b.name, (name_rect.w - 3.).max(1.), font_size, b.font.style);
-                let height = font_size * (1.08 + lines.len().saturating_sub(1) as f64 * 1.45);
-                name_rect.h = name_rect.h.min(height);
+                self.dfds_contents(m, b);
+                self.0.push_str("</g>");
+                return;
             }
             _ => {
                 self.rect(r, &fill, &ink, if dfd { 10. } else { 0. });
@@ -737,7 +737,7 @@ fn compose(
             .pages
             .get(&b.id)
             .is_none_or(|d| !d.blocks.iter().any(Block::process));
-        s.block(b, p.notation, leaf, &code);
+        s.block(m, b, p.notation, leaf, &code);
         if let Some(t) = &mut parts {
             t.breaks.push(s.0.len());
         }
