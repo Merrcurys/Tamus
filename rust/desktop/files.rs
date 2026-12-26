@@ -163,8 +163,10 @@ fn modified(path: &Path) -> Option<std::time::SystemTime> {
     fs::metadata(path).ok()?.modified().ok()
 }
 fn is_rsf(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|s| s.eq_ignore_ascii_case("rsf"))
+    path.is_file()
+        && path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("rsf"))
 }
 
 impl Editor {

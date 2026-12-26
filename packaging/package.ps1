@@ -23,3 +23,19 @@ Copy-Item -LiteralPath 'LICENSE','RUST.md' -Destination $stage
 Copy-Item -LiteralPath 'rust/fonts/LICENSE.txt' -Destination "$stage/Liberation-OFL.txt"
 Compress-Archive -Path "$stage/*" -DestinationPath "target/packages/Tamus-$version-windows-x64.zip" -Force
 Get-ChildItem -LiteralPath 'target/packages'
+
+$compiler = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source
+if (-not $compiler) {
+    $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+}
+if (Test-Path -LiteralPath $compiler -PathType Leaf) {
+    $installer = Join-Path $PWD "target\packages\Tamus-$version-windows-x64-setup.exe"
+    $source = (Resolve-Path -LiteralPath $stage).Path
+    & $compiler /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DSTAGE=$source" "/DOUTPUT=$installer" packaging\windows.nsi
+    Assert-TamusCommand
+    Get-Item -LiteralPath $installer
+} elseif ($env:GITHUB_ACTIONS -eq 'true') {
+    throw 'NSIS 3 is required for the Windows setup package'
+} else {
+    Write-Warning 'NSIS 3 is missing. Only the portable package was built.'
+}

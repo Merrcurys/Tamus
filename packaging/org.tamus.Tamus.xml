@@ -4,6 +4,7 @@
     <comment>Ramus project</comment>
     <comment xml:lang="ru">Проект Ramus</comment>
     <glob pattern="*.rsf"/>
+    <glob pattern="project.ramus"/>
   </mime-type>
   <mime-type type="application/x-tamus-project">
     <comment>Tamus project</comment>

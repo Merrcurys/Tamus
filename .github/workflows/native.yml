@@ -67,7 +67,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxinerama1 xvfb xauth
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxinerama1 xvfb xauth weston
       - name: Check formatting and lint
         if: matrix.label == 'linux-x86_64'
         run: |
@@ -76,15 +76,43 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
       - name: Native tests
         run: cargo test --locked
-      - name: Launch Linux window
-        if: runner.os == 'Linux'
-        env:
-          LIBGL_ALWAYS_SOFTWARE: '1'
+      - name: Build native UI test and convert the demo
+        shell: bash
         run: |
           cargo build --locked --features screenshot
           target/debug/tamus demo target/sample.rsf
-          EFRAME_SCREENSHOT_TO=target/window.png timeout 60 xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' target/debug/tamus target/sample.rsf
+          target/debug/tamus convert target/sample.rsf target/sample.ramus
+          target/debug/tamus export target/sample.ramus target/sheets.pdf --all
+          test -s target/sheets.pdf
+      - name: Open the converted project in a real window
+        timeout-minutes: 3
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TAMUS_SCREENSHOT_TO: target/window.png
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' target/debug/tamus target/sample.ramus/project.ramus
+          else
+            target/debug/tamus target/sample.ramus/project.ramus
+          fi
           test -s target/window.png
+      - name: Open a Wayland window
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TAMUS_SCREENSHOT_TO: target/window-wayland.png
+        run: bash packaging/test-wayland.sh
+      - name: Visual checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: Review-${{ matrix.label }}
+          path: |
+            target/window*.png
+            target/sheets.pdf
+          if-no-files-found: error
+          retention-days: 7
       - name: Package Linux and macOS
         if: runner.os != 'Windows'
         run: bash packaging/package.sh
@@ -92,6 +120,11 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./packaging/package.ps1
+      - name: Test Windows setup and removal
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./packaging/test-installer.ps1
       - name: Archive
         uses: actions/upload-artifact@v4
         with:

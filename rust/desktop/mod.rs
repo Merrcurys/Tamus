@@ -24,8 +24,28 @@ use tamus::{
 };
 use theme::*;
 
+#[cfg(windows)]
+fn windows_renderer() -> eframe::Renderer {
+    // The OpenGL driver included with some Windows installations only
+    // provides GL 1.1. DX12 also enumerates the system software adapter.
+    if std::env::var("TAMUS_RENDERER").is_ok_and(|s| s.eq_ignore_ascii_case("glow")) {
+        return eframe::Renderer::Glow;
+    }
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::DX12,
+        ..Default::default()
+    });
+    if instance.enumerate_adapters(wgpu::Backends::DX12).is_empty() {
+        eframe::Renderer::Glow
+    } else {
+        eframe::Renderer::Wgpu
+    }
+}
+
 pub fn run(file: Option<PathBuf>) -> Result<()> {
     let opts = eframe::NativeOptions {
+        #[cfg(windows)]
+        renderer: windows_renderer(),
         viewport: egui::ViewportBuilder::default()
             .with_title("Tamus")
             .with_inner_size([1390., 872.])
@@ -470,6 +490,42 @@ impl Editor {
 impl eframe::App for Editor {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.frame(ctx);
+        #[cfg(feature = "screenshot")]
+        if !self.quitting
+            && let Some(path) = std::env::var_os("TAMUS_SCREENSHOT_TO")
+        {
+            let n = ctx.cumulative_frame_nr();
+            if n == 3 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+            }
+            if let Some(frame) = ctx.input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                    _ => None,
+                })
+            }) {
+                assert!(
+                    frame.width() > 400
+                        && frame.height() > 300
+                        && frame.pixels.iter().any(|c| *c != frame.pixels[0]),
+                    "Пустой кадр"
+                );
+                assert!(self.dialog.is_none(), "Вместо проекта открыт диалог");
+                image::save_buffer(
+                    path,
+                    frame.as_raw(),
+                    frame.width() as u32,
+                    frame.height() as u32,
+                    image::ColorType::Rgba8,
+                )
+                .expect("Не удалось сохранить снимок");
+                self.quitting = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else {
+                assert!(n < 240, "Нет ответа от графической подсистемы");
+                ctx.request_repaint_after(Duration::from_millis(32));
+            }
+        }
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.prefs.persist();
