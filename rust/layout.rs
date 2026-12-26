@@ -260,7 +260,7 @@ impl Obstacles {
         if arrow.name.lines().count() == 1 && variants[0].h <= size * 1.35 + 1.1 && size >= 8. {
             sizes.push((variants[0].w, size * 1.08, 35.));
         }
-        let clearance = arrow.width.clamp(0.5, 8.) / 2. + 0.9;
+        let clearance = arrow.stroke.half_width(arrow.width).clamp(0.25, 4.) + 0.9;
         for &(start, end, len) in segments.iter().take(8) {
             let vertical = (end.y - start.y).abs() > (end.x - start.x).abs();
             let normal = if vertical {

@@ -833,10 +833,12 @@ impl Editor {
                 }
                 let pts = d.route(a);
                 if let (Some(first), Some(last)) = (pts.first(), pts.last()) {
+                    // Highlight the full strip while keeping the pattern legible.
+                    let visual_width = a.stroke.half_width(a.width) as f32 * 2. * t.scale;
                     t.path(
                         p,
                         pts.clone(),
-                        Stroke::new(3_f32, ACCENT.gamma_multiply(0.7)),
+                        Stroke::new(visual_width.max(1.) + 5., ACCENT.gamma_multiply(0.18)),
                     );
                     dot(*first, ACCENT);
                     dot(*last, ACCENT);

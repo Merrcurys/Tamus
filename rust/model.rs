@@ -333,6 +333,7 @@ pub struct Arrow {
     pub color: u32,
     pub width: f64,
     pub dash: String,
+    pub stroke: crate::line::Stroke,
     pub font: Font,
 }
 
@@ -357,6 +358,7 @@ impl Arrow {
             color: 0,
             width: 1.,
             dash: String::new(),
+            stroke: Default::default(),
             font: Font::default(),
         }
     }

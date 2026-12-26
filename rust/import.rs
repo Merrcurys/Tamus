@@ -348,13 +348,19 @@ impl Database {
             if !r.get("STROKE_KIND").is_empty() {
                 e.color = color(r);
                 e.font = font(r, "FONT_");
-                e.width = r.num("STROKE_WIDTH").clamp(0.1, 50.);
+                e.stroke = crate::line::Stroke::read(r);
+                e.width = if r.get("STROKE_WIDTH").is_empty() {
+                    1.
+                } else {
+                    r.num("STROKE_WIDTH").clamp(0.1, 50.)
+                };
                 e.dash = r.get("STROKE_DASH").into();
-            } else if let Ok((width, dash, font, rgb)) = legacy::style(r.get("VISUAL_ATTRIBUTES")) {
-                e.width = width.clamp(0.1, 50.);
-                e.dash = dash;
-                e.font = font;
-                e.color = rgb;
+            } else if let Ok(style) = legacy::style(r.get("VISUAL_ATTRIBUTES")) {
+                e.width = style.width.clamp(0.1, 50.);
+                e.dash = style.dash;
+                e.stroke = style.stroke;
+                e.font = style.font;
+                e.color = style.color;
             }
             if let Some(p) = props.get(&id) {
                 e.hidden = !p.flag("SHOW_TEXT");

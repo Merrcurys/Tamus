@@ -32,6 +32,163 @@ fn font(ui: &mut Ui, font: &mut model::Font, ink: &mut u32) {
         color(ui, "", ink);
     });
 }
+fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
+    use tamus::line::Kind;
+    section(ui, "Линия");
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.;
+        let w = (ui.available_width() - 10.) / 3.;
+        for kind in [Kind::Basic, Kind::Way, Kind::Arrowed] {
+            let (r, response) = ui.allocate_exact_size(vec2(w, 31.), egui::Sense::click());
+            let active = a.stroke.kind == kind;
+            let col = if active { ACCENT } else { INK };
+            let bg = if active {
+                SELECT
+            } else if response.hovered() {
+                BASE
+            } else {
+                PAPER
+            };
+            let p = ui.painter();
+            p.rect(
+                r,
+                6.,
+                bg,
+                Stroke::new(1_f32, if active { ACCENT } else { LINE }),
+                StrokeKind::Inside,
+            );
+            let start = r.left_center() + vec2(8., 0.);
+            let end = r.right_center() - vec2(8., 0.);
+            if !kind.repeated() {
+                p.line_segment([start, end - vec2(4., 0.)], Stroke::new(1.7_f32, col));
+                p.add(egui::Shape::convex_polygon(
+                    vec![end, end - vec2(8., 4.), end - vec2(8., -4.)],
+                    col,
+                    Stroke::NONE,
+                ));
+            } else {
+                let step = (end.x - start.x) / 4.;
+                for i in 0..4 {
+                    let a = start + vec2(i as f32 * step, 0.);
+                    let tip = a + vec2(step - 1., 0.);
+                    if kind == Kind::Way {
+                        let mid = a + vec2(step * 0.44, 0.);
+                        for side in [-4_f32, 4.] {
+                            let dy = vec2(0., side);
+                            p.add(egui::Shape::convex_polygon(
+                                vec![a + dy, mid + dy, tip, mid],
+                                col,
+                                Stroke::NONE,
+                            ));
+                        }
+                    } else {
+                        p.add(egui::Shape::convex_polygon(
+                            vec![a + vec2(0., -4.), tip, a + vec2(0., 4.)],
+                            col,
+                            Stroke::NONE,
+                        ));
+                    }
+                }
+            }
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::Button, true, active, kind.title())
+            });
+            if response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(kind.title())
+                .clicked()
+            {
+                a.stroke.kind = kind;
+            }
+        }
+    });
+    if a.stroke.kind.repeated() {
+        ComboBox::from_id_salt("repeat-size")
+            .width(ui.available_width())
+            .selected_text(format!(
+                "{}  ·  {}",
+                a.stroke.kind.title(),
+                ["6 пт", "3 пт", "2 пт"][a.stroke.variant.clamp(0, 2) as usize]
+            ))
+            .show_ui(ui, |ui| {
+                for (size, title) in [
+                    (0, "Крупные   ·  6 пт"),
+                    (1, "Средние  ·  3 пт"),
+                    (2, "Мелкие   ·  2 пт"),
+                ] {
+                    ui.selectable_value(&mut a.stroke.variant, size, title);
+                }
+            });
+    } else if matches!(a.stroke.kind, Kind::Other(_)) {
+        ui.label(subtle(format!(
+            "Внешний стиль  ·  {}",
+            a.stroke.kind.title()
+        )));
+    } else {
+        ui.horizontal(|ui| {
+            ui.add(
+                DragValue::new(&mut a.width)
+                    .range(0.1..=50.)
+                    .speed(0.1)
+                    .suffix(" пт"),
+            );
+            let options = [
+                ("", "Сплошная"),
+                ("8,5", "Штриховая"),
+                ("2,3", "Точки"),
+                ("10,4,2,4", "Штрихпунктир"),
+            ];
+            ComboBox::from_id_salt("dash")
+                .width(ui.available_width())
+                .selected_text(
+                    options
+                        .iter()
+                        .find(|opt| opt.0 == a.dash)
+                        .map_or("Другая", |o| o.1),
+                )
+                .show_ui(ui, |ui| {
+                    for (value, title) in options {
+                        ui.selectable_value(&mut a.dash, value.into(), title);
+                    }
+                });
+        });
+        CollapsingHeader::new("Концы и стыки")
+            .id_salt(("stroke", a.id))
+            .show(ui, |ui| {
+                for (label, field, options) in [
+                    (
+                        "Концы",
+                        &mut a.stroke.cap,
+                        ["Плоские", "Круглые", "Квадратные"],
+                    ),
+                    (
+                        "Стыки",
+                        &mut a.stroke.join,
+                        ["Углом", "Скруглённые", "Со скосом"],
+                    ),
+                ] {
+                    ui.label(subtle(label));
+                    ComboBox::from_id_salt(label)
+                        .width(ui.available_width())
+                        .selected_text(options[(*field).clamp(0, 2) as usize])
+                        .show_ui(ui, |ui| {
+                            for (i, title) in options.into_iter().enumerate() {
+                                ui.selectable_value(field, i as i32, title);
+                            }
+                        });
+                }
+                if !a.dash.is_empty() {
+                    ui.label(subtle("Сдвиг штрихов"));
+                    ui.add(
+                        DragValue::new(&mut a.stroke.phase)
+                            .range(0.0..=10000.)
+                            .speed(0.1)
+                            .suffix(" пт"),
+                    );
+                }
+            });
+    }
+}
 fn coordinates(ui: &mut Ui, r: &mut Rect, area: Rect) {
     section(ui, "Положение и размер");
     let before = *r;
@@ -297,34 +454,7 @@ impl Editor {
             a.leader = false;
             a.leader_at = 0.;
         }
-        section(ui, "Линия");
-        ui.horizontal(|ui| {
-            ui.add(
-                DragValue::new(&mut a.width)
-                    .range(0.1..=10.)
-                    .speed(0.1)
-                    .suffix(" пт"),
-            );
-            let options = [
-                ("", "Сплошная"),
-                ("8,5", "Штриховая"),
-                ("2,3", "Точки"),
-                ("10,4,2,4", "Штрихпунктир"),
-            ];
-            ComboBox::from_id_salt("dash")
-                .width(ui.available_width())
-                .selected_text(
-                    options
-                        .iter()
-                        .find(|opt| opt.0 == a.dash)
-                        .map_or("Другая", |o| o.1),
-                )
-                .show_ui(ui, |ui| {
-                    for (value, title) in options {
-                        ui.selectable_value(&mut a.dash, value.into(), title);
-                    }
-                });
-        });
+        arrow_stroke(ui, &mut a);
         font(ui, &mut a.font, &mut a.color);
         ui.separator();
         ui.horizontal_wrapped(|ui| {

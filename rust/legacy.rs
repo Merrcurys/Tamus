@@ -188,27 +188,109 @@ pub(crate) fn page(raw: &str, routes: &mut BTreeMap<Id, Route>) -> Result<Vec<No
     Ok(notes)
 }
 
-pub(crate) fn style(raw: &str) -> Result<(f64, String, Font, u32)> {
+pub(crate) struct Style {
+    pub width: f64,
+    pub dash: String,
+    pub stroke: crate::line::Stroke,
+    pub font: Font,
+    pub color: u32,
+}
+pub(crate) fn style(raw: &str) -> Result<Style> {
+    use crate::line::{Kind, Stroke};
     let mut s = Stream::new(raw)?;
     let mut width = 1.;
+    let mut stroke = Stroke::default();
     let mut dash = Vec::new();
     if s.flag()? {
         width = s.float()?;
-        s.int()?;
-        s.int()?;
-        s.float()?;
-        s.float()?;
-        for _ in 0..s.int()? {
+        stroke.cap = s.int()?;
+        stroke.join = s.int()?;
+        stroke.phase = s.float()?.max(0.);
+        stroke.miter = s.float()?.max(1.);
+        // A null BasicStroke dash array is encoded as -1, not as zero.
+        let count = s.int()?;
+        ensure!(
+            (-1..=1_000_000).contains(&count),
+            "Неверная длина штриховки"
+        );
+        for _ in 0..count {
             dash.push(s.float()?.to_string());
         }
     } else {
-        s.int()?;
+        let v = s.int()?;
+        match v {
+            -12..=-10 => {
+                stroke.kind = Kind::Way;
+                stroke.variant = -10 - v;
+            }
+            -22..=-20 => {
+                stroke.kind = Kind::Arrowed;
+                stroke.variant = -20 - v;
+            }
+            _ => (),
+        }
     }
-    Ok((width, dash.join(","), s.font()?, s.color()?))
+    Ok(Style {
+        width,
+        dash: dash.join(","),
+        stroke,
+        font: s.font()?,
+        color: s.color()?,
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn null_dash_does_not_consume_the_following_font_and_color() {
+        let mut bytes = vec![1];
+        bytes.extend(1.5_f64.to_le_bytes());
+        bytes.extend(2_i32.to_le_bytes());
+        bytes.extend(0_i32.to_le_bytes());
+        bytes.extend(0_f64.to_le_bytes());
+        bytes.extend(10_f64.to_le_bytes());
+        bytes.extend((-1_i32).to_le_bytes());
+        bytes.extend([1, 1]);
+        for rgb in [31i32, 76, 156] {
+            bytes.extend(rgb.to_le_bytes());
+        }
+        let text = bytes
+            .iter()
+            .map(|b| format!("{:02X}", b ^ 0x80))
+            .collect::<String>();
+        let style = super::style(&text).unwrap();
+        assert_eq!(style.stroke, crate::line::Stroke::default());
+        assert_eq!(style.width, 1.5);
+        assert!(style.dash.is_empty());
+        assert_eq!(style.color, 0x1f4c9c);
+    }
+    #[test]
+    fn ramus_encoded_special_strokes() {
+        use crate::line::Kind;
+        for kind in [Kind::Way, Kind::Arrowed] {
+            for size in 0i32..3 {
+                let code = if kind == Kind::Way {
+                    -10 - size
+                } else {
+                    -20 - size
+                };
+                let mut bytes = vec![0];
+                bytes.extend(code.to_le_bytes());
+                bytes.extend([1, 1]);
+                for rgb in [31i32, 76, 156] {
+                    bytes.extend(rgb.to_le_bytes());
+                }
+                let text = bytes
+                    .iter()
+                    .map(|b| format!("{:02X}", b ^ 0x80))
+                    .collect::<String>();
+                let style = super::style(&text).unwrap();
+                assert_eq!(style.stroke.kind, kind);
+                assert_eq!(style.stroke.variant, size);
+                assert_eq!(style.color, 0x1f4c9c);
+            }
+        }
+    }
     #[test]
     fn rejects_partial_records() {
         for raw in ["FF", "81808080", "81808080818080807F7F7F7F", "λ", "000"] {

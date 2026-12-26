@@ -391,11 +391,9 @@ impl Database {
             .value("sectors", id, attr)
             .is_none_or(|r| r.get("STROKE_KIND").is_empty())
         {
-            style.merge(
-                &row! {"STROKE_DASH_PHASE":0,"STROKE_END_CAP":2,"STROKE_KIND":"basic",
-                "STROKE_LINE_JOIN":0,"STROKE_MITER_LIMIT":10,"STROKE_TYPE":0,"TEXT_ALIGMENT":0},
-            );
+            style.set("TEXT_ALIGMENT", 0);
         }
+        e.stroke.save(&mut style);
         self.put_value("sectors", id, attr, style);
         let pts = geometry.points;
         ensure!(pts.len() >= 2, "Не задан путь стрелки {id}");

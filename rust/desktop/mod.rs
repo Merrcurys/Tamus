@@ -90,6 +90,13 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "search" => app.test_search(),
                         "tabs" => app.test_tabs(),
                         "trace" => app.test_trace(),
+                        "stroke" => {
+                            if let Some(a) = app.doc.page().and_then(|d| d.arrows.first()) {
+                                app.doc.select(Some(Selection::Arrow(a.id)));
+                                app.prefs.inspector = true;
+                                app.prefs.tree = false;
+                            }
+                        }
                         "branch" => app.copy_dialog(app.doc.page_id()),
                         "paste" => {
                             app.import_dialog(app.file.clone().unwrap(), None);

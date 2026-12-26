@@ -13,6 +13,7 @@ pub use model::{Arrow, Block, End, Model, Notation, Page, Point, Rect, Side};
 mod import;
 pub mod layout;
 mod legacy;
+pub mod line;
 pub mod organize;
 mod persist;
 pub mod project;

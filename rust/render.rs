@@ -376,43 +376,74 @@ impl Svg {
         nodes: &[TreeNode],
     ) {
         let Some(first) = pts.first() else { return };
+        let last = *pts.last().unwrap();
+        let mut line = pts.to_vec();
+        let mut head = None;
+        // Ramus draws an 8 × 6 point head independently of line weight.
+        // Leave the head clear of the repeating pattern and of wide strokes.
+        if !matches!(e.b, End::Joint(..))
+            && let Some(i) = pts.iter().rposition(|p| p.distance(last) > 0.01)
+        {
+            let v = pts[i];
+            let length = last.distance(v);
+            let dir = (last - v) * (1. / length);
+            let normal = Point::new(dir.y, -dir.x) * 3.;
+            let base = last - dir * 8_f64.min(length);
+            head = Some((base + normal, base - normal));
+            line.truncate(i + 1);
+            if base.distance(v) > 1e-6 {
+                line.push(base);
+            }
+        }
         let mut path = format!("M{} {}", first.x, first.y);
-        for points in pts.windows(3) {
+        let mut flat = vec![*first];
+        let repeated = e.stroke.kind.repeated();
+        for points in line.windows(3) {
             let (before, p, after) = (points[0], points[1], points[2]);
             let len = p.distance(before).min(p.distance(after));
             let r = 5_f64.min(len / 2.);
             let near = |q: Point| p + (q - p) * (r / p.distance(q).max(1e-8));
             let (a, b) = (near(before), near(after));
-            write!(path, " L{} {} Q{} {} {} {}", a.x, a.y, p.x, p.y, b.x, b.y).unwrap();
+            if repeated {
+                // Flatten the same short bend for a polygon stroke.
+                flat.extend([a, (a + p * 2. + b) * 0.25, b]);
+            } else {
+                write!(path, " L{} {} Q{} {} {} {}", a.x, a.y, p.x, p.y, b.x, b.y).unwrap();
+            }
         }
-        let last = *pts.last().unwrap();
-        write!(path, " L{} {}", last.x, last.y).unwrap();
-        let dash = e
-            .dash
-            .split([',', ' '])
-            .filter_map(|s| s.parse::<f64>().ok())
-            .filter(|v| *v > 0. && *v < 1e5)
-            .map(|v| v.to_string())
-            .collect::<Vec<_>>()
-            .join(" ");
-        let dash = if dash.is_empty() {
-            String::new()
-        } else {
-            format!(" stroke-dasharray=\"{dash}\"")
-        };
-        write!(
-            self.0,
-            "<g stroke=\"#{:06x}\"><path d=\"{path}\" stroke-width=\"{}\"{dash}/>",
-            e.color, e.width
-        )
-        .unwrap();
-        if !matches!(e.b, End::Joint(..))
-            && let Some(&v) = pts.iter().rev().find(|p| p.distance(last) > 0.01)
-        {
-            let vector = (last - v) * (1. / last.distance(v));
-            let n = Point::new(vector.y, -vector.x) * (3. + e.width * 0.25);
-            let base = last - vector * (7. + e.width);
-            let (a, b) = (base + n, base - n);
+        let finish = *line.last().unwrap();
+        write!(self.0, "<g stroke=\"#{:06x}\">", e.color).unwrap();
+        if repeated {
+            flat.push(finish);
+            e.stroke.pattern(&mut self.0, &flat, e.color);
+        } else if line.len() > 1 {
+            write!(path, " L{} {}", finish.x, finish.y).unwrap();
+            let dash = e
+                .dash
+                .split([',', ' '])
+                .filter_map(|s| s.parse::<f64>().ok())
+                .filter(|v| *v >= 0. && *v < 1e5)
+                .collect::<Vec<_>>();
+            let dash = if dash.iter().any(|d| *d > 0.) {
+                format!(
+                    " stroke-dasharray=\"{}\"",
+                    dash.iter()
+                        .map(|d| d.to_string())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                )
+            } else {
+                String::new()
+            };
+            write!(
+                self.0,
+                "<path d=\"{path}\" stroke-width=\"{}\"{dash}{}/>",
+                e.width,
+                e.stroke.attributes()
+            )
+            .unwrap();
+        }
+        if let Some((a, b)) = head {
             write!(
                 self.0,
                 "<path d=\"M{} {}L{} {}L{} {}Z\" fill=\"#{:06x}\" stroke=\"none\"/>",
