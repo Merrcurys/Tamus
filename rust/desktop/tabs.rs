@@ -220,7 +220,9 @@ impl Editor {
         }
         self.tabs.reveal = true;
         self.switch(View::Diagram);
-        self.canvas.select_tool(Tool::Select);
+        if self.canvas.tool != Tool::Brush {
+            self.canvas.select_tool(Tool::Select);
+        }
         self.reveal(page);
         true
     }

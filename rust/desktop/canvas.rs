@@ -1,6 +1,7 @@
 use super::*;
 mod activation;
 mod arrow_menu;
+mod brush;
 mod guides;
 mod leader;
 mod texture;
@@ -219,6 +220,7 @@ pub(super) struct Camera {
 }
 pub(super) struct Canvas {
     pub tool: Tool,
+    brush: Option<tamus::appearance::Brush>,
     pub cursor: Option<Point>,
     pub scale: f32,
     pan: Vec2,
@@ -237,6 +239,7 @@ impl Default for Canvas {
     fn default() -> Self {
         Self {
             tool: Tool::Select,
+            brush: None,
             cursor: None,
             scale: 1.,
             pan: Vec2::ZERO,
@@ -328,6 +331,9 @@ impl Canvas {
     }
     pub fn select_tool(&mut self, t: Tool) {
         self.stop();
+        if t != Tool::Brush {
+            self.brush = None;
+        }
         self.tool = t;
     }
     pub fn zoom(&mut self, factor: f32) {
@@ -481,6 +487,10 @@ impl Canvas {
             Tool::Note => "Укажите место для текста",
             Tool::Leader => "Щелчок по стрелке ставит выноску, Shift + щелчок снимает её",
             Tool::Pan => "Перетащите лист. Esc завершает перемещение",
+            Tool::Brush if self.brush.is_none() => {
+                "Выберите образец оформления. Esc завершает перенос"
+            }
+            Tool::Brush => "Щелчок переносит оформление, Shift сохраняет размер. Esc для выхода",
             Tool::Arrow if self.remote().is_some() => {
                 "Выберите сторону блока для сквозной стрелки. Esc для отмены"
             }
@@ -759,6 +769,25 @@ impl Editor {
             // join dialog. A secondary click anywhere on the group keeps it.
             if !self.can_join() || !target.is_some_and(|s| self.doc.selection().contains(&s)) {
                 self.doc.select(target);
+            }
+            return;
+        }
+        if tool == Tool::Brush && self.canvas.gesture.is_none() {
+            let target = hit(
+                d,
+                q,
+                self.doc.selection(),
+                threshold,
+                self.canvas.geometry(&self.doc),
+            )
+            .selection();
+            if response.hovered() {
+                self.brush_cursor(ctx, pos, target.is_some());
+            }
+            if response.clicked_by(PointerButton::Primary)
+                && let Some(target) = target
+            {
+                self.brush_click(target, !mods.shift);
             }
             return;
         }
@@ -1369,6 +1398,10 @@ impl Editor {
                 }
             }
             if self.doc.selected().is_some() {
+                if ui.button("Оформление по образцу    I").clicked() {
+                    self.toggle_brush();
+                    ui.close();
+                }
                 if ui.button("Перенести на другой лист    Ctrl+X").clicked() {
                     self.cut(ui.ctx());
                     ui.close();

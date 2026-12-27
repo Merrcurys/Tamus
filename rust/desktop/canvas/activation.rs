@@ -167,6 +167,51 @@ mod tests {
         (d, a, b)
     }
     #[test]
+    fn paintbrush_samples_once_across_tabs_and_shift_keeps_target_dimensions() {
+        let (mut d, a, b) = pair();
+        d.app
+            .doc
+            .edit("Стиль", |p| {
+                let item = &mut p.page_mut(a).unwrap().blocks[0];
+                item.fill = 0x44aacc;
+                item.ink = 0x331122;
+                item.font.size = 17;
+                item.rect.w = 196.;
+                Ok(())
+            })
+            .unwrap();
+        let initial = d.app.project().rsf().unwrap();
+        d.app.doc.select(None);
+        d.app.toggle_brush();
+        let from = d.block(0);
+        d.click(0.1, from);
+        assert!(d.app.canvas.brush.is_some() && d.app.canvas.tool == Tool::Brush);
+        d.app.next_tab(false);
+        assert_eq!(d.app.doc.page_id(), b);
+        assert_eq!(d.app.canvas.tool, Tool::Brush);
+        let to = d.block(0);
+        let rect = d.app.doc.page().unwrap().blocks[0].rect;
+        d.pass(0.1, click_events(to, Modifiers::SHIFT));
+        let item = &d.app.doc.page().unwrap().blocks[0];
+        assert_eq!(
+            (item.fill, item.ink, item.font.size, item.rect),
+            (0x44aacc, 0x331122, 17, rect)
+        );
+        let rev = d.app.doc.revision();
+        d.pass(0.1, click_events(to, Modifiers::SHIFT));
+        assert_eq!(d.app.doc.revision(), rev);
+        d.click(0.12, to);
+        assert_eq!(d.app.doc.page().unwrap().blocks[0].rect.w, 196.);
+        assert_eq!(d.app.doc.page_id(), b);
+        d.app.toggle_brush();
+        assert_eq!(d.app.canvas.tool, Tool::Select);
+        assert!(d.app.canvas.brush.is_none());
+        assert!(d.app.doc.undo());
+        assert_eq!(d.app.doc.page().unwrap().blocks[0].rect, rect);
+        assert!(d.app.doc.undo());
+        assert_eq!(d.app.project().rsf().unwrap(), initial);
+    }
+    #[test]
     fn through_tabs_wait_for_a_valid_side_restore_drafts_and_undo_both_ends() {
         let (mut d, a, b) = pair();
         let t = d.pass(0.1, vec![]);

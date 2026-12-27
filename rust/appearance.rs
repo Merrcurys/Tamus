@@ -1,7 +1,9 @@
 //! Copy visual fields by identity of shared classifier members. Neither
 //! matching names nor two empty streams imply a shared business object.
-use crate::{Arrow, Block, Id, Project, Rect, hierarchy::BlockStyle};
+mod brush;
+use crate::{Block, Id, Project, Rect, hierarchy::BlockStyle};
 use anyhow::{Context, Result, ensure};
+pub use brush::Brush;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -70,8 +72,9 @@ impl Project {
         let mut result = Changes::default();
         match appearance {
             Appearance::Arrow(id) => {
-                let source = d.arrow(id).context("Выберите стрелку")?.clone();
+                let source = d.arrow(id).context("Выберите стрелку")?;
                 let streams = self.matching_streams(source.stream)?;
+                let brush = Brush::from_arrow(source);
                 for d in self.models.iter_mut().flat_map(|m| m.pages.values_mut()) {
                     for a in d
                         .arrows
@@ -79,7 +82,7 @@ impl Project {
                         .filter(|a| a.id != id && streams.contains(&a.stream))
                     {
                         result.matches += 1;
-                        if copy_line(&source, a) {
+                        if brush.apply_line(a) {
                             result.changed(d.id);
                         }
                     }
@@ -145,26 +148,4 @@ impl Project {
         }
         Ok(result)
     }
-}
-
-/// Matches the contents of Ramus Sector.visualAttributes. An alternative
-/// caption, pinned rectangle, callout and the line geometry are local data.
-fn copy_line(source: &Arrow, target: &mut Arrow) -> bool {
-    if source.width == target.width
-        && source.dash == target.dash
-        && source.stroke == target.stroke
-        && source.font == target.font
-        && source.color == target.color
-    {
-        return false;
-    }
-    if source.font != target.font {
-        target.invalidate_caption();
-        target.font.clone_from(&source.font);
-    }
-    target.width = source.width;
-    target.dash.clone_from(&source.dash);
-    target.stroke.clone_from(&source.stroke);
-    target.color = source.color;
-    true
 }

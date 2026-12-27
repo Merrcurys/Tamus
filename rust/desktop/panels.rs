@@ -514,6 +514,7 @@ impl Editor {
                         self.canvas.select_tool(t);
                     }
                 }
+                if tool(ui,Glyph::Brush,if self.canvas.tool==Tool::Brush { "Завершить перенос оформления  ·  Esc" } else { "Оформление по образцу  ·  I\nВыберите объект и щёлкните по получателям. Shift сохранит их размер." },self.canvas.tool==Tool::Brush).clicked(){self.toggle_brush();}
                 if let Some(notation) = self.doc.page().map(|p| p.notation)
                     && notation != Notation::Idef0
                 {

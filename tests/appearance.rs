@@ -193,3 +193,80 @@ fn copy_arrow_appearance_preserves_alternative_text_positions_and_stream_rows() 
     assert_eq!(after.label, expected.label);
     assert_eq!(saved.db.stream_items(after.stream), composition);
 }
+#[test]
+fn brush_copies_only_supported_fields_reconnects_arrows_and_rejects_an_overlap_atomically() {
+    use tamus::{appearance::Brush, editing::Selection, model::Note};
+    let mut p = Project::new("Исполнение", Notation::Idef0);
+    let root = p.models[0].root;
+    let a = p
+        .add_block(root, Point::new(200., 120.), "Источник", 3)
+        .unwrap();
+    let b = p
+        .add_block(root, Point::new(210., 287.), "Получатель", 3)
+        .unwrap();
+    let c = p
+        .add_block(root, Point::new(540., 292.), "Вход", 3)
+        .unwrap();
+    let edge = p
+        .connect(
+            root,
+            End::Block(b, Side::Right, 0.5),
+            End::Block(c, Side::Left, 0.5),
+            "Выход",
+        )
+        .unwrap();
+    let d = p.page_mut(root).unwrap();
+    d.blocks[0].ink = 0x5f2329;
+    d.blocks[0].fill = 0xedccb1;
+    d.blocks[0].font.size = 13;
+    d.blocks[0].rect.w = 396.;
+    let before = d.clone();
+    let brush = Brush::sample(d, Selection::Block(a)).unwrap();
+    assert!(brush.paint(d, Selection::Block(b), true).is_err());
+    assert_eq!(d.blocks, before.blocks);
+    assert_eq!(d.arrows, before.arrows);
+    d.blocks[0].rect.w = 177.;
+    let brush = Brush::sample(d, Selection::Block(a)).unwrap();
+    d.blocks[0].fill = 0;
+    let point = d.route(d.arrow(edge).unwrap())[0];
+    assert!(brush.paint(d, Selection::Block(b), true).unwrap());
+    assert!(!brush.paint(d, Selection::Block(b), true).unwrap());
+    let target = d.block(b).unwrap();
+    assert_eq!(target.name, "Получатель");
+    assert_eq!(
+        (target.fill, target.ink, target.font.size),
+        (0xedccb1, 0x5f2329, 13)
+    );
+    let after = d.route(d.arrow(edge).unwrap())[0];
+    assert!((after.x - point.x - 33.).abs() < 0.01);
+    let e = d.arrow(edge).unwrap();
+    assert_eq!(e.a, End::Block(b, Side::Right, 0.5));
+    let width = e.width;
+    assert!(brush.paint(d, Selection::Arrow(edge), true).unwrap());
+    let e = d.arrow(edge).unwrap();
+    assert_eq!(
+        (e.color, e.font.size, e.name.as_str(), e.width),
+        (0x5f2329, 13, "Выход", width)
+    );
+    let stroke = Brush::sample(d, Selection::Arrow(edge)).unwrap();
+    let rect = Rect::new(180., 420., 158., 34.);
+    d.notes.push(Note {
+        text: "Не менять".into(),
+        rect,
+        font: Default::default(),
+        color: 0,
+    });
+    assert!(stroke.paint(d, Selection::Note(0), true).unwrap());
+    assert_eq!(
+        (d.notes[0].rect, d.notes[0].text.as_str(), d.notes[0].color),
+        (rect, "Не менять", 0x5f2329)
+    );
+    let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    let d = p.page(root).unwrap();
+    assert_eq!(
+        (d.block(b).unwrap().fill, d.block(b).unwrap().rect.w),
+        (0xedccb1, 177.)
+    );
+    assert_eq!(d.notes[0].font.size, 13);
+    assert_eq!(d.arrow(edge).unwrap().color, 0x5f2329);
+}

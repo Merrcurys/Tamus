@@ -252,6 +252,11 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "table-transfer"=>app.test_table_transfer(),
                         "catalog" => app.switch(View::Catalog),
                         "unlinked"=>app.test_unlinked(),
+                        "brush"=>{
+                            let first=app.doc.page().and_then(|d|d.blocks.first()).map(|b|Selection::Block(b.id));
+                            app.doc.select(first);
+                            app.toggle_brush();
+                        },
                         "catalog-names"=>app.test_names(),
                         view@("split-catalog"|"keep-catalog"|"join-catalog")=>app.test_catalog_transform(view=="keep-catalog"),
                         view@("empty-tables"|"empty-confirm")=>app.test_catalog_removal(view=="empty-confirm"),
@@ -299,6 +304,7 @@ enum Tool {
     Leader,
     Note,
     Pan,
+    Brush,
 }
 
 struct Editor {
@@ -772,6 +778,11 @@ impl Editor {
             return;
         }
         if pressed(Key::Escape) {
+            if self.canvas.tool == Tool::Brush {
+                self.canvas.select_tool(Tool::Select);
+                self.status = None;
+                return;
+            }
             if self.cancel_move() {
                 return;
             }
@@ -807,6 +818,10 @@ impl Editor {
         if !mods.alt {
             if pressed(self.prefs.grid_key()) {
                 self.prefs.grid = !self.prefs.grid;
+            }
+            if pressed(Key::I) && !mods.shift {
+                self.toggle_brush();
+                return;
             }
             for (key, t, _, _) in self.prefs.tool_keys() {
                 if pressed(key) {
@@ -1100,6 +1115,9 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::Exchange(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("table-transfer") {
                     assert!(matches!(self.dialog, Some(Dialog::TableRows(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("brush") {
+                    assert_eq!(self.canvas.tool,Tool::Brush);
+                    assert!(self.doc.selected().is_some() && self.dialog.is_none());
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("unlinked") {
                     assert!(matches!(self.dialog, Some(Dialog::Unlinked(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("matrix-labels") {

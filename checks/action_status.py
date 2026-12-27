@@ -86,7 +86,7 @@ CreateFunction|panels|"Добавить модель…"|nested_model_tree_survi
 OpenFunction|mod|fn go(|switch_models_and_edit_both_without_losing_their_original_diagrams|Открыть диаграмму из дерева
 DeleteModel|organize|"Удалить модель?"|transient_model_removal_and_undo|Удалить с проверкой и отменой
 Action.CreateFromText|processes|fn open_processes(|avoid_existing_blocks_labels_notes_and_forks_and_undo_the_whole_list_once|Блоки из строк текста
-Action.HandCopy|style_copy|fn open_appearance(|~|Копирование оформления по связям. Для произвольной пары объектов нужен режим кисти
+Action.HandCopy|canvas/brush|fn brush_click(|paintbrush_samples_once_across_tabs_and_shift_keeps_target_dimensions|Взять образец оформления и нанести щелчком на другие объекты, в том числе на другом листе. Shift сохраняет размер
 loadModelsFromFile|transfer|fn accept_transfer(|imported_hierarchy_and_joint_ids_survive_undo|Перенос выбранной модели или поддерева
 ImportFromIDL|files|Диаграммы IDEF0|editable_idef0_across_encodings_and_archives|Чтение IDL
 ExportToIDL|files|m.idl(encoding)|editable_idef0_across_encodings_and_archives|Вывод активной модели в IDL
@@ -277,6 +277,40 @@ def across_windows(sites, groups, evidence):
            "и локальная публикация проекта считаются разными действиями. Выгрузка отчёта и выгрузка страниц в HTML "
            "объединены консервативно. Выбор записей в списке потоков и выбор несвязанных строк классификатора "
            "различаются и по объекту, и по обработчику.")
+    yield ""
+    # Use exactly the scored entries. Any change to a previously completed
+    # pair or main-window action must also appear in this short checklist.
+    remaining = []
+    overlap = {b: a for a, b, _ in pairs}
+    for section, entries in groups.items():
+        for key, state, title, _, _ in entries:
+            if key in overlap and frame[overlap[key]] != state:
+                state = "~"
+                title = f"У пары с {overlap[key]} расходится статус. Проверьте оба варианта."
+            if state != "+":
+                origin = sorted(sites[key])[0].split("](", 1)[1][:-1]
+                remaining.append((state, section, key, title, origin))
+    for row in COMMANDS.splitlines():
+        key, state, _, _, title = row.split("|", 4)
+        if key not in left and state != "+":
+            remaining.append((state, "Главное окно", key, title, f"{JAVA}{FRAME}#L{lines[key][0]}"))
+    require(Counter(item[0] for item in remaining) == Counter({k: v for k, v in states.items() if k != "+"}),
+            "Список остатка не сходится со сводкой")
+    if remaining:
+        yield "## Что осталось"
+        yield ""
+        yield ("Ссылки на команды ведут к коду Ramus. Специфичные для прежнего продукта функции "
+               "включены в общий знаменатель. Вопрос о необходимости их переноса решается отдельно.")
+        yield ""
+        yield "| Статус | Команда Ramus | Что требуется проверить или добавить |"
+        yield "| --- | --- | --- |"
+        for state, _, key, title, origin in sorted(remaining, key=lambda x: x[0] == "-"):
+            yield f"| {STATUS[state]} | [{key}]({origin}) | {title} |"
+        yield ""
+    yield ("Отдельно проверяются [совместимость данных, печать, установка и совместная работа](STATUS.md). "
+           "Работающий аналог команды не гарантирует совпадения всех форматов и вариантов поведения.")
+    yield ""
+    yield "### Пересечения перечней"
     yield ""
     yield "<details><summary>Посмотреть все пары с переходом к исходникам Ramus</summary>"
     yield ""

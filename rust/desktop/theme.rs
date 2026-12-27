@@ -255,6 +255,7 @@ pub enum Glyph {
     Leader,
     Note,
     Hand,
+    Brush,
     Grid,
     Fit,
     Inspect,
@@ -385,6 +386,11 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
             line(&[(4., 8.), (4., 4.), (20., 4.), (20., 8.)]);
             line(&[(12., 4.), (12., 20.)]);
             line(&[(8., 20.), (16., 20.)]);
+        }
+        Brush => {
+            frame(3., 3., 15., 6.);
+            line(&[(18., 6.), (21., 6.), (21., 12.), (11., 12.), (11., 15.)]);
+            frame(9., 15., 4., 7.);
         }
         Hand => {
             line(&[
