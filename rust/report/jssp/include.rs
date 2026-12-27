@@ -2,7 +2,6 @@
 //! database snapshot. Resolve dependencies iteratively, so cycles and deeply
 //! nested templates cannot consume the stack of a VM callback.
 use super::*;
-use crate::report::Block;
 use std::cell::Cell;
 
 /// Children stay in their native representation until they are inserted.
@@ -35,24 +34,8 @@ impl Target for Document {
         query::generate(project, db, db.label(id), &db.report_template(id)?, &[])
     }
     fn weight(&self) -> usize {
-        let doc = self;
-        let mut bytes = 128 + doc.title.len();
-        for block in &doc.blocks {
-            bytes += 128;
-            match block {
-                Block::Line(line) => bytes += line.text.len() + line.props.weight(),
-                Block::Table(table) => {
-                    bytes += table.props.weight() + 32 * table.merged.len();
-                    for col in &table.columns {
-                        bytes += col.title.weight() + col.body.weight();
-                    }
-                    for row in std::iter::once(&table.headers).chain(&table.rows) {
-                        bytes += 24 + row.iter().map(|value| 32 + value.len()).sum::<usize>();
-                    }
-                }
-            }
-        }
-        bytes
+        // Invalid children must never become unmetered insertions.
+        self.check_complexity().unwrap_or(PAGE_LIMIT + 1)
     }
 }
 

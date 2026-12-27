@@ -8,6 +8,7 @@ pub(crate) mod inline;
 mod jssp;
 mod links;
 mod markup;
+mod nested;
 mod output;
 mod print;
 mod query;

@@ -33,6 +33,9 @@ pub struct Table {
     pub header_rows: usize,
     pub merged: Vec<MergedCell>,
     pub(super) marks: std::collections::BTreeMap<(usize, usize), Marks>,
+    // Only cells with a child table or a report insertion need a sequence
+    // of blocks. Ordinary cells keep the compact string representation.
+    pub(super) nested: std::collections::BTreeMap<(usize, usize), Vec<Block>>,
 }
 
 pub(super) struct Cell<'a> {
@@ -40,9 +43,15 @@ pub(super) struct Cell<'a> {
     pub value: &'a str,
     pub props: &'a Properties,
     pub marks: &'a [u8],
+    pub parts: &'a [Block],
 }
 
 impl Table {
+    /// Paragraphs and tables in source order. Empty for an ordinary cell.
+    /// Indices include all headers. Merged cells use the top-left address.
+    pub fn cell_blocks(&self, row: usize, column: usize) -> &[Block] {
+        self.nested.get(&(row, column)).map_or(&[], Vec::as_slice)
+    }
     pub(super) fn emphasis(&self, row: usize, column: usize) -> &[u8] {
         self.marks.get(&(row, column)).map_or(&[], Marks::as_slice)
     }
@@ -84,6 +93,7 @@ impl Table {
                     value,
                     props,
                     marks: self.emphasis(row, column),
+                    parts: self.cell_blocks(row, column),
                 });
             }
             (header, cells)
@@ -118,13 +128,13 @@ impl Table {
                 if cell.area.rows > 1 {
                     write!(out, " rowspan=\"{}\"", cell.area.rows).unwrap();
                 }
-                write!(
-                    out,
-                    " style=\"{}\">{}</{tag}>",
-                    cell.props.css(),
-                    inline::html(cell.value, cell.marks)
-                )
-                .unwrap();
+                write!(out, " style=\"{}\">", cell.props.css()).unwrap();
+                if cell.parts.is_empty() {
+                    out.push_str(&inline::html(cell.value, cell.marks));
+                } else {
+                    Document::write_blocks(out, cell.parts);
+                }
+                write!(out, "</{tag}>").unwrap();
             }
             out.push_str("</tr>");
             if !header {
@@ -202,7 +212,10 @@ impl Document {
         html
     }
     pub(crate) fn write_html(&self, html: &mut String) {
-        for block in &self.blocks {
+        Self::write_blocks(html, &self.blocks)
+    }
+    fn write_blocks(html: &mut String, blocks: &[Block]) {
+        for block in blocks {
             match block {
                 Block::Line(line) => writeln!(
                     html,
@@ -216,6 +229,9 @@ impl Document {
         }
     }
     pub fn grid(&self) -> Result<Grid> {
+        if let Some(flat) = self.rectangular()? {
+            return flat.grid();
+        }
         let width = self
             .blocks
             .iter()
@@ -258,6 +274,9 @@ impl Document {
             "docx" => self.docx(),
             "csv" | "tsv" => self.grid()?.bytes(ext),
             "xlsx" => {
+                if let Some(flat) = self.rectangular()? {
+                    return flat.export(ext);
+                }
                 let mut ranges = Vec::new();
                 let mut offset = 0;
                 for block in &self.blocks {

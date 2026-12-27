@@ -1,7 +1,7 @@
 //! Interpret the report's presentation, never its active HTML. The tokenizer
 //! decodes character references. Imported tags and attributes are not copied.
 use super::{Block, Document, Line, Properties};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 use html5gum::{Token, Tokenizer};
 
 #[derive(Default)]
@@ -9,6 +9,7 @@ struct Sheet {
     text: String,
     props: Properties,
     blocks: Vec<Block>,
+    parts: Vec<Block>,
     table: Option<PendingTable>,
     in_cell: bool,
     in_caption: bool,
@@ -66,11 +67,38 @@ impl Sheet {
         );
         Ok(())
     }
+    fn part(&mut self) {
+        let text = self.text.trim();
+        if !text.is_empty() {
+            self.parts.push(Block::Line(Line {
+                text: text.to_owned(),
+                props: Properties::default(),
+                marks: Default::default(),
+            }));
+        }
+        self.text.clear();
+    }
+    fn add_blocks(&mut self, blocks: Vec<Block>) -> Result<()> {
+        ensure!(
+            self.in_cell,
+            "Поместите вложенную таблицу или отчёт внутрь ячейки"
+        );
+        self.part();
+        ensure!(
+            self.parts.len() + blocks.len() <= 30_000,
+            "В ячейке слишком много разделов"
+        );
+        self.parts.extend(blocks);
+        Ok(())
+    }
     fn end_cell(&mut self) -> Result<()> {
+        if !self.parts.is_empty() {
+            self.part();
+        }
         if self.in_cell
             && let Some(t) = &mut self.table
         {
-            t.push(&self.text)?;
+            t.push(&self.text, std::mem::take(&mut self.parts))?;
         }
         self.in_cell = false;
         self.text.clear();
@@ -134,10 +162,6 @@ impl Sheet {
         }
         if self.table.is_some() {
             match (tag, opening) {
-                ("table" | "informaltable", true) => {
-                    bail!("Вложенные таблицы пока не поддерживаются")
-                }
-                ("table" | "informaltable", false) => self.end_table()?,
                 ("tr" | "row", start) => {
                     self.end_row()?;
                     self.table.as_mut().unwrap().started = start;
@@ -208,12 +232,59 @@ impl Sheet {
         Ok(())
     }
 }
+// The outer row, merges, list marker and the next cell's span must
+// survive while the child is parsed. The cell budget belongs to the whole
+// document. Separate frames also keep caption and header state local.
+#[derive(Default)]
+struct Frames(Vec<(Sheet, bool)>);
+impl Frames {
+    fn open(&mut self, sheet: &mut Sheet, entry: bool) -> Result<()> {
+        ensure!(
+            sheet.in_cell,
+            "Вложенная таблица должна находиться в ячейке"
+        );
+        ensure!(self.0.len() < 7, "В отчёте больше восьми уровней таблиц");
+        let cells = sheet.cells;
+        self.0.push((std::mem::take(sheet), entry));
+        sheet.cells = cells;
+        sheet.tag("table", true, None)
+    }
+    fn close(&mut self, sheet: &mut Sheet, entry: bool) -> Result<()> {
+        ensure!(sheet.table.is_some(), "Лишний конец таблицы");
+        sheet.end_table()?;
+        if let Some((mut parent, was_entry)) = self.0.pop() {
+            ensure!(
+                entry == was_entry,
+                "Проверьте границы вложенной таблицы DocBook"
+            );
+            parent.cells = sheet.cells;
+            parent.add_blocks(std::mem::take(&mut sheet.blocks))?;
+            if was_entry {
+                parent.end_cell()?;
+            }
+            *sheet = parent;
+        } else {
+            ensure!(!entry, "Вне таблицы встретился конец entrytbl");
+        }
+        Ok(())
+    }
+    fn end(&mut self, sheet: &mut Sheet, name: &str) -> Result<()> {
+        match name {
+            "table" | "informaltable" | "entrytbl" if sheet.table.is_some() => {
+                self.close(sheet, name == "entrytbl")
+            }
+            _ => sheet.tag(name, false, None),
+        }
+    }
+}
+
 pub(super) fn document<'a>(
     title: &str,
     source: &str,
     fragments: impl Iterator<Item = (usize, &'a Document)>,
 ) -> Result<Document> {
     let mut sheet = Sheet::default();
+    let mut frames = Frames::default();
     let mut skip = String::new();
     let mut total = 0;
     let mut start = 0;
@@ -258,23 +329,39 @@ pub(super) fn document<'a>(
                             None
                         }
                     });
-                    sheet.tag(&name, true, ordinal)?;
-                    if let Some(table) = &mut sheet.table {
-                        table.configure(&name, |key| {
-                            tag.attributes
-                                .iter()
-                                .find(|(k, _)| &k[..] == key.as_bytes())
-                                .and_then(|(_, v)| std::str::from_utf8(v).ok())
-                        })?;
+                    let attr = |key: &str| {
+                        tag.attributes
+                            .iter()
+                            .find(|(k, _)| &k[..] == key.as_bytes())
+                            .and_then(|(_, v)| std::str::from_utf8(v).ok())
+                    };
+                    if name == "entrytbl" {
+                        ensure!(
+                            sheet.table.is_some(),
+                            "entrytbl требует родительскую таблицу"
+                        );
+                        sheet.tag("entry", true, None)?;
+                        sheet.table.as_mut().unwrap().configure("entry", attr)?;
+                        frames.open(&mut sheet, true)?;
+                        sheet.table.as_mut().unwrap().configure("tgroup", attr)?;
+                    } else if matches!(name.as_ref(), "table" | "informaltable")
+                        && sheet.table.is_some()
+                    {
+                        frames.open(&mut sheet, false)?;
+                    } else {
+                        sheet.tag(&name, true, ordinal)?;
+                        if let Some(table) = &mut sheet.table {
+                            table.configure(&name, attr)?;
+                        }
                     }
                     if tag.self_closing {
-                        sheet.tag(&name, false, None)?;
+                        frames.end(&mut sheet, &name)?;
                     }
                 }
                 Token::EndTag(tag) => {
                     let name = String::from_utf8_lossy(&tag.name);
                     if skip.is_empty() {
-                        sheet.tag(&name, false, None)?;
+                        frames.end(&mut sheet, &name)?;
                     } else if name == skip {
                         skip.clear();
                     }
@@ -288,26 +375,29 @@ pub(super) fn document<'a>(
         if let Some(fragment) = fragment
             && skip.is_empty()
         {
-            ensure!(
-                sheet.table.is_none(),
-                "Вставьте другой отчёт за пределами таблицы"
-            );
-            sheet.flush();
-            ensure!(
-                sheet.blocks.len() + fragment.blocks.len() <= 30_000,
-                "Слишком много разделов во вложенных отчётах"
-            );
-            sheet.blocks.extend_from_slice(&fragment.blocks);
+            if sheet.table.is_some() {
+                sheet.add_blocks(fragment.blocks.clone())?;
+            } else {
+                sheet.flush();
+                ensure!(
+                    sheet.blocks.len() + fragment.blocks.len() <= 30_000,
+                    "Слишком много разделов во вложенных отчётах"
+                );
+                sheet.blocks.extend_from_slice(&fragment.blocks);
+            }
         }
         start = end;
     }
+    ensure!(frames.0.is_empty(), "Не закрыта вложенная таблица");
     ensure!(skip.is_empty(), "Не закрыт элемент {skip}");
     if sheet.table.is_some() {
         sheet.end_table()?;
     }
     sheet.flush();
-    Ok(Document {
+    let document = Document {
         title: title.to_owned(),
         blocks: sheet.blocks,
-    })
+    };
+    document.check_complexity()?;
+    Ok(document)
 }

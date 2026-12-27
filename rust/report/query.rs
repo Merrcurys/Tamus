@@ -348,6 +348,7 @@ impl Run<'_> {
             header_rows: 1,
             merged: Vec::new(),
             marks,
+            nested: Default::default(),
         }))
     }
 

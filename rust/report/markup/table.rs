@@ -1,6 +1,6 @@
 //! HTML table and DocBook CALS geometry. Values live only in the first
 //! position of a merged rectangle. The other positions stay empty for TSV.
-use crate::report::{Column, MergedCell, Properties, Table};
+use crate::report::{Block, Column, MergedCell, Properties, Table};
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::BTreeMap;
 
@@ -24,6 +24,7 @@ pub(super) struct PendingTable {
     position: usize,
     declared: Option<usize>,
     group_start: usize,
+    nested: BTreeMap<(usize, usize), Vec<Block>>,
 }
 fn number(s: &str, max: usize) -> Result<usize> {
     s.trim()
@@ -133,7 +134,7 @@ impl PendingTable {
         Ok(())
     }
 
-    pub(super) fn push(&mut self, text: &str) -> Result<()> {
+    pub(super) fn push(&mut self, text: &str, parts: Vec<Block>) -> Result<()> {
         let (position, columns, rows) = self.next.take().unwrap_or((None, 1, 1));
         let row = self.rows.len();
         let mut column = position.unwrap_or(self.row.len());
@@ -168,7 +169,11 @@ impl PendingTable {
             });
         }
         self.row.resize(end, String::new());
-        self.row[column] = text.trim().to_owned();
+        if parts.is_empty() {
+            self.row[column] = text.trim().to_owned();
+        } else {
+            self.nested.insert((row, column), parts);
+        }
         self.started = true;
         Ok(())
     }
@@ -239,6 +244,7 @@ impl PendingTable {
             header_rows: self.header_rows,
             merged: self.merges,
             marks: Default::default(),
+            nested: self.nested,
         }))
     }
 }

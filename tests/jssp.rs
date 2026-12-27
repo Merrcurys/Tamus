@@ -407,7 +407,7 @@ fn report_inclusion_is_local_bounded_lazy_and_detects_cycles() {
     let before = p.rsf().unwrap();
     for invalid in [
         r#"<%=data.getReport("https://invalid.example/")%>"#,
-        r#"<table><tr><td><%=data.getReport("Текст")%></td></tr></table>"#,
+        r#"<table><tr><%=data.getReport("Текст")%></tr></table>"#,
         r#"<%var r=data.getReport("Текст");for(var i=0;i<5000;i++){doc.print(r);}%>"#,
     ] {
         assert!(p.preview_jssp("Проверка", invalid, None, &[]).is_err());

@@ -1,5 +1,5 @@
 use super::{Format, alignment, runs};
-use crate::report::Table;
+use crate::report::{Block, Table};
 use anyhow::{Result, ensure};
 use std::io::Write;
 
@@ -13,13 +13,15 @@ struct Region {
     fill: u32,
 }
 
-fn grid(t: &Table) -> Vec<u32> {
+const BODY: u32 = 10540;
+
+fn grid(t: &Table, total: u32) -> Vec<u32> {
     let mut x = 0.;
     let mut previous = 0;
     t.widths()
         .into_iter()
         .map(|width| {
-            x += width * 20.;
+            x += width * (f64::from(total) / 527.);
             let edge = x.round() as u32;
             let width = edge - previous;
             previous = edge;
@@ -29,7 +31,11 @@ fn grid(t: &Table) -> Vec<u32> {
 }
 
 fn start(out: &mut impl Write, widths: &[u32], border: u8) -> Result<()> {
-    out.write_all(br#"<w:tbl><w:tblPr><w:tblW w:w="10540" w:type="dxa"/><w:jc w:val="center"/>"#)?;
+    let total: u32 = widths.iter().sum();
+    write!(
+        out,
+        r#"<w:tbl><w:tblPr><w:tblW w:w="{total}" w:type="dxa"/><w:jc w:val="center"/>"#
+    )?;
     if border > 0 {
         out.write_all(b"<w:tblBorders>")?;
         let size = 6 * border;
@@ -55,6 +61,10 @@ fn start(out: &mut impl Write, widths: &[u32], border: u8) -> Result<()> {
 }
 
 pub(super) fn write(out: &mut impl Write, t: &Table) -> Result<()> {
+    write_at(out, t, BODY)
+}
+
+fn write_at(out: &mut impl Write, t: &Table, total: u32) -> Result<()> {
     let n = t.columns.len();
     ensure!(
         (1..=63).contains(&n),
@@ -63,7 +73,11 @@ pub(super) fn write(out: &mut impl Write, t: &Table) -> Result<()> {
     if t.records().next().is_none() {
         return Ok(());
     }
-    let widths = grid(t);
+    let widths = grid(t, total);
+    ensure!(
+        widths.iter().all(|w| *w > 0),
+        "Вложенная таблица слишком узкая для Word"
+    );
     start(out, &widths, t.props.border())?;
     let mut active: Vec<Option<Region>> = vec![None; n];
     for (row, (header, cells)) in t.visible().enumerate() {
@@ -74,9 +88,9 @@ pub(super) fn write(out: &mut impl Write, t: &Table) -> Result<()> {
         let mut cells = cells.into_iter();
         let mut col = 0;
         while col < n {
-            let (region, merge, text, marks) =
+            let (region, merge, text, marks, parts) =
                 if let Some(region) = active[col].filter(|r| r.until > row) {
-                    (region, Some("continue"), "", &[][..])
+                    (region, Some("continue"), "", &[][..], &[][..])
                 } else {
                     let Some(cell) = cells.next().filter(|cell| cell.area.column == col) else {
                         anyhow::bail!("В строке {} нарушена сетка таблицы Word", row + 1);
@@ -99,7 +113,7 @@ pub(super) fn write(out: &mut impl Write, t: &Table) -> Result<()> {
                     if merge.is_some() {
                         active[col] = Some(region);
                     }
-                    (region, merge, cell.value, cell.marks)
+                    (region, merge, cell.value, cell.marks, cell.parts)
                 };
             let span = region.columns;
             let width: u32 = widths[col..col + span].iter().sum();
@@ -116,6 +130,38 @@ pub(super) fn write(out: &mut impl Write, t: &Table) -> Result<()> {
                 region.fill,
                 if header { "center" } else { "top" }
             )?;
+            if !parts.is_empty() {
+                let mut after_table = false;
+                for (i, b) in parts.iter().enumerate() {
+                    if let Block::Line(line) = b {
+                        super::paragraph(
+                            out,
+                            line,
+                            after_table,
+                            matches!(parts.get(i + 1), Some(Block::Table(_))),
+                        )?;
+                        after_table = false;
+                    } else if let Block::Table(child) = b {
+                        // A separator prevents Word merging adjacent grids.
+                        if after_table {
+                            out.write_all(b"<w:p/>")?;
+                        }
+                        ensure!(
+                            width > 180,
+                            "Для вложенной таблицы Word оставьте более 9 пунктов"
+                        );
+                        write_at(out, child, width - 180)?;
+                        after_table = true;
+                    }
+                }
+                // A Word table cell must always end with a paragraph.
+                if after_table {
+                    out.write_all(b"<w:p/>")?;
+                }
+                out.write_all(b"</w:tc>")?;
+                col += span;
+                continue;
+            }
             out.write_all(br#"<w:p><w:pPr><w:pStyle w:val="TableText"/>"#)?;
             if header {
                 out.write_all(b"<w:keepNext/>")?;

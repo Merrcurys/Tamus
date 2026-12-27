@@ -315,6 +315,9 @@ impl Table {
 }
 impl Document {
     pub fn pages(&self) -> Result<Vec<String>> {
+        if let Some(flat) = self.rectangular()? {
+            return flat.pages();
+        }
         let mut out = PageSet::new(&self.title);
         ensure!(!self.blocks.is_empty(), "Отчёт не содержит данных");
         for (i, block) in self.blocks.iter().enumerate() {
