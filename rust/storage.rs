@@ -20,7 +20,7 @@ pub(crate) static BASE: LazyLock<Database> = LazyLock::new(|| {
     Database::decode(include_bytes!("../src/base.rsf")).expect("invalid bundled Ramus schema")
 });
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Row(Arc<BTreeMap<String, String>>);
 
 macro_rules! row {

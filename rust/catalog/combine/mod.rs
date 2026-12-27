@@ -16,7 +16,7 @@ enum Slot {
     Relation(Id, Id, Id),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 struct Payload {
     rows: Vec<(String, Row)>,
     files: Vec<(String, Arc<[u8]>)>,

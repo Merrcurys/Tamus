@@ -348,3 +348,52 @@ fn reject_cross_classifier_merges_descendant_survivors_and_unknown_files_without
     }
     assert_eq!(p.rsf().unwrap(), before);
 }
+
+#[test]
+fn keep_the_survivor_first_and_show_precise_values_even_if_the_table_rounded_them() {
+    let (mut p, q, first, second) = departments();
+    let cost = p.add_column(q, "Стоимость", "Double", -1).unwrap();
+    let keep = p.add_item(q, -1, "Эксперт").unwrap();
+    p.db.set_cell(first, cost, "1780.0000000000002").unwrap();
+    p.db.set_cell(second, cost, "1780.0000000000002").unwrap();
+    p.db.set_cell(keep, cost, "1780").unwrap();
+    let plan = p.plan_item_merge(keep, &[second, first, second]).unwrap();
+    let vals = &plan.conflicts().next().unwrap().options;
+    assert_eq!(vals.len(), 2);
+    assert_eq!(vals[0].item, keep);
+    assert_eq!(vals[1].item, first);
+    assert_eq!(vals[0].text, p.db.cell(keep, cost));
+    assert_eq!(vals[1].text, "1780.0000000000002");
+    plan.apply(&mut p, &[1]).unwrap();
+    assert_eq!(reopen(&p).db.cell(keep, cost), "1780.0000000000002");
+}
+
+#[test]
+fn many_candidates_collapse_equal_values_without_losing_their_original_order() {
+    let mut p = Project::empty();
+    let grid = tamus::tabular::Grid {
+        headers: vec!["Название".into(), "Индекс".into()],
+        rows: (0..1000)
+            .map(|i| vec!["Филиал".into(), format!("{:06}", i % 257)])
+            .collect(),
+        ..Default::default()
+    };
+    let q = p.import_grid(&grid, "Регионы").unwrap();
+    let index = p.db.columns(q)[1].attr();
+    let ids =
+        p.db.item_tree(q)
+            .into_iter()
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>();
+    let plan = p.plan_item_merge(ids[0], &ids[1..]).unwrap();
+    let options = &plan.conflicts().next().unwrap().options;
+    assert_eq!(options.len(), 257);
+    for (n, item) in options.iter().enumerate() {
+        assert_eq!(item.item, ids[n]);
+        assert_eq!(item.text, format!("{n:06}"));
+    }
+    plan.apply(&mut p, &[256]).unwrap();
+    let p = reopen(&p);
+    assert_eq!(p.db.item_tree(q).len(), 1);
+    assert_eq!(p.db.cell(ids[0], index), "000256");
+}

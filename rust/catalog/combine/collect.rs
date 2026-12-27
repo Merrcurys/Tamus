@@ -35,39 +35,18 @@ impl Slot {
     }
 }
 impl Payload {
-    fn equivalent(&self, other: &Self) -> bool {
-        if self == other {
-            return true;
+    /// Compare the exact contents, sharing blobs and all non-numeric rows.
+    /// Keep the original payload for preview and for the final write.
+    fn comparison_key(&self) -> Self {
+        let mut key = self.clone();
+        for (table, row) in &mut key.rows {
+            if matches!(table.as_str(), "doubles" | "prices" | "currencies")
+                && row.contains("VALUE")
+            {
+                row.set("VALUE", numeric::comparable(row.get("VALUE")));
+            }
         }
-        if self.label != other.label
-            || self.files != other.files
-            || self.rows.len() != other.rows.len()
-        {
-            return false;
-        }
-        self.rows
-            .iter()
-            .zip(&other.rows)
-            .all(|((key, a), (other_key, b))| {
-                if key != other_key {
-                    return false;
-                }
-                if a == b {
-                    return true;
-                }
-                if !matches!(key.as_str(), "doubles" | "prices" | "currencies")
-                    || !a.contains("VALUE")
-                    || !b.contains("VALUE")
-                {
-                    return false;
-                }
-                let normalized = |r: &Row| {
-                    let mut result = r.clone();
-                    result.set("VALUE", numeric::comparable(r.get("VALUE")));
-                    result
-                };
-                normalized(a) == normalized(b)
-            })
+        key
     }
 
     fn preview(&self, db: &Database, slot: &Slot, id: Id) -> String {
@@ -75,10 +54,20 @@ impl Payload {
         let text = match *slot {
             Slot::Name | Slot::Icon => self.label.clone(),
             Slot::Matrix(..) => get("CONNECTION_TYPE").into(),
-            Slot::Relation(..) => get("ELEMENT_STATUS").into(),
+            Slot::Relation(..) => {
+                let raw = get("ELEMENT_STATUS");
+                match raw.split_once('|') {
+                    Some((code, title)) if !code.is_empty() && !title.is_empty() => {
+                        format!("{title} · {code}")
+                    }
+                    _ => raw.into(),
+                }
+            }
             Slot::Price(..) => get("VALUE").into(),
             Slot::Field(a) => {
-                let mut value = db.display_cell(id, a);
+                // Unlike the table, a conflict must show the exact digits of
+                // two distinct values, even when they round to the same text.
+                let mut value = db.cell(id, a);
                 if db.kind(a) == "OtherElement"
                     && let Some(row) = db.value("other_elements", id, a)
                 {
@@ -200,13 +189,20 @@ impl ItemMerge {
                         "У записи #{id} есть дополнительные данные «{key}» поля #{a}. Объединение отменено."
                     ),
                 };
-                inputs
+                let rows = &mut inputs
                     .entry(slot)
                     .or_default()
                     .entry((id, -1))
                     .or_default()
-                    .rows
-                    .push((key.clone(), row));
+                    .rows;
+                ensure!(
+                    !matches!(key.as_str(), "prices" | "formulas")
+                        && scalar(db.kind(a)) != Some(key)
+                        || !rows.iter().any(|(table, _)| table == key),
+                    "У записи #{id} повторяются значения поля «{}». Сначала исправьте их.",
+                    attr(db, a)
+                );
+                rows.push((key.clone(), row));
             }
         }
         ensure!(
@@ -301,8 +297,12 @@ impl ItemMerge {
             candidates.sort_by_key(|(pair, _)| moved(*pair));
             let have_original = !moved(candidates[0].0);
             let mut options = Vec::<MergeValue>::new();
+            // Keep the survivor first and the other items in source order.
+            // Hashing is only used for lookup, never for presentation order.
+            let mut seen = std::collections::HashSet::new();
+            let multiple = candidates.len() > 1;
             for ((a, b), data) in candidates {
-                if options.iter().any(|v| v.data.equivalent(&data)) {
+                if multiple && !seen.insert(data.comparison_key()) {
                     continue;
                 }
                 let item = if self.contains(a) { a } else { b };
@@ -331,5 +331,30 @@ impl ItemMerge {
             });
         }
         Ok(fields)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Project;
+
+    #[test]
+    fn ambiguous_values_in_one_cell_block_a_merge_without_discarding_history() {
+        let mut p = Project::empty();
+        let q = p.add_catalog("Магазины").unwrap();
+        let a = p.add_item(q, -1, "Аптека").unwrap();
+        let b = p.add_item(q, -1, "Аптека").unwrap();
+        for (kind, table) in [("Price", "prices"), ("Long", "longs")] {
+            let mut damaged = p.clone();
+            let attr = damaged.add_column(q, "Цена", kind, -1).unwrap();
+            damaged.db.set_cell(b, attr, "25").unwrap();
+            let mut r = damaged.db.value(table, b, attr).unwrap().clone();
+            r.set("VALUE", "30");
+            damaged.db.push(table, r);
+            let before = damaged.rsf().unwrap();
+            let err = damaged.plan_item_merge(a, &[b]).unwrap_err();
+            assert!(err.to_string().contains("повторяются значения"));
+            assert_eq!(before, damaged.rsf().unwrap());
+        }
     }
 }

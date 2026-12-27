@@ -4,6 +4,98 @@ use super::*;
 use std::collections::BTreeSet;
 use tamus::catalog::ItemMerge;
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Line {
+    Heading {
+        field: usize,
+        decision: usize,
+    },
+    Choice {
+        field: usize,
+        decision: usize,
+        value: usize,
+    },
+    Transfers,
+    Transfer(usize),
+}
+
+#[derive(Default)]
+struct Values {
+    query: String,
+    large: bool,
+    transfers: usize,
+    rows: Vec<Line>,
+    summary: String,
+}
+impl Values {
+    fn new(plan: &ItemMerge) -> Self {
+        let mut values = Self {
+            summary: plan
+                .usage
+                .counts()
+                .into_iter()
+                .filter(|&(_, n)| n > 0)
+                .map(|(name, n)| format!("{name} · {n}"))
+                .collect::<Vec<_>>()
+                .join("     "),
+            transfers: plan.fields().iter().filter(|f| !f.needs_decision()).count(),
+            ..Default::default()
+        };
+        values.filter(plan);
+        values.large = values.rows.len() > 12;
+        values
+    }
+    // Preserve positions in the complete plan even while a search hides
+    // earlier fields or choices. Only the visible rows get a text layout.
+    fn filter(&mut self, plan: &ItemMerge) {
+        self.rows.clear();
+        let needle = normalized(&self.query);
+        let number = exact_id(&needle);
+        let matches = |s: &str| needle.is_empty() || normalized(s).contains(&needle);
+        let mut automatic = vec![];
+        let mut decision = 0;
+        for (field, entry) in plan.fields().iter().enumerate() {
+            let all = number.is_none() && matches(&entry.title);
+            let mut first = true;
+            for (value, v) in entry.options.iter().enumerate() {
+                if let Some(id) = number {
+                    if v.item != id && !v.source.split_whitespace().any(|s| exact_id(s) == Some(id))
+                    {
+                        continue;
+                    }
+                } else if !all && !matches(&v.source) && !matches(&v.text) {
+                    continue;
+                }
+                if entry.needs_decision() {
+                    if first {
+                        self.rows.push(Line::Heading { field, decision });
+                        first = false;
+                    }
+                    self.rows.push(Line::Choice {
+                        field,
+                        decision,
+                        value,
+                    });
+                } else {
+                    automatic.push(Line::Transfer(field));
+                }
+            }
+            if entry.needs_decision() {
+                decision += 1;
+            }
+        }
+        if !automatic.is_empty() {
+            self.rows.push(Line::Transfers);
+            self.rows.extend(automatic);
+        }
+    }
+    fn first_open(&self, choices: &[Option<usize>]) -> Option<usize> {
+        self.rows.iter().position(
+            |row| matches!(row,Line::Heading{decision,..} if choices[*decision].is_none()),
+        )
+    }
+}
+
 struct Candidate {
     id: Id,
     title: String,
@@ -18,11 +110,19 @@ pub(in crate::desktop) struct Draft {
     filter: String,
     candidates: Vec<Candidate>,
     selected: BTreeSet<Id>,
+    values: Values,
     plan: Option<ItemMerge>,
     decisions: Vec<Option<usize>>,
     error: String,
 }
 
+fn exact_id(s: &str) -> Option<Id> {
+    s.strip_prefix(['#', '№'])?
+        .trim()
+        .parse::<Id>()
+        .ok()
+        .filter(|n| *n >= 0)
+}
 fn normalized(s: &str) -> String {
     s.split_whitespace()
         .collect::<Vec<_>>()
@@ -72,6 +172,7 @@ impl Draft {
             filter: String::new(),
             candidates,
             selected: Default::default(),
+            values: Values::default(),
             plan: None,
             decisions: Vec::new(),
             error: String::new(),
@@ -83,6 +184,7 @@ impl Draft {
             Err(e) => self.error = format!("{e:#}"),
             Ok(plan) => {
                 self.decisions = vec![None; plan.conflicts().count()];
+                self.values = Values::new(&plan);
                 self.plan = Some(plan);
                 self.error.clear();
             }
@@ -126,12 +228,17 @@ impl Draft {
             }
         });
         let needle = normalized(&self.filter);
+        let number = exact_id(&needle);
+        let large = self.candidates.len() > 12;
         let show = self
             .candidates
             .iter()
-            .filter(|r| r.query.contains(&needle))
+            .filter(|r| number.map_or_else(|| r.query.contains(&needle), |n| r.id == n))
             .collect::<Vec<_>>();
         if show.is_empty() {
+            if large {
+                ui.set_min_height(ui.min_size().y + height + ui.spacing().item_spacing.y);
+            }
             ui.label(subtle(if self.candidates.is_empty() {
                 "В этом классификаторе пока одна запись."
             } else {
@@ -140,7 +247,8 @@ impl Draft {
             return;
         }
         ScrollArea::vertical()
-            .id_salt("combine-items")
+            .id_salt(("combine-items", self.keep))
+            .auto_shrink([false, !large])
             .max_height(height)
             .show_rows(ui, 25., show.len(), |ui, range| {
                 for n in range {
@@ -196,55 +304,198 @@ impl Draft {
         let Some(plan) = &self.plan else {
             return;
         };
-        let moved = plan.fields().iter().filter(|f| !f.needs_decision()).count();
-        let summary = plan
-            .usage
-            .counts()
-            .into_iter()
-            .filter(|&(_, n)| n > 0)
-            .map(|(name, n)| format!("{name} · {n}"))
-            .collect::<Vec<_>>()
-            .join("     ");
+        let values = &mut self.values;
         let decided = self.decisions.iter().flatten().count();
+        let total = self.decisions.len();
         ui.label(subtle(format!(
-            "Объединяется записей · {}     Без споров · {moved}     Выбрано · {decided} из {}",
-            plan.sources().len() + 1,
-            self.decisions.len()
+            "Всего записей · {}     Перенесутся автоматически · {}     Выбрано · {decided} из {total}",
+            plan.sources().len()+1,values.transfers
         )));
-        ScrollArea::vertical().id_salt("combine-fields").max_height(height).show(ui,|ui|{
-            if !summary.is_empty(){ui.label(subtle(summary));}
-            if !self.decisions.is_empty(){
-                ui.label("Выберите, какие значения останутся в основной записи.");
-            }
-            for (i,field) in plan.conflicts().enumerate(){
-                ui.group(|ui|{
-                    ui.set_min_width((ui.available_width()-2.).max(30.));
-                    ui.label(bold(&field.title,14.));
-                    for (n,v) in field.options.iter().enumerate(){
-                        ui.horizontal(|ui|{
-                            let w=ui.available_width();
-                            let option=ui.radio_value(&mut self.decisions[i],Some(n),"");
-                            let source=ui.add_sized(vec2(w*0.35,22.),egui::Label::new(subtle(&v.source)).truncate().sense(egui::Sense::click())).on_hover_text(&v.source);
-                            let value=ui.add(egui::Label::new(&v.text).truncate().sense(egui::Sense::click())).on_hover_text(&v.text);
-                            if option.clicked() || source.clicked() || value.clicked(){
-                                self.decisions[i]=Some(n);
-                                self.error.clear();
-                            }
-                        });
-                    }
+        let top = ui.cursor().min.y;
+        if !values.summary.is_empty() {
+            ui.label(subtle(&values.summary));
+        }
+        let mut scroll = ScrollArea::vertical().id_salt(("combine-fields", self.keep));
+        let mut offset = None;
+        if values.large {
+            ui.horizontal(|ui| {
+                let mut changed = ui
+                    .add(
+                        TextEdit::singleline(&mut values.query)
+                            .desired_width((ui.available_width() - 248.).max(122.))
+                            .hint_text("Найти поле, значение или номер"),
+                    )
+                    .changed();
+                if ui
+                    .add_enabled(!values.query.is_empty(), egui::Button::new("Сбросить"))
+                    .clicked()
+                {
+                    values.query.clear();
+                    changed = true;
+                }
+                if changed {
+                    values.filter(plan);
+                    offset = Some(0);
+                }
+                if ui
+                    .add_enabled(decided < total, egui::Button::new("К нерешённому"))
+                    .clicked()
+                {
+                    values.query.clear();
+                    values.filter(plan);
+                    offset = values.first_open(&self.decisions);
+                }
+            });
+        } else if total > 0 {
+            ui.label("Выберите, какие значения останутся в основной записи.");
+        }
+        let available = (height - (ui.cursor().min.y - top) - 29.).max(64.);
+        if values.rows.is_empty() {
+            if !values.query.is_empty() {
+                ui.allocate_ui(vec2(ui.available_width(), available), |ui| {
+                    ui.set_min_height(available);
+                    ui.label(subtle("Нет совпадений. Измените поиск."));
                 });
             }
-            if moved>0{
-                ui.label(bold("Перенесутся автоматически",14.));
-                for field in plan.fields().iter().filter(|f|!f.needs_decision()){
-                    let v=&field.options[0];
-                    let title=format!("{}  ·  {}",field.title,v.text);
-                    ui.add(egui::Label::new(&title).truncate()).on_hover_text(format!("{title}\n{}",v.source));
+        } else {
+            ui.scope(|ui| {
+                const H: f32 = 28.;
+                ui.spacing_mut().item_spacing.y = 2.;
+                if let Some(i) = offset {
+                    scroll =
+                        scroll.vertical_scroll_offset(i as f32 * (H + ui.spacing().item_spacing.y));
                 }
-            }
-            ui.separator();
-            ui.label(subtle("Связи перейдут к основной записи. Остальные отмеченные записи исчезнут. Отменить объединение можно одним действием."));
-        });
+                scroll
+                    .auto_shrink([false, !values.large])
+                    .max_height(available)
+                    .show_rows(ui, H, values.rows.len(), |ui, range| {
+                        for i in range {
+                            let row = values.rows[i];
+                            let clickable = matches!(row, Line::Choice { .. });
+                            let sense = if clickable {
+                                egui::Sense::click()
+                            } else {
+                                egui::Sense::hover()
+                            };
+                            let (r, response) =
+                                ui.allocate_exact_size(vec2(ui.available_width(), H), sense);
+                            let colors = palette();
+                            let start = r.left_center() + vec2(8., 0.);
+                            let end = r.right() - 6.;
+                            match row {
+                                Line::Heading { .. } | Line::Transfers => {
+                                    let (title, state) =
+                                        if let Line::Heading { field, decision } = row {
+                                            (
+                                                plan.fields()[field].title.as_str(),
+                                                if self.decisions[decision].is_some() {
+                                                    "Выбрано"
+                                                } else {
+                                                    "Нужен выбор"
+                                                },
+                                            )
+                                        } else {
+                                            ("Перенесутся автоматически", "")
+                                        };
+                                    ui.painter().rect_filled(r, 5., colors.base);
+                                    label_at(ui, start, end - 116., title, 14., true, colors.ink);
+                                    ui.painter().text(
+                                        pos2(end, r.center().y),
+                                        egui::Align2::RIGHT_CENTER,
+                                        state,
+                                        egui::FontId::proportional(13.),
+                                        colors.muted,
+                                    );
+                                    response.on_hover_text(title);
+                                }
+                                Line::Choice {
+                                    field,
+                                    decision,
+                                    value,
+                                } => {
+                                    let v = &plan.fields()[field].options[value];
+                                    let selected = self.decisions[decision] == Some(value);
+                                    response.widget_info(|| {
+                                        egui::WidgetInfo::selected(
+                                            egui::WidgetType::RadioButton,
+                                            true,
+                                            selected,
+                                            format!("{} · {}", v.source, v.text),
+                                        )
+                                    });
+                                    if response.clicked() {
+                                        self.decisions[decision] = Some(value);
+                                        self.error.clear();
+                                    }
+                                    if response.hovered() || selected || response.has_focus() {
+                                        ui.painter().rect_filled(
+                                            r,
+                                            5.,
+                                            if selected || response.has_focus() {
+                                                colors.select
+                                            } else {
+                                                colors.base
+                                            },
+                                        );
+                                    }
+                                    let dot = start + vec2(9., 0.);
+                                    ui.painter().circle_stroke(
+                                        dot,
+                                        7.,
+                                        egui::Stroke::new(
+                                            1.3_f32,
+                                            if selected {
+                                                colors.accent
+                                            } else {
+                                                colors.muted
+                                            },
+                                        ),
+                                    );
+                                    if selected {
+                                        ui.painter().circle_filled(dot, 4., colors.accent);
+                                    }
+                                    let mid = r.left() + 0.40 * r.width();
+                                    label_at(
+                                        ui,
+                                        start + vec2(28., 0.),
+                                        mid - 10.,
+                                        &v.source,
+                                        13.,
+                                        false,
+                                        colors.muted,
+                                    );
+                                    label_at(
+                                        ui,
+                                        pos2(mid, start.y),
+                                        end,
+                                        &v.text,
+                                        14.,
+                                        selected,
+                                        colors.ink,
+                                    );
+                                    response
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_ui(|ui| {
+                                            ui.label(&v.source);
+                                            ui.label(&v.text);
+                                        });
+                                }
+                                Line::Transfer(field) => {
+                                    let f = &plan.fields()[field];
+                                    let v = &f.options[0];
+                                    let title = format!("{}  ·  {}", f.title, v.text);
+                                    label_at(ui, start, end, &title, 14., false, colors.ink);
+                                    response.on_hover_ui(|ui| {
+                                        ui.label(&v.source);
+                                        ui.label(title);
+                                    });
+                                }
+                            }
+                        }
+                    });
+            });
+        }
+        ui.add(egui::Label::new(subtle("Отмеченные записи исчезнут. Их связи перейдут к основной. Отменить можно одним действием.")).wrap());
     }
 }
 impl Editor {
@@ -417,6 +668,54 @@ mod tests {
         assert_eq!(editor.project().rsf().unwrap(), before);
         assert!(editor.doc.redo());
         assert_eq!(editor.project().rsf().unwrap(), done);
+    }
+    #[test]
+    fn filtering_preserves_global_field_and_choice_indices() {
+        let mut p = Project::empty();
+        let q = p.add_catalog("Регионы").unwrap();
+        let phone = p.add_column(q, "Телефон", "Text", -1).unwrap();
+        let city = p.add_column(q, "Город", "Text", -1).unwrap();
+        let mut ids = Vec::new();
+        for n in 0..15 {
+            let item = p.add_item(q, -1, "Участок").unwrap();
+            p.db.set_cell(item, phone, &format!("912-{n:04}")).unwrap();
+            p.db.set_cell(item, city, &format!("Район {n}")).unwrap();
+            ids.push(item);
+        }
+        let plan = p.plan_item_merge(ids[0], &ids[1..]).unwrap();
+        let mut values = Values::new(&plan);
+        assert!(values.large);
+        assert_eq!(values.first_open(&[None, None]), Some(0));
+        values.query = "  РАЙОн  13".into();
+        values.filter(&plan);
+        assert_eq!(
+            values.rows,
+            [
+                Line::Heading {
+                    field: 1,
+                    decision: 1
+                },
+                Line::Choice {
+                    field: 1,
+                    decision: 1,
+                    value: 13
+                },
+            ]
+        );
+        values.query = format!("#{}", ids[1]);
+        values.filter(&plan);
+        assert_eq!(values.rows.len(), 4);
+        assert!(matches!(values.rows[1], Line::Choice { value: 1, .. }));
+        assert!(matches!(values.rows[3], Line::Choice { value: 1, .. }));
+        assert_eq!(exact_id("№ 13"), Some(13));
+        assert_eq!(exact_id("#12 текст"), None);
+        values.query.clear();
+        values.filter(&plan);
+        assert_eq!(values.first_open(&[Some(6), None]), Some(16));
+        assert_eq!(values.first_open(&[Some(6), Some(13)]), None);
+        plan.apply(&mut p, &[6, 13]).unwrap();
+        assert_eq!(p.db.cell(ids[0], city), "Район 13");
+        assert_eq!(p.db.cell(ids[0], phone), "912-0006");
     }
     #[test]
     fn a_changed_document_invalidates_even_a_fully_resolved_dialog() {
