@@ -473,3 +473,55 @@ fn template_tags_are_distinct_from_values_and_numbering_survives_sorting() {
     assert_eq!(word.matches("<w:strike/>").count(), 3);
     assert!(word.contains(r#"<w:u w:val="single"/>"#));
 }
+
+#[test]
+fn report_detail_uses_the_table_rows_and_their_own_fields_without_exposing_system_sources() {
+    let mut p = Project::demo();
+    let q = p.add_catalog("Заявки").unwrap();
+    let x = p.add_item(q, -1, "Монтаж").unwrap();
+    let y = p.add_item(q, -1, "Приёмка").unwrap();
+    let n = p.add_column(q, "Число", "Long", -1).unwrap();
+    let cost = p.add_column(q, "Цена", "Double", -1).unwrap();
+    let table = p.add_table(q, "Состав", &[n, cost]).unwrap();
+    p.db.set_cell(x, n, "999").unwrap();
+    for (owner, amount, price) in [(x, "5", "12.5"), (x, "7", "16"), (y, "1", "750")] {
+        let item = p.add_table_row(owner, table).unwrap();
+        p.db.set_cell(item, n, amount).unwrap();
+        p.db.set_cell(item, cost, price).unwrap();
+    }
+    let mut t = Template::new(q, "[ALL MODELS]");
+    t.sections.push(Section::table(
+        "Заявки.Состав",
+        vec![
+            Column::new("Этап", "[Заявки.Название]"),
+            Column::new("Источник", "[Заявки.Состав.НазваниеКлассификатора]"),
+            Column::new("Число", "[Заявки.Состав.Число]"),
+            Column::new("Цена", "[Заявки.Состав.Цена]"),
+        ],
+    ));
+    let id = p.add_report(-1, "План", &t).unwrap();
+    let expected = [
+        ["Монтаж", "Состав", "5", "12.5"],
+        ["Монтаж", "Состав", "7", "16"],
+        ["Приёмка", "Состав", "1", "750"],
+    ];
+    let bytes = p.rsf().unwrap();
+    let copy = Project::from_rsf(&bytes).unwrap();
+    for project in [&p, &copy] {
+        let result = project.generate_report(id, &[]).unwrap();
+        assert_eq!(rows(&result), expected);
+        assert!(word_body(&result).contains("12.5"));
+        assert!(!result.html().contains("999"));
+        assert_eq!(
+            rows(&project.generate_report(id, &[y]).unwrap()),
+            expected[2..]
+        );
+    }
+    assert_eq!(p.rsf().unwrap(), bytes);
+    let Section::Table { props, .. } = &mut t.sections[0] else {
+        panic!()
+    };
+    props.set("Quary", format!("TableQualifier_{table}"));
+    p.set_report(id, "План", &t).unwrap();
+    assert!(p.generate_report(id, &[]).is_err());
+}

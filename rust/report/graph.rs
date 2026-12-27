@@ -31,19 +31,19 @@ pub(super) struct Graph<'a> {
     statuses: BTreeMap<(Id, Id), &'a str>,
     links: Links,
 }
-fn owner(s: &str) -> bool {
+pub(super) fn owner(s: &str) -> bool {
     matches!(s, "Owners" | "Собственники" | "Власники")
 }
-fn role(s: &str) -> bool {
+pub(super) fn role(s: &str) -> bool {
     matches!(s, "Roles" | "Роли" | "Ролі")
 }
-fn streams(s: &str) -> bool {
+pub(super) fn streams(s: &str) -> bool {
     matches!(s, "Streams" | "Потоки")
 }
 pub(super) fn serial(s: &str) -> bool {
     matches!(s, "НПП" | "SerialNumber")
 }
-fn sides(s: &str) -> Option<(&'static [Side], bool)> {
+pub(super) fn sides(s: &str) -> Option<(&'static [Side], bool)> {
     use Side::*;
     let all = ["Все", "Всі", "All"].iter().find_map(|p| s.strip_prefix(p));
     let sides: &[Side] = match all.unwrap_or(s) {
@@ -95,6 +95,35 @@ impl<'a> Graph<'a> {
             wanted.insert(id);
             g.qualifiers_by_name.insert(name, id);
             g.qualifier_names.insert(id, name);
+            for a in db.columns(id) {
+                g.columns.insert((id, a.get("ATTRIBUTE_NAME")), a.attr());
+            }
+        }
+        // A table's rows belong to a hidden qualifier. They are reachable
+        // through their owner's Table field only, never by its system name
+        // as a top-level report source. The visible name is the table's name.
+        let table_names: BTreeMap<_, _> = db
+            .rows("attributes")
+            .iter()
+            .filter(|a| a.live() && a.get("ATTRIBUTE_TYPE_NAME") == "Table")
+            .map(|a| (a.attr(), a.get("ATTRIBUTE_NAME")))
+            .collect();
+        for row in db
+            .rows("qualifiers")
+            .iter()
+            .filter(|q| q.live() && q.flag("QUALIFIER_SYSTEM"))
+        {
+            let Some(name) = row
+                .get("QUALIFIER_NAME")
+                .strip_prefix("TableQualifier_")
+                .and_then(|s| s.parse::<Id>().ok())
+                .and_then(|a| table_names.get(&a))
+            else {
+                continue;
+            };
+            let id = row.qualifier();
+            wanted.insert(id);
+            g.qualifier_names.insert(id, *name);
             for a in db.columns(id) {
                 g.columns.insert((id, a.get("ATTRIBUTE_NAME")), a.attr());
             }

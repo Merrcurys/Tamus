@@ -110,6 +110,7 @@ pub(super) enum Dialog {
     Script(Box<scripts::Draft>),
     Report(Box<reports::ReportDialog>),
     ReportLinks(Box<reports::LinkDialog>),
+    ReportTable(Box<reports::TablePicker>),
     Chart(Box<charts::ChartAction>),
     Levels(hierarchy::Action),
     Transfer(Box<transfer::Form>),
@@ -833,6 +834,7 @@ impl Editor {
                 }
                 Dialog::Report(action)=>{keep=self.report_dialog(ui,action);}
                 Dialog::ReportLinks(d)=>{keep=self.report_links_dialog(ui,d);}
+                Dialog::ReportTable(d)=>{keep=self.report_table_dialog(ui,d);}
                 Dialog::Chart(action)=>{keep=self.chart_dialog(ui,action);}
                 Dialog::Organize(action)=>{keep=self.organize_dialog(ui,action);}
                 Dialog::Transfer(form)=>{keep=self.transfer_dialog(ui,form);}
@@ -870,12 +872,7 @@ impl Editor {
                 }
                 Dialog::Quick=>{keep=self.quick_dialog(ui);}
                 Dialog::Help(f)=>{keep=f.show(ui);}
-                Dialog::About=>{
-                    ui.heading(concat!("Tamus  ",env!("CARGO_PKG_VERSION")));
-                    ui.label("Редактор моделей IDEF0 и DFD на Rust. Совместимость с Ramus основана на работе Виталия Яковчука и участников проекта.");
-                    ui.label("GNU GPL v3 · Golos Text и Liberation Sans, SIL OFL 1.1");
-                    if primary(ui,"Закрыть").clicked(){keep=false;}
-                }
+                Dialog::About=>{keep=about::show(ui);}
                 Dialog::Stream(d)=>{keep=self.stream_dialog(ui,d);}
             }
         });

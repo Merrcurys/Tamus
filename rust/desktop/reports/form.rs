@@ -188,7 +188,11 @@ fn text(ui: &mut Ui, p: &mut Properties, label: &str, base: &str, fields: &[Stri
                 ScrollArea::vertical().max_height(240.).show(ui, |ui| {
                     for f in fields {
                         if ui.button(f).clicked() {
-                            let path = base.trim().trim_start_matches('[').trim_end_matches(']');
+                            let path = base.trim();
+                            let path = path
+                                .strip_prefix('[')
+                                .and_then(|s| s.strip_suffix(']'))
+                                .unwrap_or(path);
                             insert = Some(Insert::Field(format!("[{path}.{}]", escape_name(f))));
                             ui.close();
                         }
@@ -248,6 +252,7 @@ fn reorder<T>(ui: &mut Ui, items: &mut Vec<T>, index: &mut usize, allow_empty: b
 impl Editor {
     pub(super) fn report_form(&mut self, ui: &mut Ui, mut t: Template) {
         let old = t.clone();
+        let mut picker = false;
         let db = &self.doc.project().db;
         let r = &mut self.report;
         ScrollArea::vertical().id_salt(("report-form",r.id)).auto_shrink([false,false]).show(ui,|ui|{
@@ -298,6 +303,8 @@ impl Editor {
                     t.sections.push(Section::table(&base,vec![Column::new("Название",value)]));
                     r.section=t.sections.len()-1;r.column=0;
                 }
+                if ui.add_enabled(!base.is_empty(),egui::Button::new("По связям…"))
+                    .on_hover_text("Добавить таблицу из полей одного или нескольких связанных списков").clicked(){picker=true;}
                 if !t.sections.is_empty(){
                     r.section=r.section.min(t.sections.len()-1);
                     reorder(ui,&mut t.sections,&mut r.section,true);
@@ -350,7 +357,16 @@ impl Editor {
                             });
                             ui.collapsing("Оформление заголовка",|ui|style(ui,&mut col.title));
                             let path=props.get("Quary");
-                            text(ui,&mut col.body,"Значение ячейки",path,&fields);
+                            match r.hints.resolve(&self.doc,path) {
+                                Ok(hints) => {
+                                    text(ui,&mut col.body,"Значение ячейки",&hints.path,&hints.fields);
+                                    if hints.extended(){ui.colored_label(palette().amber,"В запросе есть связь, доступная только в Tamus.");}
+                                }
+                                Err(e) => {
+                                    text(ui,&mut col.body,"Значение ячейки","",&[]);
+                                    ui.add(egui::Label::new(egui::RichText::new(format!("Подбор полей · {e}")).color(palette().amber)).truncate()).on_hover_text(e);
+                                }
+                            }
                             style(ui,&mut col.body);
                         });
                     }
@@ -366,7 +382,12 @@ impl Editor {
             let result = self.doc.edit_group("Форма отчёта", group, |p| {
                 p.set_report(id, &name, &t)
             });
-            self.result(result);
+            if self.result(result).is_none() {
+                return;
+            }
+        }
+        if picker {
+            self.pick_report_table();
         }
     }
 }

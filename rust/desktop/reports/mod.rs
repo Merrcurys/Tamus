@@ -3,6 +3,8 @@
 mod compatibility;
 pub(in crate::desktop) use compatibility::LinkDialog;
 mod form;
+mod picker;
+pub(in crate::desktop) use picker::TablePicker;
 mod links;
 pub(in crate::desktop) use links::ReportDialog;
 mod source;
@@ -40,6 +42,7 @@ pub(in crate::desktop) struct ReportUi {
     fit: bool,
     section: usize,
     column: usize,
+    hints: picker::HintCache,
     cache: Option<(u64, Result<Preview, String>)>,
     source: Option<(u64, Result<source::Source, String>)>,
     focus_source: bool,

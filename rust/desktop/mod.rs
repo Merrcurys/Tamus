@@ -1,5 +1,6 @@
 //! Native graphical shell. The same document and renderer back all operating
 //! systems, the test harness and the command-line exports.
+mod about;
 #[cfg(target_os = "linux")]
 mod appearance;
 mod autosave;
@@ -109,6 +110,8 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                 #[cfg(feature = "screenshot")]
                 if let Ok(view) = std::env::var("TAMUS_TEST_VIEW") {
                     match view.as_str() {
+                        "about" => app.dialog=Some(Dialog::About),
+                        "report-table" =>app.test_table_picker(),
                         "report-rename" | "report-delete" =>app.test_report_links(&view),
                         "report-links"=>{app.switch(View::Reports);app.check_report_links();}
                         "report" | "report-form" | "report-html" => {
@@ -1097,6 +1100,10 @@ impl eframe::App for Editor {
                     Ok("report-rename" | "report-delete")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Report(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("about") {
+                    assert!(matches!(self.dialog, Some(Dialog::About)));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("report-table") {
+                    assert!(matches!(self.dialog, Some(Dialog::ReportTable(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("report-links") {
                     assert!(matches!(self.dialog, Some(Dialog::ReportLinks(_))));
                 } else if matches!(
