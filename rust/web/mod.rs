@@ -118,15 +118,21 @@ impl Book {
         let mut out = format!(
             r#"<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; font-src data:; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'"><meta name="referrer" content="no-referrer"><title>{title} · Tamus</title><style>"#
         );
-        for (i, font) in render::FONT_DATA.iter().enumerate() {
-            write!(
-                out,
-                "@font-face{{font-family:'Liberation Sans';font-weight:{};font-style:{};src:url(data:font/ttf;base64,",
-                if i % 2 == 0 { 400 } else { 700 },
-                if i < 2 { "normal" } else { "italic" }
-            )?;
-            STANDARD.encode_string(font, &mut out);
-            out.push_str(") format('truetype');}");
+        for family in render::Family::ALL {
+            if family != render::Family::Sans && !self.html.contains(family.name()) {
+                continue;
+            }
+            for (i, font) in render::FAMILIES[family as usize].iter().enumerate() {
+                write!(
+                    out,
+                    "@font-face{{font-family:'{}';font-weight:{};font-style:{};src:url(data:font/ttf;base64,",
+                    family.name(),
+                    if i % 2 == 0 { 400 } else { 700 },
+                    if i < 2 { "normal" } else { "italic" }
+                )?;
+                STANDARD.encode_string(font, &mut out);
+                out.push_str(") format('truetype');}");
+            }
         }
         out.push_str(include_str!("style.css"));
         out.push_str(r##"</style></head><body><div class="top"><a class="brand" href="#home" aria-label="Tamus · К проекту"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#215acb"/><path d="M7 11h18M16 11v11" fill="none" stroke="white" stroke-width="2.8"/><g fill="white"><circle cx="7" cy="11" r="3"/><circle cx="25" cy="11" r="3"/><circle cx="16" cy="22" r="3"/></g></svg>Tamus</a><a href="#home">Содержание</a><a href="#index">Указатель</a><a href="#about">О файле</a></div><div class="layout"><nav aria-label="Разделы проекта">"##);
@@ -138,7 +144,7 @@ impl Book {
         out.push_str(if options.attachments{"<p>Вложения доступны в карточках по ссылке «Скачать». Открывайте файлы только из доверенных источников.</p>"}else{"<p>Вложенные файлы не включены. В карточках приведены их имена.</p>"});
         write!(
             out,
-            "<p>Создано в Tamus {} · Rust · GPL-3.0. На основе Ramus, © 2005–2026 Vitaliy Yakovchuk.</p><details><summary>Шрифты Liberation Sans · SIL Open Font License</summary><pre>{}</pre></details></article>",
+            "<p>Создано в Tamus {} · Rust · GPL-3.0. На основе Ramus, © 2005–2026 Vitaliy Yakovchuk.</p><details><summary>Шрифты Liberation · SIL Open Font License</summary><pre>{}</pre></details></article>",
             env!("CARGO_PKG_VERSION"),
             escape(include_str!("../fonts/LICENSE.txt"))
         )?;

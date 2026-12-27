@@ -302,3 +302,69 @@ fn stream_names_match_java_and_keep_status_per_link() {
     assert!(data.contains(&vec!["A2".into(), "Акт (архив)".into()]));
     assert_eq!(p.db.label(act), "Акт");
 }
+
+#[test]
+fn report_font_metrics_alignment_and_colors_survive_storage_and_print() {
+    let mut p = Project::empty();
+    let q = p.add_catalog("Этапы").unwrap();
+    for title in ["Проверить срок", "Проверить документы", "Выдать заказ"]
+    {
+        p.add_item(q, -1, title).unwrap();
+    }
+    let mut t = p.standard_report(q).unwrap();
+    let title = t.sections[0].props_mut();
+    title.set("Font", "Times New Roman");
+    title.set("FontSize", 19);
+    title.set("Text", "План работ");
+    title.set("Style","text-align: center; color:#274B7D; background-color:#def; font-style:italic; text-decoration:underline;");
+    let Section::Table { props, columns } = &mut t.sections[1] else {
+        unreachable!()
+    };
+    props.set("Border", 2);
+    columns[0].title.set("Font", "Times New Roman");
+    columns[0].title.set("FontType", 1);
+    columns[0]
+        .title
+        .set("Style", "color:#ffffff;background-color:#275991;");
+    columns[0].body.set("Font", "Courier New");
+    columns[0].body.set("Text", "[Этапы.НПП]");
+    columns[0].body.set("TextAlign", "center");
+    columns[1]
+        .title
+        .set("Style", "color:#fff;background-color:#275991;");
+    columns[1].body.set("Style", "color:#243; font-size:16px;");
+    let id = p.add_report(-1, "План", &t).unwrap();
+    let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    let doc = p.generate_report(id, &[]).unwrap();
+    assert_eq!(p.db.report_template(id).unwrap(), t);
+    let html = doc.html();
+    let svg = &doc.pages().unwrap()[0];
+    for check in [
+        "Liberation Serif",
+        "Liberation Mono",
+        "#274b7d",
+        "#ddeeff",
+        "#275991",
+        "#224433",
+    ] {
+        assert!(html.contains(check), "{check}");
+        assert!(svg.contains(check), "{check}");
+    }
+    assert!(html.contains("font-size:12pt"));
+    assert!(svg.contains("text-anchor=\"middle\""));
+    assert!(svg.contains("text-decoration=\"underline\""));
+    assert!(svg.contains("stroke-width=\"1.5\""));
+    assert!(doc.pdf().unwrap().starts_with(b"%PDF-"));
+    let bad = t.sections[0].props_mut();
+    let original = bad.clone();
+    assert_eq!(bad.size(), 19.);
+    assert_eq!(bad, &original);
+    bad.set("FontSize", 21);
+    assert_eq!(bad.size(), 21.);
+    bad.set("Font", "Arial\"><img src=bad>");
+    bad.set("Style","font-family:url(bad);text-decoration:bad; color:#eee;background-color:bad; font-size:NaN; font-weight:normal; text-align:center;");
+    let safe = p.generate("Безопасный", &t, &[]).unwrap();
+    assert!(!safe.html().contains("bad"));
+    assert!(!safe.pages().unwrap()[0].contains("bad"));
+    assert!(safe.html().contains("color:#eeeeee;"));
+}

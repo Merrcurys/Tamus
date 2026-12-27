@@ -16,4 +16,4 @@ for name, weight in [("Regular", 400), ("SemiBold", 600)]:
     result.save(f"GolosText-{name}.ttf")
 ```
 
-На диаграммах, в отчётах и при экспорте используется Liberation Sans. Условия лицензии находятся в [LICENSE.txt](LICENSE.txt). Независимые наборы шрифтов позволяют обновлять интерфейс и сохранять метрики текста при печати и обмене с Ramus.
+Для диаграмм используется Liberation Sans. Отчёты также поддерживают Liberation Serif и Liberation Mono. Во всех трёх семействах включены начертания Regular, Italic, Bold и BoldItalic. Файлы взяты без изменений из пакета `fonts-liberation` версии `1:2.1.5-3` Debian, каталог `/usr/share/fonts/truetype/liberation/`. Условия лицензии находятся в [LICENSE.txt](LICENSE.txt). Встроенные шрифты сохраняют метрики текста при печати на разных системах.

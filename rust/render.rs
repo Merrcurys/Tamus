@@ -23,65 +23,109 @@ pub(crate) const FONT_DATA: [&[u8]; 4] = [
     include_bytes!("fonts/LiberationSans-Italic.ttf"),
     include_bytes!("fonts/LiberationSans-BoldItalic.ttf"),
 ];
-static FACES: LazyLock<[ttf_parser::Face<'static>; 4]> =
-    LazyLock::new(|| FONT_DATA.map(|data| ttf_parser::Face::parse(data, 0).unwrap()));
+pub(crate) const FAMILIES: [[&[u8]; 4]; 3] = [
+    FONT_DATA,
+    [
+        include_bytes!("fonts/LiberationSerif-Regular.ttf"),
+        include_bytes!("fonts/LiberationSerif-Bold.ttf"),
+        include_bytes!("fonts/LiberationSerif-Italic.ttf"),
+        include_bytes!("fonts/LiberationSerif-BoldItalic.ttf"),
+    ],
+    [
+        include_bytes!("fonts/LiberationMono-Regular.ttf"),
+        include_bytes!("fonts/LiberationMono-Bold.ttf"),
+        include_bytes!("fonts/LiberationMono-Italic.ttf"),
+        include_bytes!("fonts/LiberationMono-BoldItalic.ttf"),
+    ],
+];
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Family {
+    #[default]
+    Sans,
+    Serif,
+    Mono,
+}
+impl Family {
+    pub(crate) const ALL: [Self; 3] = [Self::Sans, Self::Serif, Self::Mono];
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Sans => "Liberation Sans",
+            Self::Serif => "Liberation Serif",
+            Self::Mono => "Liberation Mono",
+        }
+    }
+}
+static FACES: LazyLock<[[ttf_parser::Face<'static>; 4]; 3]> = LazyLock::new(|| {
+    FAMILIES.map(|fonts| fonts.map(|data| ttf_parser::Face::parse(data, 0).unwrap()))
+});
 static FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
     let mut db = usvg::fontdb::Database::new();
-    for data in FONT_DATA {
+    for data in FAMILIES.into_iter().flatten() {
         db.load_font_data(data.to_vec());
     }
     db.set_sans_serif_family("Liberation Sans");
+    db.set_serif_family("Liberation Serif");
+    db.set_monospace_family("Liberation Mono");
     Arc::new(db)
 });
 
 pub(crate) fn measure(s: &str, size: f64, style: i32) -> f64 {
-    let face = &FACES[(style & 3) as usize];
-    let units = f64::from(face.units_per_em());
-    s.chars()
-        .map(|c| {
-            face.glyph_index(c)
-                .and_then(|i| face.glyph_hor_advance(i))
-                .map_or(units / 2., f64::from)
-        })
-        .sum::<f64>()
-        * size
-        / units
+    Family::Sans.measure(s, size, style)
 }
+impl Family {
+    pub(crate) fn measure(self, s: &str, size: f64, style: i32) -> f64 {
+        let face = &FACES[self as usize][(style & 3) as usize];
+        let units = f64::from(face.units_per_em());
+        s.chars()
+            .map(|c| {
+                face.glyph_index(c)
+                    .and_then(|i| face.glyph_hor_advance(i))
+                    .map_or(units / 2., f64::from)
+            })
+            .sum::<f64>()
+            * size
+            / units
+    }
 
-pub(crate) fn wrap(s: &str, width: f64, size: f64, style: i32) -> Vec<String> {
-    let mut lines = vec![];
-    let space = measure(" ", size, style);
-    for line in s.lines() {
-        let mut current = String::new();
-        let mut x = 0.;
-        for word in line.split_whitespace() {
-            let w = measure(word, size, style);
-            if !current.is_empty() && x + w + space > width {
-                lines.push(std::mem::take(&mut current));
-                x = 0.;
-            }
-            if !current.is_empty() {
-                current.push(' ');
-                x += space;
-            }
-            if w <= width {
-                x += w;
-                current.push_str(word);
-            } else {
-                for c in word.chars() {
-                    let cw = measure(&c.to_string(), size, style);
-                    if !current.is_empty() && x + cw > width {
-                        lines.push(std::mem::take(&mut current));
-                        x = 0.;
+    pub(crate) fn wrap(self, s: &str, width: f64, size: f64, style: i32) -> Vec<String> {
+        let measure = |s: &str, size, style| self.measure(s, size, style);
+        let mut lines = vec![];
+        let space = measure(" ", size, style);
+        for line in s.lines() {
+            let mut current = String::new();
+            let mut x = 0.;
+            for word in line.split_whitespace() {
+                let w = measure(word, size, style);
+                if !current.is_empty() && x + w + space > width {
+                    lines.push(std::mem::take(&mut current));
+                    x = 0.;
+                }
+                if !current.is_empty() {
+                    current.push(' ');
+                    x += space;
+                }
+                if w <= width {
+                    x += w;
+                    current.push_str(word);
+                } else {
+                    for c in word.chars() {
+                        let cw = measure(&c.to_string(), size, style);
+                        if !current.is_empty() && x + cw > width {
+                            lines.push(std::mem::take(&mut current));
+                            x = 0.;
+                        }
+                        current.push(c);
+                        x += cw;
                     }
-                    current.push(c);
-                    x += cw;
                 }
             }
+            lines.push(current);
         }
-        lines.push(current);
+        lines
     }
-    lines
+}
+pub(crate) fn wrap(s: &str, width: f64, size: f64, style: i32) -> Vec<String> {
+    Family::Sans.wrap(s, width, size, style)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

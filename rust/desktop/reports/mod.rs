@@ -289,6 +289,7 @@ impl Editor {
             self.report.select(id, mode);
         }
         let mut current = self.report.id;
+        let narrow = ui.available_width() < 844.;
         ui.horizontal_wrapped(|ui| {
             ui.heading("Отчёты");
             if primary(ui, "+ Создать").clicked() {
@@ -327,8 +328,11 @@ impl Editor {
                 self.import_report();
             }
             if !list.is_empty() {
+                if narrow {
+                    ui.end_row();
+                }
                 ComboBox::from_id_salt("report-picker")
-                    .width(245.)
+                    .width((ui.available_width() - 201.).clamp(105., 245.))
                     .truncate()
                     .selected_text(self.project().db.label(current))
                     .show_ui(ui, |ui| {

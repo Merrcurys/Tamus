@@ -4,12 +4,12 @@
 use super::*;
 use crate::report::MergedCell;
 
-struct Cell<'a> {
+struct Cell {
     area: MergedCell,
     x: f64,
     width: f64,
     text: Vec<String>,
-    props: &'a Properties,
+    format: Format,
 }
 #[derive(Clone, Copy)]
 struct Part {
@@ -17,18 +17,18 @@ struct Part {
     start: usize,
     count: usize,
 }
-struct Layout<'a> {
-    cells: Vec<Cell<'a>>,
+struct Layout {
+    cells: Vec<Cell>,
     // Visible cell indices for each row, including cells from earlier rows.
     visible: Vec<Vec<usize>>,
     lines: Vec<usize>,
     offsets: Vec<usize>,
     leading: f64,
     headers: usize,
-    border: bool,
+    border: u8,
 }
-impl<'a> Layout<'a> {
-    fn new(t: &'a Table, widths: &[f64]) -> Self {
+impl Layout {
+    fn new(t: &Table, widths: &[f64]) -> Self {
         let n = t.rows.len() + usize::from(t.header_rows > 0);
         let mut lines = vec![1; n];
         let mut visible = vec![Vec::new(); n];
@@ -41,8 +41,11 @@ impl<'a> Layout<'a> {
                 let width = widths[area.column..area.column + area.columns]
                     .iter()
                     .sum::<f64>();
-                let text = wrap(c.value, width - 10., c.props.size(), c.props.style());
-                leading = leading.max(c.props.size() * 1.23);
+                let format = c.props.format();
+                let text = format
+                    .family
+                    .wrap(c.value, width - 10., format.size, format.style);
+                leading = leading.max(format.size * 1.23);
                 if area.rows == 1 {
                     lines[area.row] = lines[area.row].max(text.len());
                 }
@@ -54,7 +57,7 @@ impl<'a> Layout<'a> {
                     x,
                     width,
                     text,
-                    props: c.props,
+                    format,
                 });
             }
         }
@@ -79,7 +82,7 @@ impl<'a> Layout<'a> {
             offsets,
             leading,
             headers: t.header_rows.min(n),
-            border: t.props.border() > 0,
+            border: t.props.border(),
         }
     }
     fn height(&self, first: usize, end: usize) -> f64 {
@@ -117,21 +120,21 @@ impl<'a> Layout<'a> {
                 } else {
                     "white"
                 };
-                out.svg.rect(
+                out.background(
                     Rect::new(c.x, out.y, c.width, height),
                     fill,
-                    if self.border { "#bdcbda" } else { "none" },
-                    0.,
+                    c.format,
+                    self.border,
                 );
                 let skip = self.offsets[p.row] - self.offsets[area.row] + p.start;
                 for (j, text) in c.text.iter().skip(skip).take(lines).enumerate() {
-                    let y = out.y + 4. + c.props.size() + j as f64 * self.leading;
+                    let y = out.y + 4. + c.format.size + j as f64 * self.leading;
                     out.line(
                         c.x + 5.,
                         c.width - 10.,
                         y,
                         text,
-                        c.props,
+                        c.format,
                         if header { 0x153967 } else { INK },
                     );
                 }

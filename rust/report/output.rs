@@ -146,13 +146,6 @@ impl Properties {
             .ok()
             .filter(|n| (0.1..=100.).contains(n))
     }
-    pub(crate) fn align(&self) -> &'static str {
-        match self.get("TextAlign") {
-            "right" => "right",
-            "center" => "center",
-            _ => "left",
-        }
-    }
     pub(crate) fn border(&self) -> u8 {
         self.get("Border").parse::<u8>().unwrap_or(0).min(10)
     }
@@ -163,43 +156,6 @@ impl Properties {
             .saturating_sub(1)
             .min(16) as f64
             * 14.
-    }
-    fn css(&self) -> String {
-        let mut style = format!("font-size:{}pt;text-align:{};", self.size(), self.align());
-        if self.indent() > 0. {
-            write!(style, "margin-left:{}pt;", self.indent()).unwrap();
-        }
-        if self.style() & 1 != 0 {
-            style.push_str("font-weight:700;")
-        }
-        if self.style() & 2 != 0 {
-            style.push_str("font-style:italic;")
-        }
-        if let Some(width) = self.width_percent() {
-            write!(style, "width:{width}%;").unwrap();
-        }
-        // Only a small, unambiguous subset of presentation CSS. In
-        // particular no resource fetches, external styles or script URLs.
-        for rule in self.get("Style").split(';') {
-            let Some((key, value)) = rule.split_once(':') else {
-                continue;
-            };
-            let (key, value) = (key.trim(), value.trim());
-            let valid = match key {
-                "color" | "background-color" => value.strip_prefix('#').is_some_and(|x| {
-                    matches!(x.len(), 3 | 6) && x.bytes().all(|c| c.is_ascii_hexdigit())
-                }),
-                "text-align" => matches!(value, "left" | "right" | "center" | "justify"),
-                "font-weight" => matches!(value, "normal" | "bold" | "400" | "700"),
-                "font-style" => matches!(value, "normal" | "italic"),
-                "text-decoration" => matches!(value, "none" | "underline" | "line-through"),
-                _ => false,
-            };
-            if valid {
-                write!(style, "{key}:{value};").unwrap();
-            }
-        }
-        style
     }
 }
 impl Document {

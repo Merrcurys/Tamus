@@ -42,12 +42,38 @@ fn flag(ui: &mut Ui, p: &mut Properties, key: &str, label: &str) -> bool {
 }
 fn style(ui: &mut Ui, p: &mut Properties) {
     ui.horizontal_wrapped(|ui| {
+        let mut selected = p.get("Font").to_owned();
+        egui::ComboBox::from_id_salt("family")
+            .width(134.)
+            .selected_text(if selected.is_empty() {
+                "По умолчанию"
+            } else {
+                &selected
+            })
+            .show_ui(ui, |ui| {
+                for (family, label) in [
+                    ("", "По умолчанию"),
+                    ("Arial", "Arial · без засечек"),
+                    ("Times New Roman", "Times New Roman · с засечками"),
+                    ("Courier New", "Courier New · моноширинный"),
+                ] {
+                    if ui
+                        .selectable_value(&mut selected, family.to_owned(), label)
+                        .changed()
+                    {
+                        p.set("Font", family);
+                    }
+                }
+            })
+            .response
+            .on_hover_text("При печати Tamus использует совместимые по ширине шрифты Liberation.");
         prop(ui, p, "FontSize", "Размер", 48.);
         choice(
             ui,
             p,
             "FontType",
             &[
+                ("", "По стилю"),
                 ("0", "Обычный"),
                 ("1", "Жирный"),
                 ("2", "Курсив"),
@@ -59,11 +85,18 @@ fn style(ui: &mut Ui, p: &mut Properties) {
             p,
             "TextAlign",
             &[
+                ("", "По стилю"),
                 ("left", "По левому краю"),
                 ("center", "По центру"),
                 ("right", "По правому краю"),
             ],
         );
+    });
+    ui.collapsing("Цвет и стиль", |ui| {
+        prop(ui, p, "Style", "CSS", 560.);
+        ui.label(subtle(
+            "Например, color: #155990; background-color: #edf5ff; text-decoration: underline",
+        ));
     });
 }
 fn text(ui: &mut Ui, p: &mut Properties, label: &str, base: &str, fields: &[String]) {
@@ -136,10 +169,11 @@ impl Editor {
         let db = &self.doc.project().db;
         let r = &mut self.report;
         ScrollArea::vertical().id_salt(("report-form",r.id)).auto_shrink([false,false]).show(ui,|ui|{
+            let selector=((ui.available_width()-255.)*0.5).clamp(132.,204.);
             ui.horizontal_wrapped(|ui|{
                 ui.label(subtle("Базовый классификатор"));
                 let mut base=t.qualifier().unwrap_or(-1);
-                ComboBox::from_id_salt("report-form-q").width(208.)
+                ComboBox::from_id_salt("report-form-q").width(selector).truncate()
                     .selected_text(db.qualifier(base).map_or("Не выбран",|q|q.get("QUALIFIER_NAME")))
                     .show_ui(ui,|ui|{
                         for row in self.doc.project().report_sources(){
@@ -152,7 +186,7 @@ impl Editor {
                 ui.label(subtle("Модель"));
                 let mut model=t.props.get("ReportFunction").to_string();
                 let label=match model.as_str(){""|"[ALL MODELS]"=>"Все модели",s=>s};
-                ComboBox::from_id_salt("report-form-model").width(204.).selected_text(label).show_ui(ui,|ui|{
+                ComboBox::from_id_salt("report-form-model").width(selector).truncate().selected_text(label).show_ui(ui,|ui|{
                     if ui.selectable_value(&mut model,"[ALL MODELS]".into(),"Все модели").changed(){t.props.set("ReportFunction",&model);}
                     for m in self.doc.project().model_tree(){
                         let label=format!("{}{}{}", "  ".repeat(m.depth.min(15)), if m.qualifier.is_none(){"Папка · "}else{""},m.name);
@@ -192,7 +226,7 @@ impl Editor {
                 format!("{}. {kind}  ·  {}",i+1,caption.lines().next().unwrap_or("").chars().take(80).collect::<String>())
             }).collect::<Vec<_>>();
             if titles.is_empty(){ui.label(subtle("Добавьте надпись или таблицу для вывода данных."));return}
-            ComboBox::from_id_salt("report-section").width((ui.available_width()-12.).max(120.)).selected_text(&titles[r.section]).show_ui(ui,|ui|{
+            ComboBox::from_id_salt("report-section").truncate().width((ui.available_width()-24.).max(120.)).selected_text(&titles[r.section]).show_ui(ui,|ui|{
                 for (i,s) in titles.iter().enumerate(){
                     if ui.selectable_value(&mut r.section,i,s).changed(){r.column=0;}
                 }

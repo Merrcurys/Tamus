@@ -1,9 +1,12 @@
 //! Portrait A4 layout for reports. Reuse the diagram font and PDF writer,
 //! retaining selectable text as well as consistent line breaks on all OSes.
-use super::{Block, Document, Properties, Table};
+use super::{
+    Block, Document, Properties, Table,
+    format::{Decoration, Format},
+};
 use crate::{
     Point, Rect,
-    render::{self, Svg, wrap},
+    render::{self, Svg},
 };
 use anyhow::{Result, ensure};
 
@@ -71,25 +74,46 @@ impl<'a> PageSet<'a> {
         self.start();
         Ok(())
     }
-    fn line(&mut self, x: f64, width: f64, y: f64, text: &str, props: &Properties, color: u32) {
-        let (x, anchor) = match props.align() {
+    fn line(&mut self, x: f64, width: f64, y: f64, text: &str, format: Format, color: u32) {
+        use std::fmt::Write as _;
+        let (x, anchor) = match format.align {
             "center" => (x + width / 2., "middle"),
             "right" => (x + width, "end"),
             _ => (x, "start"),
         };
+        let decoration = match format.decoration {
+            Decoration::None => "none",
+            Decoration::Underline => "underline",
+            Decoration::Strike => "line-through",
+        };
+        write!(
+            self.svg.0,
+            "<g font-family=\"{}\" text-decoration=\"{decoration}\">",
+            format.family.name()
+        )
+        .unwrap();
         self.svg.text(
             Point::new(x, y),
             anchor,
             text,
-            props.size(),
-            props.style(),
-            color,
+            format.size,
+            format.style,
+            format.color.unwrap_or(color),
         );
+        self.svg.0.push_str("</g>");
+    }
+    fn background(&mut self, rect: Rect, default: &str, format: Format, border: u8) {
+        use std::fmt::Write as _;
+        let color = format.background.map(|c| format!("#{c:06x}"));
+        let fill = color.as_deref().unwrap_or(default);
+        let stroke = if border == 0 { "none" } else { "#bdcbda" };
+        write!(self.svg.0,"<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"{}\"/>",rect.x,rect.y,rect.w,rect.h,border as f64 * 0.75).unwrap();
     }
     fn paragraph(&mut self, text: &str, props: &Properties, next_table: bool) -> Result<()> {
-        let size = props.size();
+        let format = props.format();
+        let size = format.size;
         let indent = props.indent();
-        let lines = wrap(text, WIDTH - indent, size, props.style());
+        let lines = format.family.wrap(text, WIDTH - indent, size, format.style);
         let h = lines.len() as f64 * size * 1.25 + 10. + if next_table { 65. } else { 0. };
         if self.y + h > BOTTOM && self.y > TOP && h < BOTTOM - TOP {
             self.advance()?;
@@ -99,12 +123,20 @@ impl<'a> PageSet<'a> {
             if self.y + size * 1.25 > BOTTOM {
                 self.advance()?;
             }
+            if format.background.is_some() {
+                self.background(
+                    Rect::new(LEFT + indent, self.y, WIDTH - indent, size * 1.25),
+                    "white",
+                    format,
+                    0,
+                );
+            }
             self.line(
                 LEFT + indent,
                 WIDTH - indent,
                 self.y + size,
                 &line,
-                props,
+                format,
                 INK,
             );
             self.y += size * 1.25;
@@ -115,12 +147,12 @@ impl<'a> PageSet<'a> {
 
     fn cells(
         &mut self,
-        row: &WrappedRow<'_>,
+        row: &WrappedRow,
         begin: usize,
         lines: usize,
         header: bool,
         shade: bool,
-        border: bool,
+        border: u8,
     ) {
         let mut x = LEFT;
         let height = row.height(lines);
@@ -132,20 +164,20 @@ impl<'a> PageSet<'a> {
             } else {
                 "white"
             };
-            self.svg.rect(
+            self.background(
                 Rect::new(x, self.y, col.width, height),
                 fill,
-                if border { "#bdcbda" } else { "none" },
-                0.,
+                col.format,
+                border,
             );
-            let mut y = self.y + 4. + col.props.size();
+            let mut y = self.y + 4. + col.format.size;
             for text in col.text.iter().skip(begin).take(lines) {
                 self.line(
                     x + 5.,
                     col.width - 10.,
                     y,
                     text,
-                    col.props,
+                    col.format,
                     if header { 0x153967 } else { INK },
                 );
                 y += row.line_height;
@@ -162,7 +194,7 @@ impl<'a> PageSet<'a> {
         }
         let header = WrappedRow::new(&t.headers, t.columns.iter().map(|c| &c.title), &widths);
         let hh = header.height(header.lines);
-        let border = t.props.border() > 0;
+        let border = t.props.border();
         ensure!(
             hh < BOTTOM - TOP - 90.,
             "Заголовок таблицы не помещается на странице"
@@ -202,28 +234,39 @@ impl<'a> PageSet<'a> {
     }
 }
 
-struct WrappedCell<'a> {
+struct WrappedCell {
     width: f64,
-    props: &'a Properties,
+    format: Format,
     text: Vec<String>,
 }
-struct WrappedRow<'a> {
-    columns: Vec<WrappedCell<'a>>,
+struct WrappedRow {
+    columns: Vec<WrappedCell>,
     lines: usize,
     line_height: f64,
 }
-impl<'a> WrappedRow<'a> {
-    fn new(values: &[String], props: impl Iterator<Item = &'a Properties>, widths: &[f64]) -> Self {
+impl WrappedRow {
+    fn new<'a>(
+        values: &[String],
+        props: impl Iterator<Item = &'a Properties>,
+        widths: &[f64],
+    ) -> Self {
         let mut row = Self {
             columns: vec![],
             lines: 1,
             line_height: 0.,
         };
         for ((text, props), &width) in values.iter().zip(props).zip(widths) {
-            let text = wrap(text, width - 10., props.size(), props.style());
-            row.line_height = row.line_height.max(props.size() * 1.23);
+            let format = props.format();
+            let text = format
+                .family
+                .wrap(text, width - 10., format.size, format.style);
+            row.line_height = row.line_height.max(format.size * 1.23);
             row.lines = row.lines.max(text.len());
-            row.columns.push(WrappedCell { width, text, props });
+            row.columns.push(WrappedCell {
+                width,
+                text,
+                format,
+            });
         }
         row
     }

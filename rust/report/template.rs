@@ -7,16 +7,25 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 const MAX_TEMPLATE: usize = 2 * 1024 * 1024;
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Properties {
+    pub(super) resolved: std::sync::OnceLock<Box<super::format::Format>>,
     values: BTreeMap<String, String>,
     types: BTreeMap<String, String>,
 }
+// Reading the computed style must not turn a template into a draft.
+impl PartialEq for Properties {
+    fn eq(&self, other: &Self) -> bool {
+        self.values == other.values && self.types == other.types
+    }
+}
+impl Eq for Properties {}
 impl Properties {
     pub fn get(&self, key: &str) -> &str {
         self.values.get(key).map_or("", String::as_str)
     }
     pub fn set(&mut self, key: &str, value: impl ToString) {
+        self.resolved.take();
         let value = value.to_string();
         if value.is_empty() {
             self.values.remove(key);
@@ -34,16 +43,10 @@ impl Properties {
         matches!(self.get(key), "true" | "1" | "TRUE")
     }
     pub fn size(&self) -> f64 {
-        self.get("FontSize")
-            .trim_end_matches("pt")
-            .parse::<f64>()
-            .ok()
-            .filter(|n| n.is_finite())
-            .unwrap_or(11.)
-            .clamp(6., 48.)
+        self.format().size
     }
     pub fn style(&self) -> i32 {
-        self.get("FontType").parse::<i32>().unwrap_or(0) & 3
+        self.format().style
     }
     fn parse(node: Node<'_, '_>, allowed: &[&str]) -> Result<Self> {
         let mut props = Self::default();
