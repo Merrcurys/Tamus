@@ -1,6 +1,7 @@
 use super::*;
 mod activation;
 mod guides;
+mod leader;
 use egui::{CursorIcon, Painter, PointerButton, Rect as Screen, Sense};
 use tamus::{layout::ArrowGeometry, routing::nearest_segment};
 
@@ -454,6 +455,7 @@ impl Canvas {
             Tool::Select => "Двойной щелчок по процессу открывает декомпозицию",
             Tool::Block(_) => "Щёлкните на листе или растяните прямоугольник",
             Tool::Note => "Укажите место для текста",
+            Tool::Leader => "Щелчок по стрелке ставит выноску, Shift + щелчок снимает её",
             Tool::Pan => "Перетащите лист. Esc завершает перемещение",
             Tool::Arrow if self.start.is_some() => "Укажите конец стрелки. Esc для отмены",
             Tool::Arrow => "Укажите начало на блоке, рамке или другой стрелке",
@@ -778,6 +780,23 @@ impl Editor {
                         self.canvas.geometry(&self.doc),
                     )
                     .selection();
+                    if self.prefs.ramus_keys && mods.command && !mods.shift && !mods.alt && in_area
+                    {
+                        match s {
+                            Some(Selection::Block(id))
+                                if d.block(id).is_some_and(|b| b.process()) =>
+                            {
+                                self.doc.select(s);
+                                self.activate();
+                                return;
+                            }
+                            None => {
+                                self.up();
+                                return;
+                            }
+                            _ => {}
+                        }
+                    }
                     if (mods.alt || self.flow.is_some())
                         && !mods.shift
                         && !mods.command
@@ -801,6 +820,10 @@ impl Editor {
                     if repeated {
                         self.activate();
                     }
+                }
+                Tool::Leader if in_area => {
+                    self.place_leader(q, threshold, mods.shift);
+                    return;
                 }
                 Tool::Arrow if in_area => {
                     let target = Target::at(d, q, None, threshold);
@@ -1015,6 +1038,9 @@ impl Editor {
             }
         }
         let Some(q) = self.canvas.cursor else { return };
+        if self.canvas.tool == Tool::Leader {
+            self.leader_preview(p, t, q);
+        }
         if self.canvas.tool == Tool::Arrow {
             let target = Target::at(d, q, None, t.threshold());
             let start = match self.canvas.gesture {

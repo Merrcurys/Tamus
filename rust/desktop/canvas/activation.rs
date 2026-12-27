@@ -144,6 +144,69 @@ mod tests {
     }
 
     #[test]
+    fn ramus_command_click_follows_a_process_and_empty_space_returns_to_parent() {
+        let mut d = Diagram::new();
+        let parent = d.app.doc.page_id();
+        let center = d.block(0);
+        d.pass(0.1, click_events(center, Modifiers::COMMAND));
+        assert_eq!(d.app.doc.page_id(), parent);
+        assert_eq!(d.app.doc.selected(), Some(Selection::Block(d.child)));
+        d.app.prefs.ramus_keys = true;
+        d.pass(0.1, click_events(center, Modifiers::COMMAND));
+        assert_eq!(d.app.doc.page_id(), d.child);
+        let first = d.block(0);
+        d.pass(0.1, click_events(first, Modifiers::SHIFT));
+        assert!(d.app.dialog.is_none());
+        let next = d.block(1);
+        d.pass(0.1, click_events(next, Modifiers::SHIFT));
+        assert_eq!(d.app.doc.selection().len(), 2);
+        let t = d.pass(0.05, vec![]);
+        d.pass(
+            0.1,
+            click_events(t.point(Point::new(48., 400.)), Modifiers::COMMAND),
+        );
+        assert_eq!(d.app.doc.page_id(), parent);
+        assert_eq!(d.app.doc.selected(), Some(Selection::Block(d.child)));
+        d.pass(0.1, click_events(center, Modifiers::COMMAND));
+        let leaf = d.block(0);
+        d.pass(0.1, click_events(leaf, Modifiers::COMMAND));
+        assert!(matches!(d.app.dialog, Some(Dialog::Decompose(_))));
+        assert!(!d.app.doc.dirty() && !d.app.doc.undo());
+    }
+
+    #[test]
+    fn leader_click_sets_a_point_keeps_text_fixed_and_shift_removes_it() {
+        let mut d = Diagram::new();
+        let root = d.app.doc.page_id();
+        let paths = d.app.doc.page().unwrap().arrow_geometry();
+        let g = &paths[0];
+        let near = g.points[0] * 0.75 + g.points[1] * 0.25;
+        let t = d.pass(0.01, vec![]);
+        d.app.canvas.select_tool(Tool::Leader);
+        let at = t.point(near);
+        d.pass(0.02, vec![Event::PointerMoved(at)]);
+        assert!(!d.app.doc.dirty());
+        d.click(0.1, at);
+        assert_eq!(d.app.doc.selected(), Some(Selection::Arrow(g.id)));
+        assert!(d.app.doc.dirty());
+        let revision = d.app.doc.revision();
+        d.click(0.1, at);
+        assert_eq!(d.app.doc.revision(), revision);
+        let project = Project::from_rsf(&d.app.project().rsf().unwrap()).unwrap();
+        let arrow = project.page(root).unwrap().arrow(g.id).unwrap();
+        assert_eq!(arrow.label, Some(g.label));
+        assert!(arrow.leader);
+        assert!(g.callout_at(arrow.leader_at).unwrap().0.distance(near) < 0.001);
+        d.pass(0.1, click_events(at, Modifiers::SHIFT));
+        let removed = d.app.doc.page().unwrap().arrow(g.id).unwrap();
+        assert!(!removed.leader);
+        assert_eq!(removed.label, Some(g.label));
+        assert!(d.app.doc.undo());
+        assert!(d.app.doc.page().unwrap().arrow(g.id).unwrap().leader);
+        assert!(d.app.doc.undo() && !d.app.doc.dirty());
+    }
+
+    #[test]
     fn fast_selection_of_two_processes_never_opens_decomposition() {
         let mut d = Diagram::new();
         d.app.go(d.child, None);

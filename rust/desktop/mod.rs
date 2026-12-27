@@ -211,6 +211,7 @@ enum Tool {
     Select,
     Block(Id),
     Arrow,
+    Leader,
     Note,
     Pan,
 }
@@ -673,18 +674,14 @@ impl Editor {
             self.up();
             return;
         }
-        if pressed(Key::G) {
-            self.prefs.grid = !self.prefs.grid;
-        }
-        for (k, t) in [
-            (Key::V, Tool::Select),
-            (Key::B, Tool::Block(3)),
-            (Key::A, Tool::Arrow),
-            (Key::T, Tool::Note),
-            (Key::H, Tool::Pan),
-        ] {
-            if pressed(k) {
-                self.canvas.select_tool(t);
+        if !mods.alt {
+            if pressed(self.prefs.grid_key()) {
+                self.prefs.grid = !self.prefs.grid;
+            }
+            for (key, t, _, _) in self.prefs.tool_keys() {
+                if pressed(key) {
+                    self.canvas.select_tool(t);
+                }
             }
         }
         let step = if mods.shift { 10. } else { 1. };
@@ -1036,6 +1033,46 @@ mod tests {
                 modifiers,
             );
         }
+    }
+
+    #[test]
+    fn ramus_keys_round_trip_without_replacing_shortcuts_or_touching_the_project() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("preferences.json"), br#"{"grid":true}"#).unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().into()));
+        assert!(!app.prefs.ramus_keys);
+        app.request(Request::Demo);
+        let source = app.project().rsf().unwrap();
+        for (ramus, keys, grid) in [
+            (true, [Key::Z, Key::X, Key::C, Key::V, Key::B], Key::N),
+            (false, [Key::V, Key::B, Key::A, Key::L, Key::T], Key::G),
+        ] {
+            app.set_ramus_keys(ramus);
+            assert_eq!(Preferences::from_dir(dir.path().into()).ramus_keys, ramus);
+            let before = app.prefs.grid;
+            key(&ctx, &mut app, grid, Modifiers::NONE);
+            assert_ne!(before, app.prefs.grid);
+            for (k, t) in keys.into_iter().zip([
+                Tool::Select,
+                Tool::Block(3),
+                Tool::Arrow,
+                Tool::Leader,
+                Tool::Note,
+            ]) {
+                key(&ctx, &mut app, k, Modifiers::NONE);
+                assert_eq!(app.canvas.tool, t);
+            }
+            key(&ctx, &mut app, Key::Z, Modifiers::COMMAND);
+            assert_eq!(app.canvas.tool, Tool::Note);
+            key(&ctx, &mut app, Key::Escape, Modifiers::NONE);
+            assert_eq!(app.canvas.tool, Tool::Select);
+            key(&ctx, &mut app, Key::C, Modifiers::COMMAND);
+            assert_eq!(app.canvas.tool, Tool::Select);
+        }
+        assert_eq!(source, app.project().rsf().unwrap());
+        assert!(!app.doc.undo());
     }
 
     #[test]

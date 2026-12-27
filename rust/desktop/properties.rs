@@ -703,7 +703,8 @@ impl Editor {
         }
         if self.doc.page().is_some_and(|p| !p.has_content()) {
             ui.add_space(6.);
-            ui.label(subtle("Начните с блока. Выберите прямоугольник на панели инструментов или нажмите B и щёлкните на листе."));
+            let key = self.prefs.tool_keys()[1].0.name();
+            ui.label(subtle(format!("Начните с блока. Выберите прямоугольник на панели инструментов или нажмите {key} и щёлкните на листе.")));
         }
     }
     pub(super) fn properties(&mut self, ui: &mut Ui) {

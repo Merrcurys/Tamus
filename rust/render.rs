@@ -672,10 +672,7 @@ impl Svg {
             self.rect(r, self.1.sheet(), "none", 0.);
         }
         if let Some((anchor, edge)) = path.callout() {
-            let mid = (anchor + edge) * 0.5;
-            let v = anchor - edge;
-            let n = Point::new(-v.y, v.x) * (2.5 / anchor.distance(edge).max(1.));
-            let (a, b) = (mid + n, mid - n);
+            let [_, a, b, _] = crate::layout::squiggle(anchor, edge);
             write!(
                 self.0,
                 "<path stroke=\"#{:06x}\" stroke-width=\"0.45\" d=\"M{} {}L{} {}L{} {}L{} {}\"/>",

@@ -17,6 +17,15 @@ fn panel(color: Color, x: i8, y: i8) -> Frame {
         .stroke(Stroke::new(1_f32, palette().line))
 }
 impl Editor {
+    pub(super) fn set_ramus_keys(&mut self, ramus: bool) {
+        self.prefs.ramus_keys = ramus;
+        self.prefs.persist();
+        self.notify(if ramus {
+            "Клавиши Ramus    Z · X · C · V · B · N"
+        } else {
+            "Клавиши Tamus    V · B · A · L · T · G"
+        });
+    }
     fn file_menu(&mut self, ui: &mut Ui) {
         ui.set_min_width(235.);
         if menu(ui, "Новый проект…", "Ctrl+N", true) {
@@ -211,6 +220,8 @@ impl Editor {
                         self.set_side(true, inspector)
                     }
                     ui.menu_button("Тема", |ui| self.theme_menu(ui));
+                    let mut keys=self.prefs.ramus_keys;
+                    if ui.checkbox(&mut keys,"Клавиши Ramus").on_hover_text("Z · X · C · V · B · N для инструментов и сетки. Ctrl + щелчок для перехода между уровнями.").changed(){self.set_ramus_keys(keys);}
                     ui.checkbox(&mut self.prefs.grid, "Показать сетку");
                     ui.checkbox(&mut self.prefs.snap, "Привязка к сетке");
                     ui.checkbox(&mut self.prefs.guides, "Направляющие блоков")
@@ -402,14 +413,9 @@ impl Editor {
             }
             ui.separator();
             if self.view == View::Diagram {
-                for (g, t, name) in [
-                    (Glyph::Select, Tool::Select, "Выбор и перемещение  ·  V"),
-                    (Glyph::Block, Tool::Block(3), "Блок  ·  B"),
-                    (Glyph::Arrow, Tool::Arrow, "Стрелка  ·  A"),
-                    (Glyph::Note, Tool::Note, "Надпись  ·  T"),
-                    (Glyph::Hand, Tool::Pan, "Панорамирование  ·  H"),
-                ] {
-                    if tool(ui, g, name, self.canvas.tool == t).clicked() {
+                for (key, t, g, name) in self.prefs.tool_keys() {
+                    let hint = format!("{name}  ·  {}", key.name());
+                    if tool(ui, g, &hint, self.canvas.tool == t).clicked() {
                         self.canvas.select_tool(t);
                     }
                 }
@@ -425,7 +431,13 @@ impl Editor {
                     });
                 }
                 ui.separator();
-                if tool(ui, Glyph::Grid, "Точки сетки  ·  G", self.prefs.grid).clicked()
+                if tool(
+                    ui,
+                    Glyph::Grid,
+                    &format!("Точки сетки  ·  {}", self.prefs.grid_key().name()),
+                    self.prefs.grid,
+                )
+                .clicked()
                 {
                     self.prefs.grid = !self.prefs.grid;
                 }

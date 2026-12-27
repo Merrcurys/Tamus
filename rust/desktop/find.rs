@@ -25,6 +25,9 @@ enum Action {
     Charts,
     Reflow,
     CenterArrows,
+    Leader,
+    RamusKeys(bool),
+    Dates,
     Processes,
     Trace,
     Fit,
@@ -178,6 +181,36 @@ impl Command {
             "",
             Glyph::Rows,
         );
+        add(
+            diagram,
+            Leader,
+            "Поставить выноску подписи",
+            "стрелка тильда зигзаг привязка leader squiggle",
+            "",
+            Glyph::Leader,
+        );
+        add(
+            diagram,
+            Dates,
+            "Изменить даты модели и листа",
+            "создание ревизия рамка штамп дата",
+            "",
+            Glyph::Rows,
+        );
+        for (ramus, label, keys) in [
+            (
+                true,
+                "Включить клавиши Ramus",
+                "раскладка сочетания горячие клавиши z x c v b n",
+            ),
+            (
+                false,
+                "Включить клавиши Tamus",
+                "раскладка сочетания горячие клавиши v b a l t g",
+            ),
+        ] {
+            add(true, RamusKeys(ramus), label, keys, "", Glyph::Select);
+        }
         add(
             diagram,
             CenterArrows,
@@ -902,6 +935,15 @@ impl Editor {
                 }
                 Action::Trace => self.trace_selected(),
                 Action::Processes => self.open_processes(String::new()),
+                Action::RamusKeys(enabled) => self.set_ramus_keys(enabled),
+                Action::Leader => {
+                    self.switch(View::Diagram);
+                    self.canvas.select_tool(Tool::Leader);
+                }
+                Action::Dates => {
+                    self.switch(View::Diagram);
+                    self.open_dates(None);
+                }
                 Action::CenterArrows => {
                     self.switch(View::Diagram);
                     self.center_connections(None);

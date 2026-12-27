@@ -16,7 +16,13 @@ pub struct ArrowGeometry {
 impl ArrowGeometry {
     /// Endpoints of the same callout used for painting and IDL.
     pub fn callout(&self) -> Option<(Point, Point)> {
-        let t = self.leader?;
+        self.callout_at(self.leader?)
+    }
+    /// The anchor is measured along the entire polyline, even after a bend.
+    pub fn leader_position(&self, p: Point) -> f64 {
+        leader_at(&self.points, &[p])
+    }
+    pub fn callout_at(&self, t: f64) -> Option<(Point, Point)> {
         let mut dist = t.clamp(0., 1.)
             * self
                 .points
@@ -35,6 +41,14 @@ impl ArrowGeometry {
         let (side, t, _) = self.label.nearest(anchor);
         Some((anchor, self.label.at_side(side, t)))
     }
+}
+
+/// Four vertices shared by the interactive tool and the output renderer.
+pub fn squiggle(anchor: Point, edge: Point) -> [Point; 4] {
+    let mid = (anchor + edge) * 0.5;
+    let v = anchor - edge;
+    let n = Point::new(-v.y, v.x) * (2.5 / anchor.distance(edge).max(1.));
+    [anchor, mid + n, mid - n, edge]
 }
 
 struct Caption {

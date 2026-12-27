@@ -129,6 +129,7 @@ pub(super) struct Preferences {
     pub tree: bool,
     pub inspector: bool,
     pub grid: bool,
+    pub ramus_keys: bool,
     pub snap: bool,
     pub guides: bool,
     pub recent: Vec<PathBuf>,
@@ -154,6 +155,7 @@ impl Default for Preferences {
             tree: true,
             inspector: true,
             grid: false,
+            ramus_keys: false,
             snap: true,
             guides: true,
             recent: vec![],
@@ -168,6 +170,30 @@ impl Default for Preferences {
     }
 }
 impl Preferences {
+    pub(super) fn grid_key(&self) -> Key {
+        if self.ramus_keys { Key::N } else { Key::G }
+    }
+    pub(super) fn tool_keys(&self) -> [(Key, Tool, Glyph, &'static str); 6] {
+        let choose = |native, ramus| if self.ramus_keys { ramus } else { native };
+        [
+            (
+                choose(Key::V, Key::Z),
+                Tool::Select,
+                Glyph::Select,
+                "Выбор и перемещение",
+            ),
+            (choose(Key::B, Key::X), Tool::Block(3), Glyph::Block, "Блок"),
+            (choose(Key::A, Key::C), Tool::Arrow, Glyph::Arrow, "Стрелка"),
+            (
+                choose(Key::L, Key::V),
+                Tool::Leader,
+                Glyph::Leader,
+                "Выноска подписи",
+            ),
+            (choose(Key::T, Key::B), Tool::Note, Glyph::Note, "Надпись"),
+            (Key::H, Tool::Pan, Glyph::Hand, "Панорамирование"),
+        ]
+    }
     pub fn load() -> Self {
         let Some(dirs) = ProjectDirs::from("org", "Tamus", "Tamus") else {
             return Self::default();

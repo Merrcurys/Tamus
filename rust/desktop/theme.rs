@@ -236,6 +236,7 @@ pub enum Glyph {
     Select,
     Block,
     Arrow,
+    Leader,
     Note,
     Hand,
     Grid,
@@ -355,6 +356,12 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
         Arrow => {
             line(&[(2., 6.), (11., 6.), (11., 17.), (22., 17.)]);
             line(&[(17., 12.), (22., 17.), (17., 22.)]);
+        }
+        Leader => {
+            frame(11., 3., 11., 6.);
+            line(&[(2., 20.), (22., 20.)]);
+            line(&[(6., 20.), (7., 13.), (12., 16.), (16., 9.)]);
+            p.circle_filled(pt(6., 20.), 2. * scale, c);
         }
         Note => {
             line(&[(4., 8.), (4., 4.), (20., 4.), (20., 8.)]);
