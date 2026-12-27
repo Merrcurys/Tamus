@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use tamus::{
     Notation, Project,
     storage::write_new,
-    tabular::{Grid, TableFile, extension},
+    tabular::{Grid, MatrixBlock, MatrixOptions, TableFile, extension},
 };
 
 #[derive(Parser)]
@@ -363,6 +363,26 @@ enum StructureCmd {
 
 #[derive(Subcommand)]
 enum ReportsCmd {
+    /// Проверить или перенести связи из матрицы с заголовками в RSF или .ramus
+    MatrixImport {
+        input: PathBuf,
+        table: PathBuf,
+        /// Номер существующей матрицы
+        #[arg(long)]
+        matrix: i64,
+        /// Номер листа в исходной книге. Нумерация с 1
+        #[arg(long, default_value_t = 1)]
+        sheet: usize,
+        /// Заменить метки на существующих связях
+        #[arg(long)]
+        replace: bool,
+        /// Удалить связи, которым соответствуют пустые ячейки
+        #[arg(long)]
+        clear_blanks: bool,
+        /// Записать новый проект. Без этого параметра выполняется только проверка
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Импортировать таблицу в новый классификатор
     Import {
         input: PathBuf,
@@ -1228,6 +1248,44 @@ fn run() -> Result<()> {
                 tamus::render::export(m, id, &ext, scale)?
             };
             write_new(&output, &bytes)
+        }
+        Some(Command::Reports(ReportsCmd::MatrixImport {
+            input,
+            table,
+            matrix,
+            sheet,
+            replace,
+            clear_blanks,
+            output,
+        })) => {
+            let mut p = load(&input)?;
+            let index = sheet
+                .checked_sub(1)
+                .context("Нумерация листов начинается с 1")?;
+            let grid = TableFile::open(&table)?.matrix_grid(index)?;
+            let block = MatrixBlock::from_grid(grid)?;
+            let options = MatrixOptions {
+                headers: true,
+                replace,
+                clear_blanks,
+            };
+            let plan = block.plan(&p.db, matrix, (-1, -1), options)?;
+            // Exercise the same schema and formula validations in a dry run.
+            plan.apply(&mut p.db)?;
+            writeln!(
+                output_stream,
+                "Матрица #{matrix} · добавить {} · заменить {} · снять {} · защищено {}",
+                plan.added, plan.replaced, plan.removed, plan.kept
+            )?;
+            if let Some(path) = output {
+                save_transfer(&p, &path)?;
+            } else {
+                writeln!(
+                    output_stream,
+                    "Только проверка. Для записи копии укажите --output."
+                )?;
+            }
+            Ok(())
         }
         Some(Command::Reports(ReportsCmd::Import {
             input,

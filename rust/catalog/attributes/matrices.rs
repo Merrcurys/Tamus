@@ -49,7 +49,7 @@ impl Database {
             })
             .collect()
     }
-    fn matrix_definition(&self, a: Id) -> Result<&Row> {
+    pub(crate) fn matrix_definition(&self, a: Id) -> Result<&Row> {
         let mut definitions = self.rows("attributes").iter().filter(|r| r.attr() == a);
         let field = definitions.next().context("Матрица не найдена")?;
         ensure!(

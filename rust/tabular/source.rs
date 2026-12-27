@@ -19,7 +19,7 @@ pub struct Worksheet {
 }
 
 enum Input {
-    Csv(Vec<u8>),
+    Csv(Vec<u8>, bool),
     Book(Box<Sheets<Cursor<Arc<[u8]>>>>),
 }
 
@@ -37,7 +37,7 @@ impl TableFile {
                 .to_string_lossy()
                 .to_string();
             return Ok(Self {
-                source: Input::Csv(bytes),
+                source: Input::Csv(bytes, extension(path) == "tsv"),
                 sheets: vec![Worksheet {
                     index: 0,
                     title: name,
@@ -78,6 +78,38 @@ impl TableFile {
         &self.sheets
     }
 
+    /// Keep the corner and both axes as data. A matrix name may equal a
+    /// column name and the corner may be blank. Never pad a short CSV row.
+    pub fn matrix_grid(&mut self, index: usize) -> Result<Grid> {
+        let title = &self
+            .sheets
+            .iter()
+            .find(|s| s.index == index)
+            .context("Нет листа с таким номером")?
+            .title;
+        let rows = match &mut self.source {
+            Input::Csv(bytes, tab) => {
+                let text = std::str::from_utf8(bytes).context("Ожидался файл в кодировке UTF-8")?;
+                let delimiter = if *tab { '\t' } else { matrix_separator(text) };
+                super::matrix::delimited(text, delimiter)?
+            }
+            Input::Book(book) => read_sheet(book, title, &mut Budget::default())
+                .with_context(|| format!("Лист «{title}»"))?,
+        };
+        let mut lines = rows.into_iter();
+        let headers = lines.next().context("Нет заголовков матрицы")?;
+        ensure!(
+            headers.len() >= 2 && !lines.as_slice().is_empty(),
+            "Нужны заголовки строк, столбцов и ячейки данных"
+        );
+        Ok(Grid {
+            title: title.clone(),
+            headers,
+            rows: lines.collect(),
+            ..Default::default()
+        })
+    }
+
     pub fn read_visible(&mut self) -> Result<Vec<Grid>> {
         let selected = self
             .sheets
@@ -104,8 +136,9 @@ impl TableFile {
                 .context("Нет листа с таким номером")?
                 .title;
             let grid = match &mut self.source {
-                Input::Csv(bytes) => Grid::from_csv(title, bytes),
-                Input::Book(book) => read_sheet(book, title, &mut budget),
+                Input::Csv(bytes, _) => Grid::from_csv(title, bytes),
+                Input::Book(book) => read_sheet(book, title, &mut budget)
+                    .and_then(|rows| Grid::parse(title.to_owned(), rows)),
             }
             .with_context(|| format!("Лист «{title}»"))?;
             result.push(grid);
@@ -147,11 +180,26 @@ impl Budget {
     }
 }
 
+fn matrix_separator(text: &str) -> char {
+    let (mut quote, mut semis, mut commas) = (false, 0, 0);
+    for c in text.chars() {
+        match c {
+            '"' => quote = !quote,
+            '\t' if !quote => return '\t',
+            '\n' | '\r' if !quote => break,
+            ';' if !quote => semis += 1,
+            ',' if !quote => commas += 1,
+            _ => {}
+        }
+    }
+    if semis >= commas { ';' } else { ',' }
+}
+
 fn read_sheet(
     book: &mut Sheets<Cursor<Arc<[u8]>>>,
     title: &str,
     budget: &mut Budget,
-) -> Result<Grid> {
+) -> Result<Vec<Vec<String>>> {
     // Check the occupied rectangle before expanding a sparse Excel worksheet
     // to a dense matrix. A single cell far below the table can span millions
     // of otherwise empty rows. Formatting-only cells do not count.
@@ -180,7 +228,7 @@ fn read_sheet(
                 .collect::<Result<_>>()?
         }
     };
-    Grid::parse(title.to_owned(), rows)
+    Ok(rows)
 }
 
 fn sparse<'a>(

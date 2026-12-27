@@ -9,6 +9,8 @@ use rust_xlsxwriter::{Color, ExcelDateTime, Format, FormatAlign, Workbook};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+mod matrix;
+pub use matrix::{MatrixBlock, MatrixChange, MatrixOptions, MatrixPlan};
 mod prices;
 mod source;
 pub use source::{TableFile, Worksheet};
@@ -32,6 +34,9 @@ pub struct Grid {
     pub kinds: Vec<String>,
 }
 
+fn formula_text(s: &str) -> bool {
+    s.trim_start().starts_with(['=', '+', '-', '@']) && s.parse::<f64>().is_err()
+}
 fn infer(values: impl Iterator<Item = String>) -> String {
     let mut kind = "";
     for value in values.filter(|s| !s.is_empty()) {
@@ -176,7 +181,7 @@ impl Grid {
         for row in std::iter::once(&self.headers).chain(&self.rows) {
             out.write_record(row.iter().map(|s| {
                 // Avoid evaluating text as formulas in desktop spreadsheets.
-                if s.trim_start().starts_with(['=', '+', '-', '@']) && s.parse::<f64>().is_err() {
+                if formula_text(s) {
                     format!("'{s}")
                 } else {
                     s.to_owned()
@@ -486,50 +491,6 @@ impl Grid {
             t.rows.push(row);
         }
         Ok((t, currencies))
-    }
-    pub fn matrix(db: &Database, attr: Id) -> Result<Self> {
-        let config = db
-            .rows("element_list_properties")
-            .iter()
-            .find(|r| r.live() && r.attr() == attr)
-            .context("Матрица не найдена")?;
-        let title = db
-            .attribute(attr)
-            .context("Нет атрибута")?
-            .get("ATTRIBUTE_NAME");
-        let mut table = Self {
-            title: title.into(),
-            headers: vec![title.into()],
-            ..Default::default()
-        };
-        let cols = db.item_tree(config.id("QUALIFIER2"));
-        let links = db
-            .rows("element_lists")
-            .iter()
-            .filter(|r| r.live() && r.attr() == attr)
-            .map(|r| {
-                (
-                    (r.id("ELEMENT1_ID"), r.id("ELEMENT2_ID")),
-                    r.get("CONNECTION_TYPE"),
-                )
-            })
-            .collect::<BTreeMap<_, _>>();
-        table
-            .headers
-            .extend(cols.iter().map(|(id, _)| db.label(*id).to_owned()));
-        for (id, _) in db.item_tree(config.id("QUALIFIER1")) {
-            let mut row = vec![db.label(id).to_owned()];
-            row.extend(cols.iter().map(|(other, _)| {
-                match links.get(&(id, *other)) {
-                    Some(&"") => "×",
-                    Some(s) => s,
-                    None => "",
-                }
-                .to_owned()
-            }));
-            table.rows.push(row);
-        }
-        Ok(table)
     }
 }
 
