@@ -105,9 +105,9 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                 #[cfg(feature = "screenshot")]
                 if let Ok(view) = std::env::var("TAMUS_TEST_VIEW") {
                     match view.as_str() {
-                        "report" | "report-form" => {
+                        "report" | "report-form" | "report-html" => {
                             app.switch(View::Reports);
-                            app.report.open_form(view == "report-form");
+                            app.report.open_form(&view);
                         }
                         "chart" | "chart-data" | "chart-set" | "chart-edit" => {
                             app.switch(View::Charts);
@@ -529,6 +529,9 @@ impl Editor {
                 return;
             }
             if pressed(Key::F) {
+                if self.view == View::Reports && self.report.find_source() {
+                    return;
+                }
                 self.open_search();
                 return;
             }

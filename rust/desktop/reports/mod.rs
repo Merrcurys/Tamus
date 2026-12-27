@@ -1,6 +1,7 @@
 //! Native report browser and form editor. The preview and exported PDF
 //! use exactly the same paginated drawing commands.
 mod form;
+mod source;
 use super::*;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use std::collections::BTreeSet;
@@ -14,6 +15,7 @@ enum Tab {
     Form,
     Filter,
     Xml,
+    Html,
     Overview,
 }
 
@@ -33,11 +35,21 @@ pub(in crate::desktop) struct ReportUi {
     section: usize,
     column: usize,
     cache: Option<(u64, Result<Preview, String>)>,
+    source: Option<(u64, Result<source::Source, String>)>,
+    focus_source: bool,
 }
 impl ReportUi {
     #[cfg(feature = "screenshot")]
-    pub(in crate::desktop) fn open_form(&mut self, form: bool) {
-        self.tab = if form { Tab::Form } else { Tab::Preview };
+    pub(in crate::desktop) fn open_form(&mut self, view: &str) {
+        self.tab = match view {
+            "report-form" => Tab::Form,
+            "report-html" => Tab::Html,
+            _ => Tab::Preview,
+        };
+    }
+    pub(in crate::desktop) fn find_source(&mut self) -> bool {
+        self.focus_source = self.tab == Tab::Html;
+        self.focus_source
     }
     pub(in crate::desktop) fn preview(&mut self, id: Id) {
         self.select(id, Tab::Preview)
@@ -51,6 +63,7 @@ impl ReportUi {
     }
     fn clear(&mut self) {
         self.cache = None;
+        self.source = None;
         self.page = 0;
     }
     fn selection(&self) -> Vec<Id> {
@@ -401,6 +414,7 @@ impl Editor {
                     },
                 ),
                 (Tab::Filter, "Запрос"),
+                (Tab::Html, "HTML"),
                 (Tab::Xml, if scripted { "Шаблон" } else { "XML" }),
                 (Tab::Overview, "Сводка"),
             ] {
@@ -437,6 +451,10 @@ impl Editor {
             );
         });
         ui.separator();
+        if self.report.tab == Tab::Html {
+            self.report_source(ui);
+            return;
+        }
         if self.report.tab == Tab::Overview {
             ScrollArea::vertical().show(ui, |ui| self.report_overview(ui));
             return;
@@ -487,7 +505,7 @@ impl Editor {
                     });
                 }
             }
-            Tab::Overview => {}
+            Tab::Overview | Tab::Html => {}
         }
     }
     fn report_filter(&mut self, ui: &mut Ui, t: &Template) {
@@ -658,6 +676,7 @@ mod tests {
             Tab::Preview,
             Tab::Form,
             Tab::Filter,
+            Tab::Html,
             Tab::Xml,
             Tab::Overview,
         ] {
@@ -673,6 +692,9 @@ mod tests {
             assert!(!output.shapes.is_empty());
             assert!(app.dialog.is_none());
             assert_eq!(app.report.id, id);
+            if tab == Tab::Html {
+                assert!(app.report.source.as_ref().unwrap().1.is_ok());
+            }
             if tab == Tab::Preview
                 && let Err(msg) = &app.report.cache.as_ref().unwrap().1
             {
