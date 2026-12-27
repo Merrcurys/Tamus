@@ -1116,7 +1116,7 @@ impl eframe::App for Editor {
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("table-transfer") {
                     assert!(matches!(self.dialog, Some(Dialog::TableRows(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("brush") {
-                    assert_eq!(self.canvas.tool,Tool::Brush);
+                    assert_eq!(self.canvas.tool, Tool::Brush);
                     assert!(self.doc.selected().is_some() && self.dialog.is_none());
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("unlinked") {
                     assert!(matches!(self.dialog, Some(Dialog::Unlinked(_))));
