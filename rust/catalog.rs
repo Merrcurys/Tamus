@@ -23,6 +23,8 @@ mod reference;
 mod relocate;
 mod removal;
 pub use removal::CatalogCheck;
+mod register;
+pub use register::{StreamRecord, StreamUse};
 mod streams;
 pub use streams::{StreamMember, StreamSource, stream_status};
 mod tables;

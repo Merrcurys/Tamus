@@ -318,6 +318,9 @@ impl Editor {
                     ) {
                         self.up();
                     }
+                    if menu(ui, "Потоки проекта…", "", true) {
+                        self.open_register();
+                    }
                     if menu(
                         ui,
                         "Центрировать все стрелки",

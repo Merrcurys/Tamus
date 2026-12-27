@@ -195,6 +195,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "search" => app.test_search(),
                         "tabs" => app.test_tabs(),
                         "trace" => app.test_trace(),
+                        "stream-index" => app.open_register(),
                         "stream" => {
                             if let Some(id) = app.doc.page().and_then(|d| d.arrows.iter().find(|a| a.stream >= 0)).map(|a|a.id){
                                 app.open_stream(id);
@@ -1052,6 +1053,8 @@ impl eframe::App for Editor {
                     Ok("style-role" | "style-arrow")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Appearance(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("stream-index") {
+                    assert!(matches!(self.dialog, Some(Dialog::StreamRegister(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("dates") {
                     assert!(matches!(self.dialog, Some(Dialog::Dates(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("decompose") {

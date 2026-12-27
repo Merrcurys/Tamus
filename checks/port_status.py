@@ -61,7 +61,7 @@ RELOAD_SAVE|~|versions|fn open_versions(|Есть сравнение и восс
 CONTEXT|+|panels|Справка|Справка с поиском
 EXPORT_REPORT_TO_HTML|+|reports/mod|fn export_report(|Экспорт HTML
 PROGRAM_OPTIONS|~|files|struct Preferences|Есть настройки интерфейса и файлов, часть настроек Java не перенесена
-SELECT_CLEAN|-|||Выделить записи в общем списке потоков. В Java фильтр удаления проверяется отдельно
+SELECT_CLEAN|+|streams/register|Выделить все|Выделить все показанные потоки. Отдельно можно выбрать только свободные
 CUT|+|clipboard|fn cut(|Вырезать с возможностью отмены
 COPY|+|clipboard|fn copy(|Копирование фрагмента
 PASTE|+|clipboard|fn paste(|Вставка фрагмента
@@ -97,7 +97,7 @@ GO_NEXT|~|navigation|fn navigate_history(|История переходов вн
 GO_BACK|~|navigation|fn navigate_history(|История переходов внутри редактора. Нет встроенного браузера
 GO_TO_URL|-|||Открыть URL во встроенном браузере
 GO_HOME|-|||Стартовая страница встроенного браузера
-SHOW_STREAMS|~|streams/mod|fn open_stream(|Есть состав отдельного потока и навигация, нет сводной таблицы потоков
+SHOW_STREAMS|+|streams/register|fn open_register(|Список потоков со связанными объектами, поиском по названию и составу
 MODEL_PROPETIES|+|properties|Свойства модели|Свойства модели
 DIAGRAM_PROPETIES|+|properties|fn page_props(|Свойства листа
 EXPORT_TO_IMAGES|~|panels|Изображение · PNG|Экспорт текущего листа. Пакетный экспорт всех листов в изображения не представлен в меню"""

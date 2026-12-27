@@ -124,6 +124,7 @@ pub(super) enum Dialog {
     Transfer(Box<transfer::Form>),
     Organize(organize::Form),
     Stream(Box<streams::Draft>),
+    StreamRegister(Box<streams::Register>),
     Appearance(style_copy::Form),
 }
 
@@ -909,6 +910,7 @@ impl Editor {
                 Dialog::Help(f)=>{keep=f.show(ui);}
                 Dialog::About=>{keep=about::show(ui);}
                 Dialog::Stream(d)=>{keep=self.stream_dialog(ui,d);}
+                Dialog::StreamRegister(d)=>{keep=self.register_dialog(ui,d);}
                 Dialog::Appearance(d)=>{keep=self.appearance_dialog(ui,d);}
             }
         });

@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use tamus::catalog::{CatalogEntry, StreamMember, StreamSource};
 
 mod form;
+mod register;
+pub(super) use register::Register;
 #[cfg(test)]
 mod tests;
 
