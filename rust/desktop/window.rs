@@ -129,7 +129,13 @@ impl Editor {
             }
             Action::Close => {
                 self.request(Request::Quit);
-                ctx.request_repaint();
+                // After a restore there may be no further redraw. Send Close
+                // on the release frame if the request has already been accepted.
+                if self.quitting {
+                    ctx.send_viewport_cmd(Cmd::Close);
+                } else {
+                    ctx.request_repaint();
+                }
             }
         }
     }
@@ -333,6 +339,15 @@ mod tests {
     }
 
     #[test]
+    fn restored_clean_project_closes_without_waiting_for_a_redraw() {
+        let (ctx, mut app) = editor(false);
+        let button = pos2(820. - BUTTON * 0.5, 22.);
+        let events = click(&ctx, &mut app, button, false);
+        assert!(events.contains(&Cmd::Close));
+        assert!(app.quitting && app.dialog.is_none() && !app.doc.dirty());
+    }
+
+    #[test]
     fn native_caption_commands_are_independent_from_save_and_undo() {
         for home in [true, false] {
             let (ctx, mut app) = editor(home);
@@ -350,7 +365,7 @@ mod tests {
                 assert!(matches!(app.dialog, Some(Dialog::Confirm(Request::Quit))));
                 assert!(app.doc.dirty() && !app.quitting);
             } else {
-                invoke(&mut app, 0., false);
+                assert!(invoke(&mut app, 0., false).contains(&Cmd::Close));
                 assert!(app.quitting);
                 assert!(frame(&ctx, &mut app, false, vec![]).contains(&Cmd::Close));
             }

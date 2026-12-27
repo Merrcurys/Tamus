@@ -16,6 +16,19 @@ struct Rect {
     bottom: i32,
 }
 
+#[repr(C)]
+#[derive(Default)]
+struct GuiThreadInfo {
+    size: u32,
+    flags: u32,
+    active: isize,
+    focus: isize,
+    capture: isize,
+    menu_owner: isize,
+    move_size: isize,
+    caret: isize,
+    caret_rect: Rect,
+}
 #[link(name = "user32")]
 unsafe extern "system" {
     fn SetProcessDpiAwarenessContext(context: isize) -> i32;
@@ -29,6 +42,7 @@ unsafe extern "system" {
         flags: u32,
     ) -> i32;
     fn GetWindowThreadProcessId(window: isize, pid: *mut u32) -> u32;
+    fn GetGUIThreadInfo(thread_id: u32, info: *mut GuiThreadInfo) -> i32;
     fn GetWindowTextW(window: isize, text: *mut u16, count: i32) -> i32;
     fn GetWindowRect(window: isize, rect: *mut Rect) -> i32;
     fn GetClientRect(window: isize, rect: *mut Rect) -> i32;
@@ -64,8 +78,8 @@ impl Frame {
             self.verify();
             let state = unsafe { (IsZoomed(self.handle) != 0, IsIconic(self.handle) != 0) };
             if state == (maximized, minimized) {
-                // Let winit and the renderer process the resize before clicking again.
-                sleep(Duration::from_millis(450));
+                // Wait for the restored client geometry to reach the next UI frame.
+                sleep(Duration::from_millis(700));
                 return;
             }
             assert!(
@@ -117,6 +131,34 @@ impl Frame {
         );
         self.wait(false, false);
     }
+    fn wait_for_capture(&self) {
+        let start = Instant::now();
+        self.verify();
+        // SAFETY: A null process ID pointer is explicitly allowed.
+        let id = unsafe { GetWindowThreadProcessId(self.handle, std::ptr::null_mut()) };
+        assert_ne!(id, 0);
+        loop {
+            let mut info = GuiThreadInfo {
+                size: std::mem::size_of::<GuiThreadInfo>() as u32,
+                ..GuiThreadInfo::default()
+            };
+            // SAFETY: The structure has Win32 layout. Its size matches the
+            // calling architecture. The OS does not retain the pointer.
+            let ok = unsafe { GetGUIThreadInfo(id, &mut info) };
+            if ok != 0 && info.capture == self.handle {
+                // winit has processed the button press in this window.
+                sleep(Duration::from_millis(145));
+                return;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "Window did not capture the caption press (GUI status {ok}, capture {})",
+                info.capture
+            );
+            sleep(Duration::from_millis(20));
+        }
+    }
+
     fn click(&self, from_right: i32) {
         const WM_MOUSEMOVE: u32 = 0x200;
         const WM_LBUTTONDOWN: u32 = 0x201;
@@ -129,7 +171,21 @@ impl Frame {
         assert!(dpi > 0 && x > 0 && x < w && y > 0 && y < h);
         let point = isize::try_from((y << 16) | x).unwrap();
         println!("Caption {from_right} in {w}x{h} at {dpi} DPI");
-        for (msg, flags) in [(WM_MOUSEMOVE, 0), (WM_LBUTTONDOWN, 1), (WM_LBUTTONUP, 0)] {
+        // Keep coordinates local to the test window. The runner's real
+        // cursor may leave during a resize. Refresh winit's last pointer
+        // position alongside each transition without moving that cursor.
+        self.verify();
+        assert_ne!(
+            unsafe { PostMessageW(self.handle, WM_MOUSEMOVE, 0, point) },
+            0
+        );
+        sleep(Duration::from_millis(160));
+        for (msg, flags) in [
+            (WM_MOUSEMOVE, 0),
+            (WM_LBUTTONDOWN, 1),
+            (WM_MOUSEMOVE, 1),
+            (WM_LBUTTONUP, 0),
+        ] {
             self.verify();
             assert_ne!(
                 unsafe { PostMessageW(self.handle, msg, flags, point) },
@@ -137,6 +193,9 @@ impl Frame {
                 "{}",
                 io::Error::last_os_error()
             );
+            if msg == WM_LBUTTONDOWN {
+                self.wait_for_capture();
+            }
         }
     }
 }
