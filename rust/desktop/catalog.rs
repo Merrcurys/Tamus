@@ -18,6 +18,8 @@ mod icons;
 pub(super) use icons::Draft as IconDraft;
 mod library;
 pub(super) use library::Draft as AttributeLibrary;
+mod names;
+pub(super) use names::Draft as NameDraft;
 mod pairing;
 mod prices;
 pub(super) use prices::{Draft as PriceDraft, List as PriceList};
@@ -1050,6 +1052,10 @@ impl Editor {
                             }
                         },
                     );
+                }
+                if group.is_none() && !self.project().models.iter().any(|m|m.qualifier==self.catalog.q)
+                    && ui.button("Названия…").on_hover_text("Выбрать поле для подписей записей и восстановить связи с окном свойств Ramus").clicked() {
+                    self.open_catalog_names(self.catalog.q);
                 }
             });
         }
