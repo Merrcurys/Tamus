@@ -279,26 +279,19 @@ jobs:
             echo '    SHA-256'
             sed 's/^/    /' SHA256SUMS
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Separate Windows installer and portable downloads
-        if: runner.os == 'Windows'
+      - name: Verify and separate installer and portable downloads
+        if: runner.os == 'Windows' || runner.os == 'Linux'
         shell: bash
         working-directory: target/packages
-        run: |
-          mkdir -p ../portable
-          mv Tamus-*.zip ../portable/
-          sha256sum Tamus-*.exe > SHA256SUMS
-          sha256sum -c SHA256SUMS
-          cd ../portable
-          sha256sum Tamus-*.zip > SHA256SUMS
-          sha256sum -c SHA256SUMS
+        run: bash ../../packaging/split-archives.sh
       - name: Archive
         uses: ./.github/actions/archive
         with:
           name: Tamus-${{ matrix.label }}
           path: target/packages/*
           retention-days: 14
-      - name: Archive portable Windows
-        if: runner.os == 'Windows'
+      - name: Archive portable version
+        if: runner.os == 'Windows' || runner.os == 'Linux'
         uses: ./.github/actions/archive
         with:
           name: Portable-${{ matrix.label }}

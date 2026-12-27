@@ -171,32 +171,29 @@ impl Frame {
         assert!(dpi > 0 && x > 0 && x < w && y > 0 && y < h);
         let point = isize::try_from((y << 16) | x).unwrap();
         println!("Caption {from_right} in {w}x{h} at {dpi} DPI");
-        // Keep coordinates local to the test window. The runner's real
-        // cursor may leave during a resize. Refresh winit's last pointer
-        // position alongside each transition without moving that cursor.
-        self.verify();
-        assert_ne!(
-            unsafe { PostMessageW(self.handle, WM_MOUSEMOVE, 0, point) },
-            0
-        );
-        sleep(Duration::from_millis(160));
-        for (msg, flags) in [
-            (WM_MOUSEMOVE, 0),
-            (WM_LBUTTONDOWN, 1),
-            (WM_MOUSEMOVE, 1),
-            (WM_LBUTTONUP, 0),
-        ] {
-            self.verify();
+        // winit discards successive moves to identical coordinates. If
+        // TrackMouseEvent posts WM_MOUSELEAVE while the real cursor is
+        // outside, egui clears its pointer but winit retains last_position.
+        // Use three distinct points inside the SAME button, one pixel
+        // apart (well below a drag). Never touch the global cursor.
+        let post = |msg: u32, flags: usize, delta: isize| {
             assert_ne!(
-                unsafe { PostMessageW(self.handle, msg, flags, point) },
+                unsafe { PostMessageW(self.handle, msg, flags, point + delta) },
                 0,
                 "{}",
                 io::Error::last_os_error()
             );
-            if msg == WM_LBUTTONDOWN {
-                self.wait_for_capture();
-            }
-        }
+        };
+        self.verify();
+        post(WM_MOUSEMOVE, 0, -1);
+        sleep(Duration::from_millis(160));
+        self.verify();
+        post(WM_MOUSEMOVE, 0, 0);
+        post(WM_LBUTTONDOWN, 1, 0);
+        self.wait_for_capture();
+        self.verify();
+        post(WM_MOUSEMOVE, 1, 1);
+        post(WM_LBUTTONUP, 0, 1);
     }
 }
 fn main() {
