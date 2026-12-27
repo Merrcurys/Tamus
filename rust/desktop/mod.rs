@@ -506,10 +506,6 @@ impl Editor {
                 return;
             }
             if self.view == View::Diagram {
-                if pressed(Key::Tab) {
-                    self.next_tab(mods.shift);
-                    return;
-                }
                 if pressed(Key::W) && self.tabs.pages.len() > 1 {
                     self.close_tab(self.doc.page_id());
                     return;
@@ -848,6 +844,7 @@ impl Editor {
 impl eframe::App for Editor {
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
         self.ordered.prepare(ctx, input);
+        self.tab_shortcuts(ctx, input);
     }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.frame(ctx);
@@ -988,7 +985,7 @@ mod tests {
     use super::*;
     use egui::{Event, Modifiers, PointerButton, RawInput};
     fn run(ctx: &Context, app: &mut Editor, events: Vec<Event>, mods: Modifiers) {
-        let input = RawInput {
+        let mut input = RawInput {
             predicted_dt: 0.11,
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1250., 780.))),
             events,
@@ -996,6 +993,7 @@ mod tests {
             focused: true,
             ..Default::default()
         };
+        eframe::App::raw_input_hook(app, ctx, &mut input);
         let output = ctx.run(input, |ctx| app.frame(ctx));
         assert!(!output.shapes.is_empty());
     }
@@ -1523,6 +1521,30 @@ mod tests {
         assert!(!app.doc.dirty());
     }
 
+    #[test]
+    fn tab_arrows_shortcuts_return_focus_to_the_diagram() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let parent = app.doc.page_id();
+        let child = app.doc.page().unwrap().blocks[0].id;
+        assert!(app.show_sheet(child, true));
+        run(&ctx, &mut app, vec![], Modifiers::NONE);
+        for (page, mods) in [
+            (parent, Modifiers::COMMAND),
+            (child, Modifiers::COMMAND | Modifiers::SHIFT),
+        ] {
+            key(&ctx, &mut app, Key::Tab, mods);
+            assert_eq!(app.doc.page_id(), page);
+            assert!(!ctx.wants_keyboard_input());
+            key(&ctx, &mut app, Key::A, Modifiers::NONE);
+            assert_eq!(app.canvas.tool, Tool::Arrow);
+        }
+        key(&ctx, &mut app, Key::Tab, Modifiers::NONE);
+        assert!(ctx.wants_keyboard_input());
+        assert_eq!(app.doc.page_id(), child);
+    }
     #[test]
     fn navigator_follows_a_card_and_restores_the_selected_process() {
         use tamus::search::Target;

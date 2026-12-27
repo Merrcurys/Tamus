@@ -143,6 +143,106 @@ mod tests {
         vec![Event::PointerMoved(pos), button(true), button(false)]
     }
 
+    fn pair() -> (Diagram, Id, Id) {
+        let mut d = Diagram::new();
+        let mut p = Project::new("Исполнение", Notation::Idef0);
+        let root = p.models[0].root;
+        let a = p
+            .add_block(root, Point::new(220., 120.), "Заказы", 3)
+            .unwrap();
+        let b = p
+            .add_block(root, Point::new(570., 310.), "Поставки", 3)
+            .unwrap();
+        for id in [a, b] {
+            p.decompose(root, id, Notation::Idef0).unwrap();
+            p.add_block(id, Point::new(360., 240.), "Работа", 3)
+                .unwrap();
+        }
+        d.app.canvas = Canvas::default();
+        d.app.doc = Session::new(p, true);
+        d.app.go(a, None);
+        d.app.show_sheet(b, true);
+        d.app.next_tab(false);
+        assert_eq!(d.app.doc.page_id(), a);
+        (d, a, b)
+    }
+    #[test]
+    fn through_tabs_wait_for_a_valid_side_restore_drafts_and_undo_both_ends() {
+        let (mut d, a, b) = pair();
+        let t = d.pass(0.1, vec![]);
+        d.app.canvas.select_tool(Tool::Arrow);
+        let start = t.point(Point::new(432., 218.));
+        d.click(0.1, start);
+        let local = d.app.canvas.start.unwrap();
+        d.app.next_tab(false);
+        assert_eq!(d.app.doc.page_id(), b);
+        assert!(d.app.canvas.remote().is_some() && d.app.canvas.start.is_none());
+        d.app.next_tab(true);
+        assert_eq!(d.app.canvas.start, Some(local));
+        d.app.follow_tab(b);
+        let t = d.pass(0.1, vec![]);
+        d.click(0.15, t.point(Point::new(414., 77.)));
+        d.click(0.15, t.point(Point::new(432., 248.)));
+        assert!(d.app.canvas.remote().is_some() && !d.app.doc.dirty() && !d.app.doc.undo());
+        d.click(0.15, t.point(Point::new(288., 243.)));
+        assert!(d.app.canvas.remote().is_none() && d.app.doc.dirty());
+        assert_eq!(d.app.canvas.tool, Tool::Select);
+        let p = d.app.project();
+        let first = &p.page(a).unwrap().arrows[0];
+        let second = &p.page(b).unwrap().arrows[0];
+        assert_eq!(first.stream, second.stream);
+        assert!(first.cross[1] >= 0 && first.cross[1] == second.cross[0]);
+        assert_eq!(d.app.doc.selected(), Some(Selection::Arrow(second.id)));
+        assert!(d.app.doc.undo() && !d.app.doc.undo());
+        assert!(d.app.project().page(a).unwrap().arrows.is_empty());
+        assert!(d.app.project().page(b).unwrap().arrows.is_empty());
+        assert!(!d.app.doc.dirty());
+    }
+    #[test]
+    fn through_tabs_can_extend_an_existing_open_sector_and_cancel_by_closing_origin() {
+        let (mut d, a, b) = pair();
+        let x = d.app.doc.page().unwrap().blocks[0].id;
+        let p = Point::new(618., 240.);
+        let name = "Обращение";
+        let arrow = d
+            .app
+            .edit("Поток", |doc| {
+                doc.connect(a, End::Block(x, Side::Right, 0.5), End::Free(p), name)
+            })
+            .unwrap();
+        d.app.doc.mark_saved();
+        for cancel in [true, false] {
+            let t = d.pass(0.1, vec![]);
+            d.app.canvas.select_tool(Tool::Arrow);
+            d.click(0.15, t.point(p));
+            d.app.follow_tab(b);
+            assert!(d.app.canvas.remote().is_some());
+            if cancel {
+                d.app.close_tab(a);
+                assert!(d.app.canvas.remote().is_none());
+                assert_eq!(d.app.canvas.tool, Tool::Select);
+                assert!(!d.app.doc.dirty());
+                d.app.show_sheet(a, true);
+                continue;
+            }
+            let t = d.pass(0.1, vec![]);
+            d.click(0.15, t.point(Point::new(319., 200.)));
+        }
+        assert!(d.app.doc.dirty());
+        let project = d.app.project();
+        let left = project.page(a).unwrap();
+        assert_eq!(left.arrows.len(), 1);
+        assert_eq!(left.arrows[0].id, arrow);
+        let right = &project.page(b).unwrap().arrows[0];
+        assert_eq!(right.name, name);
+        assert_eq!(right.stream, left.arrows[0].stream);
+        assert!(d.app.doc.undo() && !d.app.doc.dirty());
+        assert_eq!(
+            d.app.project().page(a).unwrap().arrow(arrow).unwrap().b,
+            End::Free(p)
+        );
+    }
+
     #[test]
     fn ramus_command_click_follows_a_process_and_empty_space_returns_to_parent() {
         let mut d = Diagram::new();

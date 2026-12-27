@@ -2,6 +2,7 @@ use super::*;
 mod activation;
 mod guides;
 mod leader;
+mod through;
 use egui::{CursorIcon, Painter, PointerButton, Rect as Screen, Sense};
 use tamus::{layout::ArrowGeometry, routing::nearest_segment};
 
@@ -226,6 +227,7 @@ pub(super) struct Canvas {
     gesture: Option<Gesture>,
     last_click: Option<activation::Click>,
     start: Option<Target>,
+    across: Option<through::Pending>,
 }
 impl Default for Canvas {
     fn default() -> Self {
@@ -242,6 +244,7 @@ impl Default for Canvas {
             gesture: None,
             last_click: None,
             start: None,
+            across: None,
         }
     }
 }
@@ -255,6 +258,7 @@ impl Canvas {
     pub fn begin_arrow(&mut self, end: End) {
         // Keep the frame visible so the second click can land on a border.
         self.fit();
+        self.stop();
         self.start = Some(Target::Port(end));
         self.tool = Tool::Arrow;
     }
@@ -314,6 +318,7 @@ impl Canvas {
         self.pending = None;
         self.pulse = None;
         self.start = None;
+        self.across = None;
         self.gesture = None;
     }
     pub fn select_tool(&mut self, t: Tool) {
@@ -457,6 +462,12 @@ impl Canvas {
             Tool::Note => "Укажите место для текста",
             Tool::Leader => "Щелчок по стрелке ставит выноску, Shift + щелчок снимает её",
             Tool::Pan => "Перетащите лист. Esc завершает перемещение",
+            Tool::Arrow if self.remote().is_some() => {
+                "Выберите сторону блока для сквозной стрелки. Esc для отмены"
+            }
+            Tool::Arrow if self.across.is_some() => {
+                "Укажите конец стрелки на листе или откройте другую вкладку"
+            }
             Tool::Arrow if self.start.is_some() => "Укажите конец стрелки. Esc для отмены",
             Tool::Arrow => "Укажите начало на блоке, рамке или другой стрелке",
         }
@@ -716,6 +727,16 @@ impl Editor {
             );
             return;
         }
+        if tool == Tool::Arrow
+            && let Some(draft) = self.canvas.remote()
+        {
+            if response.clicked() || response.drag_stopped() {
+                self.finish_through(draft, d.snap(q));
+            } else if response.hovered() {
+                ctx.set_cursor_icon(CursorIcon::Crosshair);
+            }
+            return;
+        }
         if response.drag_started() {
             let h = hit(
                 d,
@@ -830,6 +851,8 @@ impl Editor {
                     if let Some(start) = self.canvas.start.take() {
                         self.connect(start, target);
                     } else {
+                        self.canvas.across =
+                            through::Pending::pick(&self.doc, target, q, threshold);
                         self.canvas.start = Some(target);
                     }
                 }
@@ -1040,6 +1063,10 @@ impl Editor {
         let Some(q) = self.canvas.cursor else { return };
         if self.canvas.tool == Tool::Leader {
             self.leader_preview(p, t, q);
+        }
+        if let Some(draft) = self.canvas.remote() {
+            self.preview_through(p, t, d, q, draft);
+            return;
         }
         if self.canvas.tool == Tool::Arrow {
             let target = Target::at(d, q, None, t.threshold());

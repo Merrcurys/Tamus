@@ -403,3 +403,105 @@ fn center_all_legacy_models_survive_reopening_without_losing_crosspoints() {
         }
     }
 }
+
+fn sibling_sheets(notation: Notation) -> (Project, Id, Id, Id, Id) {
+    let mut p = Project::new("Исполнение", notation);
+    let root = p.models[0].root;
+    let a = p
+        .add_block(root, Point::new(220., 120.), "Заказы", 3)
+        .unwrap();
+    let b = p
+        .add_block(root, Point::new(590., 330.), "Поставки", 3)
+        .unwrap();
+    for child in [a, b] {
+        p.decompose(root, child, notation).unwrap();
+    }
+    let x = p
+        .add_block(a, Point::new(375., 160.), "Согласовать", 3)
+        .unwrap();
+    let y = p
+        .add_block(b, Point::new(435., 270.), "Отгрузить", 3)
+        .unwrap();
+    (p, a, b, x, y)
+}
+
+#[test]
+fn tab_arrows_preview_exact_ports_keep_direction_and_reopen() {
+    use tamus::hierarchy::ThroughStart;
+    for (notation, first, second, outward) in [
+        (Notation::Idef0, Side::Right, Side::Top, true),
+        (Notation::Idef0, Side::Left, Side::Right, false),
+        (Notation::Idef0, Side::Bottom, Side::Right, false),
+        (Notation::Dfd, Side::Left, Side::Top, true),
+        (Notation::Dfds, Side::Top, Side::Bottom, true),
+    ] {
+        let (mut p, a, b, x, y) = sibling_sheets(notation);
+        let source = End::Block(x, first, 0.27);
+        let target = End::Block(y, second, 0.68);
+        let s = ThroughStart::New {
+            page: a,
+            anchor: source,
+        };
+        let shown = p.through_preview(s, b, target).unwrap();
+        assert!(p.page(b).unwrap().arrows.is_empty());
+        let (l, r) = p.through_connect(s, b, target, "Отгрузка").unwrap();
+        assert_eq!(l.end, usize::from(outward));
+        assert_eq!(r.end, 1 - l.end);
+        let left = p.page(a).unwrap().arrow(l.arrow).unwrap();
+        let right = p.page(b).unwrap().arrow(r.arrow).unwrap();
+        assert_eq!(left.ends()[1 - l.end], source);
+        assert_eq!(right.ends(), shown);
+        assert_eq!(right.ends()[l.end], target);
+        assert_eq!(left.stream, right.stream);
+        let stream = left.stream;
+        p.rename_stream(stream, "Поставка");
+        let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+        let model = &p.models[0];
+        let index = Interfaces::new(model);
+        assert_eq!(index.state(l), Interface::Through(r));
+        assert_eq!(index.state(r), Interface::Through(l));
+        assert_eq!(p.page(a).unwrap().arrow(l.arrow).unwrap().name, "Поставка");
+        assert_eq!(p.page(b).unwrap().arrow(r.arrow).unwrap().name, "Поставка");
+        let route = model.trace(b, r.arrow).unwrap();
+        let pair = if outward { (x, y) } else { (y, x) };
+        assert_eq!(route.sources[0].block, Some(pair.0));
+        assert_eq!(route.destinations[0].block, Some(pair.1));
+    }
+}
+
+#[test]
+fn invalid_through_requests_never_reserve_ids_or_leave_half_a_flow() {
+    use tamus::hierarchy::ThroughStart;
+    let (mut p, a, b, x, y) = sibling_sheets(Notation::Idef0);
+    let root = p.models[0].root;
+    p.decompose(a, x, Notation::Idef0).unwrap();
+    let child = p
+        .add_block(x, Point::new(222., 222.), "Сотрудник", 3)
+        .unwrap();
+    let other = p.add_model("Чужая", Notation::Idef0).unwrap();
+    let z = p
+        .add_block(other, Point::new(342., 222.), "Блок", 3)
+        .unwrap();
+    let mut clean = p.clone();
+    let original = p.rsf().unwrap();
+    let start = ThroughStart::New {
+        page: a,
+        anchor: End::Block(x, Side::Right, 0.25),
+    };
+    for (page, end) in [
+        (a, End::Block(x, Side::Left, 0.5)),
+        (root, End::Block(b, Side::Left, 0.5)),
+        (x, End::Block(child, Side::Left, 0.5)),
+        (other, End::Block(z, Side::Left, 0.5)),
+        (b, End::Block(y, Side::Right, 0.5)),
+        (b, End::Block(y, Side::Left, f64::NAN)),
+        (b, End::Free(Point::new(600., 100.))),
+        (b, End::Block(z, Side::Top, 0.5)),
+    ] {
+        assert!(p.through_preview(start, page, end).is_err());
+        assert!(p.through_connect(start, page, end, "Не создавать").is_err());
+    }
+    assert_eq!(p.rsf().unwrap(), original);
+    assert_eq!(p.allocate(), clean.allocate());
+    assert_eq!(p.new_joint(), clean.new_joint());
+}

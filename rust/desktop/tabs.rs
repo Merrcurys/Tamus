@@ -94,6 +94,30 @@ impl Editor {
         }
         self.descend_in(id, sheet.notation, true);
     }
+    /// egui handles Tab navigation before the first widget is drawn, even
+    /// with Ctrl/Command held. Take only the editor chord at that point so
+    /// the first toolbar control cannot capture the next drawing shortcut.
+    pub(super) fn tab_shortcuts(&mut self, ctx: &Context, input: &mut egui::RawInput) {
+        if self.view != View::Diagram || self.dialog.is_some() || !input.focused {
+            return;
+        }
+        input.events.retain(|event| {
+            if let egui::Event::Key {
+                key: Key::Tab,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+                && modifiers.command
+                && !modifiers.alt
+            {
+                ctx.memory_mut(|m| m.stop_text_input());
+                self.next_tab(modifiers.shift);
+                return false;
+            }
+            true
+        });
+    }
     pub(super) fn next_tab(&mut self, back: bool) {
         self.tabs.sync(&self.doc);
         let len = self.tabs.pages.len();
@@ -105,12 +129,15 @@ impl Editor {
                 .position(|&id| id == self.doc.page_id())
         {
             let j = if back { i + len - 1 } else { i + 1 };
-            self.show_sheet(self.tabs.pages[j % len], true);
+            self.follow_tab(self.tabs.pages[j % len]);
         }
     }
     pub(super) fn close_tab(&mut self, page: Id) {
         if self.tabs.pages.len() <= 1 {
             return;
+        }
+        if self.canvas.pending_sheet() == Some(page) {
+            self.canvas.select_tool(Tool::Select);
         }
         if page == self.doc.page_id()
             && let Some(i) = self.tabs.pages.iter().position(|&p| p == page)
@@ -157,7 +184,9 @@ impl Editor {
                                 } else {
                                     palette().base
                                 };
-                                let color = if active {
+                                let color = if self.canvas.pending_sheet() == Some(id) && !active {
+                                    palette().ocean
+                                } else if active {
                                     palette().accent
                                 } else {
                                     palette().ink
@@ -219,7 +248,7 @@ impl Editor {
                     });
             });
         if let Some(id) = open {
-            self.show_sheet(id, true);
+            self.follow_tab(id);
         }
         if let Some(id) = close {
             self.close_tab(id);
