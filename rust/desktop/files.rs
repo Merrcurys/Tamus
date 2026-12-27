@@ -645,6 +645,10 @@ impl Editor {
         let mut keep = true;
         let modal=egui::Modal::new("dialog".into()).show(ctx,|ui|{
             ui.set_width(420.);
+            // A modal area remembers its *previous* size. A short progress
+            // message or confirmation must not cap the next scroll area at
+            // a single line when a larger form replaces it.
+            ui.set_max_height((ctx.screen_rect().height()-40.).max(80.));
             ui.style_mut().spacing.item_spacing.y=9.;
             match &mut dialog{
                 Dialog::Model{create,name,notation,parent}=>{
@@ -854,6 +858,35 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_scrollable_dialog_grows_again_after_a_short_message() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut editor = Editor::new(Preferences::default());
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, vec2(820., 560.));
+        let mut draw = |dialog| {
+            editor.dialog = Some(dialog);
+            for _ in 0..4 {
+                let _ = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ctx| editor.show_dialog(ctx),
+                );
+            }
+            ctx.memory(|m| m.area_rect(egui::Id::new("dialog")))
+                .unwrap()
+        };
+        let short = draw(Dialog::Error("Выполнено".into()));
+        let full = draw(Dialog::Team);
+        assert!(short.height() < 180., "{short:?}");
+        assert!(full.height() > 230., "{short:?} -> {full:?}");
+        assert!(screen.contains_rect(full), "{full:?}");
+        let other = draw(Dialog::Error("Готово".into()));
+        assert!(other.height() < 180., "{other:?}");
+    }
+
     #[test]
     fn theme_switch_preserves_user_settings_files_and_original_diagram() {
         let dir = tempfile::tempdir().unwrap();
