@@ -154,8 +154,15 @@ impl Viewer<'_> {
             }
             "OtherElement" => self
                 .db
-                .value("other_elements", id, attr)
-                .map_or_else(String::new, |r| self.item(r.id("OTHER_ELEMENT"))),
+                .reference_id(id, attr)
+                .map_or_else(String::new, |to| {
+                    let label = self.db.reference_caption(attr, to);
+                    if self.items.contains_key(&to) && !label.trim().is_empty() {
+                        link(&format!("item-{to}"), &label)
+                    } else {
+                        self.item(to)
+                    }
+                }),
             "File" => {
                 let name = self.db.cell(id, attr);
                 if download

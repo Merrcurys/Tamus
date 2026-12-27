@@ -2,6 +2,14 @@ use super::*;
 
 impl Copy<'_> {
     pub(super) fn schema(&mut self, model: Id) -> Result<()> {
+        let existing_links = self
+            .dst
+            .db
+            .rows("other_element_properties")
+            .iter()
+            .filter(|r| r.live())
+            .map(|r| r.id("ATTRIBUTE"))
+            .collect::<BTreeSet<_>>();
         // Create all qualifier shells before resolving a reference. Catalogs
         // can refer to each other in both directions.
         for &q in &self.plan.groups {
@@ -86,6 +94,58 @@ impl Copy<'_> {
                 && self.groups.contains_key(&q)
             {
                 self.fields(q)?;
+            }
+        }
+        // A caption can refer to an attribute declared in a later
+        // classifier. Both sides must have their final keys by now.
+        self.reference_captions(&existing_links)
+    }
+
+    fn reference_captions(&mut self, existing: &BTreeSet<Id>) -> Result<()> {
+        for setting in self
+            .src
+            .rows("other_element_properties")
+            .iter()
+            .filter(|r| r.live())
+        {
+            let a = setting.id("ATTRIBUTE");
+            let Some(&dest) = self.attrs.get(&a) else {
+                continue;
+            };
+            let q = setting.id("QUALIFIER");
+            let shown = setting.id("QUALIFIER_ATTRIBUTE");
+            let Some((new_q, old)) = self.dst.db.reference_setting(dest) else {
+                continue;
+            };
+            let title = self
+                .dst
+                .db
+                .qualifier(new_q)
+                .context("Нет цели ссылки в новом проекте")?
+                .id("ATTRIBUTE_FOR_NAME");
+            let mapped = if shown < 0
+                || self
+                    .src
+                    .qualifier(q)
+                    .is_some_and(|r| r.id("ATTRIBUTE_FOR_NAME") == shown)
+            {
+                title
+            } else if let Some(&m) = self.attrs.get(&shown) {
+                m
+            } else {
+                self.stats.external += 1;
+                continue;
+            };
+            if existing.contains(&dest) {
+                ensure!(
+                    old == mapped || old < 0 && mapped == title,
+                    "В проекте поле ссылки «{}» отображает другой атрибут. Отключите повторное использование записей.",
+                    self.src
+                        .attribute(a)
+                        .map_or("", |r| r.get("ATTRIBUTE_NAME"))
+                );
+            } else if mapped >= 0 {
+                self.dst.db.set_reference_caption(dest, mapped)?;
             }
         }
         Ok(())

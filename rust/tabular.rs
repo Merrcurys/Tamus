@@ -411,7 +411,7 @@ impl Grid {
                 row.push(depth.to_string());
             }
             row.extend(cols.iter().map(|col| {
-                if db.kind(col.attr()) == "HTMLText" {
+                if matches!(db.kind(col.attr()), "HTMLText" | "OtherElement") {
                     db.display_cell(id, col.attr())
                 } else {
                     db.cell(id, col.attr())

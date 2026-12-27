@@ -606,6 +606,19 @@ impl Records {
                 relation.id("ATTRIBUTE_POSITION").saturating_add(1),
             );
         }
+        for row in db
+            .rows("other_element_properties")
+            .iter()
+            .filter(|r| r.live())
+        {
+            if let Some(r) = self
+                .all
+                .get_mut(&(Kind::Column, row.id("ATTRIBUTE").to_string()))
+            {
+                r.put("Связанный классификатор", id(row.id("QUALIFIER")));
+                r.put("Отображаемое поле", id(row.id("QUALIFIER_ATTRIBUTE")));
+            }
+        }
         for row in db.rows("variant_properties") {
             if let Some(r) = self
                 .all

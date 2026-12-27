@@ -11,6 +11,7 @@ pub mod icons;
 pub(crate) mod numeric;
 mod prices;
 pub use prices::PriceHistory;
+mod reference;
 mod relocate;
 mod usage;
 pub use combine::{ItemMerge, MergeField, MergeValue};
@@ -147,6 +148,11 @@ impl Database {
     }
 
     pub fn display_cell(&self, id: Id, attr: Id) -> String {
+        if self.kind(attr) == "OtherElement" {
+            return self
+                .reference_id(id, attr)
+                .map_or_else(String::new, |to| self.reference_caption(attr, to));
+        }
         for_display(self.kind(attr), self.cell(id, attr))
     }
 
@@ -304,18 +310,26 @@ impl Database {
                     .find(|r| r.id("ATTRIBUTE") == attr)
                     .context("Нет цели ссылки")?
                     .id("QUALIFIER");
-                let matches = self
-                    .items(dest)
-                    .into_iter()
-                    .filter(|r| {
-                        r.get("ELEMENT_NAME") == text || format!("#{}", r.element()) == text
-                    })
-                    .collect::<Vec<_>>();
-                ensure!(
-                    matches.len() == 1,
-                    "Укажите точное имя или #номер связанного элемента"
-                );
-                row! {"OTHER_ELEMENT":matches[0].element()}
+                let other = if let Some(id) =
+                    text.strip_prefix('#').and_then(|s| s.parse::<Id>().ok())
+                    && self.element(id).is_some_and(|e| e.qualifier() == dest)
+                {
+                    id
+                } else {
+                    let mut matches = self
+                        .items(dest)
+                        .into_iter()
+                        .filter(|r| r.get("ELEMENT_NAME") == text);
+                    let other = matches
+                        .next()
+                        .context("Укажите точное имя или #номер связанного элемента")?;
+                    ensure!(
+                        matches.next().is_none(),
+                        "Есть несколько элементов с таким именем. Укажите #номер элемента."
+                    );
+                    other.element()
+                };
+                row! {"OTHER_ELEMENT":other}
             }
             _ => bail!("Используйте специальный редактор атрибута"),
         };
