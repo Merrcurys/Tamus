@@ -5,6 +5,8 @@ use chrono::{DateTime, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod attachments;
+mod attributes;
+pub use attributes::AttributeUse;
 mod combine;
 pub mod currency;
 mod groups;
@@ -566,16 +568,26 @@ impl Project {
                 "Вложенные таблицы и матрицы недоступны для строки"
             );
         }
-        ensure!(KINDS.iter().any(|(s, _)| *s == kind), "Неизвестный тип");
         ensure!(
-            !name.trim().is_empty()
-                && !self
-                    .db
-                    .columns(q)
-                    .iter()
-                    .any(|r| r.get("ATTRIBUTE_NAME") == name),
-            "Пустое или занятое имя"
+            !self
+                .db
+                .columns(q)
+                .iter()
+                .any(|r| r.get("ATTRIBUTE_NAME") == name),
+            "В таблице уже есть поле «{name}»"
         );
+        self.define_attribute(Some(q), name, kind, target, table_columns)
+    }
+    fn define_attribute(
+        &mut self,
+        owner: Option<Id>,
+        name: &str,
+        kind: &str,
+        target: Id,
+        table_columns: Option<&[Id]>,
+    ) -> Result<Id> {
+        ensure!(KINDS.iter().any(|(s, _)| *s == kind), "Неизвестный тип");
+        ensure!(!name.trim().is_empty(), "Укажите название поля");
         if matches!(kind, "OtherElement" | "ElementList") {
             ensure!(
                 self.db.qualifier(target).is_some(),
@@ -590,9 +602,12 @@ impl Project {
         );
         self.db.push("attributes",row!{"ATTRIBUTE_ID":attr,"ATTRIBUTE_NAME":name,"ATTRIBUTE_TYPE_PLUGIN_NAME":"Core",
             "ATTRIBUTE_TYPE_NAME":kind,"ATTRIBUTE_TYPE_COMPARABLE":if comparable{"TRUE"}else{"FALSE"},"ATTRIBUTE_SYSTEM":"FALSE"});
-        self.db.associate(q, attr, false);
+        if let Some(q) = owner {
+            self.db.associate(q, attr, false);
+        }
         match kind {
             "ElementList" => {
+                let q = owner.context("Нужны два классификатора")?;
                 self.db.associate(target, attr, false);
                 self.db.push(
                     "element_list_properties",
@@ -631,7 +646,10 @@ impl Project {
         self.db
             .set_simple("texts", aid, "AttributeTypeName", format!("Core.{kind}"));
         let matrix = self.db.attr("QualifierAttributes");
-        for id in BTreeSet::from([q, if kind == "ElementList" { target } else { q }]) {
+        for id in owner
+            .into_iter()
+            .chain((kind == "ElementList" && Some(target) != owner).then_some(target))
+        {
             if let Some(node) = self.db.qualifier_node("QualifiersQualifier", id) {
                 self.db.link(matrix, node, aid, Some(""))?;
             }
@@ -840,32 +858,10 @@ impl Database {
         Ok(())
     }
     pub fn attach_column(&mut self, q: Id, a: Id) -> Result<()> {
-        self.qualifier(q).context("Не найден классификатор")?;
-        let attr = self.attribute(a).context("Не найден атрибут")?;
         ensure!(
-            !attr.flag("ATTRIBUTE_SYSTEM") && !matches!(self.kind(a), "ElementList" | "Table"),
-            "Неподходящий тип столбца"
+            self.share_attributes(&[a], &[q])? == 1,
+            "Атрибут уже есть в этом классификаторе"
         );
-        let name = attr.get("ATTRIBUTE_NAME");
-        ensure!(
-            !self
-                .columns(q)
-                .iter()
-                .any(|r| r.get("ATTRIBUTE_NAME") == name),
-            "Атрибут с таким именем уже есть"
-        );
-        self.associate(q, a, false);
-        if let Some(node) = self.qualifier_node("QualifiersQualifier", q) {
-            let id = self.attr("AttributeId");
-            if let Some(elem) = self
-                .rows("longs")
-                .iter()
-                .find(|r| r.attr() == id && r.id("VALUE") == a)
-                .map(Row::element)
-            {
-                self.link(self.attr("QualifierAttributes"), node, elem, Some(""))?;
-            }
-        }
         Ok(())
     }
 }

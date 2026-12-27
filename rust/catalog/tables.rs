@@ -5,14 +5,9 @@ use super::*;
 
 impl Database {
     pub fn table_fields(&self) -> impl Iterator<Item = &Row> {
-        self.rows("attributes").iter().filter(|r| {
-            let kind = r.get("ATTRIBUTE_TYPE_NAME");
-            r.live()
-                && !r.flag("ATTRIBUTE_SYSTEM")
-                && r.get("ATTRIBUTE_TYPE_PLUGIN_NAME") == "Core"
-                && !matches!(kind, "Table" | "ElementList")
-                && KINDS.iter().any(|k| k.0 == kind)
-        })
+        self.rows("attributes")
+            .iter()
+            .filter(|r| attributes::reusable(r))
     }
 
     fn validate_table_fields(&self, columns: &[Id]) -> Result<()> {

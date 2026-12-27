@@ -182,10 +182,14 @@ impl ItemMove {
         Ok(())
     }
     pub(super) fn commit(&self, p: &mut Project) -> Result<()> {
-        for field in &self.fields {
-            if field.action == FieldAction::Attach {
-                p.db.attach_column(self.to, field.id)?;
-            }
+        let attach = self
+            .fields
+            .iter()
+            .filter(|f| f.action == FieldAction::Attach)
+            .map(|f| f.id)
+            .collect::<Vec<_>>();
+        if !attach.is_empty() {
+            p.db.share_attributes(&attach, &[self.to])?;
         }
         self.migrate_values(&mut p.db)?;
         self.reparent(&mut p.db)?;
