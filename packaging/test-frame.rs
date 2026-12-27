@@ -203,7 +203,7 @@ impl Frame {
         }
     }
 
-    fn click(&self, from_right: i32) {
+    fn click(&self, from_right: i32, hold: u64) {
         const WM_MOUSEMOVE: u32 = 0x200;
         const WM_LBUTTONDOWN: u32 = 0x201;
         const WM_LBUTTONUP: u32 = 0x202;
@@ -225,18 +225,23 @@ impl Frame {
         // permitting the physical cursor to enter it. With an unrelated
         // cursor, SetCapture creates a false drag. Use the standard UIA
         // provider exposed by the very same buttons on those desktops.
-        if !self.align_pointer(x, y) {
-            let label = match from_right {
-                0 => "Закрыть",
-                1 if unsafe { IsZoomed(self.handle) } != 0 => "Восстановить",
-                1 => "Развернуть",
-                2 => "Свернуть",
-                _ => unreachable!(),
-            };
-            let mut target = Point { x, y };
-            self.verify();
-            assert_ne!(unsafe { ClientToScreen(self.handle, &mut target) }, 0);
-            super::automation::invoke(self.handle, self.pid, label, target.x, target.y);
+        // IsZoomed may change before the new client area has been drawn.
+        // Confirm the expected caption and bounds before a pointer press.
+        // On inaccessible desktops invoke via UIA instead, never retry a
+        // failed click through another path.
+        let label = match from_right {
+            0 => "Закрыть",
+            1 if unsafe { IsZoomed(self.handle) } != 0 => "Восстановить",
+            1 => "Развернуть",
+            2 => "Свернуть",
+            _ => unreachable!(),
+        };
+        let mut target = Point { x, y };
+        self.verify();
+        assert_ne!(unsafe { ClientToScreen(self.handle, &mut target) }, 0);
+        let mouse = self.align_pointer(x, y);
+        super::automation::check(self.handle, self.pid, label, target.x, target.y, !mouse);
+        if !mouse {
             return;
         }
         let post = |msg: u32, flags: usize, delta: isize| {
@@ -252,12 +257,16 @@ impl Frame {
         sleep(Duration::from_millis(160));
         self.verify();
         post(WM_MOUSEMOVE, 0, 0);
+        let start = Instant::now();
         post(WM_LBUTTONDOWN, 1, 0);
         self.wait_for_capture();
-        sleep(Duration::from_millis(100));
+        let capture = start.elapsed().as_millis();
+        sleep(Duration::from_millis(hold));
         self.verify();
         post(WM_MOUSEMOVE, 1, 1);
         post(WM_LBUTTONUP, 0, 1);
+        let total = start.elapsed().as_millis();
+        println!("Mouse {label}: capture {capture} ms, hold {hold} ms, down to up {total} ms");
     }
 }
 pub(super) fn run() {
@@ -275,12 +284,14 @@ pub(super) fn run() {
     }
     frame.prepare();
     let before = frame.sizes();
-    frame.click(1);
-    frame.wait(true, false);
-    frame.click(1);
-    frame.wait(false, false);
-    assert_eq!(frame.sizes(), before, "Restore changed the window size");
-    frame.click(2);
+    for hold in [100, 1250] {
+        frame.click(1, hold);
+        frame.wait(true, false);
+        frame.click(1, hold);
+        frame.wait(false, false);
+        assert_eq!(frame.sizes(), before, "Restore changed the window size");
+    }
+    frame.click(2, 100);
     frame.wait(false, true);
     frame.verify();
     const SW_RESTORE: i32 = 9;
@@ -288,5 +299,5 @@ pub(super) fn run() {
     frame.wait(false, false);
     assert_eq!(frame.sizes(), before, "Minimize changed the window size");
     println!("Passed custom caption maximize, restore, minimize and size checks");
-    frame.click(0);
+    frame.click(0, 100);
 }

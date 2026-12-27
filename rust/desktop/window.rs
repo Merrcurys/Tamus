@@ -25,6 +25,85 @@ fn maximized(ctx: &Context) -> bool {
     ctx.input(|i| i.viewport().maximized.unwrap_or(false))
 }
 
+// egui treats a press lasting more than max_click_duration as a drag.
+// Waiting for a slow Windows redraw must not swallow a stationary click.
+// Keep this exception local to the caption. Canvas gestures, keyboard,
+// accessibility, touch context menus and real drags use the usual rules.
+#[derive(Clone, Copy, Default)]
+struct CaptionPress {
+    at: f64,
+    origin: Pos2,
+    full: bool,
+}
+
+impl CaptionPress {
+    fn accepts(self, r: &egui::Response, pos: Pos2, limit: f32) -> bool {
+        r.interact_rect.contains(pos) && self.origin.distance(pos) <= limit
+    }
+}
+
+fn caption_clicked(r: &egui::Response, full: bool) -> bool {
+    use egui::{Event, PointerButton::Primary};
+    let ctx = &r.ctx;
+    let key = r.id.with(("caption-press", ctx.viewport_id()));
+    let old = ctx.data_mut(|d| d.remove_temp::<CaptionPress>(key));
+    if r.clicked() {
+        return true;
+    }
+    if !r.enabled() || !r.contains_pointer() {
+        return false;
+    }
+    let limit = ctx.options(|o| o.input_options.max_click_dist);
+    let timeout = ctx.options(|o| o.input_options.max_click_duration);
+    let mut pending = None;
+    let clicked = ctx.input(|i| {
+        let p = &i.pointer;
+        if !i.focused || i.any_touches() || i.key_pressed(egui::Key::Escape) {
+            return false;
+        }
+        let Some(pos) = p.latest_pos() else {
+            return false;
+        };
+        if !r.interact_rect.contains(pos) {
+            return false;
+        }
+        let press = if p.primary_pressed() {
+            if !r.is_pointer_button_down_on() {
+                return false;
+            }
+            CaptionPress {
+                at: i.time,
+                origin: p.press_origin().unwrap_or(pos),
+                full,
+            }
+        } else if let Some(press) = old {
+            press
+        } else {
+            return false;
+        };
+        let inside = |point| press.accepts(r, point, limit);
+        if press.full != full || !inside(pos) || !inside(press.origin) {
+            return false;
+        }
+        for event in &i.events {
+            match event {
+                Event::PointerMoved(point) if !inside(*point) => return false,
+                Event::PointerGone | Event::WindowFocused(false) => return false,
+                Event::PointerButton { button, .. } if *button != Primary => return false,
+                _ => {}
+            }
+        }
+        if p.primary_down() {
+            pending = Some(press);
+        }
+        p.primary_released() && !p.primary_down() && i.time - press.at > timeout
+    });
+    if let Some(press) = pending {
+        ctx.data_mut(|d| d.insert_temp(key, press));
+    }
+    clicked
+}
+
 fn edge(r: BoxRect, p: Pos2) -> Option<(ResizeDirection, CursorIcon)> {
     use ResizeDirection::*;
     if !r.contains(p) {
@@ -262,7 +341,7 @@ impl Editor {
                         response.hovered() || response.has_focus(),
                         response.is_pointer_button_down_on(),
                     );
-                    if response.on_hover_text(label).clicked() {
+                    if caption_clicked(&response.on_hover_text(label), full) {
                         self.window_action(ctx, action);
                     }
                 }
@@ -321,7 +400,17 @@ mod tests {
             .clone()
     }
     fn render(ctx: &Context, app: &mut Editor, full: bool, events: Vec<Event>) -> egui::FullOutput {
+        timed(ctx, app, full, events, None)
+    }
+    fn timed(
+        ctx: &Context,
+        app: &mut Editor,
+        full: bool,
+        events: Vec<Event>,
+        time: Option<f64>,
+    ) -> egui::FullOutput {
         let mut input = RawInput {
+            time,
             screen_rect: Some(BoxRect::from_min_size(Pos2::ZERO, vec2(820., 560.))),
             events,
             focused: true,
@@ -361,6 +450,62 @@ mod tests {
             frame(&ctx, &mut app, false, vec![]);
         }
         (ctx, app)
+    }
+
+    fn delayed(ctx: &Context, app: &mut Editor, full: bool, events: Vec<Event>) -> Vec<Cmd> {
+        let now = ctx.input(|i| i.time) + 1.5;
+        timed(ctx, app, full, events, Some(now)).viewport_output[&ViewportId::ROOT]
+            .commands
+            .clone()
+    }
+
+    #[test]
+    fn slow_caption_click_works_once_and_preserves_a_dirty_project() {
+        let (ctx, mut app) = editor(false);
+        app.edit_page("Изменить статус", |d| d.status = 1);
+        let toggle = pos2(820. - BUTTON * 1.5, 22.);
+        let close = pos2(820. - BUTTON * 0.5, 22.);
+        for full in [false, true] {
+            let cmd = Cmd::Maximized(!full);
+            let down = button(toggle, true);
+            assert!(!frame(&ctx, &mut app, full, down).contains(&cmd));
+            if full {
+                assert!(!delayed(&ctx, &mut app, full, vec![]).contains(&cmd));
+            }
+            let up = button(toggle + vec2(1., 0.), false);
+            let events = delayed(&ctx, &mut app, full, up);
+            assert_eq!(events.iter().filter(|c| **c == cmd).count(), 1);
+            assert!(!frame(&ctx, &mut app, !full, vec![]).contains(&cmd));
+        }
+        frame(&ctx, &mut app, false, button(close, true));
+        let up = button(close, false);
+        assert!(!delayed(&ctx, &mut app, false, up).contains(&Cmd::Close));
+        assert!(matches!(app.dialog, Some(Dialog::Confirm(Request::Quit))));
+        assert!(app.doc.dirty() && !app.quitting);
+    }
+
+    #[test]
+    fn slow_caption_click_cancels_on_drag_exit_or_focus_loss() {
+        let (ctx, mut app) = editor(false);
+        let close = pos2(820. - BUTTON * 0.5, 22.);
+        for event in [
+            Event::PointerMoved(close + vec2(-15., 0.)),
+            Event::PointerMoved(close - vec2(BUTTON, 0.)),
+            Event::PointerGone,
+            Event::WindowFocused(false),
+        ] {
+            frame(&ctx, &mut app, false, button(close, true));
+            delayed(&ctx, &mut app, false, vec![event]);
+            let up = button(close, false);
+            assert!(!delayed(&ctx, &mut app, false, up).contains(&Cmd::Close));
+            assert!(!app.quitting && app.dialog.is_none());
+        }
+        let toggle = pos2(820. - BUTTON * 1.5, 22.);
+        frame(&ctx, &mut app, false, button(toggle, true));
+        let release = delayed(&ctx, &mut app, false, button(close, false));
+        assert!(!release.contains(&Cmd::Maximized(true)));
+        assert!(!release.contains(&Cmd::Close));
+        assert!(!app.quitting && app.dialog.is_none());
     }
 
     #[test]

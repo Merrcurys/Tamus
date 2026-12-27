@@ -195,6 +195,67 @@ def logged_tests(paths, expected):
     return sorted(names)
 
 
+def command_lines(lines, names):
+    """Match the exact Rust link in each command table against the LLVM rows.
+
+    A test can call an operation below its menu handler. Conversely another
+    test may hit the linked line. Preserve null for an uninstrumented line.
+    """
+    from action_status import MAPPING
+    from port_status import COMMANDS, COMMAND_TESTS, STATUS, code
+
+    passed = {name.split("::")[-1] for name in names}
+    documents = {}
+    sources = {}
+    sites = {}
+    references = set()
+
+    def add(document, key, path, needle, test):
+        require((document, key) not in references, f"Две записи для {key}")
+        references.add((document, key))
+        require(test in passed, f"В прогоне LLVM нет теста {test}")
+        if document not in documents:
+            documents[document] = (ROOT / document).read_text(encoding="utf-8").splitlines()
+        prefix = f"| [{key}](" if document == "PORTING.md" else f"| `{key}` | "
+        rows = [r for r in documents[document] if r.startswith(prefix)]
+        source = "rust/" + (path[1:] if path.startswith("/") else "desktop/" + path) + ".rs"
+        if source not in sources:
+            sources[source] = (ROOT / source).read_text(encoding="utf-8").splitlines()
+        count = sum(needle in line for line in sources[source])
+        require(count == 1, f"Нужна однозначная ссылка {source} · {needle!r} встречается {count} раз")
+        link = code(source, needle, Path(source).name)
+        require(len(rows) == 1 and link in rows[0], f"Проверьте ссылку {document} · {key}")
+        number = int(link.rsplit("#L", 1)[1][:-1])
+        sites.setdefault((source, number), []).append([key, test])
+
+    main_tests = {}
+    for pair in COMMAND_TESTS.splitlines():
+        keys, test = pair.split("|")
+        for key in keys.split():
+            require(key not in main_tests, f"Две проверки команды {key}")
+            main_tests[key] = test
+    for row in COMMANDS.splitlines():
+        key, status, path, needle, _ = row.split("|")
+        if status == "+":
+            add("PORTING.md", key, path, needle, main_tests[key])
+    for row in MAPPING.splitlines():
+        if "|" in row:
+            keys, path, needle, test, _ = row.split("|")
+            if test not in STATUS:
+                for key in keys.split():
+                    add("ACTIONS.md", key, path, needle, test)
+
+    require(sites, "В таблицах нет мест вызова")
+    result = []
+    for (path, number), keys in sorted(sites.items()):
+        result.append([path, number, lines.get((path, number)), keys])
+    hit = sum(row[2] is True for row in result)
+    miss = sum(row[2] is False for row in result)
+    print(f"\nСсылок на реализацию · {len(references)}. Разных строк · {len(result)}. "
+          f"С попаданием · {hit}. Без попаданий · {miss}. Без счётчика · {len(result)-hit-miss}.")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description="Сравнить строки настольной сборки с профилями тестов Tamus")
     parser.add_argument("--json", type=Path, help="сохранить список файлов и количество строк в новый JSON")
@@ -220,6 +281,7 @@ def main():
             names = run_tests(files, raw)
         lines = combine(raw, files, work / "tamus.profdata")
         stats = report(lines)
+        sites = command_lines(lines, names)
         if args.json:
             result = {
                 "revision": command("git", "rev-parse", "HEAD").strip(),
@@ -227,6 +289,7 @@ def main():
                 "arch": platform.machine(),
                 "tests": len(names),
                 "test_names": names,
+                "command_lines": sites,
                 "compiler": command("rustc", "--version").strip(),
                 "files": {
                     name: {"covered": n, "total": total} for name, (n, total) in sorted(stats.items())

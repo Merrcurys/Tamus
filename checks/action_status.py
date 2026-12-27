@@ -46,7 +46,7 @@ Action.ShowHistory|catalog/history|fn cell_history_dialog(|history_picker_finds_
 Refresh|team/refresh|fn reload_shared(|refresh_downloads_a_verified_version_once_and_keeps_edits_for_review|Обновить общий проект Tamus с сервера, пересчитать представления и сохранить свои правки до выбора версии
 Графики
 Action.CreateChart|charts|fn new_chart(|chart_set_and_files_roundtrip|Новый график по данным
-Action.CreateChartSet|charts|"+  Набор"|chart_set_and_files_roundtrip|Набор с расположением нескольких графиков
+Action.CreateChartSet|charts|p.add_chart_set(name, entries);|chart_set_and_files_roundtrip|Набор с расположением нескольких графиков
 Action.ChartPreferences|charts|fn edit_chart(|values_are_live_missing_categories_and_negative_axes|Редактирование типа и полей графика
 Action.OpenChart Action.OpenChartSet|charts|fn chart_view(|chart_set_and_files_roundtrip|Отображение графика или набора
 Action.DeleteChart Action.DeleteChartSet|charts|p.delete_chart(|chart_set_and_files_roundtrip|Удаление с обновлением состава набора
@@ -69,29 +69,29 @@ JavaScriptConsole|console/debugger|fn show(|debugger_stops_at_a_function_shows_d
 HTMLEditor.OpenInEditor|catalog/description/external|fn start(|copy_does_not_replace_a_draft_until_review_and_an_explicit_save|Открыть копию исходного текста в выбранном редакторе и проверить изменения до сохранения
 HTMLEditor.Options|catalog/description/external|fn remember(|external_editor_is_an_explicit_local_option_with_a_single_literal_path|Выбрать или забыть внешнюю программу. Имя хранится только в настройках пользователя
 Файлы, настройка и основные команды
-NewProject|files|Request::New(|new_project_save_as_open_and_save_preserve_all_three_notations|Создать модель с выбором нотации
+NewProject|files|Project::new(&name, kind)|new_project_save_as_open_and_save_preserve_all_three_notations|Создать модель с выбором нотации
 FileOpen|files|WorkingCopy::open|new_project_save_as_open_and_save_preserve_all_three_notations|Открыть файл или каталог
 FileSave|files|fn save_current(|new_project_save_as_open_and_save_preserve_all_three_notations|Сохранить с проверкой на внешние изменения
 FileSaveAs|files|WorkingCopy::save_as_rsf|new_project_save_as_open_and_save_preserve_all_three_notations|Записать проект под новым именем
 Action.Exit|panels|Request::Quit|native_caption_commands_are_independent_from_save_and_undo|Выход с проверкой несохранённых правок
-Undo|panels|self.doc.can_undo()|a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event|Отмена
-Redo|panels|self.doc.can_redo()|a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event|Повтор
+Undo|mod|self.doc.undo();|a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event|Отмена
+Redo|mod|self.doc.redo();|a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event|Повтор
 ProjectPreferences|project_options|fn project_options(|project_options_target_the_base_function_from_a_child_and_undo_every_field_together|Реквизиты, статус и читатели проекта. Размер по умолчанию, исключения и раздельное масштабирование рисунков и текста
 ApplicationPreferences|settings/mod|fn settings_dialog(|application_settings_apply_atomically_and_survive_restart_without_editing_the_model|Оформление новых объектов, таблицы и матрицы, параметры сервера, повторное открытие и поведение редактора
-ModelProperties|properties|Свойства модели|round_trip_and_decompose|Свойства модели
+ModelProperties|properties|.edit_group("Свойства модели", property_group(ui)|round_trip_and_decompose|Свойства модели
 streams|streams/register|fn open_register(|register_tracks_unsaved_names_links_and_roles_and_removes_only_unreferenced_rows|Список потоков со связанными объектами, поиском по названию и составу
 open_web_server|preview|fn preview_dialog(|local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files|Запустить временный сервер проекта на этом компьютере, открыть системный браузер и вручную обновить копию без вложений
 Action.PageSetup|print|fn controls(|marks_start_in_tree_order_and_invalid_margins_block_output|Выбрать бумагу, масштаб, ориентацию и поля
 Action.PrintPreview|print|fn previews(|printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview|Предпросмотр страниц
 Action.Print|print|fn start(|sends_pdf_and_exact_options_to_a_local_test_double_without_submitting_real_jobs|Отправка задания Windows или CUPS
 Модели и обмен данными
-CreateFunction|panels|"Добавить модель…"|nested_model_tree_survives_rsf_and_directory|Модель в текущем проекте
+CreateFunction|files|p.add_model(name,*notation)?|nested_model_tree_survives_rsf_and_directory|Модель в текущем проекте
 OpenFunction|mod|fn go(|switch_models_and_edit_both_without_losing_their_original_diagrams|Открыть диаграмму из дерева
-DeleteModel|organize|"Удалить модель?"|transient_model_removal_and_undo|Удалить с проверкой и отменой
+DeleteModel|organize|p.delete_model_entry(*key)|transient_model_removal_and_undo|Удалить с проверкой и отменой
 Action.CreateFromText|processes|fn open_processes(|avoid_existing_blocks_labels_notes_and_forks_and_undo_the_whole_list_once|Блоки из строк текста
 Action.HandCopy|canvas/brush|fn brush_click(|paintbrush_samples_once_across_tabs_and_shift_keeps_target_dimensions|Взять образец оформления и нанести щелчком на другие объекты, в том числе на другом листе. Shift сохраняет размер
 loadModelsFromFile|transfer|fn accept_transfer(|imported_hierarchy_and_joint_ids_survive_undo|Перенос выбранной модели или поддерева
-ImportFromIDL|files|Диаграммы IDEF0|editable_idef0_across_encodings_and_archives|Чтение IDL
+ImportFromIDL|/idl/mod|fn from_idl(|editable_idef0_across_encodings_and_archives|Чтение IDL
 ExportToIDL|files|m.idl(encoding)|editable_idef0_across_encodings_and_archives|Вывод активной модели в IDL
 Action.ExportToExcel|catalog|fn export_workbook(|workbook_preserves_tree_codes_typed_dates_and_literal_formulas|Книга с выбранными классификаторами
 Action.ImportFromExcel|catalog/workbook/mod|fn open_workbook_import(|multi_sheet_import_preserves_nested_rows_and_rolls_back_the_whole_group_on_error|Импорт листов книги
@@ -115,7 +115,7 @@ Action.ElementList.Revert|catalog/matrix/axes|fn flip(|swapping_axes_preserves_t
 Классификаторы, атрибуты и записи
 Action.OpenQualifier|catalog|fn catalogue(|keyboard_explores_catalog_tree_and_opens_the_visible_name_without_an_edit|Открыть таблицу классификатора
 QualifierPreferencies|catalog/options/mod|fn open_catalog_options(|catalog_preferences_share_the_field_order_naming_icons_formula_and_history_editors|Свойства классификатора, набор и порядок полей, имя, значки, формулы и запись истории
-TableViewPreferencies|catalog/tree|Видимые столбцы|saved_view_undo_redo_and_reordering_after_an_edit|Колонки и иерархии представления
+TableViewPreferencies|catalog/tree|let hidden = self.tree.columns.entry(q).or_default();|saved_view_undo_redo_and_reordering_after_an_edit|Колонки и иерархии представления
 Action.QualifiersQualifierAttributes|catalog/options/list|fn show(|the_catalog_list_owns_distinct_fields_on_its_nodes_with_undo_and_roundtrip|Настройка столбцов списка классификаторов и отдельных значений его записей
 Action.CheckAll Action.UncheckAll|exchange|fn mark_all(|bulk_checks_include_filtered_out_records_and_preserve_other_lists|Отметить все записи выбранного списка, включая скрытые фильтром, или снять отметки. При создании таблицы можно выбрать сразу все поля
 Action.ConvertQualifierToElements|catalog/transform|fn open_catalog_transform(|nested_tables_become_a_single_hierarchy_with_the_union_of_fields|Собрать группу в таблицу
@@ -135,7 +135,7 @@ CreateChildElement|catalog|fn new_item(|catalog_tree_attributes_and_projections|
 CreateElement|catalog|fn new_item(|catalog_tree_attributes_and_projections|Новая запись или вложенная строка
 DeleteAttribute|catalog/library/mod|fn remove(|detach_empty_column_preserves_shared_values_then_only_unbound_fields_can_be_retired|Отвязка и удаление свободных определений
 DeleteElement|catalog/review|fn request_removal(|catalog_tree_attributes_and_projections|Удаление записи, вложенной строки или свободного потока
-MoveAttributeUp MoveAttributeDown|catalog|Порядок в этом классификаторе|reordering_fields_changes_only_the_chosen_classifier_and_survives_reload|Порядок столбцов в классификаторе
+MoveAttributeUp MoveAttributeDown|catalog|p.db.set_column_order(*q, &order)?;|reordering_fields_changes_only_the_chosen_classifier_and_survives_reload|Порядок столбцов в классификаторе
 SetElementIcon|catalog/icons/mod|fn start_icons(|preset_for_multiple_records_is_one_reversible_edit_and_filter_never_changes_selection|Значок одной или нескольких записей"""
 
 

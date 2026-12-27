@@ -16,7 +16,7 @@ VERSION = "209dd812c4de75e429e65058ff3479a5eef48c1e"
 FRAME = "idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java"
 DOC = ROOT / "PORTING.md"
 JAVA = f"https://github.com/Vitaliy-Yakovchuk/ramus/blob/{VERSION}/"
-COMMANDS = """NEW_PROJECT|+|files|Request::New(|Создать модель с выбором нотации
+COMMANDS = """NEW_PROJECT|+|files|Project::new(&name, kind)|Создать модель с выбором нотации
 OPEN_PROJECT|+|files|WorkingCopy::open|Открыть файл или каталог
 SAVE_PROJECT|+|files|fn save_current(|Сохранить с проверкой на внешние изменения
 SAVE_PROJECT_AS|+|files|WorkingCopy::save_as_rsf|Записать проект под новым именем
@@ -30,75 +30,75 @@ IMPORT_REPORT_FROM_XML|+|reports/mod|fn import_report(|Открыть XML шаб
 USER_TEMPLATES|+|templates|fn templates_form(|Личная библиотека, поиск, переименование, удаление и вставка при декомпозиции. Без чтения двоичных настроек Java
 ADD|+|catalog|fn new_item(|Добавить запись
 EDIT|+|catalog|fn edit_cell(|Изменить значение записи
-BRAKE_DFDSROLE_CONNECTION|+|hierarchy|Отвязать роль от процесса|Снять связь с процессом, сохранить поток и статусы
-INSERT|+|catalog|Вставить перед…|Вставить запись сразу перед или после выбранного соседа на том же уровне
-ADD_CHILD|+|catalog|+  Дочерний|Добавить дочернюю запись
-LEVEL_UP|+|catalog|На уровень выше|Поднять ветвь на уровень выше, поставить после родителя
-LEVEL_DOWN|+|catalog|Вложить в предыдущий|Подчинить ветвь предыдущей записи на том же уровне
+BRAKE_DFDSROLE_CONNECTION|+|hierarchy|p.set_role_process(sheet, id, None)|Снять связь с процессом, сохранить поток и статусы
+INSERT|+|catalog|p.insert_item(*q, *parent, *pos, name)|Вставить запись сразу перед или после выбранного соседа на том же уровне
+ADD_CHILD|+|catalog|p.add_item(*q, *parent, name)|Добавить дочернюю запись
+LEVEL_UP|+|catalog|p.db.change_item_depth(item, deeper)|Поднять ветвь на уровень выше, поставить после родителя
+LEVEL_DOWN|+|catalog|p.db.change_item_depth(item, deeper)|Подчинить ветвь предыдущей записи на том же уровне
 CREATE_LEVEL|+|hierarchy|fn open_wrap(|Перенести содержимое текущего листа под новый процесс и сохранить связи с другими листами
 VISUAL_OPTIONS|+|properties|fn properties(|Панель графических свойств
-REMOVE|+|catalog|Удалить выбранный элемент|Удаление записи
-JOIN_ROWS|+|catalog|Объединить…|Объединить записи с разрешением разногласий
+REMOVE|+|catalog|self.request_removal(item, None);|Удаление записи
+JOIN_ROWS|+|catalog|self.start_combine(item);|Объединить записи с разрешением разногласий
 JOIN_ARROWS|+|streams/join|fn open_join(|Один маршрут для выбранных стрелок с объединением состава и выбором статусов. Защищены развилки и связи с другими листами
-CURSOR_TOOL|+|canvas|Tool::Select|Выбор и перемещение
-MOVE_UP|+|catalog|Выше|Сдвиг строки вверх
-MOVE_DOWN|+|catalog|Ниже|Сдвиг строки вниз
-GENARATE|+|reports/mod|По классификатору или модели|Создание формы по источнику
-FUNCTION_TOOL|+|canvas|Tool::Block|Блок
+CURSOR_TOOL|+|canvas|let s = hit(|Выбор и перемещение
+MOVE_UP|+|catalog|p.db.move_item(item, parent, index)|Сдвиг строки вверх
+MOVE_DOWN|+|catalog|p.db.move_item(item, parent, index)|Сдвиг строки вниз
+GENARATE|+|reports/mod|.generate_report(self.report.id, &self.report.selection())|Создание формы по источнику
+FUNCTION_TOOL|+|canvas|p.add_block_sized(page, at, title, kind, size)?|Блок
 EXTERNAL_REFERENCE_TOOL|+|canvas|1001 =>|Внешняя сущность DFD
 DFDS_ROLE_TOOL|+|properties|fn role_properties(|Роль DFDS со связанным процессом и составом исполнителей
 DFDS_ROLE_COPY_VISUAL|+|style_copy|Копировать оформление роли…|Передать шрифт, цвета и размер ролям с общей записью в составе
 ARROW_COPY_VISUAL|+|style_copy|Копировать оформление стрелки…|Передать оформление стрелкам, у которых есть общая запись классификатора
 DATA_STORE_TOOL|+|canvas|1002 =>|Хранилище DFD
-ARROW_TOOL|+|canvas|Tool::Arrow|Соединение стрелкой
-TILDA_TOOL|+|canvas|Tool::Leader|Создать выноску
-TEXT_TOOL|+|canvas|Tool::Note|Текстовая заметка на листе
+ARROW_TOOL|+|canvas|self.connect(start, target);|Соединение стрелкой
+TILDA_TOOL|+|canvas|self.place_leader(q, threshold, mods.shift);|Создать выноску
+TEXT_TOOL|+|canvas|d.notes.push(Note {|Текстовая заметка на листе
 GO_TO_PARENT|+|mod|fn up(|Родительский лист
 GO_TO_CHILD|+|decompose|fn descend(|Дочерний лист
 PROJECT_OPTIONS|+|project_options|fn project_options(|Реквизиты, статус и читатели проекта. Размер по умолчанию, исключения и раздельное масштабирование рисунков и текста
 RUN_JS_SCRIPT|+|console|fn open_console(|Выполнить команду на данных проекта. Подмножество JavaScript без среды Java, отладчика Rhino и системных вызовов
 RELOAD_SAVE|+|mod|fn reload_sheet(|Обновить активный лист из текущей версии проекта с сохранением правок и масштаба
-CONTEXT|+|panels|Справка|Справка с поиском
+CONTEXT|+|panels|self.dialog = Some(Dialog::Help(guide::Guide::new(self.view)))|Справка с поиском
 EXPORT_REPORT_TO_HTML|+|reports/mod|fn export_report(|Экспорт HTML
 PROGRAM_OPTIONS|+|settings/mod|fn settings_dialog(|Оформление новых объектов, таблицы и матрицы, параметры сервера, повторное открытие и поведение редактора
-SELECT_CLEAN|+|streams/register|Выделить все|Выделить все показанные потоки. Отдельно можно выбрать только свободные
+SELECT_CLEAN|+|streams/register|fn select(&mut self, free_only: bool)|Выделить все показанные потоки. Отдельно можно выбрать только свободные
 CUT|+|clipboard|fn cut(|Вырезать с возможностью отмены
 COPY|+|clipboard|fn copy(|Копирование фрагмента
 PASTE|+|clipboard|fn paste(|Вставка фрагмента
-MOVE_ROWS|+|catalog|Переместить элемент|Переместить запись с дочерними
-IDEF0_UNDO|+|panels|self.doc.can_undo()|Отмена
-IDEF0_REDO|+|panels|self.doc.can_redo()|Повтор
+MOVE_ROWS|+|catalog/relocate|plan.apply(p, f.confirmed)|Переместить запись с дочерними
+IDEF0_UNDO|+|mod|self.doc.undo();|Отмена
+IDEF0_REDO|+|mod|self.doc.redo();|Повтор
 IDEF0_NET|+|panels|Показать сетку|Сетка
 RENAME|+|mod|if pressed(Key::F2)|Переименование выделенного объекта или модели с клавиатуры
-CENTER_ALL_SECTORS|+|panels|Центрировать все стрелки|Расставить порты на всём листе
+CENTER_ALL_SECTORS|+|panels|self.center_connections(None);|Расставить порты на всём листе
 ADD_MODEL_TO_TEMPLATE|+|templates|fn save_sheet_dialog(|Сохранить рисунок текущего листа с оформлением и по выбору с составом потоков
-SET_LOOK_FOR_CHILDRENS|+|hierarchy|Применить стиль к потомкам|Передать потомкам шрифт, фон и цвет текста
+SET_LOOK_FOR_CHILDRENS|+|hierarchy|p.apply_process_style(sheet, id, style)|Передать потомкам шрифт, фон и цвет текста
 SET_LOOK_FOR_CHILDRENS_FONT|+|hierarchy|Только шрифт|Передать только шрифт дочерним процессам
 SET_LOOK_FOR_CHILDRENS_BACKGROUND|+|hierarchy|Только заливка|Передать только фон дочерним процессам
 SET_LOOK_FOR_CHILDRENS_FOREGROUND|+|hierarchy|Только цвет текста|Передать только цвет текста дочерним процессам
-TUNNEL_ARROW|+|hierarchy|Туннель|Управлять туннелем
+TUNNEL_ARROW|+|hierarchy|a.tunnel[p.end] = v;|Управлять туннелем
 SET_TRANSPARENT_ARROW_TEXT|+|properties|Прозрачный фон|Прозрачность подписи
 SET_ARROW_TILDA|+|canvas/arrow_menu|Выноска (тильда)|Показать или убрать выноску
-FUNCTION_TYPE|+|properties|Тип блока|Выбор типа блока
+FUNCTION_TYPE|+|properties|ui.selectable_value(&mut b.kind, n, title)|Выбор типа блока
 FUNCTION_TYPE_KOMPLEX|+|/model|Комплекс процессов|Комплекс процессов
 FUNCTION_TYPE_PROCESS|+|/model|(1, "Процесс")|Процесс
 FUNCTION_TYPE_PROCESS_PART|+|/model|Часть процесса|Часть процесса
 FUNCTION_TYPE_OPERATION|+|/model|(3, "Операция")|Операция
 FUNCTION_TYPE_ACTION|+|/model|(4, "Действие")|Действие
-CENTER_ADDED_SECTORS|+|hierarchy|Центрировать стрелки|Центрировать порт у блока
-FUNCTION_MOVE|+|panels|Перенести на другой лист|Переместить блок
+CENTER_ADDED_SECTORS|+|hierarchy|self.center_connections(Some(id));|Центрировать порт у блока
+FUNCTION_MOVE|+|panels|self.cut(ui.ctx());|Переместить блок
 FUNCTION_ADD_LEVEL|+|/hierarchy|fn insert_level(|Вставить уровень
 FUNCTION_REMOVE_LEVEL|+|/hierarchy|fn remove_level(|Убрать промежуточный уровень
 OPEN_TAB|+|hierarchy|Открыть в новой вкладке|Новая вкладка
 OPEN_IN_INNER_TAB|+|tabs|fn show_destination(|Внутренние вкладки группы с независимым масштабом и выбором листа при декомпозиции
-CREATE_PARALEL|+|hierarchy|Копировать в файл|Копия ветви в RSF
-LOAD_FROM_PARALEL|+|hierarchy|Вставить из файла|Импорт ветви из RSF
+CREATE_PARALEL|+|hierarchy|self.copy_dialog(id);|Копия ветви в RSF
+LOAD_FROM_PARALEL|+|hierarchy|self.file_task(FileTask::Import(Some(id)));|Импорт ветви из RSF
 GO_NEXT|+|browser/mod|fn forward(|Следующая страница из памяти
 GO_BACK|+|browser/mod|fn back(|К предыдущей странице с прокруткой и фильтром
 GO_TO_URL|+|browser/mod|fn go_to_url(|Встроенное чтение HTML и текста по HTTP или HTTPS без скриптов и форм
 GO_HOME|+|browser/mod|fn home(|Оглавление проекта без подключения к сети
 SHOW_STREAMS|+|streams/register|fn open_register(|Список потоков со связанными объектами, поиском по названию и составу
-MODEL_PROPETIES|+|properties|Свойства модели|Свойства модели
+MODEL_PROPETIES|+|properties|.edit_group("Свойства модели", property_group(ui)|Свойства модели
 DIAGRAM_PROPETIES|+|properties|fn page_props(|Свойства листа
 EXPORT_TO_IMAGES|+|images|fn images_dialog(|Папка или ZIP с выбранными листами в PNG, JPEG, BMP, SVG или векторном EMF. Шесть размеров Ramus и произвольная ширина"""
 MODULES = """chart-common|chart/source|dynamic_table_parent_and_order|Источники и связи графиков

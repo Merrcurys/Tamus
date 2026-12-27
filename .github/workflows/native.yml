@@ -332,7 +332,7 @@ jobs:
           stats = json.loads(Path("target/coverage.json").read_text(encoding="utf-8"))
           if stats["revision"] != os.environ["GITHUB_SHA"]:
               raise SystemExit("Отчёт собран для другой версии")
-          for key in ("test_names", "files"):
+          for key in ("test_names", "files", "command_lines"):
               values = stats.pop(key)
               if isinstance(values, dict):
                   values = list(values.items())

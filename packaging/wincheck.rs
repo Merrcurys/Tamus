@@ -68,7 +68,7 @@ mod automation {
         }
     }
 
-    pub(super) fn invoke(handle: isize, pid: u32, label: &str, x: i32, y: i32) {
+    pub(super) fn check(handle: isize, pid: u32, label: &str, x: i32, y: i32, invoke: bool) {
         // SAFETY: this single-purpose probe runs on its own main thread.
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
@@ -81,9 +81,12 @@ mod automation {
             let result = caption(&client, handle, pid, label, x, y);
             if let Ok(Some(pattern)) = result {
                 println!("UI Automation found caption {label} at ({x},{y}) in PID {pid}");
-                // SAFETY: invoke just once, after matching window, process,
-                // control type, accessible label and physical bounds.
-                unsafe { pattern.Invoke().expect("Invoke caption button") };
+                if invoke {
+                    // SAFETY: invoke just once, after matching window, process,
+                    // control type, accessible label and physical bounds.
+                    println!("Activating {label} via UI Automation");
+                    unsafe { pattern.Invoke().expect("Invoke caption button") };
+                }
                 return;
             }
             assert!(
