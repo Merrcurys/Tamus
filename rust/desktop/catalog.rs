@@ -6,6 +6,8 @@ use tamus::tabular::Grid;
 
 mod combine;
 pub(super) use combine::Draft as Combine;
+mod icons;
+pub(super) use icons::Draft as IconDraft;
 mod pairing;
 mod relocate;
 pub(super) use relocate::Draft as Relocation;
@@ -33,6 +35,7 @@ pub(super) struct CatalogUi {
     pub(super) nested: Option<(Id, Id)>,
     rows: Option<table::Rows>,
     tree: tree::Tree,
+    icons: icons::CatalogIcons,
     review: review::Review,
     matrix: Option<table::Projection>,
 }
@@ -978,6 +981,13 @@ impl Editor {
                 {
                     self.start_relocate(item);
                 }
+                if ui
+                    .button("Значки…")
+                    .on_hover_text("Значки записей и папок классификатора")
+                    .clicked()
+                {
+                    self.start_icons(q, item);
+                }
             }
             self.catalog.view_menu(ui, &self.doc.project().db, q);
             if nested.is_none() && !model {
@@ -1002,6 +1012,7 @@ impl Editor {
             .update(self.doc.project(), self.doc.revision(), q);
         self.catalog.review_header(ui);
         let db = &self.doc.project().db;
+        self.catalog.icons.refresh(db, self.doc.revision(), q);
         let all_columns = db.columns(q);
         let columns = self.catalog.tree.columns(q, &all_columns);
         let rows = self.catalog.filtered(db, self.doc.revision(), q, &columns);
@@ -1104,7 +1115,7 @@ impl Editor {
                 };
                 let visible = if data.is_empty() { "—" } else { &data };
                 let clicked = if k == 0 && nested.is_none() {
-                    self.catalog.name_cell(ui, &rows, n - 1, visible, w)
+                    self.catalog.name_cell(ui, db, &rows, n - 1, visible, w)
                 } else {
                     cell(ui, visible, w, 0, id == self.catalog.item, false).clicked()
                 };

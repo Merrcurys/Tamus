@@ -258,6 +258,7 @@ impl CatalogUi {
     pub(super) fn name_cell(
         &mut self,
         ui: &mut Ui,
+        db: &Database,
         rows: &[(Id, usize)],
         index: usize,
         label: &str,
@@ -269,7 +270,9 @@ impl CatalogUi {
             && self.filter.trim().is_empty()
             && (closed || branch(rows, index));
         let active = id == self.item;
-        let space = depth.min(12) as f32 * 12. + 24.;
+        let icon = self.icons.texture(ui.ctx(), db, id, closed);
+        let extra = if icon.is_some() { 20. } else { 0. };
+        let space = depth.min(12) as f32 * 12. + 24. + extra;
         let (r, hit) = ui.allocate_exact_size(
             vec2(space, 30.),
             if can_fold {
@@ -294,7 +297,15 @@ impl CatalogUi {
             let x = r.left() + 12. + 12. * n as f32;
             painter.line_segment([pos2(x, r.top()), pos2(x, r.bottom())], stroke);
         }
-        let c = r.right_center() - vec2(11., 0.);
+        if let Some(texture) = icon {
+            painter.image(
+                texture,
+                egui::Rect::from_center_size(r.right_center() - vec2(9., 0.), vec2(16., 16.)),
+                egui::Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                Color::WHITE,
+            );
+        }
+        let c = r.right_center() - vec2(11. + extra, 0.);
         if can_fold {
             if hit.hovered() {
                 painter.circle_filled(c, 10., palette().select);
@@ -326,7 +337,7 @@ impl CatalogUi {
                 self.tree.toggle(id);
                 self.item = id;
             }
-        } else {
+        } else if icon.is_none() {
             painter.circle_filled(c, 2., palette().muted);
         }
         cell(ui, label, width - space, 0, active, false).clicked()
