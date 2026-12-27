@@ -138,11 +138,19 @@ impl Copy<'_> {
 
     fn chart_item(&self, id: Id, roots: &BTreeSet<Id>) -> Result<Id> {
         let owner = self.plan.nested.get(&id).map_or(id, |p| p.0);
-        ensure!(
-            roots.contains(&owner),
-            "Отметьте запись «{}» (#{owner}) с данными графика",
-            self.src.label(owner)
-        );
+        if !roots.contains(&owner) {
+            // The plan keeps only selected rows. Look up an omitted row's
+            // parent in the original database solely to describe the error.
+            // Never use this fallback to add records or allow a transfer.
+            let marker = self.src.attr("TableElementIdAttribute");
+            let parent = self.src.value("longs", owner, marker);
+            let missing = parent.map_or(owner, |row| row.id("VALUE"));
+            let label = self.src.label(missing).trim();
+            if label.is_empty() {
+                anyhow::bail!("Отметьте запись #{missing} с данными графика");
+            }
+            anyhow::bail!("Отметьте запись «{label}» (#{missing}) с данными графика");
+        }
         self.ids
             .get(&id)
             .copied()
@@ -167,11 +175,7 @@ impl Copy<'_> {
         let title = group.get("QUALIFIER_NAME");
         let message = format!("Выберите источник «{title}» и включите его таблицы");
         let mapped = self.groups.get(&q).copied().context(message)?;
-        let expected = s
-            .items(self.src)?
-            .into_iter()
-            .map(|id| self.chart_item(id, roots))
-            .collect::<Result<Vec<_>>>()?;
+        let original = s.items(self.src)?;
         if group.flag("QUALIFIER_SYSTEM") {
             self.table_source(s, title, mapped, roots)?;
         } else {
@@ -193,6 +197,10 @@ impl Copy<'_> {
                 *a = self.chart_attr(*a)?;
             }
         }
+        let expected = original
+            .into_iter()
+            .map(|id| self.chart_item(id, roots))
+            .collect::<Result<Vec<_>>>()?;
         for item in &mut s.elements {
             let row = self.src.element(*item).context("Запись графика удалена")?;
             ensure!(
@@ -301,6 +309,48 @@ mod tests {
             assert_eq!(p.rsf().unwrap(), original);
             assert_eq!(target.rsf().unwrap(), before);
         }
+    }
+
+    #[test]
+    fn omitted_static_table_rows_report_the_owner_without_importing_it() {
+        let mut p = Project::empty();
+        let q = p.add_catalog("Рейсы").unwrap();
+        let a = p.add_column(q, "Остановки", "Table", -1).unwrap();
+        let group = p.db.table_group(a);
+        let key = p.add_column(group, "Пункт", "Text", -1).unwrap();
+        let value = p.add_column(group, "Время", "Long", -1).unwrap();
+        let owner = p.add_item(q, -1, "Утренний").unwrap();
+        let other = p.add_item(q, -1, "Вечерний").unwrap();
+        let row = p.add_table_row(owner, a).unwrap();
+        p.db.set_cell(row, key, "Омск").unwrap();
+        p.db.set_cell(row, value, "25").unwrap();
+        let mut src = Source::table(&p.db, owner, a).unwrap();
+        src.all = false;
+        src.filters.clear();
+        src.elements = vec![row];
+        let chart = Chart::new(Kind::Bar, src, key, vec![value]);
+        let id = p.add_chart("В пути", &chart).unwrap();
+        let link = p.add_column(q, "Схема", "Link", -1).unwrap();
+        p.set_user_cell(other, link, &format!("#{id}")).unwrap();
+        let mut batch = CatalogBatch {
+            charts: true,
+            selected: [(q, Some([other].into()))].into(),
+            ..Default::default()
+        };
+        let mut dst = Project::empty();
+        let before = dst.rsf().unwrap();
+        let original = p.rsf().unwrap();
+        let error = dst.import_catalogs(&p, &batch).unwrap_err();
+        let expected = format!("«Утренний» (#{owner})");
+        assert!(format!("{error:#}").contains(&expected), "{error:#}");
+        assert_eq!(dst.rsf().unwrap(), before);
+        batch.selected.insert(q, Some([owner, other].into()));
+        let copied = dst.import_catalogs(&p, &batch).unwrap();
+        assert_eq!((copied.rows, copied.charts.len()), (1, 1));
+        let new = copied.charts[0].destination;
+        let saved = dst.db.chart(new).unwrap();
+        assert_eq!(saved.data(&dst.db).unwrap(), chart.data(&p.db).unwrap());
+        assert_eq!(p.rsf().unwrap(), original);
     }
 
     #[test]

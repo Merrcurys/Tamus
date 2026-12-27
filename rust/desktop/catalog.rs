@@ -1842,6 +1842,91 @@ mod tests {
     use super::*;
     use tamus::editing::Session;
     #[test]
+    fn catalog_menu_reorders_and_nests_records_by_selection_then_restores_the_original() {
+        let mut p = Project::empty();
+        let q = p.add_catalog("Этапы").unwrap();
+        let first = p.add_item(q, -1, "Получить").unwrap();
+        let second = p.add_item(q, -1, "Выдать").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().to_owned()));
+        app.doc = Session::new(p, true);
+        app.switch(View::Catalog);
+        app.select_data_source(q);
+        app.catalog.item = second;
+        let size = vec2(1290., 830.);
+        let mut w = crate::desktop::test_window::Window::new(&mut app, size);
+        let before = app.project().rsf().unwrap();
+        w.click(&mut app, "+  Элемент");
+        w.text(&mut app, "Архив");
+        w.click(&mut app, "Применить");
+        let archive = app.catalog.item;
+        assert_eq!(app.project().db.children(q, -1), [first, second, archive]);
+        assert_eq!(app.project().db.label(archive), "Архив");
+        w.click(&mut app, "+  Дочерний");
+        assert!(w.shows("Вложен в «Архив»"));
+        w.text(&mut app, "Акт");
+        w.click(&mut app, "Применить");
+        let act = app.catalog.item;
+        assert_eq!(app.project().db.children(q, archive), [act]);
+        w.menu(&mut app, "Порядок", "На уровень выше");
+        let roots = [first, second, archive, act];
+        assert_eq!(app.project().db.children(q, -1), roots);
+        w.menu(&mut app, "Порядок", "Выше");
+        assert_eq!(app.project().db.children(q, -1), [first, second, act, archive]);
+        w.menu(&mut app, "Порядок", "Ниже");
+        assert_eq!(app.project().db.children(q, -1), roots);
+        w.menu(&mut app, "Порядок", "Вложить в предыдущий");
+        assert_eq!(app.catalog.item, act);
+        let bytes = app.project().rsf().unwrap();
+        let saved = Project::from_rsf(&bytes).unwrap();
+        assert_eq!(saved.db.children(q, archive), [act]);
+        assert_eq!(saved.db.label(act), "Акт");
+        for _ in 0..6 {
+            assert!(app.doc.undo());
+        }
+        assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
+        assert_eq!(app.project().rsf().unwrap(), before);
+        for _ in 0..6 {
+            assert!(app.doc.redo());
+        }
+        assert_eq!(app.project().rsf().unwrap(), bytes);
+    }
+
+    #[test]
+    fn history_merge_and_relocation_can_be_dismissed_without_moving_the_selection() {
+        let mut p = Project::empty();
+        let q = p.add_catalog("Поставщики").unwrap();
+        p.add_catalog("Покупатели").unwrap();
+        let first = p.add_item(q, -1, "Север").unwrap();
+        let second = p.add_item(q, -1, "Юг").unwrap();
+        let column = p.add_column(q, "Адрес", "Text", -1).unwrap();
+        p.set_user_cell(second, column, "Омск").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().to_owned()));
+        app.doc = Session::new(p, true);
+        app.switch(View::Catalog);
+        app.select_data_source(q);
+        app.catalog.item = second;
+        let size = vec2(1280., 864.);
+        let mut w = crate::desktop::test_window::Window::new(&mut app, size);
+        let before = app.project().rsf().unwrap();
+        for (command, title, back) in [
+            ("История…", "История ячейки", "Закрыть"),
+            ("Объединить…", "Объединение записей", "Отмена"),
+            ("Перенести…", "Перенос записей", "Отмена"),
+            ("+  Дочерний", "Вложен в «Юг»", "Отмена"),
+        ] {
+            w.click(&mut app, command);
+            assert!(w.shows(title) && app.dialog.is_some(), "{command}");
+            w.click(&mut app, back);
+            assert!(app.dialog.is_none() && !app.doc.dirty(), "{command}");
+            assert_eq!(app.catalog.item, second);
+            assert_eq!(app.project().db.children(q, -1), [first, second]);
+            assert_eq!(app.project().rsf().unwrap(), before);
+        }
+    }
+
+    #[test]
     fn block_cells_graph_and_reports_share_undo() {
         let mut p = Project::demo();
         let m = &p.models[0];

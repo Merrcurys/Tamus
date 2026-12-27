@@ -1451,6 +1451,79 @@ impl Editor {
 mod tests {
     use super::*;
     #[test]
+    fn dfd_objects_can_be_placed_reloaded_and_undone_after_a_cancelled_move() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().to_owned()));
+        let p = Project::new("Грузы", Notation::Dfd);
+        let root = p.models[0].root;
+        app.doc = Session::new(p, true);
+        app.switch(View::Diagram);
+        let size = vec2(1480., 1060.);
+        let mut w = crate::desktop::test_window::Window::new(&mut app, size);
+        let before = app.project().rsf().unwrap();
+        let external = (1001, "Внешняя сущность", 525.);
+        let store = (1002, "Хранилище", 823.);
+        for (kind, title, x) in [external, store] {
+            app.canvas.select_tool(Tool::Block(kind));
+            w.click_at(&mut app, pos2(x, 445.));
+            let Some(Selection::Block(id)) = app.doc.selected() else {
+                panic!("Не создан объект {title}");
+            };
+            let b = app.doc.page().unwrap().block(id).unwrap();
+            assert_eq!(b.kind, kind);
+            assert_eq!(b.name, title);
+            assert!(app.canvas.tool == Tool::Select);
+        }
+        let bytes = app.project().rsf().unwrap();
+        let p = Project::from_rsf(&bytes).unwrap();
+        let blocks = &p.page(root).unwrap().blocks;
+        assert_eq!(blocks.len(), 2);
+        assert!(blocks.iter().any(|b| b.kind == 1001));
+        assert!(blocks.iter().any(|b| b.kind == 1002));
+        w.menu(&mut app, "Правка", "Перенести на другой лист");
+        assert!(app.pending_move.is_some());
+        assert_eq!(w.copied.last().map(String::as_str), Some("Хранилище"));
+        w.key(&mut app, Key::Escape, egui::Modifiers::NONE);
+        assert!(app.pending_move.is_none());
+        assert_eq!(app.project().rsf().unwrap(), bytes);
+        assert!(app.doc.undo() && app.doc.undo());
+        assert!(!app.doc.dirty());
+        assert_eq!(app.project().rsf().unwrap(), before);
+    }
+
+    #[test]
+    fn dfds_role_actions_preserve_its_name_and_undo_the_process_detachment() {
+        let mut p = Project::new("Склад", Notation::Dfds);
+        let root = p.models[0].root;
+        let first = Point::new(90., 120.);
+        let a = p.add_block(root, first, "Приёмка", 3).unwrap();
+        let at = Point::new(400., 220.);
+        let b = p.add_block(root, at, "Экспедитор", 1003).unwrap();
+        p.set_role_process(root, b, Some(a)).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().to_owned()));
+        app.doc = Session::new(p, true);
+        app.switch(View::Diagram);
+        app.doc.select(Some(Selection::Block(b)));
+        app.open_properties();
+        let size = vec2(1600., 1240.);
+        let mut w = crate::desktop::test_window::Window::new(&mut app, size);
+        assert!(w.shows("Связанный процесс") && w.shows("Приёмка · #"));
+        let before = app.project().rsf().unwrap();
+        let menu = "Действия с блоком";
+        w.menu(&mut app, menu, "Копировать оформление роли…");
+        assert!(w.shows("Оформление ролей"));
+        w.click(&mut app, "Отмена");
+        assert!(!app.doc.dirty());
+        w.menu(&mut app, menu, "Отвязать роль от процесса");
+        let role = app.doc.page().unwrap().block(b).unwrap();
+        assert_eq!(role.name, "Экспедитор");
+        assert!(role.owner < 0 && w.shows("Не назначен"));
+        assert!(app.doc.undo());
+        assert_eq!(app.project().rsf().unwrap(), before);
+    }
+
+    #[test]
     fn a_suggested_control_or_output_reaches_the_frame_and_reverses_as_needed() {
         let mut app = Editor::new(Preferences::default());
         app.request(Request::Demo);

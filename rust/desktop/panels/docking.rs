@@ -401,6 +401,26 @@ impl Editor {
 mod tests {
     use super::*;
     #[test]
+    fn both_window_modes_are_reachable_in_the_view_menu_and_survive_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().to_owned()));
+        app.request(Request::Demo);
+        let before = app.project().rsf().unwrap();
+        let size = vec2(1320., 880.);
+        let mut w = crate::desktop::test_window::Window::new(&mut app, size);
+        for (command, classic) in [("Классическое", true), ("Простое", false)] {
+            w.menu(&mut app, "Вид", "Расположение панелей");
+            w.click(&mut app, command);
+            assert_eq!(app.prefs.panels.classic, classic);
+            app.prefs.try_persist().unwrap();
+            let saved = Preferences::from_dir(dir.path().to_owned());
+            assert_eq!(saved.panels.classic, classic);
+            assert!(!app.doc.dirty() && app.dialog.is_none());
+            assert_eq!(app.project().rsf().unwrap(), before);
+        }
+    }
+
+    #[test]
     fn simple_and_classic_modes_preserve_the_chosen_layout_without_changing_the_project() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = Editor::new(Preferences::from_dir(dir.path().to_owned()));

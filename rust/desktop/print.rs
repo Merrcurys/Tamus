@@ -693,6 +693,53 @@ fn margin(ui: &mut Ui, v: &mut f32) -> egui::Response {
 mod tests {
     use super::*;
     #[test]
+    fn print_preview_survives_queue_failure_and_retries_without_a_physical_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().to_owned()));
+        app.request(Request::Demo);
+        let before = app.project().rsf().unwrap();
+        let size = vec2(1440., 980.);
+        let mut w = crate::desktop::test_window::Window::new(&mut app, size);
+        w.menu(&mut app, "Файл", "Предпросмотр и печать…");
+        assert!(w.shows("Печать диаграмм") && app.printing.has_preview());
+        let marked = app.printing.ids();
+        assert!(marked.len() >= 2);
+        for mode in [Mode::Grid, Mode::Column, Mode::Zoom, Mode::Fit] {
+            w.click(&mut app, mode.label());
+            assert!(app.printing.mode == mode && app.printing.has_preview());
+            assert_eq!(app.printing.ids(), marked);
+        }
+        let (send, release) = mpsc::channel();
+        let ctx = Context::default();
+        app.printing.start(&ctx, move || {
+            release.recv_timeout(Duration::from_secs(30))?;
+            anyhow::bail!("Учебная очередь недоступна")
+        });
+        w.redraw(&mut app);
+        assert!(w.shows("Ожидание службы печати") && app.printing.busy());
+        w.click(&mut app, "Закрыть");
+        assert!(app.printing.busy() && matches!(app.dialog, Some(Dialog::Print)));
+        send.send(()).unwrap();
+        let finish = |app: &mut Editor, w: &mut crate::desktop::test_window::Window| {
+            let time = Instant::now();
+            while app.printing.busy() {
+                assert!(time.elapsed() < Duration::from_secs(30));
+                w.redraw(app);
+            }
+            w.redraw(app);
+        };
+        finish(&mut app, &mut w);
+        assert!(w.shows("Учебная очередь недоступна"));
+        assert_eq!(app.printing.ids(), marked);
+        assert!(app.printing.has_preview() && !app.doc.dirty());
+        let done = Reply::Sent(Some("Учебное задание принято".into()));
+        app.printing.start(&ctx, move || Ok(done));
+        finish(&mut app, &mut w);
+        assert!(app.dialog.is_none() && !app.printing.has_preview());
+        assert_eq!(app.project().rsf().unwrap(), before);
+    }
+
+    #[test]
     fn printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview() {
         let mut p = Project::demo();
         let root = p.models[0].root;

@@ -5,10 +5,13 @@ use eframe::egui::{
     Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, Vec2,
 };
 
+mod menus;
+
 pub(super) struct Window {
     ctx: Context,
     size: Vec2,
     visible: Vec<(String, Rect)>,
+    pub(super) copied: Vec<String>,
 }
 
 fn text_positions(shape: &Shape, clip: Rect, labels: &mut Vec<(String, Rect)>) {
@@ -39,6 +42,7 @@ impl Window {
             ctx,
             size,
             visible: vec![],
+            copied: vec![],
         };
         window.redraw(app);
         window
@@ -55,6 +59,11 @@ impl Window {
         };
         eframe::App::raw_input_hook(app, &self.ctx, &mut input);
         let frame = self.ctx.run(input, |ctx| app.frame(ctx));
+        for output in frame.platform_output.commands {
+            if let eframe::egui::OutputCommand::CopyText(text) = output {
+                self.copied.push(text);
+            }
+        }
         self.visible.clear();
         for clipped in frame.shapes {
             text_positions(
@@ -90,6 +99,21 @@ impl Window {
             })
             .1
             .center();
+        self.click_at(app, pos);
+    }
+    pub(super) fn menu(&mut self, app: &mut Editor, top: &str, action: &str) {
+        let pos = self
+            .visible
+            .iter()
+            .filter(|(s, _)| s.trim() == top)
+            .min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
+            .unwrap_or_else(|| panic!("Меню «{top}» не видно"))
+            .1
+            .center();
+        self.click_at(app, pos);
+        self.click(app, action);
+    }
+    pub(super) fn click_at(&mut self, app: &mut Editor, pos: Pos2) {
         self.input(app, vec![Event::PointerMoved(pos)], Modifiers::NONE);
         for pressed in [true, false] {
             self.input(

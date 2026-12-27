@@ -97,7 +97,8 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Native tests
-        run: cargo test --locked --workspace
+        # Report all failed test binaries in one run. A failure still blocks packaging.
+        run: cargo test --locked --workspace --no-fail-fast
       - name: Build native UI test and convert the demo
         shell: bash
         run: |
