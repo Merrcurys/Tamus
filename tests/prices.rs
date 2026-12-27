@@ -115,3 +115,27 @@ fn zero_or_deleted_rate_never_leaves_a_half_calculated_project() {
     assert!(h.apply(&mut p.db).is_err());
     assert_eq!(p.rsf().unwrap(), before);
 }
+
+#[test]
+fn differences_use_exact_decimal_digits_for_amounts_with_unlike_precision() {
+    let mut p = Project::empty();
+    let q = p.add_catalog("Каталог услуг").unwrap();
+    let a = p.add_column(q, "Цена", "Price", -1).unwrap();
+    let id = p.add_item(q, -1, "Услуга").unwrap();
+    for (i, cost) in [2300.45, 1850.76, 1799.90, 1799.90125, 1799.9, 1799.9, -1.23]
+        .into_iter()
+        .enumerate()
+    {
+        p.db.set_price(id, a, &format!("2026-01-0{}", i + 1), cost)
+            .unwrap();
+    }
+    let history = p.db.price_history(id, a).unwrap();
+    assert!(history.delta(0).is_none());
+    assert!(history.delta(7).is_none());
+    for (i, expected) in ["-449.69", "-50.86", "0.00125", "-0.00125", "0", "-1801.13"]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(history.delta(i + 1).as_deref(), Some(expected));
+    }
+}

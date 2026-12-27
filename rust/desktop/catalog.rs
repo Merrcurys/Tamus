@@ -11,6 +11,8 @@ pub(super) use groups::Draft as GroupDraft;
 mod icons;
 pub(super) use icons::Draft as IconDraft;
 mod pairing;
+mod prices;
+pub(super) use prices::Draft as PriceDraft;
 mod relocate;
 pub(super) use relocate::Draft as Relocation;
 mod review;
@@ -72,7 +74,6 @@ pub(super) enum Form {
         id: Id,
         a: Id,
         text: String,
-        date: String,
     },
     Link {
         attr: Id,
@@ -301,6 +302,7 @@ impl Editor {
     pub(super) fn edit_cell(&mut self, id: Id, a: Id) {
         let db = &self.project().db;
         match db.kind(a) {
+            "Price" => self.open_prices(id, a),
             "ElementList" => {
                 self.catalog.projection = a;
                 self.switch(View::Matrix);
@@ -316,7 +318,6 @@ impl Editor {
                     id,
                     a,
                     text: db.cell(id, a),
-                    date: chrono::Local::now().date_naive().to_string(),
                 }))
             }
         }
@@ -442,7 +443,7 @@ impl Editor {
                 input(ui, "Метка", text).request_focus();
                 ui.label(subtle("Пустая метка сохраняет связь."));
             }
-            Form::Cell { id, a, text, date } => {
+            Form::Cell { id, a, text } => {
                 self.formula_button(
                     ui,
                     tamus::formula::Target::Cell {
@@ -561,27 +562,6 @@ impl Editor {
                                     v.get("VALUE").to_owned(),
                                     v.get("VALUE"),
                                 );
-                            }
-                        });
-                    }
-                    "Price" => {
-                        input(ui, "Цена", text);
-                        input(ui, "Действует с (ГГГГ-ММ-ДД)", date);
-                        ScrollArea::vertical().max_height(140.).show(ui, |ui| {
-                            for row in db
-                                .rows("prices")
-                                .iter()
-                                .filter(|r| r.element() == *id && r.attr() == *a)
-                            {
-                                let day =
-                                    row.get("START_DATE").chars().take(10).collect::<String>();
-                                if ui
-                                    .link(format!("{}    {}", day, row.get("VALUE")))
-                                    .clicked()
-                                {
-                                    *date = day;
-                                    *text = row.get("VALUE").to_owned();
-                                }
                             }
                         });
                     }
@@ -739,20 +719,12 @@ impl Editor {
                     });
                 }
             }
-            Form::Cell { id, a, text, date } => {
+            Form::Cell { id, a, text } => {
                 self.edit("Значение атрибута", |p| {
-                    match p.db.kind(*a) {
-                        "Price" if !text.is_empty() => p.db.set_price(
-                            *id,
-                            *a,
-                            date,
-                            text.trim().replace(',', ".").parse::<f64>()?,
-                        )?,
-                        "File" if !text.is_empty() => return Ok(()),
-                        _ => return p.set_user_cell(*id, *a, text),
+                    if p.db.kind(*a) == "File" && !text.is_empty() {
+                        return Ok(());
                     }
-                    p.refresh_titles();
-                    Ok(())
+                    p.set_user_cell(*id, *a, text)
                 });
             }
         }
@@ -1400,7 +1372,6 @@ mod tests {
             id,
             a: name,
             text: "Подготовить чертёж".into(),
-            date: String::new(),
         });
         check(&app, "Подготовить чертёж");
         app.history(false);

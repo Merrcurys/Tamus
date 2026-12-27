@@ -62,6 +62,41 @@ impl PriceHistory {
             .find(|row| populated(row))
             .map(|r| r.get("VALUE"))
     }
+    /// Compare decimal spellings at their common precision. This is a label,
+    /// never a rounded amount written back to storage. Suppress the label
+    /// instead of losing significant digits outside the fixed-point range.
+    pub fn delta(&self, index: usize) -> Option<String> {
+        fn parts(raw: &str) -> Option<(i128, u32)> {
+            let decimal = numeric::comparable(raw);
+            let scale = decimal.split_once('.').map_or(0, |(_, frac)| frac.len());
+            Some((
+                decimal.replace('.', "").parse().ok()?,
+                scale.try_into().ok()?,
+            ))
+        }
+        let current = self.records.get(index)?;
+        let prior = self.records[..index].iter().rev().find(|r| populated(r))?;
+        let (a, left) = parts(current.get("VALUE"))?;
+        let (b, right) = parts(prior.get("VALUE"))?;
+        let precision = left.max(right);
+        let x = a.checked_mul(10_i128.checked_pow(precision - left)?)?;
+        let y = b.checked_mul(10_i128.checked_pow(precision - right)?)?;
+        let delta = x.checked_sub(y)?;
+        if precision == 0 {
+            return Some(delta.to_string());
+        }
+        let scale = usize::try_from(precision).ok()?;
+        if scale > 400 {
+            return None;
+        }
+        let mut result = format!("{:0width$}", delta.unsigned_abs(), width = scale + 1);
+        result.insert(result.len() - scale, '.');
+        if delta < 0 {
+            result.insert(0, '-');
+        }
+        Some(numeric::comparable(&result))
+    }
+
     pub fn changed(&self) -> bool {
         self.original != self.records
     }

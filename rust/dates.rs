@@ -17,7 +17,8 @@ pub fn day(value: &str) -> Option<NaiveDate> {
     date.ok().filter(|d| d.year() > 0)
 }
 
-pub(crate) fn instant(value: &str) -> Option<DateTime<FixedOffset>> {
+/// Timestamp for chronological sorting, including older Ramus spellings.
+pub fn instant(value: &str) -> Option<DateTime<FixedOffset>> {
     let v = value.trim();
     if let Ok(iso) = DateTime::parse_from_rfc3339(v) {
         return Some(iso);
