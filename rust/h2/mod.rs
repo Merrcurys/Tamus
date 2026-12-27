@@ -5,7 +5,7 @@
 //! those bytes into binary_data. In either case all names must match.
 mod access;
 mod sql;
-pub use access::AccessReview;
+pub use access::{AccessReview, Plan as AccessPlan, SourceGroup};
 
 use crate::{
     Database, Project,
@@ -142,6 +142,10 @@ pub struct Snapshot {
     plan: Option<access::Plan>,
 }
 impl Snapshot {
+    /// Visible only when the caller explicitly requests a named access review.
+    pub fn access_plan(&self) -> Option<&AccessPlan> {
+        self.plan.as_ref()
+    }
     pub fn bytes(&self) -> &[u8] {
         &self.data
     }

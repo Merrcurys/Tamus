@@ -14,7 +14,7 @@ pub(super) struct Window {
     pub(super) copied: Vec<String>,
 }
 
-fn text_positions(shape: &Shape, clip: Rect, labels: &mut Vec<(String, Rect)>) {
+pub(super) fn text_positions(shape: &Shape, clip: Rect, labels: &mut Vec<(String, Rect)>) {
     match shape {
         Shape::Vec(group) => {
             for s in group {

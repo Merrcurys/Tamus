@@ -7,6 +7,8 @@ use std::sync::{
 };
 use tamus::h2::{self, Snapshot};
 
+mod rights;
+
 #[derive(Default)]
 pub(super) struct Form {
     sql: String,
@@ -15,6 +17,7 @@ pub(super) struct Form {
     destination: String,
     job: Option<mpsc::Receiver<Result<Snapshot>>>,
     ready: Option<Arc<Snapshot>>,
+    rights: Option<rights::Review>,
     share: bool,
     title: String,
     folder: String,
@@ -203,6 +206,7 @@ impl Form {
     }
     fn back(&mut self) {
         self.ready = None;
+        self.rights = None;
         self.error.clear();
         self.destination.clear();
     }
@@ -216,6 +220,14 @@ impl Editor {
         f.poll(ui.ctx());
         let screen = ui.ctx().screen_rect().size();
         ui.set_width((screen.x - 90.).clamp(300., 565.));
+        if let Some(review) = &mut f.rights
+            && let Some(plan) = f.ready.as_ref().and_then(|s| s.access_plan())
+        {
+            if review.show(ui, plan) {
+                f.rights = None;
+            }
+            return true;
+        }
         ui.heading("Перенос проекта из H2");
         ui.label(subtle("Ramus 2.0.2   ·   Текущий проект не изменится"));
         let mut keep = true;
@@ -237,10 +249,16 @@ impl Editor {
                     ui.colored_label(palette().ocean,"Таблицы и вложения проверены");
                     ui.label(review.summary());
                     ui.separator();
-                    if review.access.is_some() {
+                    if let Some(plan) = snapshot.access_plan() {
                         ui.horizontal_wrapped(|ui|{
                             ui.selectable_value(&mut f.share,false,"Локальная копия RSF");
                             ui.selectable_value(&mut f.share,true,"Общий проект с группами");
+                            if ui.button("Сверить права…")
+                                .on_hover_text("Показать имена пользователей, группы и пропущенные назначения")
+                                .clicked()
+                            {
+                                f.rights = Some(rights::Review::new(plan));
+                            }
                         });
                     }
                     if f.share{

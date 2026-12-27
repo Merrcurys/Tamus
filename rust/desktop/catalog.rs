@@ -1872,7 +1872,10 @@ mod tests {
         let roots = [first, second, archive, act];
         assert_eq!(app.project().db.children(q, -1), roots);
         w.menu(&mut app, "Порядок", "Выше");
-        assert_eq!(app.project().db.children(q, -1), [first, second, act, archive]);
+        assert_eq!(
+            app.project().db.children(q, -1),
+            [first, second, act, archive]
+        );
         w.menu(&mut app, "Порядок", "Ниже");
         assert_eq!(app.project().db.children(q, -1), roots);
         w.menu(&mut app, "Порядок", "Вложить в предыдущий");

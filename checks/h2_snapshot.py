@@ -94,6 +94,12 @@ def verify(executable, work):
         command = [executable, "import-h2", folder / "server.sql",
                    "--offset", "UTC", "--json"]
         preview = json.loads(run(*command, cwd=work))
+        require("test-editor" not in json.dumps(preview), "В обычной сводке есть имя участника")
+        named = json.loads(run(*command, "--review-access", cwd=work))
+        require("IGNORE-USER-VALUE" not in json.dumps(named) and not dest.exists(),
+                "Просмотр прав должен скрывать старые пароли и не создавать проект")
+        require(any(g["administrator"] and g["target"] is None for g in named["source"]),
+                "Старая группа admin должна остаться без прав")
         require(preview["access"]["profiles"] == 3 and not dest.exists(),
                 "Ожидаются три образца и отсутствие активных профилей")
         migrated = json.loads(run(*command, "--team-dir", dest, "--title", "Отдел", cwd=work))
@@ -102,6 +108,9 @@ def verify(executable, work):
         require("IGNORE-USER-VALUE" not in index, "В журнал попало закрытое поле")
         team = json.loads(index)
         members = {v["member"]["name"]: v["member"] for v in team["users"]}
+        require(members == {m["name"]: m for m in named["profiles"]}
+                and team.get("groups", []) == named["groups"],
+                "Сохранённые профили или области доступа отличаются от показанных")
         require(all(not v["member"]["active"] and not v["digest"] for v in team["users"]),
                 "В новом проекте появился действующий ключ")
         require(members["test-editor"]["groups"] == [1]

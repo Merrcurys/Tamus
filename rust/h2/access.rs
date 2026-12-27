@@ -16,10 +16,37 @@ pub struct AccessReview {
     pub skipped_grants: usize,
 }
 
-#[derive(Default)]
-pub(super) struct Plan {
-    groups: Vec<Group>,
-    profiles: Vec<Member>,
+/// Names and IDs for an explicit, local review. Never included in Review
+/// or in the portable RSF. Only profiles and resolved groups can be staged.
+#[derive(Default, serde::Serialize)]
+pub struct Plan {
+    pub groups: Vec<Group>,
+    pub profiles: Vec<Member>,
+    pub source: Vec<SourceGroup>,
+    pub labels: BTreeMap<Id, String>,
+}
+
+#[derive(serde::Serialize)]
+pub struct SourceGroup {
+    pub name: String,
+    pub target: Option<u64>,
+    pub administrator: bool,
+    pub omitted: Vec<Id>,
+    pub members: Vec<u64>,
+}
+
+impl Plan {
+    /// Resolve a source group to its actual destination, if any.
+    pub fn target(&self, group: &SourceGroup) -> Option<&Group> {
+        let id = group.target?;
+        let index = usize::try_from(id.checked_sub(1)?).ok()?;
+        self.groups.get(index).filter(|g| g.id == id)
+    }
+
+    pub fn member(&self, id: u64) -> Option<&Member> {
+        let index = usize::try_from(id.checked_sub(1)?).ok()?;
+        self.profiles.get(index).filter(|m| m.id == id)
+    }
 }
 pub(super) struct Source {
     users: Table,
@@ -119,13 +146,25 @@ impl Source {
         let catalogs = project
             .catalogs()
             .into_iter()
-            .map(|q| q.qualifier())
-            .collect::<BTreeSet<_>>();
+            .map(|q| (q.qualifier(), q.get("QUALIFIER_NAME")))
+            .collect::<BTreeMap<_, _>>();
+        let mut applied = BTreeSet::new();
+        let mut sources = BTreeMap::new();
         let mut admins = 0;
         let mut skipped = 0;
         let mut without = 0;
         for (name, original) in groups {
-            if name == "admin" {
+            sources.insert(name, plan.source.len());
+            plan.source.push(SourceGroup {
+                name: name.into(),
+                target: None,
+                administrator: name == "admin",
+                omitted: Vec::new(),
+                members: Vec::new(),
+            });
+            let item = plan.source.last_mut().unwrap();
+            if item.administrator {
+                item.omitted.extend(original);
                 continue;
             }
             let mut roots = vec![];
@@ -133,9 +172,12 @@ impl Source {
             for id in original {
                 if let Some(model) = models.get(&id) {
                     roots.push(*model);
-                } else if catalogs.contains(&id) {
+                    applied.insert(id);
+                } else if let Some(&label) = catalogs.get(&id) {
                     fields.push(id);
+                    plan.labels.entry(id).or_insert_with(|| label.to_owned());
                 } else {
+                    item.omitted.push(id);
                     skipped += 1;
                 }
             }
@@ -145,6 +187,7 @@ impl Source {
             }
             roots.sort_unstable();
             let id = plan.groups.len() as u64 + 1;
+            item.target = Some(id);
             plan.groups.push(Group {
                 id,
                 name: name.into(),
@@ -153,7 +196,17 @@ impl Source {
             });
             by_name.insert(name, id);
         }
+        for model in &project.models {
+            if applied.contains(&model.qualifier) {
+                plan.labels.insert(model.qualifier, model.name.clone());
+            }
+        }
         for (user, names) in profiles {
+            let profile_id = plan.profiles.len() as u64 + 1;
+            for &name in &names {
+                let key = sources[name];
+                plan.source[key].members.push(profile_id);
+            }
             let admin = names.contains("admin");
             let mut ids = names
                 .iter()
@@ -171,7 +224,7 @@ impl Source {
                 Role::Editor
             };
             plan.profiles.push(Member {
-                id: plan.profiles.len() as u64 + 1,
+                id: profile_id,
                 name: user.to_owned(),
                 role,
                 active: false,

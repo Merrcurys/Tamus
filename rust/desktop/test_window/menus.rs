@@ -149,7 +149,11 @@ fn block_menu_copies_only_the_chosen_styles_and_switches_to_the_inner_sheet() {
                 block.ink = donor.ink;
             }
         }
-        assert_eq!(app.project().page(id).unwrap().blocks, expected, "{command}");
+        assert_eq!(
+            app.project().page(id).unwrap().blocks,
+            expected,
+            "{command}"
+        );
         assert!(app.doc.undo() && !app.doc.dirty());
         assert_eq!(app.project().rsf().unwrap(), before);
         app.doc.select(Some(Selection::Block(id)));

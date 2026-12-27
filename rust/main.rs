@@ -220,6 +220,9 @@ enum ProjectFilesCmd {
         /// Название общего проекта при переносе из серверной базы
         #[arg(long, requires = "team_dir")]
         title: Option<String>,
+        /// Сверить права в JSON с именами участников и групп без записи проекта
+        #[arg(long, conflicts_with_all = ["output", "team_dir"])]
+        review_access: bool,
         #[arg(long)]
         json: bool,
     },
@@ -717,9 +720,18 @@ fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
             output,
             team_dir,
             title,
+            review_access,
             json,
         })) => {
             let snapshot = tamus::h2::load(&input, files.as_deref(), &offset)?;
+            if review_access {
+                let plan = snapshot
+                    .access_plan()
+                    .context("В выгрузке нет таблиц участников и групп Ramus")?;
+                serde_json::to_writer_pretty(&mut output_stream, plan)?;
+                writeln!(output_stream)?;
+                return Ok(());
+            }
             if let Some(path) = &output {
                 snapshot.save(path)?;
             } else if let Some(path) = &team_dir {

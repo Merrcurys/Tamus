@@ -347,3 +347,68 @@ fn h2_partial_or_damaged_memberships_cannot_become_whole_project_grants() {
         assert!(!format!("{error:#}").contains("PASS"));
     }
 }
+
+#[test]
+fn h2_preview_links_omitted_grants_to_their_groups_without_activating_accounts() {
+    use crate::team::Role;
+    let db = sample();
+    let local = convert(&dump(&db), None, "UTC").unwrap();
+    assert!(local.access_plan().is_none());
+    let p = Project::from_rsf(local.bytes()).unwrap();
+    let model = &p.models[0];
+    let shops = "Магазины 'Север'";
+    let q = p
+        .catalogs()
+        .into_iter()
+        .find(|r| r.get("QUALIFIER_NAME") == shops)
+        .unwrap()
+        .qualifier();
+    let sql = server_sql(&db, model.qualifier, q)
+        .replace("('alex','Продажи')", "('alex','Продажи'),('alex','admin')")
+        .replace(
+            "('Только системные',777777)",
+            "('Только системные',777777),('Продажи',888888),('admin',999999)",
+        );
+    let snapshot = convert(&sql, None, "UTC").unwrap();
+    let review = snapshot.review.access.as_ref().unwrap();
+    assert_eq!(review.administrators, 2);
+    assert_eq!(review.skipped_grants, 2);
+    let public = serde_json::to_string(&snapshot.review).unwrap();
+    assert!(!public.contains("alex") && !public.contains("Продажи"));
+    let plan = snapshot.access_plan().unwrap();
+    let named = serde_json::to_string(plan).unwrap();
+    assert!(named.contains("alex") && named.contains("Продажи"));
+    assert!(!named.contains("OLD") && !named.contains("PASS"));
+    assert!(!named.contains("Алексей") && !named.contains("password"));
+    assert_eq!(plan.source.len(), 3);
+    assert_eq!(plan.groups.len(), 1);
+    let find = |name: &str| plan.source.iter().find(|g| g.name == name).unwrap();
+    let kept = find("Продажи");
+    let group = plan.target(kept).unwrap();
+    assert_eq!(group.models[0].root, model.root);
+    assert_eq!(group.catalogs, [q]);
+    assert_eq!(plan.labels[&q], shops);
+    assert_eq!(plan.labels[&model.qualifier], model.name);
+    assert_eq!(kept.omitted, [888888]);
+    let user = plan.member(kept.members[0]).unwrap();
+    assert_eq!(user.name, "alex");
+    assert_eq!(user.groups, [group.id]);
+    assert_eq!(user.role, Role::Editor);
+    let ignored = find("Только системные");
+    assert!(plan.target(ignored).is_none());
+    assert_eq!(ignored.omitted, [777777]);
+    let reader = plan.member(ignored.members[0]).unwrap();
+    assert_eq!(reader.name, "tom");
+    assert_eq!(reader.role, Role::Viewer);
+    let admin = find("admin");
+    assert!(admin.administrator && plan.target(admin).is_none());
+    assert!(admin.members.contains(&user.id));
+    assert_eq!(admin.omitted, [999999]);
+    assert!(plan.member(0).is_none() && plan.member(u64::MAX).is_none());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Новая база");
+    let repo = snapshot.create_team(&path, "Тест").unwrap();
+    let members = repo.members().unwrap();
+    assert_eq!(members, plan.profiles);
+    assert!(members.iter().all(|m| !m.active));
+}

@@ -575,3 +575,19 @@ fn cli_backup_contains_history_but_grants_no_inherited_access() {
             .contains("Лев · Без доступа")
     );
 }
+
+#[test]
+fn access_inspection_cannot_write_a_project_or_a_team_folder() {
+    let f = Files::new();
+    let review = "--review-access";
+    let args = ["import-h2", "@base.sql", "--offset", "UTC", review];
+    assert!(f.parse(&args).is_ok());
+    let mut output = args.to_vec();
+    output.extend(["--output", "@test.rsf"]);
+    assert!(f.parse(&output).is_err());
+    let mut team = args.to_vec();
+    team.extend(["--team-dir", "@common", "--title", "Отдел"]);
+    assert!(f.parse(&team).is_err());
+    assert!(!f.path("test.rsf").exists());
+    assert!(!f.path("common").exists());
+}
