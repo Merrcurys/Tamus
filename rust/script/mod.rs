@@ -9,7 +9,7 @@ mod markup;
 pub use markup::format_template;
 mod methods;
 pub(crate) mod references;
-pub use references::{PortableRows, portable_row_indices};
+pub use references::{PortableRows, RowAccess, portable_row_indices, row_access};
 mod runtime;
 mod syntax;
 

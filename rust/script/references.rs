@@ -73,14 +73,30 @@ pub(crate) fn calls(source: &str) -> Result<Calls> {
     Ok(result)
 }
 
+/// Static hints for the editor. Never executes code or copies the template.
+#[derive(Clone, Copy, Default)]
+pub struct RowAccess {
+    pub indices: usize,
+    pub expressions: usize,
+    /// Receivers are dynamic. An id on a local variable may belong to a row.
+    pub possible_row_ids: usize,
+}
+
+pub fn row_access(source: &str) -> Result<RowAccess> {
+    let calls = calls(source)?;
+    Ok(RowAccess {
+        indices: calls.indices.len(),
+        expressions: calls.row_expressions,
+        possible_row_ids: calls.possible_row_ids,
+    })
+}
+
 /// Proposed change to a draft only. Neither a name, an expression, nor a
 /// value returned by getElementId is a known zero-based row index.
 pub struct PortableRows {
     pub source: String,
     pub replaced: usize,
     pub expressions: usize,
-    /// Receivers are dynamic. An id on a local variable may belong to a row.
-    pub possible_row_ids: usize,
 }
 
 pub fn portable_row_indices(source: &str) -> Result<PortableRows> {
@@ -101,7 +117,6 @@ pub fn portable_row_indices(source: &str) -> Result<PortableRows> {
         source: result,
         replaced: calls.indices.len(),
         expressions: calls.row_expressions,
-        possible_row_ids: calls.possible_row_ids,
     })
 }
 

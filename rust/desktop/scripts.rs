@@ -37,6 +37,7 @@ pub(super) struct Draft {
     dirty: bool,
     confirm: Confirm,
     before_format: Option<(String, bool, &'static str)>,
+    row_hints: std::cell::OnceCell<script::RowAccess>,
     expr: String,
     message: String,
     problem: bool,
@@ -132,6 +133,19 @@ impl Draft {
         self.problem = result.is_err();
         self.message = result.unwrap_or_else(|e| format!("{e:#}"));
     }
+    fn row_access(&self) -> script::RowAccess {
+        *self.row_hints.get_or_init(|| {
+            if self.report
+                && ["getRow", "getId", "id"]
+                    .iter()
+                    .any(|s| self.body.contains(s))
+            {
+                script::row_access(&self.body).unwrap_or_default()
+            } else {
+                script::RowAccess::default()
+            }
+        })
+    }
     fn check(&self, p: &Project) -> Result<String> {
         if self.report {
             use tamus::report::Block;
@@ -162,17 +176,14 @@ impl Draft {
                 })
                 .unwrap_or_default();
             let mut hint = String::new();
-            if ["getRow", "getId", "id"]
-                .iter()
-                .any(|s| self.body.contains(s))
-                && let Ok(fix) = script::portable_row_indices(&self.body)
-            {
-                if fix.replaced + fix.expressions > 0 {
-                    hint.push_str("Проверьте getRow для Ramus. Для позиции используйте get(i). ");
-                }
-                if fix.possible_row_ids > 0 {
-                    hint.push_str("У строки getId() и id дают номер в группе. Идентификатор — getElementId(). ");
-                }
+            let calls = self.row_access();
+            if calls.indices + calls.expressions > 0 {
+                hint.push_str("Проверьте getRow для Ramus. Для позиции используйте get(i). ");
+            }
+            if calls.possible_row_ids > 0 {
+                hint.push_str(
+                    "У строки getId() и id дают номер в группе. Идентификатор — getElementId(). ",
+                );
             }
             Ok(format!(
                 "{hint}Готово   ·   блоков {}   ·   строк таблиц {n}   ·   {sample}",
@@ -259,6 +270,7 @@ impl Draft {
         }
     }
     fn changed(&mut self) {
+        self.row_hints.take();
         self.before_format = None;
         self.dirty = true;
         self.message.clear();
@@ -672,12 +684,14 @@ impl Editor {
                         if ui.button(label).clicked() {
                             d.undo_format();
                         }
-                    } else if d.body.contains("getRow") {
+                    } else if d.row_access().indices > 0 {
                         if ui.button("Индексы для Ramus")
                             .on_hover_text("Если getRow(0) означает первую строку, замените его на get(0). Только целые десятичные позиции в черновике. Имена и выражения сохранятся.")
                             .clicked() {
                             d.portable_rows();
                         }
+                    } else if d.row_access().expressions > 0 {
+                        ui.label(subtle("Для позиции используйте get(i)"));
                     } else {
                         ui.label(subtle("Проверка по текущим данным проекта"));
                     }
@@ -977,10 +991,13 @@ mod tests {
         draft.body.push_str("\n ");
         draft.changed();
         let previous = draft.body.clone();
+        assert_eq!(draft.row_access().indices, 1);
         draft.portable_rows();
+        assert_eq!(draft.row_access().indices, 0);
         assert_eq!(draft.body, previous.replace("getRow", "get"));
         draft.undo_format();
         assert_eq!(draft.body, previous);
+        assert_eq!(draft.row_access().indices, 1);
         assert!(draft.dirty && draft.docbook);
         draft.body.push_str("<%= rs.getRow(1)");
         draft.changed();
@@ -990,6 +1007,8 @@ mod tests {
         assert_eq!(draft.body, bad);
         draft.body = "<%var rs=data.getBaseRows(); var i=0;%><%= rs.getRow(i) %>".into();
         draft.changed();
+        assert_eq!(draft.row_access().indices, 0);
+        assert_eq!(draft.row_access().expressions, 1);
         draft.portable_rows();
         assert!(draft.message.contains("get(i)") && draft.before_format.is_none());
         assert_eq!(p.db.jssp(id).unwrap(), body);

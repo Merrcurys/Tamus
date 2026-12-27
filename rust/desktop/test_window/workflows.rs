@@ -640,3 +640,23 @@ fn report_row_indices_are_reviewed_in_the_draft_before_one_undoable_change() {
     assert!(app.doc.can_undo().is_none());
     assert_eq!(app.project().rsf().unwrap(), before);
 }
+
+#[test]
+fn report_editor_offers_index_conversion_only_for_actual_decimal_positions() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::new("Продажи", Notation::Idef0);
+    let q = p.add_catalog("Магазины").unwrap();
+    p.add_item(q, -1, "Южный").unwrap();
+    let body = r#"<p>rs.getRow(0)</p><%-- rs.getRow(1) --%>
+        <% var rs=data.getRows("Магазины"); var r=rs.getRow("Южный"); %>
+        <p><%=rs.getRow(r.getElementId())%></p>"#;
+    let id = p.add_jssp(-1, "Имена", body, Some(q), false).unwrap();
+    let mut app = editor(dir.path(), p, View::Reports);
+    app.open_jssp(Some(id), false);
+    let mut w = show(&mut app);
+    w.click(&mut app, "Проверить");
+    assert!(w.shows("Южный") && !w.shows("Индексы для Ramus"));
+    assert!(!w.shows("Проверьте getRow"));
+    w.click(&mut app, "Закрыть");
+    assert!(!app.doc.dirty());
+}
