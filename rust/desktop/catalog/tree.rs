@@ -148,6 +148,9 @@ impl Tree {
 impl CatalogUi {
     pub(super) fn active_item(&self, db: &Database) -> Id {
         // Preserve the selection when searching but never act on an invisible row.
+        if !self.review.accepts(self.item) {
+            return -1;
+        }
         let filter = self.filter.trim();
         if self.item < 0 || filter.is_empty() {
             return self.item;
@@ -168,10 +171,13 @@ impl CatalogUi {
                 if ui.button("Свернуть дерево").clicked() {
                     self.tree.close_all(&db.item_tree(q), &mut self.item);
                     self.filter.clear();
+                    self.review = Default::default();
                     self.reveal_item = true;
                     ui.close();
                 }
                 if ui.button("Развернуть дерево").clicked() {
+                    self.review = Default::default();
+                    self.filter.clear();
                     for (id, _) in db.item_tree(q) {
                         self.tree.closed.remove(&id);
                     }
@@ -237,6 +243,9 @@ impl CatalogUi {
         if self.nested.is_some() {
             return rows;
         }
+        if self.review.enabled() {
+            return self.review.visible(rows);
+        }
         self.tree.visible(
             rows,
             !self.filter.trim().is_empty(),
@@ -256,7 +265,9 @@ impl CatalogUi {
     ) -> bool {
         let (id, depth) = rows[index];
         let closed = self.tree.closed.contains(&id);
-        let can_fold = self.filter.trim().is_empty() && (closed || branch(rows, index));
+        let can_fold = !self.review.enabled()
+            && self.filter.trim().is_empty()
+            && (closed || branch(rows, index));
         let active = id == self.item;
         let space = depth.min(12) as f32 * 12. + 24.;
         let (r, hit) = ui.allocate_exact_size(
@@ -348,6 +359,9 @@ impl Editor {
         });
         let Some(key) = key else { return };
         let q = self.catalog.q;
+        self.catalog
+            .review
+            .update(self.doc.project(), self.doc.revision(), q);
         let db = &self.doc.project().db;
         let cols = self.catalog.tree.columns(q, &db.columns(q));
         let rows = self.catalog.filtered(db, self.doc.revision(), q, &cols);
@@ -358,11 +372,12 @@ impl Editor {
             {
                 self.edit_cell(id, attr.attr());
             }
-        } else if let Some(item) =
-            self.catalog
-                .tree
-                .key(key, &rows, id, !self.catalog.filter.trim().is_empty())
-        {
+        } else if let Some(item) = self.catalog.tree.key(
+            key,
+            &rows,
+            id,
+            self.catalog.review.enabled() || !self.catalog.filter.trim().is_empty(),
+        ) {
             self.catalog.item = item;
             self.catalog.reveal_item = true;
         }

@@ -5,6 +5,7 @@ use tamus::storage::{read_file, write_file};
 use tamus::tabular::Grid;
 
 mod pairing;
+mod review;
 mod tree;
 
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -28,6 +29,7 @@ pub(super) struct CatalogUi {
     pub(super) nested: Option<(Id, Id)>,
     rows: Option<table::Rows>,
     tree: tree::Tree,
+    review: review::Review,
     matrix: Option<table::Projection>,
 }
 
@@ -65,7 +67,7 @@ pub(super) enum Form {
         pair: (Id, Id),
         text: String,
     },
-    Remove(Id),
+    Remove(Box<review::Removal>),
     Parent {
         id: Id,
         parent: Id,
@@ -183,6 +185,7 @@ impl Editor {
             self.catalog.q = id;
             self.catalog.item = -1;
             self.catalog.filter.clear();
+            self.catalog.review = Default::default();
             self.catalog.nested = None;
         }
     }
@@ -281,6 +284,7 @@ impl Editor {
             "Table" => {
                 self.catalog.nested = Some((id, a));
                 self.catalog.filter.clear();
+                self.catalog.review = Default::default();
                 self.switch(View::Catalog);
             }
             _ => {
@@ -298,6 +302,7 @@ impl Editor {
         let mut submit = false;
         let mut close = false;
         let mut enter = true;
+        let mut allowed = true;
         match form {
             Form::Catalog { q, name } => {
                 ui.heading(if q.is_some() {
@@ -334,12 +339,8 @@ impl Editor {
                 );
                 combo(ui, "parent", parent, &options, ui.available_width());
             }
-            Form::Remove(id) => {
-                ui.heading("Удалить элемент?");
-                ui.label(format!(
-                    "«{}» и его связи будут удалены. Действие можно отменить.",
-                    self.project().db.label(*id)
-                ));
+            Form::Remove(action) => {
+                allowed = self.removal_form(ui, action);
             }
             Form::Attribute {
                 name,
@@ -609,14 +610,27 @@ impl Editor {
         }
         ui.separator();
         ui.horizontal(|ui| {
-            let title = if matches!(form, Form::Remove(_)) {
-                "Удалить"
-            } else {
-                "Применить"
-            };
-            submit = primary(ui, title).clicked()
-                || ui.input(|i| i.key_pressed(Key::Enter) && (enter || i.modifiers.command));
-            close = ui.button("Отмена").clicked();
+            if allowed {
+                submit = if matches!(form, Form::Remove(_)) {
+                    ui.add(
+                        egui::Button::new(bold("Удалить", 14.).color(palette().paper))
+                            .min_size(vec2(0., 30.))
+                            .fill(palette().danger)
+                            .stroke(Stroke::NONE),
+                    )
+                    .clicked()
+                } else {
+                    primary(ui, "Применить").clicked()
+                        || ui.input(|i| i.key_pressed(Key::Enter) && (enter || i.modifiers.command))
+                };
+            }
+            close = ui
+                .button(if allowed {
+                    "Отмена"
+                } else {
+                    "Закрыть"
+                })
+                .clicked();
         });
         if submit {
             self.apply_data(form);
@@ -655,6 +669,7 @@ impl Editor {
                     self.catalog.q = q;
                     self.catalog.item = -1;
                     self.catalog.filter.clear();
+                    self.catalog.review = Default::default();
                     self.catalog.nested = None;
                 }
             }
@@ -664,6 +679,7 @@ impl Editor {
                 }) {
                     self.catalog.item = id;
                     self.catalog.filter.clear();
+                    self.catalog.review = Default::default();
                     self.catalog.reveal_item = true;
                 }
             }
@@ -712,8 +728,16 @@ impl Editor {
                 });
                 self.catalog.reveal_item = true;
             }
-            Form::Remove(id) => {
-                self.edit("Удаление элемента", |p| p.delete_item(*id));
+            Form::Remove(action) => {
+                if let Some((parent, a)) = action.table {
+                    self.edit("Удаление строки", |p| {
+                        p.delete_table_row(parent, a, action.id)
+                    });
+                } else {
+                    self.edit("Удаление элемента", |p| {
+                        p.delete_item(action.id)
+                    });
+                }
             }
             Form::Cell { id, a, text, date } => {
                 self.edit("Значение атрибута", |p| {
@@ -747,6 +771,7 @@ impl Editor {
                     self.catalog.item = -1;
                     self.catalog.nested = None;
                     self.catalog.filter.clear();
+                    self.catalog.review = Default::default();
                 }
             }
         }
@@ -792,6 +817,7 @@ impl Editor {
                 if ui.button("←  К классификатору").clicked() {
                     self.catalog.nested = None;
                     self.catalog.filter.clear();
+                    self.catalog.review = Default::default();
                     self.catalog.item = id;
                     self.catalog.reveal_item = true;
                 }
@@ -812,6 +838,7 @@ impl Editor {
                 if combo(ui, "catalog", &mut self.catalog.q, &groups, 265.) {
                     self.catalog.item = -1;
                     self.catalog.filter.clear();
+                    self.catalog.review = Default::default();
                 }
                 if let Some(root) = self
                     .project()
@@ -846,8 +873,15 @@ impl Editor {
             });
         }
         let q = nested.map_or(self.catalog.q, |(_, a)| self.project().db.table_group(a));
-        let item = self.catalog.active_item(&self.project().db);
         let model = self.project().models.iter().any(|m| m.qualifier == q);
+        if nested.is_none() && !model {
+            self.catalog
+                .review
+                .update(self.doc.project(), self.doc.revision(), q);
+        } else {
+            self.catalog.review = Default::default();
+        }
+        let item = self.catalog.active_item(&self.project().db);
         ui.horizontal_wrapped(|ui| {
             if let Some((id, a)) = nested {
                 if ui.button("+  Строка").clicked() {
@@ -922,10 +956,13 @@ impl Editor {
                 if item >= 0
                     && tool(ui, Glyph::Remove, "Удалить выбранный элемент", false).clicked()
                 {
-                    self.dialog = Some(Dialog::Data(Form::Remove(item)));
+                    self.request_removal(item, None);
                 }
             }
             self.catalog.view_menu(ui, &self.doc.project().db, q);
+            if nested.is_none() && !model {
+                self.catalog.review_menu(ui);
+            }
             let filtering = !self.catalog.filter.is_empty();
             if ui
                 .add(
@@ -940,6 +977,10 @@ impl Editor {
                 self.catalog.reveal_item = true;
             }
         });
+        self.catalog
+            .review
+            .update(self.doc.project(), self.doc.revision(), q);
+        self.catalog.review_header(ui);
         let db = &self.doc.project().db;
         let all_columns = db.columns(q);
         let columns = self.catalog.tree.columns(q, &all_columns);
@@ -1063,9 +1104,7 @@ impl Editor {
             self.dialog = Some(Dialog::Data(form));
         }
         if let (Some((id, a)), Some(row)) = (nested, delete) {
-            self.edit("Удаление строки", |p| {
-                p.delete_table_row(id, a, row)
-            });
+            self.request_removal(row, Some((id, a)));
         }
     }
 

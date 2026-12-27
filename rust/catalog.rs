@@ -4,6 +4,9 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod usage;
+pub use usage::{CatalogUsage, ItemUsage};
+
 pub const KINDS: [(&str, &str); 13] = [
     ("Text", "Текст"),
     ("Long", "Целое число"),
@@ -575,47 +578,6 @@ impl Project {
         }
         Ok(attr)
     }
-
-    pub fn delete_item(&mut self, id: Id) -> Result<()> {
-        let q = self.db.element(id).context("Нет элемента")?.qualifier();
-        ensure!(
-            self.catalogs().iter().any(|r| r.qualifier() == q),
-            "Элемент не принадлежит классификатору"
-        );
-        ensure!(
-            self.db.children(q, id).is_empty(),
-            "Сначала переместите дочерние элементы"
-        );
-        let parent = self.db.parent(id);
-        let mut siblings = self.db.children(q, parent);
-        siblings.retain(|n| *n != id);
-        self.db.reorder(parent, &siblings);
-        let mut deleted = BTreeSet::from([id]);
-        for a in self
-            .db
-            .columns(q)
-            .into_iter()
-            .filter(|r| r.get("ATTRIBUTE_TYPE_NAME") == "Table")
-        {
-            deleted.extend(self.db.table_rows(id, a.attr()));
-        }
-        self.db.remove_elements(&deleted);
-        for b in self
-            .models
-            .iter_mut()
-            .flat_map(|m| m.pages.values_mut())
-            .flat_map(|d| &mut d.blocks)
-        {
-            if b.owner == id {
-                b.owner = -1
-            }
-            if b.link == id {
-                b.link = -1
-            }
-        }
-        self.refresh_titles();
-        Ok(())
-    }
 }
 
 impl Database {
@@ -915,11 +877,6 @@ impl Project {
         next.init_formulas(row)?;
         self.db = next;
         Ok(row)
-    }
-    pub fn delete_table_row(&mut self, id: Id, a: Id, row: Id) -> Result<()> {
-        ensure!(self.db.table_rows(id, a).contains(&row), "Нет строки");
-        self.db.remove_elements(&BTreeSet::from([row]));
-        Ok(())
     }
     pub fn materialize(&mut self) -> Result<()> {
         // Make newly drawn functions addressable as classifier elements.
