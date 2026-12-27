@@ -23,6 +23,26 @@ struct Cli {
     file: Option<PathBuf>,
 }
 #[derive(Clone, Copy, clap::ValueEnum)]
+enum ReflowMode {
+    /// Переразместить подписи стрелок
+    Labels,
+    /// Центрировать точки подключения, сохранив ручные подписи
+    Ports,
+    /// Сначала центрировать точки, затем переразместить все подписи
+    All,
+}
+impl ReflowMode {
+    fn apply(self, page: &mut tamus::Page) {
+        if matches!(self, Self::Ports | Self::All) {
+            page.center_all_ports();
+        }
+        if matches!(self, Self::Labels | Self::All) {
+            page.reflow_captions();
+        }
+    }
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
 enum LevelOperation {
     /// Вставить промежуточную диаграмму
     Insert,
@@ -303,10 +323,13 @@ enum StructureCmd {
         #[command(flatten)]
         flags: TransferFlags,
     },
-    /// Расставить подписи стрелок на листе или всей модели и записать копию
+    /// Расставить подписи или центрировать стрелки на листе либо во всей модели
     Reflow {
         input: PathBuf,
         output: PathBuf,
+        /// Что расставить заново
+        #[arg(long, value_enum, default_value_t=ReflowMode::Labels)]
+        mode: ReflowMode,
         /// Код листа. Если не указан, обработать все листы модели.
         #[arg(long)]
         page: Option<String>,
@@ -1027,22 +1050,21 @@ fn run() -> Result<()> {
         Some(Command::Structure(StructureCmd::Reflow {
             input,
             output,
+            mode,
             page,
             model,
         })) => {
             let mut p = load(&input)?;
             if let Some(code) = page {
                 let id = selected_node(&p, model, Some(&code))?;
-                p.page_mut(id)
-                    .context("У процесса нет диаграммы")?
-                    .reflow_captions();
+                mode.apply(p.page_mut(id).context("У процесса нет диаграммы")?);
             } else {
                 let m = p
                     .models
                     .get_mut(model.wrapping_sub(1))
                     .context("Нет такой модели")?;
                 for d in m.pages.values_mut() {
-                    d.reflow_captions();
+                    mode.apply(d);
                 }
             }
             save_transfer(&p, &output)

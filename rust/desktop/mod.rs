@@ -626,6 +626,10 @@ impl Editor {
             }
             return;
         }
+        if mods.alt && !mods.shift && pressed(Key::C) {
+            self.center_connections(None);
+            return;
+        }
         if !mods.alt && pressed(Key::F8) {
             self.step_issue(mods.shift);
             return;
@@ -1606,6 +1610,41 @@ mod tests {
         assert!(app.dialog.is_none());
         assert_eq!(app.doc.dirty(), dirty);
         assert!(app.project().page(child).is_none_or(|d| !d.has_content()));
+    }
+
+    #[test]
+    fn center_all_is_one_undo_retains_selection_and_skips_a_repeat() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let sheet = app.doc.page_id();
+        let id = app.doc.page().unwrap().blocks[0].id;
+        app.edit("Добавить стрелки", |p| {
+            for n in [0.09, 0.12] {
+                p.connect(
+                    sheet,
+                    End::Border(Side::Left, n),
+                    End::Block(id, Side::Left, n),
+                    "Заказ",
+                )?;
+            }
+            Ok(())
+        });
+        app.doc.select(Some(Selection::Block(id)));
+        let original = app.project().rsf().unwrap();
+        run(&ctx, &mut app, vec![], Modifiers::NONE);
+        key(&ctx, &mut app, Key::C, Modifiers::ALT);
+        let centered = app.project().rsf().unwrap();
+        assert_ne!(original, centered);
+        assert_eq!(app.doc.selected(), Some(Selection::Block(id)));
+        let rev = app.doc.revision();
+        key(&ctx, &mut app, Key::C, Modifiers::ALT);
+        assert_eq!(rev, app.doc.revision());
+        key(&ctx, &mut app, Key::Z, Modifiers::COMMAND);
+        assert_eq!(app.project().rsf().unwrap(), original);
+        key(&ctx, &mut app, Key::Y, Modifiers::COMMAND);
+        assert_eq!(app.project().rsf().unwrap(), centered);
     }
 
     #[test]

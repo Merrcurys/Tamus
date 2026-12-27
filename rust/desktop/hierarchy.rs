@@ -26,6 +26,29 @@ enum LinkAction {
 }
 
 impl Editor {
+    pub(super) fn center_connections(&mut self, block: Option<Id>) {
+        let Some(mut page) = self.doc.page().cloned() else {
+            return;
+        };
+        let count = if let Some(id) = block {
+            let Some(changes) = self.result(page.center_ports(id)) else {
+                return;
+            };
+            changes
+        } else {
+            page.center_all_ports()
+        };
+        // Repeating the command on an aligned sheet should not dirty a
+        // saved file or consume the previous undo step.
+        if count == 0 {
+            self.notify("Точки подключения уже выровнены");
+            return;
+        }
+        self.edit_page("Центрирование стрелок", |d| *d = page);
+        self.notify(format!(
+            "Перемещено точек подключения — {count}  ·  Отмена Ctrl+Z"
+        ));
+    }
     pub(super) fn block_actions(&mut self, ui: &mut Ui, id: Id) {
         let Some(d) = self.doc.page() else { return };
         let Some(block) = d.block(id) else { return };
@@ -43,9 +66,7 @@ impl Editor {
             .on_hover_text("Равномерно расставить точки на каждой стороне")
             .clicked()
         {
-            self.edit("Центрирование стрелок", |p| {
-                p.page_mut(sheet).context("Нет листа")?.center_ports(id)
-            });
+            self.center_connections(Some(id));
             ui.close();
         }
         if !process {

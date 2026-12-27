@@ -282,6 +282,19 @@ impl Editor {
                     }
                     if menu(
                         ui,
+                        "Центрировать все стрелки",
+                        "Alt+C",
+                        self.view == View::Diagram
+                            && self.doc.page().is_some_and(|p| {
+                                p.arrows
+                                    .iter()
+                                    .any(|a| a.ends().iter().any(|e| e.block().is_some()))
+                            }),
+                    ) {
+                        self.center_connections(None);
+                    }
+                    if menu(
+                        ui,
                         "Разместить подписи стрелок заново",
                         "",
                         self.view == View::Diagram

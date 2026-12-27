@@ -317,3 +317,89 @@ fn explicit_and_missing_tunnels_and_linked_ports_with_different_names() {
             .any(|i| i.object == Some(first.arrow) && i.message.contains("продолжения"))
     );
 }
+
+#[test]
+fn center_all_orders_two_ends_sharing_sides_and_preserves_manual_work() {
+    let (mut p, root, page) = example();
+    let (a, b) = {
+        let p = p.page(page).unwrap();
+        (p.blocks[0].id, p.blocks[1].id)
+    };
+    let note = tamus::Rect::new(214., 18., 116., 24.);
+    let high = p
+        .connect(
+            page,
+            End::Block(a, Side::Right, 0.07),
+            End::Block(b, Side::Left, 0.93),
+            "Второй",
+        )
+        .unwrap();
+    let low = p
+        .connect(
+            page,
+            End::Block(a, Side::Right, 0.91),
+            End::Block(b, Side::Left, 0.06),
+            "Третий",
+        )
+        .unwrap();
+    let old = p.page(root).unwrap().clone();
+    let before = states(&p, root);
+    let d = p.page_mut(page).unwrap();
+    let existing = d.arrows.iter().position(|a| a.name == "Заявка").unwrap();
+    d.arrows[existing].points = d.route(&d.arrows[existing]);
+    let manual = d.arrows[existing].clone();
+    let focused = d.arrows.iter_mut().find(|r| r.id == high).unwrap();
+    focused.fix_label(note, Some(0.7));
+    assert_eq!(d.center_all_ports(), 4);
+    assert_eq!(d.arrows[existing], manual);
+    assert_eq!(d.arrow(high).unwrap().label, Some(note));
+    assert_eq!(d.arrow(high).unwrap().leader_at, 0.7);
+    for (id, source, target) in [(high, 0.25, 0.75), (low, 0.75, 0.25)] {
+        let e = d.arrow(id).unwrap();
+        assert_eq!(e.a, End::Block(a, Side::Right, source));
+        assert_eq!(e.b, End::Block(b, Side::Left, target));
+        let points = d.route(e);
+        assert_eq!(points[0], d.pos(e.a));
+        assert_eq!(*points.last().unwrap(), d.pos(e.b));
+        assert!(
+            points
+                .windows(2)
+                .all(|p| p[0].x == p[1].x || p[0].y == p[1].y)
+        );
+    }
+    assert_eq!(d.center_all_ports(), 0);
+    assert_eq!(p.page(root).unwrap(), &old);
+    let mut again = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    assert_eq!(states(&again, root), before);
+    assert_eq!(again.page_mut(page).unwrap().center_all_ports(), 0);
+    assert_eq!(
+        again.page(page).unwrap().arrow(high).unwrap().label,
+        Some(note)
+    );
+}
+
+#[test]
+#[ignore = "needs upstream Ramus in ../ramus"]
+fn center_all_legacy_models_survive_reopening_without_losing_crosspoints() {
+    for file in [
+        "ru/Пример модели.rsf",
+        "ru/Model example.rsf",
+        "en/Enterprise activity.rsf",
+    ] {
+        let mut p = Project::open(&std::path::Path::new("../ramus/dest/doc").join(file)).unwrap();
+        let root = p.models[0].root;
+        let old = states(&p, root);
+        let mut total = 0;
+        for page in p.models[0].pages.values_mut() {
+            total += page.center_all_ports();
+            assert_eq!(page.center_all_ports(), 0);
+        }
+        assert!(total > 0);
+        assert_eq!(states(&p, root), old);
+        let mut again = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+        assert_eq!(states(&again, root), old);
+        for d in again.models[0].pages.values_mut() {
+            assert_eq!(d.center_all_ports(), 0, "{file} · {}", d.id);
+        }
+    }
+}

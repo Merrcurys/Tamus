@@ -24,6 +24,7 @@ enum Action {
     Modules,
     Charts,
     Reflow,
+    CenterArrows,
     Processes,
     Trace,
     Fit,
@@ -176,6 +177,14 @@ impl Command {
             "таблица вставить блоки Excel TSV буфер список",
             "",
             Glyph::Rows,
+        );
+        add(
+            diagram,
+            CenterArrows,
+            "Центрировать все стрелки",
+            "выравнивание равномерно распределить точки подключения центрование порты ramus",
+            "Alt+C",
+            Glyph::Arrow,
         );
         add(
             diagram,
@@ -893,6 +902,10 @@ impl Editor {
                 }
                 Action::Trace => self.trace_selected(),
                 Action::Processes => self.open_processes(String::new()),
+                Action::CenterArrows => {
+                    self.switch(View::Diagram);
+                    self.center_connections(None);
+                }
                 Action::Reflow => {
                     self.switch(View::Diagram);
                     self.edit_page("Разместить подписи стрелок", Page::reflow_captions);

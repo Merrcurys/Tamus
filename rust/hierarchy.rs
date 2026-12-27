@@ -512,18 +512,34 @@ impl Page {
     /// Redistribute connected points in their existing order on each side.
     pub fn center_ports(&mut self, block: Id) -> Result<usize> {
         self.block(block).context("Нет блока")?;
-        let mut groups = BTreeMap::<Side, Vec<(f64, usize, usize)>>::new();
+        Ok(self.redistribute(Some(block)))
+    }
+
+    /// Equivalent to Ramus' "Center All Arrows". Only ports on this sheet
+    /// take part. Each side is sorted independently in diagram coordinates.
+    pub fn center_all_ports(&mut self) -> usize {
+        self.redistribute(None)
+    }
+
+    fn redistribute(&mut self, only: Option<Id>) -> usize {
+        let eligible = self
+            .blocks
+            .iter()
+            .map(|b| b.id)
+            .filter(|&id| only.is_none_or(|b| b == id))
+            .collect::<BTreeSet<_>>();
+        let mut groups = BTreeMap::<(Id, Side), Vec<(f64, usize, usize)>>::new();
         for (i, a) in self.arrows.iter().enumerate() {
             for (end, e) in a.ends().into_iter().enumerate() {
                 if let End::Block(b, s, t) = e
-                    && b == block
+                    && eligible.contains(&b)
                 {
-                    groups.entry(s).or_default().push((t, i, end));
+                    groups.entry((b, s)).or_default().push((t, i, end));
                 }
             }
         }
         let mut changes = 0;
-        for (s, mut group) in groups {
+        for ((block, s), mut group) in groups {
             group.sort_by(|a, b| a.0.total_cmp(&b.0));
             let n = group.len();
             for (i, (old, index, end)) in group.into_iter().enumerate() {
@@ -542,7 +558,7 @@ impl Page {
                 changes += 1;
             }
         }
-        Ok(changes)
+        changes
     }
 }
 
