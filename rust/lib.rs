@@ -11,6 +11,7 @@ pub mod model;
 pub mod navigator;
 pub mod routing;
 pub use model::{Arrow, Block, End, Model, Notation, Page, Point, Rect, Side};
+pub mod appearance;
 mod import;
 pub mod layout;
 mod legacy;

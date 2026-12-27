@@ -34,6 +34,7 @@ mod scripts;
 mod spool;
 mod start;
 mod streams;
+mod style_copy;
 mod table;
 mod tabs;
 mod team;
@@ -132,6 +133,17 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             let q = app.doc.model().unwrap().qualifier;
                             app.switch(View::Reports);
                             app.open_passport(q);
+                        }
+                        "style-arrow" | "style-role" => {
+                            use tamus::{appearance::Appearance, hierarchy::BlockStyle};
+                            let d = app.doc.page().unwrap();
+                            let source = if view == "style-role" {
+                                let b=d.blocks.iter().find(|b| b.dfds_role()).unwrap();
+                                Appearance::Role{id:b.id,fields:BlockStyle::ALL,size:false}
+                            } else {
+                                Appearance::Arrow(d.arrows[0].id)
+                            };
+                            app.open_appearance(source);
                         }
                         "role" | "role-members" => {
                             if let Some(id) = app.doc.page().and_then(|d| d.blocks.iter().find(|b| b.dfds_role())).map(|b| b.id) {
@@ -1035,6 +1047,11 @@ impl eframe::App for Editor {
                     Ok("stream" | "role-members")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Stream(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("style-role" | "style-arrow")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::Appearance(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("dates") {
                     assert!(matches!(self.dialog, Some(Dialog::Dates(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("decompose") {

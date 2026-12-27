@@ -91,6 +91,7 @@ impl Editor {
             ui.close();
         }
         if role {
+            self.role_appearance(ui, id);
             if ui.button("Состав роли…").clicked() {
                 self.open_role_stream(id);
                 ui.close();

@@ -125,6 +125,7 @@ impl Editor {
                 return;
             }
         }
+        self.arrow_appearance(ui, id);
         if ui
             .button("Автомаршрут")
             .on_hover_text("Перестроить эту стрелку с учётом соседних линий")

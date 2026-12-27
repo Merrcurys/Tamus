@@ -47,8 +47,8 @@ GENARATE|+|reports/mod|По классификатору или модели|С�
 FUNCTION_TOOL|+|canvas|Tool::Block|Блок
 EXTERNAL_REFERENCE_TOOL|+|canvas|1001 =>|Внешняя сущность DFD
 DFDS_ROLE_TOOL|+|properties|fn role_properties(|Роль DFDS со связанным процессом и составом исполнителей
-DFDS_ROLE_COPY_VISUAL|-|||Скопировать графические свойства роли
-ARROW_COPY_VISUAL|-|||Скопировать графические свойства стрелки
+DFDS_ROLE_COPY_VISUAL|+|style_copy|Копировать оформление роли…|Передать шрифт, цвета и размер ролям с общей записью в составе
+ARROW_COPY_VISUAL|+|style_copy|Копировать оформление стрелки…|Передать оформление стрелкам, у которых есть общая запись классификатора
 DATA_STORE_TOOL|+|canvas|1002 =>|Хранилище DFD
 ARROW_TOOL|+|canvas|Tool::Arrow|Соединение стрелкой
 TILDA_TOOL|+|canvas|Tool::Leader|Создать выноску
