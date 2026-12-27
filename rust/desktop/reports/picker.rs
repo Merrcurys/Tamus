@@ -178,6 +178,8 @@ impl TablePicker {
         }
         if self.last().extended() {
             ui.colored_label(palette().amber,"В запросе есть связь, доступная только в Tamus. Для Java Ramus используйте матрицу.");
+        } else if self.last().uses_owners() {
+            ui.label(subtle("Для Java Ramus проверьте ручные назначения в «Модель → Ответственные по механизмам»."));
         } else {
             ui.label(subtle("Добавьте связь, чтобы выбрать поля из другого списка. Можно брать поля на каждом шаге."));
         }

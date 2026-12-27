@@ -11,11 +11,31 @@ const KEY: &str = "OUNERS_IDS"; // spelling in existing RSF files
 #[derive(Default)]
 pub struct Responsibilities(Map<Id, Vec<Id>>);
 impl Responsibilities {
+    /// Classifier members carried by bottom inputs, independent of the
+    /// assignment in the block properties. Use get() for the effective owner.
+    pub fn mechanisms(&self, block: Id) -> &[Id] {
+        self.0.get(&block).map_or(&[], Vec::as_slice)
+    }
+    /// Ramus XML reports read staff from mechanisms. A manually selected
+    /// classifier entry alone may yield an empty (or different) owner list.
+    /// References to functions and DFD objects use separate Java rules.
+    pub fn review_manual_owner(&self, p: &Project, block: &Block) -> bool {
+        if block.owner < 0 || !block.process() || self.mechanisms(block.id) == [block.owner] {
+            return false;
+        }
+        let Some(item) = p.db.element(block.owner).filter(|r| r.live()) else {
+            return false;
+        };
+        let group = item.qualifier();
+        p.db.qualifier(group)
+            .is_some_and(|q| q.live() && !q.flag("QUALIFIER_SYSTEM"))
+            && !p.models.iter().any(|m| m.qualifier == group)
+    }
     pub fn get<'b>(&'b self, block: &'b Block) -> &'b [Id] {
         if block.owner >= 0 {
             std::slice::from_ref(&block.owner)
         } else {
-            self.0.get(&block.id).map_or(&[], Vec::as_slice)
+            self.mechanisms(block.id)
         }
     }
 }

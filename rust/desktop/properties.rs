@@ -385,10 +385,11 @@ impl Editor {
         ui.separator();
         if !self.project().catalogs().is_empty() {
             self.relation(ui, "Ответственный", &mut b.owner);
-            if b.owner < 0 {
-                self.owners.preview(ui, &self.doc, &b);
-            }
+            let review_owners = self.owners.preview(ui, &self.doc, &b);
             self.relation(ui, "Связанный элемент", &mut b.link);
+            if review_owners {
+                self.open_owners();
+            }
         }
         if b != old || rank != pos + 1 {
             let result =

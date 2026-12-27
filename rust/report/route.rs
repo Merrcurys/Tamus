@@ -40,6 +40,9 @@ impl QueryHints {
             .collect::<Vec<_>>()
             .join(".")
     }
+    pub fn uses_owners(&self) -> bool {
+        self.steps.iter().any(|v| graph::owner(&v.name))
+    }
     pub fn extended(&self) -> bool {
         self.steps.iter().any(|v| v.extended)
     }

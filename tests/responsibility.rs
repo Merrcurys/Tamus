@@ -200,3 +200,53 @@ fn editable_passport_uses_live_data_and_selection_and_keeps_stream_names() {
     assert!(whole.export("pdf").unwrap().starts_with(b"%PDF-"));
     assert!(whole.export("xlsx").unwrap().starts_with(b"PK"));
 }
+
+#[test]
+fn report_review_distinguishes_manual_people_from_mechanism_assignments() {
+    let (mut p, q, a, b) = setup();
+    let root = p.models[0].root;
+    let diagram = p.page(root).unwrap();
+    let stream = diagram
+        .arrows
+        .iter()
+        .find(|s| matches!(s.b, End::Block(_, Side::Bottom, _)))
+        .unwrap()
+        .stream;
+    let id = diagram.blocks[0].id;
+    let mut block = diagram.blocks[0].clone();
+    let none = p.responsibilities().unwrap();
+    assert!(!none.review_manual_owner(&p, &block));
+    block.owner = b;
+    assert!(none.review_manual_owner(&p, &block));
+    p.set_owner_catalogs(&BTreeSet::from([q])).unwrap();
+    let both = p.responsibilities().unwrap();
+    assert_eq!(both.mechanisms(id), [a, b]);
+    assert_eq!(both.get(&block), [b]);
+    assert!(both.review_manual_owner(&p, &block));
+    p.set_stream_items(stream, &[(b, String::new())], false)
+        .unwrap();
+    let same = p.responsibilities().unwrap();
+    assert_eq!(same.mechanisms(id), [b]);
+    assert!(!same.review_manual_owner(&p, &block));
+    block.owner = a;
+    assert!(same.review_manual_owner(&p, &block));
+    block.owner = id;
+    assert!(!same.review_manual_owner(&p, &block));
+    block.owner = a;
+    block.kind = 1003;
+    assert!(!same.review_manual_owner(&p, &block));
+    block.kind = 0;
+    block.owner = i64::MAX;
+    assert!(!same.review_manual_owner(&p, &block));
+    let before = p.rsf().unwrap();
+    for suffix in ["Собственники", "Owners", "Власники"] {
+        let group =
+            p.db.qualifier(p.models[0].qualifier)
+                .unwrap()
+                .get("QUALIFIER_NAME");
+        let hints = p.report_query_hints(&format!("{group}.{suffix}")).unwrap();
+        assert!(hints.uses_owners());
+        assert!(!hints.extended());
+    }
+    assert_eq!(p.rsf().unwrap(), before);
+}
