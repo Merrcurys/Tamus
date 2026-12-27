@@ -30,12 +30,12 @@ IMPORT_REPORT_FROM_XML|+|reports/mod|fn import_report(|Открыть XML шаб
 USER_TEMPLATES|~|panels|Request::Example(|Встроенные примеры без библиотеки своих шаблонов диаграмм
 ADD|+|catalog|fn new_item(|Добавить запись
 EDIT|+|catalog|fn edit_cell(|Изменить значение записи
-BRAKE_DFDSROLE_CONNECTION|-|||Отделить роль DFDS от связанной функции
+BRAKE_DFDSROLE_CONNECTION|-|||Отвязать роль DFDS от функции отдельной командой. Общее поле ответственного показывается только при наличии классификаторов
 INSERT|~|catalog|fn new_item(|Запись можно добавить и переместить. Нет вставки строк в произвольное место одной командой
 ADD_CHILD|+|catalog|+  Дочерний|Добавить дочернюю запись
 LEVEL_UP|+|catalog|Другой родитель|Поднять запись с выбором нового родителя
 LEVEL_DOWN|+|catalog|Другой родитель|Подчинить запись выбранному родителю
-CREATE_LEVEL|~|catalog|Другой родитель|Группировка вручную через создание записи и перемещение
+CREATE_LEVEL|~|hierarchy|Добавить уровень…|Есть уровень под выбранным блоком. Нет обёртывания всего активного листа с его содержимым
 VISUAL_OPTIONS|+|properties|fn properties(|Панель графических свойств
 REMOVE|+|catalog|Удалить выбранный элемент|Удаление записи
 JOIN_ROWS|+|catalog|Объединить…|Объединить записи с разрешением разногласий
@@ -61,7 +61,7 @@ RELOAD_SAVE|~|versions|fn open_versions(|Есть сравнение и восс
 CONTEXT|+|panels|Справка|Справка с поиском
 EXPORT_REPORT_TO_HTML|+|reports/mod|fn export_report(|Экспорт HTML
 PROGRAM_OPTIONS|~|files|struct Preferences|Есть настройки интерфейса и файлов, часть настроек Java не перенесена
-SELECT_CLEAN|-|||Выбрать все несвязанные элементы
+SELECT_CLEAN|-|||Выделить записи в общем списке потоков. В Java фильтр удаления проверяется отдельно
 CUT|+|clipboard|fn cut(|Вырезать с возможностью отмены
 COPY|+|clipboard|fn copy(|Копирование фрагмента
 PASTE|+|clipboard|fn paste(|Вставка фрагмента
@@ -214,7 +214,7 @@ def signatures():
     test = "guide_contract_for_all_34_jssp_signatures"
     test_link = code("tests/jssp.rs", "fn " + test + "(", "Контрольный шаблон")
     template = read(ROOT / "tests/jssp.rs").split("fn " + test + "(", 1)[1]
-    yield f"## Методы JSSP из руководства · {total} сигнатуры"
+    yield f"## Методы JSSP из руководства · проверено сигнатур {total}"
     yield ""
     yield (f"{test_link} вызывает методы из оглавления «Технология JSSP.pdf» для пяти классов. "
            "Проверяются значения строк, вложенного отчёта, связей, таблиц и списков. "
