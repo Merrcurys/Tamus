@@ -491,7 +491,7 @@ impl Grid {
         let config = db
             .rows("element_list_properties")
             .iter()
-            .find(|r| r.attr() == attr)
+            .find(|r| r.live() && r.attr() == attr)
             .context("Матрица не найдена")?;
         let title = db
             .attribute(attr)
@@ -506,7 +506,7 @@ impl Grid {
         let links = db
             .rows("element_lists")
             .iter()
-            .filter(|r| r.attr() == attr)
+            .filter(|r| r.live() && r.attr() == attr)
             .map(|r| {
                 (
                     (r.id("ELEMENT1_ID"), r.id("ELEMENT2_ID")),

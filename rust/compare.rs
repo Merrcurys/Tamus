@@ -706,17 +706,33 @@ impl Records {
                 );
             }
         }
-        for row in db.rows("element_list_properties") {
+        for row in db
+            .rows("element_list_properties")
+            .iter()
+            .filter(|r| r.live())
+        {
             if let Some(r) = self.all.get_mut(&(Kind::Matrix, row.attr().to_string())) {
                 r.put("Строки", id(row.id("QUALIFIER1")));
                 r.put("Столбцы", id(row.id("QUALIFIER2")));
+                for (n, label) in db.matrix_labels(row.attr()).into_iter().enumerate() {
+                    r.put(format!("Вариант метки №{}", n + 1), label);
+                }
             }
         }
-        for row in db.rows("element_lists") {
+        for row in db.rows("element_lists").iter().filter(|r| r.live()) {
             if let Some(r) = self.all.get_mut(&(Kind::Matrix, row.attr().to_string())) {
                 let key = format!("#{} → #{}", row.id("ELEMENT1_ID"), row.id("ELEMENT2_ID"));
                 let role = row.get("CONNECTION_TYPE");
-                r.put(key, if role.is_empty() { "Связь" } else { role });
+                r.put(
+                    key,
+                    if role.is_empty() {
+                        "Связь".to_owned()
+                    } else if role == "Связь" || role.starts_with('«') {
+                        format!("«{role}»")
+                    } else {
+                        role.to_owned()
+                    },
+                );
             }
         }
         let names = db

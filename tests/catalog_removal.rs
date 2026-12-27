@@ -234,7 +234,8 @@ fn recheck_selection_after_preview_and_preserve_unrecognized_attached_data() {
 #[ignore = "uses the original RSF samples from ../ramus"]
 fn legacy_empty_classifier_removal_keeps_each_drawing_and_surviving_shortcuts() {
     for (name, eligible) in [
-        ("ru/Model example.rsf", vec![11, 13, 17]),
+        // The value 12 in the JSSP stylesheet is the font size.
+        ("ru/Model example.rsf", vec![11, 12, 13, 17]),
         ("ru/Пример модели.rsf", vec![11, 12, 13, 17]),
         ("en/Enterprise activity.rsf", vec![11, 12, 13]),
     ] {
@@ -258,6 +259,12 @@ fn legacy_empty_classifier_removal_keeps_each_drawing_and_surviving_shortcuts() 
         let read = reopen(&p);
         assert_eq!(order(&read), kept);
         assert_eq!(read.models.len(), old.models.len());
+        for r in old.db.reports() {
+            assert_eq!(read.db.report_base(r.id), old.db.report_base(r.id));
+            if r.kind == "JSSP" {
+                assert_eq!(read.db.jssp(r.id).unwrap(), old.db.jssp(r.id).unwrap());
+            }
+        }
         for model in &old.models {
             let after = read.model(model.root).unwrap();
             for id in model.pages.keys() {
@@ -269,4 +276,24 @@ fn legacy_empty_classifier_removal_keeps_each_drawing_and_surviving_shortcuts() 
             }
         }
     }
+}
+
+#[test]
+fn jssp_font_sizes_leave_an_empty_catalog_free_and_real_references_keep_it() {
+    let mut p = Project::demo();
+    let q = p.add_catalog("Техника").unwrap();
+    let style = format!("<style>p {{font-size: {q}pt}}</style><p>Техника</p>");
+    let r = p.add_jssp(-1, "Оформление", &style, None, false).unwrap();
+    assert_eq!(review(&p, q), None);
+    for code in [
+        format!("<%=data.getQualifier({q})%>"),
+        format!("<%=data.getQualifier('#{q}')%>"),
+        r#"<%=data.getQualifier('\u0422ехника')%>"#.into(),
+    ] {
+        let mut copy = p.clone();
+        copy.add_jssp(-1, "Ссылка", &code, None, false).unwrap();
+        blocked(copy, q, "Ссылка");
+    }
+    p.delete_catalogs(&BTreeSet::from([q])).unwrap();
+    assert_eq!(reopen(&p).db.jssp(r).unwrap(), style);
 }

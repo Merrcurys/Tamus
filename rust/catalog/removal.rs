@@ -119,10 +119,11 @@ impl Review {
             } else {
                 let src = db
                     .jssp(report.id)
+                    .and_then(crate::script::references::catalog_literals)
                     .with_context(|| format!("Не удалось проверить отчёт «{}»", report.name))?;
                 for c in self.entries.iter_mut().filter(|c| c.blocked.is_none()) {
                     if src.contains(&c.entry.name)
-                        || attributes::mentions_number(src, c.entry.qualifier)
+                        || attributes::mentions_number(&src, c.entry.qualifier)
                     {
                         c.blocked = Some(format!("Имя или номер есть в отчёте «{}»", report.name));
                     }

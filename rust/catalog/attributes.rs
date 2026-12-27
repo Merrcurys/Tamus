@@ -1,6 +1,8 @@
 //! Project-level attribute definitions in Ramus live independently of the
 //! classifiers that display them. Sharing a field never copies cell values.
 use super::*;
+mod matrices;
+pub use matrices::MatrixInfo;
 mod names;
 pub use names::{NamePlan, NameRow};
 mod remove;

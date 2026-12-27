@@ -20,7 +20,7 @@ impl Database {
         Ok(field.get("ATTRIBUTE_NAME"))
     }
 
-    fn check_field_references(&self, q: Option<Id>, a: Id, label: &str) -> Result<()> {
+    pub(super) fn check_field_references(&self, q: Option<Id>, a: Id, label: &str) -> Result<()> {
         let in_scope = |group: Id| q.is_none_or(|id| id == group);
         let in_element = |id: Id| self.element(id).is_none_or(|r| in_scope(r.qualifier()));
         ensure!(
@@ -123,7 +123,8 @@ impl Database {
                     .and_then(|t| t.has_field(label))
             } else {
                 self.jssp(report.id)
-                    .map(|src| src.contains(label) || mentions_number(src, a))
+                    .and_then(crate::script::references::catalog_literals)
+                    .map(|src| src.contains(label) || mentions_number(&src, a))
             }
             .with_context(|| format!("Не удалось проверить отчёт «{}»", report.name))?;
             ensure!(
@@ -287,6 +288,10 @@ impl Database {
     }
     fn retired_node(&self, a: Id) -> Result<Option<Id>> {
         let name = self.removable_field(a)?;
+        self.retirement(a, name)
+    }
+
+    pub(super) fn retirement(&self, a: Id, name: &str) -> Result<Option<Id>> {
         ensure!(
             !self
                 .rows("qualifiers_attributes")
@@ -341,6 +346,10 @@ impl Database {
     /// sibling or resetting custom icon IDs in old files.
     pub fn delete_attribute(&mut self, a: Id) -> Result<()> {
         let node = self.retired_node(a)?;
+        self.retire_definition(a, node)
+    }
+
+    pub(super) fn retire_definition(&mut self, a: Id, node: Option<Id>) -> Result<()> {
         if let Some(id) = node {
             let key = self.attr("HierarchicalAttribute");
             let prev = self

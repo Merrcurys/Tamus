@@ -6,10 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod attachments;
 mod attributes;
-pub use attributes::{AttributeUse, NamePlan, NameRow};
+pub use attributes::{AttributeUse, MatrixInfo, NamePlan, NameRow};
 mod combine;
 pub mod currency;
 mod groups;
+mod links;
+pub use links::MatrixCells;
 mod hierarchy;
 pub use groups::{CatalogDrop, CatalogEntry};
 pub use hierarchy::{GroupRow, Grouped, Hierarchies, Hierarchy};
@@ -380,7 +382,7 @@ impl Database {
     pub fn connected(&self, attr: Id, id: Id) -> Vec<Id> {
         self.rows("element_lists")
             .iter()
-            .filter(|r| r.attr() == attr)
+            .filter(|r| r.live() && r.attr() == attr)
             .filter_map(|r| {
                 let (a, b) = (r.id("ELEMENT1_ID"), r.id("ELEMENT2_ID"));
                 if a == id {
@@ -392,58 +394,6 @@ impl Database {
                 }
             })
             .collect()
-    }
-
-    pub fn link(&mut self, attr: Id, a: Id, b: Id, kind: Option<&str>) -> Result<()> {
-        self.link_many(attr, &[(a, b)], kind)
-    }
-
-    /// Set one annotation for the specified row/column pairs or remove them.
-    /// Validate every endpoint before changing the first one. Recalculate
-    /// dependent cells for both classifiers only once for the whole edit.
-    pub fn link_many(&mut self, attr: Id, pairs: &[(Id, Id)], kind: Option<&str>) -> Result<()> {
-        if pairs.is_empty() {
-            return Ok(());
-        }
-        let config = self
-            .rows("element_list_properties")
-            .iter()
-            .find(|r| r.attr() == attr)
-            .context("Матрица не найдена")?;
-        let (left, right) = (config.id("QUALIFIER1"), config.id("QUALIFIER2"));
-        let mut pending = BTreeSet::new();
-        let mut sources = BTreeSet::new();
-        for &(a, b) in pairs {
-            if !pending.insert((a, b)) {
-                continue;
-            }
-            ensure!(
-                self.element(a).context("Нет строки")?.qualifier() == left
-                    && self.element(b).context("Нет столбца")?.qualifier() == right,
-                "Несовместимые классификаторы"
-            );
-            sources.extend([(a, attr), (b, attr)]);
-        }
-        self.update_sources(&sources.into_iter().collect::<Vec<_>>(), |db| {
-            db.edit("element_lists").retain_mut(|row| {
-                if row.attr() != attr || !row.live() {
-                    return true;
-                }
-                let key = (row.id("ELEMENT1_ID"),row.id("ELEMENT2_ID"));
-                if let Some(text) = kind {
-                    if pending.remove(&key) { row.set("CONNECTION_TYPE", text); }
-                    true
-                } else {
-                    !pending.contains(&key)
-                }
-            });
-            if let Some(text) = kind {
-                for (a,b) in pending {
-                    db.push("element_lists",row!{"ATTRIBUTE_ID":attr, "ELEMENT1_ID":a, "ELEMENT2_ID":b, "CONNECTION_TYPE":text});
-                }
-            }
-            Ok(())
-        })
     }
 
     pub fn move_item(&mut self, id: Id, parent: Id, index: usize) -> Result<()> {

@@ -5,6 +5,33 @@ use super::{syntax, template_code};
 use anyhow::Result;
 use std::ops::Range;
 
+/// Catalog references occur in executable template fragments. Font sizes,
+/// percentages, ordinary HTML and comments don't select data. Keep decoded
+/// strings as well as numbers, since a name can use Unicode escapes.
+pub(crate) fn catalog_literals(source: &str) -> Result<String> {
+    use super::lexer::{self, Kind};
+    let mut spans = Vec::new();
+    let program = template_code(source, |start, _, len| spans.push(start..start + len))?;
+    let mut out = String::new();
+    for token in lexer::tokens(&program)? {
+        if !matches!(token.kind, Kind::Name | Kind::Text | Kind::Number) {
+            continue;
+        }
+        let k = spans.partition_point(|s| s.end <= token.range.start);
+        if let Some(span) = spans.get(k)
+            && span.contains(&token.range.start)
+        {
+            anyhow::ensure!(
+                token.range.end <= span.end,
+                "Ссылка пересекает границу фрагмента"
+            );
+            out.push_str(&token.text);
+            out.push('\n');
+        }
+    }
+    Ok(out)
+}
+
 pub(crate) struct Call {
     pub selector: String,
     pub range: Range<usize>,
