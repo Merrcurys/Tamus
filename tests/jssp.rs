@@ -486,7 +486,7 @@ fn guide_contract_for_all_34_jssp_signatures() {
     let value = p.add_column(sales, "Штук", "Long", -1).unwrap();
     let link = p.add_column(sales, "Выпуск", "ElementList", docs).unwrap();
     let item = p.add_item(sales, -1, "Отдел").unwrap();
-    let _child = p.add_item(sales, item, "Секция").unwrap();
+    let child = p.add_item(sales, item, "Секция").unwrap();
     let d = p.add_item(docs, -1, "Заявка").unwrap();
     p.db.set_cell(item, value, "8").unwrap();
     p.db.link(link, item, d, Some("R")).unwrap();
@@ -521,6 +521,56 @@ fn guide_contract_for_all_34_jssp_signatures() {
             "list Штук / false / 3",
         ]
     );
+    let fixed = tamus::script::portable_row_indices(&template).unwrap();
+    assert_eq!((fixed.replaced, fixed.expressions), (2, 0));
+    let portable = p
+        .preview_jssp("Позиции", &fixed.source, Some(sales), &[])
+        .unwrap();
+    assert_eq!(lines(&doc), lines(&portable));
+
+    let ids = r#"<% var rs=data.getRows("Продажи"); var r=rs.getRow("Отдел");
+       var child=r.getChildAt(0); var items=data.getRowsByQuery("Продажи.Выпуск"); %>
+    <p>ids <%=r.getId()%> / <%=r.getElementId()%> / <%=child.getId()%> / <%=child.getElementId()%> / <%=child.getCode()%> / <%=r.getElement().getId()%> / <%=child.getElement().getId()%></p>
+    <p>choice <%=rs.getRow(r.getElementId())%> / <%=rs.getRow(child.getElement().getId())%> / <%=rs.get(1)%> / <%=items.get(0)%> / <%=r.getRowsByQuery("Выпуск").get(0)%></p>"#;
+    let numbers = p.preview_jssp("Номера", ids, Some(sales), &[]).unwrap();
+    assert_eq!(
+        lines(&numbers),
+        [
+            format!("ids 1 / {item} / 1 / {child} / 1.1 / {item} / {child}"),
+            "choice Отдел / Секция / Секция / Заявка / Заявка".into()
+        ]
+    );
+    if std::env::var("TAMUS_TEST_JAVA_JSSP").as_deref() != Ok("1") {
+        return;
+    }
+    for (name, body) in [
+        ("Контракт", template.as_str()),
+        ("Позиции", &fixed.source),
+        ("Номера", ids),
+    ] {
+        p.add_jssp(-1, name, body, Some(sales), false).unwrap();
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("fixture.rsf");
+    let expected = tmp.path().join("expected.txt");
+    let choices = tmp.path().join("numbers.txt");
+    let bytes = p.rsf().unwrap();
+    std::fs::write(&input, &bytes).unwrap();
+    std::fs::write(&expected, lines(&doc).join("\n")).unwrap();
+    std::fs::write(&choices, lines(&numbers).join("\n")).unwrap();
+    let status = std::process::Command::new("java")
+        .args([
+            "-Djava.awt.headless=true",
+            "-Duser.timezone=UTC",
+            "checks/JsspContract.java",
+        ])
+        .arg(&input)
+        .arg(expected)
+        .arg(choices)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(std::fs::read(input).unwrap(), bytes);
 }
 
 #[test]
@@ -630,4 +680,178 @@ fn saved_time_report_keeps_the_millisecond_and_the_previous_utc_day() {
     assert!(html.contains("Thu, 29 Feb 2024 18:15:00 GMT"));
     assert!(html.contains("1 ms"));
     assert_eq!(p.db.jssp(id).unwrap(), source);
+}
+
+#[test]
+fn sibling_positions_and_element_ids_keep_their_distinct_meanings_when_rows_move() {
+    let mut p = Project::demo();
+    let q = p.add_catalog("Этапы").unwrap();
+    let group = p.add_item(q, -1, "Отдел").unwrap();
+    let first = p.add_item(q, group, "А").unwrap();
+    let second = p.add_item(q, group, "Б").unwrap();
+    let other = p.add_item(q, -1, "Склад").unwrap();
+    let code = p.add_column(q, "Code", "Text", -1).unwrap();
+    p.db.set_cell(second, code, "Пользовательская метка")
+        .unwrap();
+    let template = r#"<%
+        var rows=data.getRows("Этапы");
+        var b=rows.getRow("Б");
+        var target=b.getElementId();
+        var last=rows.getRow("Склад");
+    %>
+    <p><%=b.getId()%> / <%=b.id%> / <%=b.getCode()%> / <%=b.getNativeCode()%> / <%=b.getAttribute("Code")%></p>
+    <p><%=b.elementId%> / <%=target%> / <%=rows.getRow(target)%> / <%=rows.getRowById(target)%> / <%=data.findRow(target)%></p>
+    <p><%=rows.get(1)%> / <%=rows.getRow(1)%> / <%=last.getId()%> / <%=last.getElementId()%></p>
+    <p><%=target === (target+0)%> / <%=target.toFixed(1)%> / <%=typeof target%></p>"#;
+    let check = |p: &Project, number, item| {
+        let doc = p.preview_jssp("Порядок", template, Some(q), &[]).unwrap();
+        assert_eq!(
+            lines(&doc),
+            [
+                format!("{number} / {number} / 1.{number} / 1.{number} / Пользовательская метка"),
+                format!("{second} / {second} / Б / Б / Б"),
+                format!("{item} / {item} / 2 / {other}"),
+                format!("true / {second}.0 / number"),
+            ]
+        );
+    };
+    check(&p, 2, "А");
+    p.db.move_item(second, group, 0).unwrap();
+    check(&p, 1, "Б");
+    let loaded = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    check(&loaded, 1, "Б");
+    assert_ne!(first, second);
+    // A reference obtained in another collection never bypasses a row filter.
+    let limited = r#"<%var all=data.getRows("Этапы");%><%=all.getRow(data.findRow(ID).getElementId()) == null%>"#.replace("ID",&first.to_string());
+    let doc = loaded
+        .preview_jssp("Фильтр", &limited, Some(q), &[second])
+        .unwrap();
+    assert_eq!(lines(&doc), ["true"]);
+}
+
+#[test]
+fn portable_row_access_rewrites_only_literal_indices_inside_code() {
+    let source = r#"<p>Пример r.getRow(2) · ¼</p><%-- r.getRow(4) --%>
+    <% var rs=data.getRows("Продажи"); var r=rs.get(0);
+    var text="rs.getRow(3)"; // rs.getRow(1)
+    var id = r.getElementId(); %>
+    <p><%=rs.getRow((0))%> / <%=rs. getRow /* комментарий */ ( 1 )%></p>
+    <p><%=rs.getRow("0")%> / <%=rs.getRow('А')%> / <%=rs.getRow(r.getElementId())%></p>
+    <p><%=rs.getRow(id)%> / <%=rs.getRow(1+1)%> / <%=rs.getRow(1.5)%></p>"#;
+    let fix = tamus::script::portable_row_indices(source).unwrap();
+    assert_eq!((fix.replaced, fix.expressions), (2, 3));
+    assert_eq!(
+        fix.source,
+        source
+            .replace("rs.getRow((0))", "rs.get((0))")
+            .replace("rs. getRow /*", "rs. get /*")
+    );
+    // Older JS environments can interpret leading zeroes as octal.
+    let uncertain = "<%var r=data.getBaseRows();%><%=r.getRow(010)%><%=r.getRow(0x10)%><%=r.getRow(1.0)%><%=r.getRow(2147483648)%>";
+    let unchanged = tamus::script::portable_row_indices(uncertain).unwrap();
+    assert_eq!((unchanged.replaced, unchanged.expressions), (0, 4));
+    assert_eq!(unchanged.source, uncertain);
+    let twice = tamus::script::portable_row_indices(&fix.source).unwrap();
+    assert_eq!((twice.replaced, twice.expressions), (0, 3));
+    assert_eq!(twice.source, fix.source);
+    assert!(tamus::script::portable_row_indices("<% var r = rs.getRow(0);").is_err());
+    let mut p = Project::demo();
+    let id = p.add_jssp(-1, "Пример", source, None, false).unwrap();
+    let before = p.rsf().unwrap();
+    let review = p.db.review_report_links().unwrap();
+    let mut entries = review.items.iter().filter(|e| e.caller == id);
+    let first = entries.next().unwrap();
+    assert_eq!(
+        (first.state, first.count),
+        (tamus::report::LinkState::RowIndex, 2)
+    );
+    let second = entries.next().unwrap();
+    assert_eq!(
+        (second.state, second.count),
+        (tamus::report::LinkState::RowExpression, 3)
+    );
+    assert!(entries.next().is_none());
+    assert_eq!(p.use_report_names().unwrap(), 0);
+    assert_eq!(p.rsf().unwrap(), before);
+}
+
+#[test]
+fn copy_review_counts_ambiguous_template_access_without_running_or_disclosing_scripts() {
+    let mut p = Project::new("Проверка", tamus::Notation::Idef0);
+    let public = p.add_jssp(-1, "Таблица", "<p>А</p>", None, false).unwrap();
+    let body = format!(
+        r#"<%=data.getReport('#{public}')%>
+    <% var rs=data.getBaseRows(); var row=rs.getRow(0); while(true) {{ }} %>
+    <p>Закрытые данные <%=row.getId()%> / <%=row.id%> / <%=rs.getRow(row.getElement().getId())%></p>
+    <p><%=row.getQualifier().getId()%></p>"#
+    );
+    let id = p.add_jssp(-1, "Зарплаты", &body, None, false).unwrap();
+    let before = p.rsf().unwrap();
+    let review = p.db.review_report_links().unwrap();
+    assert_eq!((review.replacements, review.warnings), (1, 2));
+    let entry = review
+        .items
+        .iter()
+        .find(|e| e.state == tamus::report::LinkState::PossibleRowId)
+        .unwrap();
+    assert_eq!((entry.caller, entry.count), (id, 2));
+    let result = p.ramus_review().unwrap();
+    assert_eq!(
+        (
+            result.report_checks.numeric_links,
+            result.report_checks.warnings
+        ),
+        (1, 2)
+    );
+    assert!(result.summary().contains("Ссылки для Ramus"));
+    let trial = p.check_copy().unwrap();
+    assert!(trial.intact());
+    assert_eq!(trial.report_checks, Some(result.report_checks));
+    let summary = trial.summary();
+    assert!(summary.contains("предупреждений 2"));
+    let json = serde_json::to_string(&trial).unwrap();
+    for secret in ["Зарплаты", "Закрытые данные", "while", "getElement"] {
+        assert!(!summary.contains(secret) && !json.contains(secret));
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("transfer.rsf");
+    p.write_ramus_copy(&path).unwrap();
+    let loaded = Project::from_rsf(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(loaded.db.jssp(id).unwrap(), body);
+    assert_eq!(p.rsf().unwrap(), before);
+
+    let input = folder.path().join("Импорт.rsf");
+    let output = folder.path().join("Ссылки.rsf");
+    std::fs::write(&input, &before).unwrap();
+    let run = || {
+        std::process::Command::new(env!("CARGO_BIN_EXE_tamus"))
+            .arg("report-links")
+            .arg(&input)
+            .arg("--output")
+            .arg(&output)
+            .output()
+            .unwrap()
+    };
+    let result = run();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    for word in [
+        "Проверьте вручную 2",
+        "Индексы для Ramus",
+        "getElementId()",
+        "Заменено ссылок в копии 1",
+    ] {
+        assert!(stdout.contains(word), "{stdout}");
+    }
+    let bytes = std::fs::read(&output).unwrap();
+    let copy = Project::from_rsf(&bytes).unwrap();
+    let wanted = body.replace(&format!("'#{public}'"), "'Таблица'");
+    assert_eq!(copy.db.jssp(id).unwrap(), wanted);
+    assert!(!run().status.success());
+    assert_eq!(std::fs::read(&output).unwrap(), bytes);
+    assert_eq!(std::fs::read(&input).unwrap(), before);
 }

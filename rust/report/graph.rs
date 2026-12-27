@@ -21,7 +21,8 @@ pub(super) struct Graph<'a> {
     columns: BTreeMap<(Id, &'a str), Id>,
     qualifiers_by_name: BTreeMap<&'a str, Id>,
     qualifier_names: BTreeMap<Id, &'a str>,
-    order: BTreeMap<Id, usize>,
+    // Depth-first position and one-based position among siblings.
+    order: BTreeMap<Id, (usize, usize)>,
     codes: BTreeMap<Id, String>,
     idef: BTreeMap<Id, String>,
     groups: BTreeSet<Id>,
@@ -148,7 +149,7 @@ impl<'a> Graph<'a> {
                 ancestors.push(id);
                 numbers.resize(depth + 1, 0);
                 numbers[depth] += 1;
-                g.order.insert(id, index);
+                g.order.insert(id, (index, numbers[depth]));
                 g.codes.insert(
                     id,
                     numbers
@@ -277,6 +278,12 @@ impl<'a> Graph<'a> {
     pub fn children(&self, id: Id) -> &[Id] {
         self.children.get(&id).map_or(&[], Vec::as_slice)
     }
+    pub(super) fn sibling_number(&self, id: Id) -> usize {
+        self.order.get(&id).map_or(0, |p| p.1)
+    }
+    pub(super) fn code(&self, id: Id) -> &str {
+        self.codes.get(&id).map_or("", String::as_str)
+    }
     pub fn level(&self, id: Id) -> usize {
         self.codes
             .get(&id)
@@ -327,7 +334,7 @@ impl<'a> Graph<'a> {
         ids.sort_by_key(|e| {
             (
                 self.group(*e),
-                self.order.get(e).copied().unwrap_or(usize::MAX),
+                self.order.get(e).map_or(usize::MAX, |p| p.0),
                 *e,
             )
         });
@@ -497,7 +504,7 @@ impl<'a> Graph<'a> {
                     .unwrap_or("Потоки")
                     .to_owned()
             }
-            "Код" | "Code" => self.codes.get(&id).cloned().unwrap_or_default(),
+            "Код" | "Code" => self.code(id).to_owned(),
             "КодIDEF0" | "CodeIDEF0" => self.idef.get(&id).cloned().unwrap_or_default(),
             _ => bail!("У элемента «{label}» нет поля «{name}»"),
         })

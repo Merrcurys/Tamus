@@ -41,6 +41,9 @@ pub(crate) struct Call {
 pub(crate) struct Calls {
     pub literal: Vec<Call>,
     pub dynamic: usize,
+    pub indices: Vec<Range<usize>>,
+    pub row_expressions: usize,
+    pub possible_row_ids: usize,
 }
 
 pub(crate) fn calls(source: &str) -> Result<Calls> {
@@ -50,18 +53,56 @@ pub(crate) fn calls(source: &str) -> Result<Calls> {
     })?;
     let mut result = syntax::report_calls(&program)?;
     result.literal.sort_by_key(|c| c.range.start);
-    for call in &mut result.literal {
-        let k = map.partition_point(|(start, _, _)| *start <= call.range.start);
+    result.indices.sort_by_key(|r| r.start);
+    for range in result
+        .literal
+        .iter_mut()
+        .map(|c| &mut c.range)
+        .chain(&mut result.indices)
+    {
+        let k = map.partition_point(|(start, _, _)| *start <= range.start);
         anyhow::ensure!(k > 0, "Вызов вне кода шаблона");
         let (start, original, len) = map[k - 1];
         anyhow::ensure!(
-            call.range.end <= start + len,
+            range.end <= start + len,
             "Ссылка выходит за границы фрагмента"
         );
-        let from = original + (call.range.start - start);
-        call.range = from..from + call.range.len();
+        let from = original + (range.start - start);
+        *range = from..from + range.len();
     }
     Ok(result)
+}
+
+/// Proposed change to a draft only. Neither a name, an expression, nor a
+/// value returned by getElementId is a known zero-based row index.
+pub struct PortableRows {
+    pub source: String,
+    pub replaced: usize,
+    pub expressions: usize,
+    /// Receivers are dynamic. An id on a local variable may belong to a row.
+    pub possible_row_ids: usize,
+}
+
+pub fn portable_row_indices(source: &str) -> Result<PortableRows> {
+    let calls = calls(source)?;
+    let mut result = String::with_capacity(source.len());
+    let mut start = 0;
+    for range in &calls.indices {
+        anyhow::ensure!(
+            range.start >= start && source.get(range.clone()) == Some("getRow"),
+            "Проверьте границы вызова getRow"
+        );
+        result.push_str(&source[start..range.start]);
+        result.push_str("get");
+        start = range.end;
+    }
+    result.push_str(&source[start..]);
+    Ok(PortableRows {
+        source: result,
+        replaced: calls.indices.len(),
+        expressions: calls.row_expressions,
+        possible_row_ids: calls.possible_row_ids,
+    })
 }
 
 pub(crate) fn literal(value: &str, single: bool) -> Result<String> {

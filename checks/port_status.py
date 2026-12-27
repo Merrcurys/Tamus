@@ -319,13 +319,23 @@ def signatures(evidence):
     require(total == 34 and all(methods.values()), "Обновите контрольный шаблон JSSP")
     test = "guide_contract_for_all_34_jssp_signatures"
     test_link = evidence.link(test, "Контрольный шаблон")
-    template = read(ROOT / "tests/jssp.rs").split("fn " + test + "(", 1)[1]
+    template = read(ROOT / "tests/jssp.rs").split("fn " + test + "(", 1)[1].split("\n}", 1)[0]
+    require("TAMUS_TEST_JAVA_JSSP" in template and "checks/JsspContract.java" in template,
+            "Проверьте запуск примера на JDK")
     yield f"## Методы JSSP из руководства · проверено сигнатур {total}"
     yield ""
     yield (f"{test_link} вызывает методы из оглавления «Технология JSSP.pdf» для пяти классов. "
            "Проверяются значения строк, вложенного отчёта, связей, таблиц и списков. "
            "Два варианта getRow и два варианта sort считаются отдельно. "
            "Совместимость других скриптов и неоднозначных запросов требует отдельных проверок.")
+    yield ""
+    yield ("[Сверка с Ramus](checks/JsspContract.java) использует JDK 21 и Rhino 1.7.15. "
+           "При прямом вызове из Java `getRow(int)` выбирает строку по позиции, как и `get(int)`. "
+           "В исходном шаблоне совпадают **3 из 5 абзацев**. В двух местах Rhino трактует ноль "
+           "как идентификатор, и вместо значения остаётся пустое место. "
+           "После двух замен `getRow(0)` на `get(0)` совпадают **5 из 5**. "
+           "В дополнительном примере с `getId()`, `getElementId()` и `getElement().getId()` совпадают **2 из 2 абзацев**. "
+           "Эти замеры относятся к тексту контрольных отчётов.")
     yield ""
     yield "| Класс | Сигнатур | Проверяемые вызовы | Реализация |"
     yield "| --- | ---: | --- | --- |"
@@ -353,13 +363,13 @@ def java_cp():
     ])
 
 
-def project_contract(test, variable):
+def project_contract(test, variable, jars=()):
     """Run the JDK on a fresh Rust fixture only. No user files are input."""
     import os
     subprocess.run(
         ["cargo", "test", "--locked", "--test", test, "--", "--nocapture"],
         cwd=ROOT, check=True,
-        env={**os.environ, variable: "1", "CLASSPATH": java_cp()},
+        env={**os.environ, variable: "1", "CLASSPATH": os.pathsep.join([java_cp(), *map(str, jars)])},
     )
 
 
@@ -623,6 +633,11 @@ def report(evidence):
            "и копии учебной модели. Для проверки в Rust без Java достаточно "
            "`cargo test --locked --test field_contract --test system_contract`.")
     yield ""
+    yield ("Чтобы сверить шаблон в Ramus, положите `rhino-1.7.15.jar` и `rhino-engine-1.7.15.jar` "
+           "в отдельную папку, например `../rhino`. После подготовки эталона запустите "
+           "`python3 checks/port_status.py --java-jssp ../rhino`. Скрипт проверяет контрольные суммы файлов. "
+           "Java получает только созданный тестом проект. Приложению эти библиотеки не нужны.")
+    yield ""
     yield ("Для сверки дробей и дат на одной версии JDK 21 выполните "
            "`python3 checks/port_status.py --java-locales` после подготовки эталона. "
            "Для проверки в Rust без Java достаточно `cargo test --locked --test decimal_copy`.")
@@ -640,6 +655,7 @@ if __name__ == "__main__":
     parser.add_argument("--log", type=Path, help="текстовый журнал cargo test")
     parser.add_argument("--java-eval", action="store_true", help="сверить выражения с Eval на JDK 21")
     parser.add_argument("--java-fields", action="store_true", help="сверить значения полей с Ramus на JDK 21")
+    parser.add_argument("--java-jssp", type=Path, help="каталог с rhino и rhino-engine версии 1.7.15")
     parser.add_argument("--java-locales", action="store_true", help="сверить дробные числа и дату в Ramus на JDK 21")
     args = parser.parse_args()
     version = subprocess.check_output(["git", "-C", RAMUS, "rev-parse", "HEAD"], text=True).strip()
@@ -651,6 +667,17 @@ if __name__ == "__main__":
     if args.java_fields:
         project_contract("field_contract", "TAMUS_TEST_JAVA_FIELDS")
         project_contract("system_contract", "TAMUS_TEST_JAVA_SYSTEM")
+    if args.java_jssp:
+        import hashlib
+        jars = []
+        for name, sha in (
+            ("rhino", "2427fdcbc149ca0a25ccfbb7c71b01f39ad42708773a47816cd2342861766b63"),
+            ("rhino-engine", "b7bbb6724812a8ba6c650cf4a1e655a24af4d73a321add5a64a54c2d5963ce00"),
+        ):
+            path = (args.java_jssp / f"{name}-1.7.15.jar").resolve(strict=True)
+            require(hashlib.sha256(path.read_bytes()).hexdigest() == sha, f"Проверьте версию {name}")
+            jars.append(path)
+        project_contract("jssp", "TAMUS_TEST_JAVA_JSSP", jars)
     if args.java_locales:
         project_contract("decimal_copy", "TAMUS_TEST_JAVA_LOCALES")
     if args.java_eval:

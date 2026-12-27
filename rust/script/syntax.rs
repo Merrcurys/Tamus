@@ -731,10 +731,59 @@ impl Parser {
                         || (self.console && matches!(name.as_str(), "log" | "warn" | "error")),
                     "Недоступное свойство {name}"
                 );
+                if matches!(name.as_str(), "id" | "getId")
+                    && let Some(refs) = self.references.as_mut()
+                    && !matches!(self.code.last(),
+                        Some((_, Op::Method(s, _) | Op::Member(s)))
+                        if matches!(s.as_str(),"getElement"|"element"|"getQualifier"|"qualifier"))
+                {
+                    refs.possible_row_ids += 1;
+                }
                 if self.take("(") {
                     let mut arg = self.i;
                     let receiver_end = self.code.len();
                     let count = self.args(")", d)?;
+                    if name == "getRow"
+                        && let Some(refs) = self.references.as_mut()
+                    {
+                        // Only the emitted single literal is unambiguous. In
+                        // Rhino getRow(0) can select getRow(long) instead of
+                        // the documented getRow(int). get(0) is positional.
+                        match &self.code[receiver_end..] {
+                            [(_, Op::Constant(Val::Number(n)))]
+                                if count == 1
+                                    && (0.0..=i32::MAX as f64).contains(n)
+                                    && n.fract() == 0.
+                                    && self.t[arg..self.i - 1].iter().all(|t| match t.kind {
+                                        Kind::Op => matches!(t.text.as_str(), "(" | ")"),
+                                        Kind::Number => {
+                                            t.text == "0"
+                                                || (!t.text.starts_with('0')
+                                                    && t.text.bytes().all(|c| c.is_ascii_digit()))
+                                        }
+                                        _ => false,
+                                    }) =>
+                            {
+                                refs.indices.push(self.t[arg - 2].range.clone());
+                            }
+                            [(_, Op::Constant(Val::Text(_)))] => {}
+                            [
+                                (_, Op::Variable(_) | Op::RootVariable(_)),
+                                (_, Op::Method(method, 0)),
+                            ] if method == "getElementId" => {}
+                            [
+                                (_, Op::Variable(_) | Op::RootVariable(_)),
+                                (_, Op::Member(prop)),
+                            ] if prop == "elementId" => {}
+                            [
+                                ..,
+                                (_, Op::Method(method, 0) | Op::Member(method)),
+                                (_, Op::Method(id, 0) | Op::Member(id)),
+                            ] if matches!(method.as_str(), "getElement" | "element")
+                                && matches!(id.as_str(), "getId" | "id") => {}
+                            _ => refs.row_expressions += 1,
+                        }
+                    }
                     if name == "getReport"
                         && let Some(refs) = self.references.as_mut()
                     {

@@ -52,6 +52,10 @@ impl Editor {
                 ui.separator();
                 ui.colored_label(palette().amber,review.type_warning());
             }
+            if let Some(message) = review.report_checks.explanation() {
+                ui.separator();
+                ui.colored_label(palette().amber, message);
+            }
             let dates=review.timestamps.explanation();
             if !dates.is_empty() {
                 ui.separator();

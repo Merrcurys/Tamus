@@ -38,6 +38,9 @@ pub enum LinkState {
     Duplicate,
     NumericName,
     Expression,
+    RowIndex,
+    RowExpression,
+    PossibleRowId,
     Unreadable,
 }
 
@@ -60,6 +63,15 @@ impl TemplateLink {
             LinkState::Duplicate => format!("«{key}» · несколько отчётов с таким именем"),
             LinkState::NumericName => format!("«{key}» · нужно имя, отличное от номера"),
             LinkState::Expression => "Ссылка вычисляется в коде".into(),
+            LinkState::RowIndex => {
+                "getRow с номером строки · в редакторе нажмите «Индексы для Ramus»".into()
+            }
+            LinkState::RowExpression => {
+                "Проверьте getRow с выражением. Для позиции используйте get(i)".into()
+            }
+            LinkState::PossibleRowId => {
+                "У строки getId() и id дают номер в группе. Идентификатор — getElementId().".into()
+            }
             LinkState::Unreadable => "Не удалось разобрать шаблон".into(),
         }
     }
@@ -128,6 +140,21 @@ impl Database {
                 });
                 continue;
             };
+            for (state, count) in [
+                (LinkState::RowIndex, calls.indices.len()),
+                (LinkState::RowExpression, calls.row_expressions),
+                (LinkState::PossibleRowId, calls.possible_row_ids),
+            ] {
+                if count != 0 {
+                    review.push(TemplateLink {
+                        caller,
+                        selector: String::new(),
+                        target: None,
+                        count,
+                        state,
+                    });
+                }
+            }
             if calls.dynamic != 0 {
                 review.push(TemplateLink {
                     caller,

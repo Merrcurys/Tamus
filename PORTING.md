@@ -106,13 +106,15 @@
 
 [Контрольный шаблон](tests/jssp.rs#L481) вызывает методы из оглавления «Технология JSSP.pdf» для пяти классов. Проверяются значения строк, вложенного отчёта, связей, таблиц и списков. Два варианта getRow и два варианта sort считаются отдельно. Совместимость других скриптов и неоднозначных запросов требует отдельных проверок.
 
+[Сверка с Ramus](checks/JsspContract.java) использует JDK 21 и Rhino 1.7.15. При прямом вызове из Java `getRow(int)` выбирает строку по позиции, как и `get(int)`. В исходном шаблоне совпадают **3 из 5 абзацев**. В двух местах Rhino трактует ноль как идентификатор, и вместо значения остаётся пустое место. После двух замен `getRow(0)` на `get(0)` совпадают **5 из 5**. В дополнительном примере с `getId()`, `getElementId()` и `getElement().getId()` совпадают **2 из 2 абзацев**. Эти замеры относятся к тексту контрольных отчётов.
+
 | Класс | Сигнатур | Проверяемые вызовы | Реализация |
 | --- | ---: | --- | --- |
-| Data | 4 | `getReport(String)`, `getRows(String)`, `getRowsByQuery(String)`, `setModelName(String)` | [jssp.rs](rust/report/jssp.rs#L297) |
-| Row | 12 | `getAttribute(String)`, `getAttributeNames()`, `getChildAt(Integer)`, `getChildCount()`, `getCode()`, `getConnection(String)`, `getLevel()`, `getName()`, `getParent()`, `getRowsByQuery(String)`, `isLeaf()`, `toString()` | [jssp.rs](rust/report/jssp.rs#L353) |
-| Rows | 8 | `get(Integer)`, `getParent()`, `getRow(Integer)`, `getRow(String)`, `size()`, `getRowCount()`, `getUniqueRows()`, `toTable()` | [jssp.rs](rust/report/jssp.rs#L406) |
+| Data | 4 | `getReport(String)`, `getRows(String)`, `getRowsByQuery(String)`, `setModelName(String)` | [jssp.rs](rust/report/jssp.rs#L314) |
+| Row | 12 | `getAttribute(String)`, `getAttributeNames()`, `getChildAt(Integer)`, `getChildCount()`, `getCode()`, `getConnection(String)`, `getLevel()`, `getName()`, `getParent()`, `getRowsByQuery(String)`, `isLeaf()`, `toString()` | [jssp.rs](rust/report/jssp.rs#L370) |
+| Rows | 8 | `get(Integer)`, `getParent()`, `getRow(Integer)`, `getRow(String)`, `size()`, `getRowCount()`, `getUniqueRows()`, `toTable()` | [jssp.rs](rust/report/jssp.rs#L424) |
 | Table | 6 | `getCell(Integer, Integer)`, `getColumnCount()`, `getRowCount()`, `sort(Integer)`, `sort(Integer, String)`, `removeDublicates()` | [table.rs](rust/report/jssp/table.rs#L154) |
-| List | 4 | `get(Integer)`, `indexOf(Object)`, `isEmpty()`, `size()` | [methods.rs](rust/script/methods.rs#L141) |
+| List | 4 | `get(Integer)`, `indexOf(Object)`, `isEmpty()`, `size()` | [methods.rs](rust/script/methods.rs#L140) |
 
 ## Формулы · 46 имён в реестре · 60 контрольных выражений
 
@@ -241,6 +243,8 @@ Tamus создаёт проект с блоками, стрелками, чит�
 Чтобы получить значения формул заново, соберите эталон командой `gradle -p checks gui cp` на JDK 21, затем выполните `python3 checks/port_status.py --java-eval`. Обычная проверка читает готовый TSV. Для запуска теста вычислений достаточно `cargo test --locked --test eval_contract`.
 
 Для сверки полей в обеих программах после той же подготовки выполните `python3 checks/port_status.py --java-fields`. Тесты работают во временной папке на двух образцах и копии учебной модели. Для проверки в Rust без Java достаточно `cargo test --locked --test field_contract --test system_contract`.
+
+Чтобы сверить шаблон в Ramus, положите `rhino-1.7.15.jar` и `rhino-engine-1.7.15.jar` в отдельную папку, например `../rhino`. После подготовки эталона запустите `python3 checks/port_status.py --java-jssp ../rhino`. Скрипт проверяет контрольные суммы файлов. Java получает только созданный тестом проект. Приложению эти библиотеки не нужны.
 
 Для сверки дробей и дат на одной версии JDK 21 выполните `python3 checks/port_status.py --java-locales` после подготовки эталона. Для проверки в Rust без Java достаточно `cargo test --locked --test decimal_copy`.
 

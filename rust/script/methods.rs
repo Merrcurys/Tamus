@@ -120,9 +120,8 @@ fn math(name: &str, args: &[Val]) -> Result<Val> {
 fn date(v: &Val) -> Result<DateTime<Utc>> {
     match v {
         Val::Date(d) => Ok(*d),
-        Val::Number(n) => {
-            DateTime::from_timestamp_millis(*n as i64).context("Дата за допустимыми пределами")
-        }
+        Val::Number(_) | Val::ElementId(_) => DateTime::from_timestamp_millis(v.number()? as i64)
+            .context("Дата за допустимыми пределами"),
         Val::Text(s) => {
             let Value::Date(d) = Value::date(s)? else {
                 unreachable!()
@@ -190,9 +189,9 @@ pub(super) fn member(v: &Val, name: &str, args: &[Val]) -> Result<Val> {
             });
         }
     }
-    if let Val::Number(n) = v
-        && matches!(name, "toFixed" | "toPrecision")
+    if matches!(v, Val::Number(_) | Val::ElementId(_)) && matches!(name, "toFixed" | "toPrecision")
     {
+        let n = v.number()?;
         ensure!(args.len() <= 1, "Лишний параметр");
         let p = args.first().map(Val::number).transpose()?.unwrap_or(0.);
         ensure!(
@@ -207,7 +206,7 @@ pub(super) fn member(v: &Val, name: &str, args: &[Val]) -> Result<Val> {
             return Val::text(v.string()?);
         }
         ensure!(p > 0, "Точность должна быть положительной");
-        let exponent = if *n == 0. {
+        let exponent = if n == 0. {
             0
         } else {
             n.abs().log10().floor() as i32

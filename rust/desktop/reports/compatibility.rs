@@ -93,6 +93,7 @@ impl Editor {
                             vec2(ui.available_width(), 46.),
                             egui::Sense::click(),
                         );
+                        theme::selectable_name(&hit, &format!("{name} · {detail}"), false);
                         if hit.hovered() {
                             ui.painter().rect_filled(r, 5., palette().select);
                         }

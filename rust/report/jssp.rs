@@ -31,6 +31,7 @@ enum Object {
     Report(Id),
     Qualifier(Id),
     Item(Row),
+    Element(Row),
     Rows(usize),
     Table(usize),
 }
@@ -59,6 +60,7 @@ struct View<'a> {
     collections: Vec<Rows>,
     tables: Vec<table::Table>,
     known: BTreeMap<Row, usize>,
+    elements: BTreeMap<Row, usize>,
     output: String,
     reports: &'a BTreeMap<Id, usize>,
     requested: Option<Id>,
@@ -71,6 +73,10 @@ fn numeric(n: impl Into<i64>) -> Val {
     Val::Number(n.into() as f64)
 }
 fn ident(v: &Val) -> Result<Id> {
+    if let Val::ElementId(id) = v {
+        ensure!(*id >= 0, "Некорректный номер");
+        return Ok(*id);
+    }
     let x = v.number()?;
     ensure!(
         (0.0..=9_007_199_254_740_991.).contains(&x) && x.fract() == 0.,
@@ -105,6 +111,7 @@ impl<'a> View<'a> {
             collections: Vec::new(),
             tables: Vec::new(),
             known: BTreeMap::new(),
+            elements: BTreeMap::new(),
             output: String::new(),
             reports,
             requested: None,
@@ -143,8 +150,18 @@ impl<'a> View<'a> {
         self.known.insert(item, k);
         Ok(k)
     }
+    fn element(&mut self, row: Row) -> Result<Val> {
+        if let Some(&key) = self.elements.get(&row) {
+            return Ok(Val::Host(key));
+        }
+        let Val::Host(k) = self.save(Object::Element(row))? else {
+            unreachable!()
+        };
+        self.elements.insert(row, k);
+        Ok(Val::Host(k))
+    }
     fn get_row(&self, index: usize) -> Result<Row> {
-        let Object::Item(row) = self.object(index)? else {
+        let (Object::Item(row) | Object::Element(row)) = self.object(index)? else {
             bail!("Ожидается строка")
         };
         Ok(row)
@@ -247,7 +264,7 @@ impl<'a> View<'a> {
                 };
                 Ok(self.qualifier_name(id)?.into())
             }
-            Val::Number(_) => Ok(self.qualifier_name(ident(v)?)?.into()),
+            Val::Number(_) | Val::ElementId(_) => Ok(self.qualifier_name(ident(v)?)?.into()),
             _ => v.string(),
         }
     }
@@ -354,9 +371,10 @@ impl<'a> View<'a> {
         let id = row.id;
         let q = self.graph.group(id);
         match (name, args) {
-            ("getId" | "id" | "getElementId" | "elementId", []) => Ok(numeric(id)),
+            ("getId" | "id", []) => Ok(numeric(self.graph.sibling_number(id) as Id)),
+            ("getElementId" | "elementId", []) => Ok(Val::ElementId(id)),
             ("getName" | "name" | "toString", []) => self.name(row),
-            ("getCode", []) => self.attribute(row, "Code"),
+            ("getCode" | "getNativeCode", []) => Val::text(self.graph.code(id)),
             ("getAttribute" | "get" | "[]", [v]) => self.attribute(row, &v.string()?),
             ("getElementStatus", []) => Val::text(self.graph.status(&[row.from, id])),
             ("isParent", []) => Ok(Val::Bool(self.graph.is_parent(id))),
@@ -382,7 +400,7 @@ impl<'a> View<'a> {
                 }
                 Ok(Val::List(values.into()))
             }
-            ("getElement", []) => Ok(Val::Host(self.key(row)?)),
+            ("getElement" | "element", []) => self.element(row),
             ("getQualifier", []) => self.save(Object::Qualifier(q)),
             ("getQualifierId", []) => Ok(numeric(q)),
             ("getQualifierName" | "qualifierName", []) => Val::text(self.qualifier_name(q)?),
@@ -414,20 +432,22 @@ impl<'a> View<'a> {
             ("isEmpty", []) => Ok(Val::Bool(len == 0)),
             ("getQualifierName" | "qualifierName", []) => Val::text(self.qualifier_name(q)?),
             ("getQualifier", []) => self.save(Object::Qualifier(q)),
-            ("get" | "[]" | "getRow", [v]) if !matches!(v, Val::Text(_)) => {
+            ("get" | "[]" | "getRow", [v])
+                if !matches!(v, Val::Text(_))
+                    && (name != "getRow" || !matches!(v, Val::ElementId(_))) =>
+            {
                 let k = usize::try_from(ident(v)?)?;
                 Ok(r.items.get(k).copied().map_or(Val::Null, Val::Host))
             }
             ("getRowById" | "getRow", [v]) => {
                 self.charge(len + 1)?;
+                let id = (name == "getRowById" || matches!(v, Val::ElementId(_)))
+                    .then(|| ident(v))
+                    .transpose()?;
                 let text = v.string()?;
                 for &k in &self.collections[i].items {
                     let row = self.get_row(k)?;
-                    if if name == "getRowById" {
-                        row.id == ident(v)?
-                    } else {
-                        self.db.label(row.id) == text
-                    } {
+                    if id.map_or_else(|| self.db.label(row.id) == text, |id| id == row.id) {
                         return Ok(Val::Host(k));
                     }
                 }
@@ -534,7 +554,12 @@ impl Host for View<'_> {
                 _ => bail!("Недоступное свойство классификатора {name}"),
             },
             Object::Report(_) => bail!("Выведите вложенный отчёт целиком"),
-            Object::Item(row) => self.item(row, name, args),
+            // Row.getId() is its one-based position among siblings. The
+            // object returned by Row.getElement() has a persistent long ID.
+            Object::Element(row) if args.is_empty() && matches!(name, "getId" | "id") => {
+                Ok(Val::ElementId(row.id))
+            }
+            Object::Item(row) | Object::Element(row) => self.item(row, name, args),
             Object::Rows(i) => self.rows(i, name, args),
             Object::Table(i) => self.table(i, name, args),
         }

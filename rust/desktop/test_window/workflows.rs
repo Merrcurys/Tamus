@@ -604,3 +604,39 @@ fn separate_reader_checkbox_copies_the_visible_list_only_after_apply() {
     undo_all(&mut app, &before);
     assert!(app.doc.page().unwrap().readers.is_empty());
 }
+
+#[test]
+fn report_row_indices_are_reviewed_in_the_draft_before_one_undoable_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::new("Продажи", Notation::Idef0);
+    let q = p.add_catalog("Магазины").unwrap();
+    p.add_item(q, -1, "Южный").unwrap();
+    let body = "<p><%= data.getBaseRows().getRow(0) %></p>";
+    let id = p.add_jssp(-1, "Точки", body, Some(q), false).unwrap();
+    let before = p.rsf().unwrap();
+    let mut app = editor(dir.path(), p, View::Reports);
+    app.report.id = id;
+    let mut w = show(&mut app);
+    w.menu(&mut app, "Дерево", "Ссылки для Ramus…");
+    assert!(w.shows("Проверить · 1"));
+    w.click(&mut app, &format!("Точки  ·  #{id}"));
+    w.click(&mut app, "Проверить");
+    assert!(w.shows("Проверьте getRow"));
+    w.click(&mut app, "Индексы для Ramus");
+    w.click(&mut app, "Отменить замену");
+    assert!(w.shows("Индексы для Ramus"));
+    w.click(&mut app, "Индексы для Ramus");
+    w.click(&mut app, "Проверить");
+    assert!(w.shows("Южный") && !w.shows("Проверьте getRow"));
+    assert_eq!(app.project().rsf().unwrap(), before);
+    w.click(&mut app, "Применить");
+    let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+    assert_eq!(
+        copy.db.jssp(id).unwrap(),
+        body.replace("getRow(0)", "get(0)")
+    );
+    assert!(copy.db.review_report_links().unwrap().items.is_empty());
+    assert!(app.doc.undo());
+    assert!(app.doc.can_undo().is_none());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}

@@ -9,6 +9,7 @@ mod markup;
 pub use markup::format_template;
 mod methods;
 pub(crate) mod references;
+pub use references::{PortableRows, portable_row_indices};
 mod runtime;
 mod syntax;
 
@@ -340,6 +341,7 @@ fn report_member(s: &str) -> bool {
             | "elementId"
             | "isParent"
             | "getCode"
+            | "getNativeCode"
             | "getRoot"
             | "getCurrentAttribute"
     )

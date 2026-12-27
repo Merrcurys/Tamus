@@ -13,6 +13,9 @@ pub(crate) enum Val {
     Null,
     Bool(bool),
     Number(f64),
+    // Java exposes row.getElementId() as long. Keep its identity through
+    // local variables and list access so getRow(long) is not an index.
+    ElementId(crate::Id),
     Text(Arc<str>),
     Date(DateTime<Utc>),
     List(Arc<[Val]>),
@@ -31,6 +34,7 @@ impl Val {
     pub(super) fn into_value(self) -> Result<Value> {
         Ok(match self {
             Self::Number(n) => Value::number(n)?,
+            Self::ElementId(_) => Value::number(self.number()?)?,
             Self::Bool(b) => Value::Number(if b { 1. } else { 0. }),
             Self::Text(s) => Value::text(s.to_string())?,
             Self::Date(t) => Value::Date(t),
@@ -44,6 +48,7 @@ impl Val {
             Self::Bool(v) => v.to_string(),
             Self::Number(n) if *n == 0. => "0".into(),
             Self::Number(n) => n.to_string(),
+            Self::ElementId(id) => id.to_string(),
             Self::Text(s) => s.to_string(),
             Self::Date(t) => Value::Date(*t).as_text(),
             _ => bail!("Ожидается простое значение"),
@@ -54,6 +59,13 @@ impl Val {
             Self::Bool(b) => f64::from(u8::from(*b)),
             Self::Null => 0.,
             Self::Number(n) => *n,
+            Self::ElementId(id) => {
+                ensure!(
+                    id.unsigned_abs() <= 9_007_199_254_740_991,
+                    "Идентификатор нельзя представить точно в вычислениях"
+                );
+                *id as f64
+            }
             Self::Text(s) if s.trim().is_empty() => 0.,
             Self::Text(s) => s
                 .trim()
@@ -76,6 +88,7 @@ impl Val {
             Self::Null => false,
             Self::Bool(b) => *b,
             Self::Number(n) => *n != 0.,
+            Self::ElementId(n) => *n != 0,
             Self::Text(s) => !s.is_empty(),
             _ => true,
         }
@@ -90,7 +103,7 @@ impl Val {
     fn kind(&self) -> &'static str {
         match self {
             Self::Text(_) => "string",
-            Self::Number(_) => "number",
+            Self::Number(_) | Self::ElementId(_) => "number",
             Self::Bool(_) => "boolean",
             _ => "object",
         }
@@ -100,6 +113,10 @@ impl Val {
             (Self::Null, Self::Null) => true,
             (Self::Text(a), Self::Text(b)) => a == b,
             (Self::Number(a), Self::Number(b)) => a == b,
+            (Self::ElementId(a), Self::ElementId(b)) => a == b,
+            (Self::ElementId(id), Self::Number(n)) | (Self::Number(n), Self::ElementId(id)) => {
+                id.unsigned_abs() <= 9_007_199_254_740_991 && (*id as f64) == *n
+            }
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Date(a), Self::Date(b)) => a == b,
             (Self::Host(a), Self::Host(b)) => a == b,
@@ -118,6 +135,7 @@ impl Val {
         if matches!(op, "<" | ">" | "<=" | ">=") {
             let cmp = match (self, b) {
                 (Self::Text(a), Self::Text(b)) => a.encode_utf16().cmp(b.encode_utf16()),
+                (Self::ElementId(a), Self::ElementId(b)) => a.cmp(b),
                 _ => self
                     .number()?
                     .partial_cmp(&b.number()?)
@@ -364,4 +382,30 @@ fn tail(stack: &mut Vec<Val>, n: usize) -> Result<Vec<Val>> {
         .checked_sub(n)
         .context("Не хватает параметров")?;
     Ok(stack.split_off(start))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Val;
+
+    #[test]
+    fn large_row_ids_are_compared_and_printed_without_casting_to_double() {
+        let first = Val::ElementId(9_007_199_254_740_992);
+        let second = Val::ElementId(9_007_199_254_740_993);
+        let rounded = Val::Number(9_007_199_254_740_992.);
+        assert_eq!(second.string().unwrap(), "9007199254740993");
+        assert!(second.same(&second, true));
+        assert!(!first.same(&second, false));
+        assert!(!second.same(&rounded, true));
+        assert!(matches!(first.binary("<", &second), Ok(Val::Bool(true))));
+        assert!(second.binary("+", &Val::Number(1.)).is_err());
+        assert_eq!(
+            second
+                .binary("+", &Val::text(" / акт").unwrap())
+                .unwrap()
+                .string()
+                .unwrap(),
+            "9007199254740993 / акт"
+        );
+    }
 }

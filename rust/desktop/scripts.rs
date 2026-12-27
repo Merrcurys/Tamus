@@ -36,7 +36,7 @@ pub(super) struct Draft {
     new: bool,
     dirty: bool,
     confirm: Confirm,
-    before_format: Option<(String, bool)>,
+    before_format: Option<(String, bool, &'static str)>,
     expr: String,
     message: String,
     problem: bool,
@@ -161,8 +161,21 @@ impl Draft {
                     })
                 })
                 .unwrap_or_default();
+            let mut hint = String::new();
+            if ["getRow", "getId", "id"]
+                .iter()
+                .any(|s| self.body.contains(s))
+                && let Ok(fix) = script::portable_row_indices(&self.body)
+            {
+                if fix.replaced + fix.expressions > 0 {
+                    hint.push_str("Проверьте getRow для Ramus. Для позиции используйте get(i). ");
+                }
+                if fix.possible_row_ids > 0 {
+                    hint.push_str("У строки getId() и id дают номер в группе. Идентификатор — getElementId(). ");
+                }
+            }
             Ok(format!(
-                "Готово   ·   блоков {}   ·   строк таблиц {n}   ·   {sample}",
+                "{hint}Готово   ·   блоков {}   ·   строк таблиц {n}   ·   {sample}",
                 doc.blocks.len()
             ))
         } else {
@@ -204,7 +217,11 @@ impl Draft {
         }
         match script::format_template(&self.body) {
             Ok(body) if body != self.body => {
-                let before = (std::mem::replace(&mut self.body, body), self.dirty);
+                let before = (
+                    std::mem::replace(&mut self.body, body),
+                    self.dirty,
+                    "Отменить форматирование",
+                );
                 self.changed();
                 self.before_format = Some(before);
                 self.feedback(Ok(
@@ -215,8 +232,27 @@ impl Draft {
             Err(error) => self.feedback(Err(error)),
         }
     }
+    fn portable_rows(&mut self) {
+        if !self.report || self.confirm != Confirm::None {
+            return;
+        }
+        match script::portable_row_indices(&self.body) {
+            Ok(fix) if fix.replaced > 0 => {
+                let before = (std::mem::replace(&mut self.body, fix.source), self.dirty, "Отменить замену");
+                self.changed();
+                self.before_format = Some(before);
+                self.feedback(Ok(format!("В черновике getRow → get · {}. Выражений без правки · {}. Проверьте результат.", fix.replaced, fix.expressions)));
+            }
+            Ok(fix) if fix.expressions > 0 => self.feedback(Ok(format!(
+                "Проверьте выражения в getRow · {}. Для позиции используйте get(i), для идентификатора — getRow(r.getElementId()).",
+                fix.expressions
+            ))),
+            Ok(_) => self.feedback(Ok("Индексов для замены нет".into())),
+            Err(error) => self.feedback(Err(error)),
+        }
+    }
     fn undo_format(&mut self) {
-        if let Some((source, dirty)) = self.before_format.take() {
+        if let Some((source, dirty, _)) = self.before_format.take() {
             self.body = source;
             self.changed();
             self.dirty = dirty;
@@ -632,9 +668,15 @@ impl Editor {
                     {
                         d.format_markup();
                     }
-                    if d.before_format.is_some() {
-                        if ui.button("Отменить форматирование").clicked() {
+                    if let Some((_, _, label)) = d.before_format {
+                        if ui.button(label).clicked() {
                             d.undo_format();
+                        }
+                    } else if d.body.contains("getRow") {
+                        if ui.button("Индексы для Ramus")
+                            .on_hover_text("Если getRow(0) означает первую строку, замените его на get(0). Только целые десятичные позиции в черновике. Имена и выражения сохранятся.")
+                            .clicked() {
+                            d.portable_rows();
                         }
                     } else {
                         ui.label(subtle("Проверка по текущим данным проекта"));
@@ -925,6 +967,32 @@ mod tests {
         assert!(draft.body.ends_with("Новая строка"));
         draft.apply(&mut p).unwrap();
         assert_eq!(p.db.jssp(id).unwrap(), draft.body);
+    }
+    #[test]
+    fn row_index_conversion_preserves_uncommitted_text_and_rejects_malformed_templates() {
+        let mut p = Project::demo();
+        let body = "<article><para><%= data.getBaseRows().getRow(0) %></para></article>";
+        let id = p.add_jssp(-1, "Книга", body, None, true).unwrap();
+        let mut draft = Draft::report(&p, Some(id), false).unwrap();
+        draft.body.push_str("\n ");
+        draft.changed();
+        let previous = draft.body.clone();
+        draft.portable_rows();
+        assert_eq!(draft.body, previous.replace("getRow", "get"));
+        draft.undo_format();
+        assert_eq!(draft.body, previous);
+        assert!(draft.dirty && draft.docbook);
+        draft.body.push_str("<%= rs.getRow(1)");
+        draft.changed();
+        let bad = draft.body.clone();
+        draft.portable_rows();
+        assert!(draft.problem && draft.before_format.is_none());
+        assert_eq!(draft.body, bad);
+        draft.body = "<%var rs=data.getBaseRows(); var i=0;%><%= rs.getRow(i) %>".into();
+        draft.changed();
+        draft.portable_rows();
+        assert!(draft.message.contains("get(i)") && draft.before_format.is_none());
+        assert_eq!(p.db.jssp(id).unwrap(), body);
     }
     #[test]
     fn verify_shortcut_inside_the_code_does_not_insert_a_newline_or_commit() {

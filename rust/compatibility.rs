@@ -165,6 +165,21 @@ fn unknown_types(db: &Database) -> Vec<UnknownType> {
         .collect()
 }
 
+/// Counts only. A copy check must not disclose names or executable text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ReportChecks {
+    pub numeric_links: usize,
+    pub warnings: usize,
+}
+impl ReportChecks {
+    pub fn explanation(&self) -> Option<String> {
+        (self.numeric_links + self.warnings > 0).then(|| format!(
+            "Отчёты · ссылок по номеру {} · предупреждений {}. Перед передачей откройте «Отчёты → Дерево → Ссылки для Ramus…» или выполните tamus report-links. Копия сохраняет исходные шаблоны.",
+            self.numeric_links, self.warnings
+        ))
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Review {
     pub models: usize,
@@ -172,6 +187,7 @@ pub struct Review {
     pub blocks: usize,
     pub arrows: usize,
     pub reports: usize,
+    pub report_checks: ReportChecks,
     pub manual_owners: usize,
     pub required: usize,
     pub missing: Vec<String>,
@@ -241,6 +257,9 @@ impl Review {
         }
         if !self.unknown_types.is_empty() {
             lines.push(self.type_warning());
+        }
+        if let Some(message) = self.report_checks.explanation() {
+            lines.push(message);
         }
         let dates = self.timestamps.explanation();
         if !dates.is_empty() {
@@ -480,12 +499,17 @@ impl Project {
             .collect();
         let owners = self.responsibilities()?;
         let mut db = self.to_database()?;
+        let reports = self.db.review_report_links()?;
         let mut review = Review {
             models: self.models.len(),
             sheets: 0,
             blocks: 0,
             arrows: 0,
             reports: self.db.reports().len(),
+            report_checks: ReportChecks {
+                numeric_links: reports.replacements,
+                warnings: reports.warnings,
+            },
             manual_owners: 0,
             required: names.len(),
             missing,

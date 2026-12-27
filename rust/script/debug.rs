@@ -98,6 +98,7 @@ fn sample(v: &Val) -> String {
         Val::Math => "Math".into(),
         Val::Bool(b) => b.to_string(),
         Val::Number(n) => n.to_string(),
+        Val::ElementId(n) => n.to_string(),
         Val::Date(_) => v.string().unwrap_or_default(),
     }
 }

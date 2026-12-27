@@ -1,6 +1,6 @@
 //! Re-open a real in-memory RSF. The result is deliberately limited to
 //! counts and fixed states. Do not copy source names or errors into it.
-use super::{Database, Project, Result, Serialize};
+use super::{Database, Project, ReportChecks, Result, Serialize};
 use crate::build_info::{self, Build};
 use std::collections::BTreeSet;
 
@@ -57,6 +57,7 @@ pub struct Trial {
     pub changes: usize,
     pub portable: Portable,
     pub unknown_types: usize,
+    pub report_checks: Option<ReportChecks>,
     pub unused_doc_way: bool,
 }
 
@@ -104,6 +105,11 @@ impl Trial {
                 "Типов полей вне реестра Java · {}. Проверьте их перед передачей.",
                 self.unknown_types
             ));
+        }
+        if let Some(checks) = self.report_checks
+            && let Some(message) = checks.explanation()
+        {
+            lines.push(message);
         }
         if self.unused_doc_way {
             lines.push("При пересохранении Java Ramus удаляет две пустые таблицы Doc.Way.".into());
@@ -156,6 +162,7 @@ fn check_rows(left: &Database, right: &Database) -> Trial {
         changes: 0,
         portable: Portable::Skipped,
         unknown_types: 0,
+        report_checks: None,
         unused_doc_way: false,
     }
 }
@@ -200,6 +207,7 @@ impl Project {
             return Portable::Unverified;
         };
         trial.unknown_types = review.unknown_types.len();
+        trial.report_checks = Some(review.report_checks);
         trial.unused_doc_way = review.unused_doc_way;
         if !review.missing.is_empty() {
             return Portable::MissingModule;
