@@ -217,6 +217,28 @@ impl Editor {
     }
 }
 
+/// Navigation stores only the controls, never cached match sets or values.
+#[derive(Clone, Debug)]
+pub(in crate::desktop) struct TableFilter {
+    text: String,
+    review: Filter,
+}
+impl CatalogUi {
+    pub(in crate::desktop) fn table_filter(&self) -> TableFilter {
+        TableFilter {
+            text: self.filter.clone(),
+            review: self.review.mode,
+        }
+    }
+    pub(in crate::desktop) fn restore_filter(&mut self, filter: TableFilter) {
+        self.filter = filter.text;
+        self.review = Review {
+            mode: filter.review,
+            ..Default::default()
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

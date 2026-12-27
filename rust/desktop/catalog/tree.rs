@@ -354,6 +354,10 @@ impl Editor {
                 egui::Event::Key {
                     key:
                         key @ (Key::F2
+                        | Key::F3
+                        | Key::Escape
+                        | Key::PageUp
+                        | Key::PageDown
                         | Key::Enter
                         | Key::Home
                         | Key::End
@@ -377,6 +381,10 @@ impl Editor {
         let cols = self.catalog.tree.columns(q, &db.columns(q));
         let rows = self.catalog.filtered(db, self.doc.revision(), q, &cols);
         let id = self.catalog.item;
+        if self.catalog.card.is_some() || key == Key::F3 {
+            self.card_key(key, &rows);
+            return;
+        }
         if matches!(key, Key::F2 | Key::Enter) {
             if let Some(attr) = cols.first()
                 && rows.iter().any(|r| r.0 == id)

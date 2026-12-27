@@ -410,6 +410,13 @@ impl Editor {
         }
         ui.add_space(5.);
         if ui
+            .button("Карточка блока…")
+            .on_hover_text("Открыть все атрибуты блока · F3")
+            .clicked()
+        {
+            self.open_block_card(sheet, id);
+        }
+        if ui
             .button("Атрибуты блока…")
             .on_hover_text("Открыть таблицу блоков этой модели")
             .clicked()

@@ -182,6 +182,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "model-table" => app.open_model_table(app.doc.page_id(), -1),
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
+                        view@("record"|"record-empty")=>app.test_record(view),
                         view@("description"|"description-source"|"description-preview")=>app.test_description(view),
                         "prices" => app.test_prices(),
                         "price-list" => app.test_price_list(false),
@@ -550,6 +551,9 @@ impl Editor {
                 return;
             }
             if pressed(Key::F) {
+                if self.handle_card_find() {
+                    return;
+                }
                 if self.view == View::Reports && self.report.find_source() {
                     return;
                 }
@@ -576,6 +580,14 @@ impl Editor {
         }
         if mods.command && (pressed(Key::Z) || pressed(Key::Y)) {
             self.history(mods.shift || pressed(Key::Y));
+            return;
+        }
+        if mods.is_none()
+            && pressed(Key::F3)
+            && self.view == View::Diagram
+            && let Some(Selection::Block(id)) = self.doc.selected()
+        {
+            self.open_block_card(self.doc.page_id(), id);
             return;
         }
         if mods.is_none() && pressed(Key::F4) {
@@ -995,6 +1007,11 @@ impl eframe::App for Editor {
                     Ok("description" | "description-source" | "description-preview")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Description(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("record" | "record-empty")
+                ) {
+                    assert!(self.catalog.record_place().is_some());
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("prices") {
                     assert!(matches!(self.dialog, Some(Dialog::Prices(_))));
                 } else if matches!(

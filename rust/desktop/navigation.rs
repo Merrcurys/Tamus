@@ -13,6 +13,8 @@ enum Location {
         q: Id,
         item: Id,
         nested: Option<(Id, Id)>,
+        filter: catalog::TableFilter,
+        card: Option<catalog::RecordPlace>,
     },
     Matrix(Id),
     Report(Id),
@@ -61,6 +63,8 @@ impl Editor {
                 q: self.catalog.q,
                 item: self.catalog.item,
                 nested: self.catalog.nested,
+                filter: self.catalog.table_filter(),
+                card: self.catalog.record_place(),
             },
             View::Matrix => Location::Matrix(self.catalog.projection),
             View::Reports => Location::Report(self.report.id),
@@ -97,7 +101,13 @@ impl Editor {
                 self.doc.select_many(selection);
                 self.canvas.restore(camera);
             }
-            Location::Table { q, item, nested } => {
+            Location::Table {
+                q,
+                item,
+                nested,
+                filter,
+                card,
+            } => {
                 if q >= 0
                     && !catalog::groups(self.project())
                         .iter()
@@ -107,11 +117,13 @@ impl Editor {
                 }
                 let nested =
                     nested.filter(|&(id, a)| db.element(id).is_some() && db.table_group(a) >= 0);
-                let exists = db.element(item).is_some();
+                let exists = db.element(item).is_some_and(|r| r.qualifier() == q);
                 self.switch(View::Catalog);
                 self.select_data_source(q);
                 self.catalog.nested = nested;
+                self.catalog.restore_filter(filter);
                 if exists {
+                    self.catalog.restore_record(card);
                     self.catalog.item = item;
                     self.catalog.reveal_item = true;
                 }

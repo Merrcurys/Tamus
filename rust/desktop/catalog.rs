@@ -15,9 +15,12 @@ pub(super) use icons::Draft as IconDraft;
 mod pairing;
 mod prices;
 pub(super) use prices::{Draft as PriceDraft, List as PriceList};
+mod record;
+pub(super) use record::Place as RecordPlace;
 mod relocate;
 pub(super) use relocate::Draft as Relocation;
 mod review;
+pub(super) use review::TableFilter;
 mod tree;
 mod workbook;
 pub(super) use workbook::Draft as WorkbookDraft;
@@ -36,6 +39,7 @@ pub(super) struct CatalogUi {
     pub item: Id,
     pub(super) reveal_item: bool,
     filter: String,
+    card: Option<Box<record::Card>>,
     pub(super) projection: Id,
     connection: String,
     mode: ProjectionMode,
@@ -185,6 +189,7 @@ impl Editor {
             self.catalog.projection = id;
         } else {
             self.catalog.q = id;
+            self.catalog.card = None;
             self.catalog.groups.reveal(id);
             self.catalog.item = -1;
             self.catalog.filter.clear();
@@ -211,6 +216,9 @@ impl Editor {
             self.project().db.element(id).is_none() || self.project().db.table_group(a) < 0
         }) {
             self.catalog.nested = None;
+        }
+        if self.catalog.item < 0 {
+            self.catalog.card = None;
         }
         let matrices = self.projections();
         if !matrices.iter().any(|r| r.0 == self.catalog.projection) {
@@ -544,6 +552,9 @@ impl Editor {
                     }
                     "Text" => {
                         enter = false;
+                        // The modifier can already have been released by the end of the frame.
+                        submit =
+                            ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Enter));
                         ui.add(
                             TextEdit::multiline(text)
                                 .desired_rows(3)
@@ -578,7 +589,8 @@ impl Editor {
                     .clicked()
                 } else {
                     primary(ui, "Применить").clicked()
-                        || ui.input(|i| i.key_pressed(Key::Enter) && (enter || i.modifiers.command))
+                        || submit
+                        || (enter && ui.input(|i| i.key_pressed(Key::Enter)))
                 };
             }
             close = ui
@@ -709,6 +721,9 @@ impl Editor {
     }
 
     pub(super) fn catalogue(&mut self, ui: &mut Ui) {
+        if self.show_record(ui) {
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             ui.heading("Классификаторы");
             ui.add_space(12.);
@@ -729,6 +744,18 @@ impl Editor {
             }
             if self.catalog.nested.is_none() {
                 self.group_menu(ui);
+                if ui
+                    .button("Карточка")
+                    .on_hover_text("Все атрибуты выбранной записи · F3")
+                    .clicked()
+                {
+                    let items = self.record_items();
+                    if items.is_empty() {
+                        self.notify("В таблице нет видимых записей");
+                    } else {
+                        self.card_key(Key::F3, &items);
+                    }
+                }
             }
         });
         let groups = groups(self.project());
@@ -743,10 +770,18 @@ impl Editor {
         let nested = self.catalog.nested;
         if let Some((id, a)) = nested {
             ui.horizontal_wrapped(|ui| {
-                if ui.button("←  К классификатору").clicked() {
+                if ui
+                    .button(if self.catalog.card.is_some() {
+                        "←  К карточке"
+                    } else {
+                        "←  К классификатору"
+                    })
+                    .clicked()
+                {
                     self.catalog.nested = None;
                     self.catalog.filter.clear();
                     self.catalog.review = Default::default();
+                    self.catalog.restore_card_filter();
                     self.catalog.item = id;
                     self.catalog.reveal_item = true;
                 }
@@ -991,6 +1026,7 @@ impl Editor {
             .iter()
             .map(|a| formulas.contains(&self.column_target(q, a.attr())))
             .collect();
+        let mut record = None;
         let mut settings = None;
         let mut delete = None;
         let original_spacing = ui.spacing().item_spacing;
@@ -1027,10 +1063,14 @@ impl Editor {
                     cell(ui, "№", w, 0, false, true);
                 } else {
                     let id = rows[n - 1].0;
-                    if cell(ui, &n.to_string(), w, 0, id == self.catalog.item, false).clicked()
-                        && nested.is_none()
-                    {
-                        self.catalog.item = id;
+                    let number = cell(ui, &n.to_string(), w, 0, id == self.catalog.item, false);
+                    if nested.is_none() {
+                        if number.double_clicked() {
+                            record = Some(id);
+                        } else if number.clicked() {
+                            self.catalog.item = id;
+                        }
+                        number.on_hover_text("Двойной щелчок открывает карточку записи");
                     }
                 }
                 return;
@@ -1085,6 +1125,9 @@ impl Editor {
             }
         });
         ui.spacing_mut().item_spacing = original_spacing;
+        if let Some(id) = record {
+            self.open_card(id);
+        }
         if let Some((id, a)) = select {
             if nested.is_none() {
                 self.catalog.item = id;
