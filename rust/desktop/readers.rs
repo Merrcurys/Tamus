@@ -1,9 +1,10 @@
 //! The title block has three visible rows. The draft keeps every reader,
 //! including older entries and multiple reviews on the same day.
 use super::*;
-use chrono::{Local, NaiveDate};
+use chrono::Local;
 use egui::{Align, ScrollArea, TextEdit};
 use model::Reader;
+use tamus::dates::day as date;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Cell {
@@ -29,15 +30,6 @@ pub(super) fn hit(page: &Page, at: Point) -> Option<Cell> {
     )
 }
 
-fn date(value: &str) -> Option<NaiveDate> {
-    let v = value.trim();
-    if v.len() != 10 {
-        return None;
-    }
-    NaiveDate::parse_from_str(v, "%d.%m.%Y")
-        .or_else(|_| NaiveDate::parse_from_str(v, "%Y-%m-%d"))
-        .ok()
-}
 fn today() -> String {
     Local::now().format("%d.%m.%Y").to_string()
 }

@@ -304,30 +304,72 @@ impl Database {
 
     fn store_page(&mut self, m: &Model, page: &Page, original: Option<&Page>) -> Result<()> {
         let id = page.id;
-        self.put_value(
-            "visual_datas",
-            id,
-            self.attr("F_VISUAL_DATA"),
-            row! {"DATA":MODERN_VISUAL_DATA},
-        );
-        self.put_value(
-            "statuses",
-            id,
-            self.attr("F_STATUS"),
-            row! {"TYPE":page.status,"OTHER_NAME":&page.other_status},
-        );
-        self.put_value(
-            "decomposition_types",
-            id,
-            self.attr("F_DECOMPOSITION_TYPE"),
-            row! {"TYPE":page.notation as i32},
-        );
-        for (table, name, v) in [
-            ("texts", "F_PAGE_SIZE", &page.size),
-            ("texts", "F_AUTHOR", &page.author),
-            ("dates", "F_CREATE_DATE", &page.created),
-            ("dates", "F_REV_DATE", &page.revised),
+        // A title-block edit has no effect on a v1 page's packed routes.
+        // Leave that stream and all manual/automatic captions untouched.
+        let same_routes = original.is_some_and(|p| {
+            p.area() == page.area()
+                && p.notes == page.notes
+                && p.arrows == page.arrows
+                && p.blocks
+                    .iter()
+                    .map(|b| (b.id, b.rect))
+                    .eq(page.blocks.iter().map(|b| (b.id, b.rect)))
+        });
+        let frame_only = same_routes && original.is_some_and(|p| p.blocks == page.blocks);
+        if !frame_only
+            || original
+                .is_some_and(|p| p.status != page.status || p.other_status != page.other_status)
+        {
+            self.put_value(
+                "statuses",
+                id,
+                self.attr("F_STATUS"),
+                row! {"TYPE":page.status,"OTHER_NAME":&page.other_status},
+            );
+        }
+        if !frame_only || original.is_some_and(|p| p.notation != page.notation) {
+            self.put_value(
+                "decomposition_types",
+                id,
+                self.attr("F_DECOMPOSITION_TYPE"),
+                row! {"TYPE":page.notation as i32},
+            );
+        }
+        for (table, name, v, previous) in [
+            (
+                "texts",
+                "F_PAGE_SIZE",
+                &page.size,
+                original.map(|p| &p.size),
+            ),
+            (
+                "texts",
+                "F_AUTHOR",
+                &page.author,
+                original.map(|p| &p.author),
+            ),
+            (
+                "dates",
+                "F_CREATE_DATE",
+                &page.created,
+                original.map(|p| &p.created),
+            ),
+            (
+                "dates",
+                "F_REV_DATE",
+                &page.revised,
+                original.map(|p| &p.revised),
+            ),
+            (
+                "dates",
+                "F_SYSTEM_REV_DATE",
+                &page.system_revised,
+                original.map(|p| &p.system_revised),
+            ),
         ] {
+            if previous == Some(v) && (frame_only || table == "dates") {
+                continue;
+            }
             if v.is_empty() {
                 let attr = self.attr(name);
                 self.edit(table)
@@ -364,11 +406,22 @@ impl Database {
                 *n += 1;
             }
         }
-        self.edit("text_labels").retain(|r| r.element() != id);
-        for (i, n) in page.notes.iter().enumerate() {
-            self.push("text_labels",row!{"ATTRIBUTE_ID":self.attr("F_TEXT_LABELS"),"ELEMENT_ID":id,"POSITION":i,
+        if frame_only {
+            return Ok(());
+        }
+        if !same_routes {
+            self.put_value(
+                "visual_datas",
+                id,
+                self.attr("F_VISUAL_DATA"),
+                row! {"DATA":MODERN_VISUAL_DATA},
+            );
+            self.edit("text_labels").retain(|r| r.element() != id);
+            for (i, n) in page.notes.iter().enumerate() {
+                self.push("text_labels",row!{"ATTRIBUTE_ID":self.attr("F_TEXT_LABELS"),"ELEMENT_ID":id,"POSITION":i,
                 "TEXT":&n.text,"X":n.rect.x,"Y":n.rect.y,"WIDTH":n.rect.w,"HEIGHT":n.rect.h,
                 "COLOR":rgb(n.color),"FONT_SIZE":n.font.size,"FONT_NAME":&n.font.name,"FONT_STYLE":n.font.style});
+            }
         }
         let parent = if id == m.root { -1 } else { id };
         let mut prev = -1;
@@ -425,6 +478,9 @@ impl Database {
                 self.edit("longs")
                     .retain(|r| r.element() != b || r.attr() != link);
             }
+        }
+        if same_routes {
+            return Ok(());
         }
         // A v1 page had no point table and must be promoted as a whole.
         let mut coords = BTreeMap::new();

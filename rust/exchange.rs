@@ -261,7 +261,7 @@ impl Project {
             );
         }
         let root = &m.pages[&m.root];
-        let ms = |s: &str| DateTime::parse_from_rfc3339(s).map_or(0, |t| t.timestamp_millis());
+        let ms = |s: &str| crate::dates::instant(s).map_or(0, |t| t.timestamp_millis());
         Ok(serde_json::to_vec_pretty(
             &json!({"version":1,"id":m.root.to_string(),"meta":meta,
             "status":root.status,"otherStatus":root.other_status,"readers":root.readers,

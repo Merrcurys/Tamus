@@ -167,6 +167,7 @@ impl Database {
         let author = self.attr("F_AUTHOR");
         let created = self.attr("F_CREATE_DATE");
         let revision = self.attr("F_REV_DATE");
+        let system_revision = self.attr("F_SYSTEM_REV_DATE");
         for table in [
             "visual_datas",
             "decomposition_types",
@@ -204,7 +205,8 @@ impl Database {
                     }),
                     "readers" => page.readers.push(Reader {
                         name: r.get("READER").into(),
-                        date: r.get("DATE").chars().take(10).collect(),
+                        date: crate::dates::calendar(r.get("DATE"))
+                            .map_or_else(|| r.get("DATE").to_owned(), |d| d.to_string()),
                     }),
                     _ => {}
                 }
@@ -244,6 +246,9 @@ impl Database {
                 }
                 if let Some(f) = dates.get(&(id, revision)) {
                     p.revised = f.get("VALUE").into();
+                }
+                if let Some(f) = dates.get(&(id, system_revision)) {
+                    p.system_revised = f.get("VALUE").into();
                 }
             }
         }

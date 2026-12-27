@@ -669,6 +669,20 @@ impl Editor {
         }
         if tool == Tool::Select
             && self.canvas.gesture.is_none()
+            && let Some(field) = dates::hit(d, q)
+        {
+            if response.clicked() {
+                self.open_dates(Some(field));
+                return;
+            }
+            if response.hovered() && !response.drag_started() && !response.secondary_clicked() {
+                ctx.set_cursor_icon(CursorIcon::PointingHand);
+                response.clone().on_hover_text("Даты создания и ревизии");
+                return;
+            }
+        }
+        if tool == Tool::Select
+            && self.canvas.gesture.is_none()
             && let Some(cell) = readers::hit(d, q)
         {
             if response.clicked() {
@@ -1462,7 +1476,16 @@ mod tests {
     }
 
     #[test]
-    fn click_on_empty_title_row_opens_readers_without_changing_the_sheet() {
+    fn title_fields_open_without_changing_the_sheet() {
+        for (x, y, reader) in [
+            (606., -0.625, true),
+            (350., -0.875, false),
+            (380., -0.625, false),
+        ] {
+            open_title_field(x, y, reader);
+        }
+    }
+    fn open_title_field(x: f64, y: f64, reader: bool) {
         let ctx = Context::default();
         theme::install(&ctx);
         let mut app = Editor::new(Preferences::default());
@@ -1490,13 +1513,17 @@ mod tests {
                     let t = app
                         .canvas
                         .transform(ui.available_rect_before_wrap(), original.area());
-                    pos = t.point(Point::new(606., -model::TOP * 0.625));
+                    pos = t.point(Point::new(x, model::TOP * y));
                     app.diagram(ui);
                 });
                 app.show_dialog(ctx);
             });
         }
-        assert!(matches!(app.dialog, Some(Dialog::Readers(_))));
+        if reader {
+            assert!(matches!(app.dialog, Some(Dialog::Readers(_))));
+        } else {
+            assert!(matches!(app.dialog, Some(Dialog::Dates(_))));
+        }
         assert_eq!(app.doc.page(), Some(&original));
         assert_eq!(app.doc.selection(), selection);
         assert!(app.canvas.gesture.is_none() && !app.doc.dirty() && !app.doc.undo());

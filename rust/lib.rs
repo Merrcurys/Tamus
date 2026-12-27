@@ -24,6 +24,7 @@ pub use project::Project;
 pub mod catalog;
 pub mod chart;
 pub mod compare;
+pub mod dates;
 pub mod decomposition;
 pub mod dfds;
 pub mod directory;

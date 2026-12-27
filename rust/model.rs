@@ -436,6 +436,8 @@ pub struct Page {
     pub author: String,
     pub created: String,
     pub revised: String,
+    /// Original F_SYSTEM_REV_DATE used by Ramus when a revision is inherited.
+    pub system_revised: String,
 }
 impl Page {
     pub fn new(id: Id, notation: Notation) -> Self {
@@ -452,6 +454,7 @@ impl Page {
             author: String::new(),
             created: String::new(),
             revised: String::new(),
+            system_revised: String::new(),
         }
     }
     pub fn area(&self) -> Rect {

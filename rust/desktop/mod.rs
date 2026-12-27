@@ -8,6 +8,7 @@ mod catalog;
 mod charts;
 mod checks;
 mod clipboard;
+mod dates;
 mod decompose;
 mod files;
 mod find;
@@ -137,6 +138,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "help" => app.dialog=Some(Dialog::Help(guide::Guide::new(View::Diagram))),
                         "owners" => app.open_owners(),
                         "readers" => app.test_readers(),
+                        "dates" => app.open_dates(Some(2)),
                         "decompose" => app.test_decompose(),
                         "process-list" => app.open_processes("Код\tПроцесс\n1\tПринять заказ\n2\tПроверить наличие\n3\tСобрать заказ\n4\tВыдать заказ".into()),
                         "module" => app.open_module(None),
@@ -936,6 +938,8 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::Owners(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("readers") {
                     assert!(matches!(self.dialog, Some(Dialog::Readers(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("dates") {
+                    assert!(matches!(self.dialog, Some(Dialog::Dates(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("decompose") {
                     assert!(matches!(self.dialog, Some(Dialog::Decompose(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("process-list") {

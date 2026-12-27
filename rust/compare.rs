@@ -294,11 +294,11 @@ impl Records {
                 ("Описание", &m.description),
                 ("Используется в", &m.used_at),
                 ("Код модели", &m.letter),
-                ("Дата создания", &m.created),
-                ("Дата изменения", &m.updated),
             ] {
                 r.put(name, value);
             }
+            r.put("Дата создания", crate::dates::comparable(&m.created));
+            r.put("Дата изменения", crate::dates::comparable(&m.updated));
             if m.term_attribute >= 0 {
                 r.put("Атрибут срока", id(m.term_attribute));
             }
@@ -314,8 +314,12 @@ impl Records {
                 r.put("Статус", d.status);
                 r.put("Другой статус", &d.other_status);
                 r.put("Автор", &d.author);
-                r.put("Создан", &d.created);
-                r.put("Изменён", &d.revised);
+                r.put("Создан", crate::dates::comparable(&d.created));
+                r.put("Изменён", crate::dates::comparable(&d.revised));
+                r.put(
+                    "Системная ревизия",
+                    crate::dates::comparable(&d.system_revised),
+                );
                 // Ramus writes this table in date order. Preserve order
                 // within a day because it determines the three visible rows.
                 let mut reviews: Vec<_> = d.readers.iter().collect();
@@ -347,13 +351,24 @@ impl Records {
                     self.all.insert(key, r);
                 }
                 for arrow in &d.arrows {
-                    let mut r = Record::named(
+                    let mut r = Record::new(
                         &arrow.name,
                         &scope,
                         Some(Target::Arrow {
                             page,
                             arrow: arrow.id,
                         }),
+                    );
+                    // Ramus can change the order of the sources of a
+                    // derived label just by reading its classifier links.
+                    // Expose the visible change without implying a rename.
+                    r.put(
+                        if arrow.derived && !arrow.alternative {
+                            "Подпись по составу"
+                        } else {
+                            "Название"
+                        },
+                        &arrow.name,
                     );
                     if r.title.is_empty() {
                         r.title = format!("Стрелка #{}", arrow.id);
@@ -625,6 +640,7 @@ impl Records {
                 let value = match table {
                     "other_elements" => id(row.id("OTHER_ELEMENT")),
                     "attached_files" => row.get("NAME").into(),
+                    "dates" => crate::dates::comparable(row.get("VALUE")),
                     "booleans" => flag(row.flag("VALUE")).into(),
                     "variants" => variants
                         .get(&(a, row.id("VARIANT_ID")))

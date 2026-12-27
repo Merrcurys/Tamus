@@ -64,6 +64,7 @@ pub(super) enum Dialog {
     Decompose(decompose::Form),
     Processes(Box<processes::Form>),
     Readers(readers::Form),
+    Dates(Box<dates::Form>),
     Owners(owners::Form),
     Version(versions::Action),
     Team,
@@ -103,6 +104,7 @@ impl Dialog {
         match self {
             Dialog::Script(d) => d.guard(),
             Dialog::Readers(f) => f.guard(),
+            Dialog::Dates(f) => f.guard(),
             _ => false,
         }
     }
@@ -742,6 +744,7 @@ impl Editor {
                 Dialog::Print=>{keep=self.print_dialog(ui);}
                 Dialog::Owners(f)=>{keep=self.owners_dialog(ui,f);}
                 Dialog::Readers(f)=>{keep=self.reader_dialog(ui,f);}
+                Dialog::Dates(f)=>{keep=self.date_dialog(ui,f);}
                 Dialog::Script(d)=>{keep=self.script_dialog(ui,d);}
                 Dialog::Processes(f)=>{keep=self.process_dialog(ui,f);}
                 Dialog::Decompose(f)=>{keep=self.decomposition_dialog(ui,f);}

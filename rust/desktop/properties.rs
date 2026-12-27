@@ -629,6 +629,10 @@ impl Editor {
             caption(ui, &mut custom, "Свой статус", &mut false, 1);
         }
         caption(ui, &mut page_author, "Автор листа", &mut false, 1);
+        let edit_dates = ui
+            .button("Даты модели и листа…")
+            .on_hover_text("Изменить даты создания и ревизии в рамке")
+            .clicked();
         let mut edit_readers = None;
         ui.horizontal(|ui| {
             if ui
@@ -681,6 +685,9 @@ impl Editor {
             && let Some(change) = self.dfds_options(ui, None)
         {
             self.change_dfds(change);
+        }
+        if edit_dates {
+            self.open_dates(None);
         }
         if let Some(cell) = edit_readers {
             self.open_readers(cell);

@@ -27,9 +27,7 @@ fn quoted(s: &str) -> String {
 }
 fn date(s: &str, fallback: &str) -> String {
     for value in [s, fallback] {
-        if let Some(first) = value.get(..10)
-            && let Ok(d) = NaiveDate::parse_from_str(first, "%Y-%m-%d")
-        {
+        if let Some(d) = crate::dates::calendar(value) {
             return d.format("%-d/%-m/%Y").to_string();
         }
     }
@@ -291,10 +289,16 @@ impl Writer<'_> {
         write!(self.out, "        SINK {to} ;{CR}      ENDSEG ;{CR}")?;
         Ok(())
     }
-    fn sheet(&mut self, d: &Page, m: &Model, name: &str) -> Result<()> {
+    fn sheet(
+        &mut self,
+        d: &Page,
+        m: &Model,
+        name: &str,
+        defaults: crate::dates::Inherited<'_>,
+    ) -> Result<()> {
         let code = &self.codes[&d.id];
-        let created = date(&d.created, &m.created);
-        let revised = date(&d.revised, &m.updated);
+        let created = date(&d.created, defaults.created.unwrap_or(&m.created));
+        let revised = date(&d.revised, defaults.revised.unwrap_or(&m.updated));
         write!(
             self.out,
             "    DIAGRAM GRAPHIC {code} ;{CR}      CREATION DATE {created} ;{CR}      REVISION DATE {revised} ;{CR}      TITLE {} ;{CR}      STATUS {} ;{CR}{CR}",
@@ -362,11 +366,11 @@ pub(super) fn model(m: &Model) -> Result<String> {
         w.out,
         "    D 0 0 0 0 0 1 0 0 2{CR}    G 0 1{CR}    T '{base_status}'{CR}    R 77{CR}    M 0 }}{CR}   ;{CR}    AUTHOR {author} ;{CR}    PROJECT NAME {project} ;{CR}"
     )?;
-    for n in nodes {
+    for (n, defaults) in crate::dates::inherited(m, &nodes) {
         if let Some(d) = m.pages.get(&n.id)
             && (n.id == m.root || d.has_content())
         {
-            w.sheet(d, m, &n.name)?;
+            w.sheet(d, m, &n.name, defaults)?;
         }
     }
     write!(w.out, "  ENDMODEL ;{CR}ENDKIT ;{CR}")?;

@@ -275,7 +275,14 @@ impl Svg {
         }
     }
 
-    fn frame(&mut self, m: &Model, p: &Page, node: &TreeNode, number: usize) {
+    fn frame(
+        &mut self,
+        m: &Model,
+        p: &Page,
+        node: &TreeNode,
+        number: usize,
+        defaults: crate::dates::Inherited<'_>,
+    ) {
         let w = p.area().w;
         let y = TOP + p.area().h;
         let sx = w / 800.;
@@ -310,15 +317,13 @@ impl Svg {
             0.,
         );
         let author = if p.author.is_empty() {
-            &m.author
+            defaults.author.unwrap_or(&m.author)
         } else {
             &p.author
         };
         let stamp = |page: &str, project: &str| {
             let date = if page.is_empty() { project } else { page };
-            date.get(..10)
-                .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
-                .map_or_else(|| date.to_owned(), |d| d.format("%d.%m.%Y").to_string())
+            crate::dates::display(date)
         };
         self.field(3., 14., 127. * sx, "start", "ИСПОЛЬЗУЕТСЯ В:");
         self.field(66. * sx, 43., 128. * sx, "middle", &m.used_at);
@@ -350,14 +355,14 @@ impl Svg {
             14.,
             54. * sx,
             "end",
-            &stamp(&p.created, &m.created),
+            &stamp(&p.created, defaults.created.unwrap_or(&m.created)),
         );
         self.field(
             398. * sx,
             31.,
             54. * sx,
             "end",
-            &stamp(&p.revised, &m.updated),
+            &stamp(&p.revised, defaults.revised.unwrap_or(&m.updated)),
         );
         for (i, s) in STATUSES[..4].iter().enumerate() {
             let label = if i == 3 && show_other {
@@ -729,9 +734,8 @@ fn compose(
 ) -> Result<(String, Vec<crate::layout::ArrowGeometry>)> {
     let page = p.id;
     let nodes = m.tree();
-    let node = nodes
-        .iter()
-        .find(|n| n.id == page)
+    let (node, defaults) = crate::dates::inherited(m, &nodes)
+        .find(|(n, _)| n.id == page)
         .context("Диаграмма вне дерева")?;
     let number = nodes
         .iter()
@@ -751,7 +755,7 @@ fn compose(
     if let Some(b) = &mut parts {
         b.header = s.0.len();
     }
-    s.frame(m, p, node, number);
+    s.frame(m, p, node, number, defaults);
     if let Some(b) = &mut parts {
         b.frame = s.0.len();
     }
