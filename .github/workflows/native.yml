@@ -32,15 +32,14 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: native-${{ github.ref }}
-  # Let a pushed build finish packaging even if the next commit arrives
-  # while a runner is still queued. A PR only needs its newest revision.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   native:
     name: ${{ matrix.label }}
+    # Each OS/architecture keeps its own queue. A slow universal disk image
+    # should not delay testing an unrelated Windows installer on a later push.
+    concurrency:
+      group: native-${{ github.ref }}-${{ matrix.label }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
