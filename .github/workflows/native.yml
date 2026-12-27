@@ -42,17 +42,25 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
-      # Only the development branch can request a Linux-only run. Pull
-      # requests, manual runs and main always keep the complete matrix.
+      # Only development branch pushes can select one or both Linux jobs.
+      # Keep the same glibc baseline on x64 and ARM64. All pull requests,
+      # manual runs and main pushes use the complete matrix.
       matrix: >-
         ${{ fromJSON(
           github.event_name == 'push' &&
           github.ref == 'refs/heads/sareff/ramus-rust' &&
           contains(github.event.head_commit.message, '[linux-only]') &&
           '{"include":[{"os":"ubuntu-22.04","label":"linux-x86_64"}]}' ||
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/sareff/ramus-rust' &&
+          contains(github.event.head_commit.message, '[linux-packages]') &&
           '{"include":[
             {"os":"ubuntu-22.04","label":"linux-x86_64"},
-            {"os":"ubuntu-24.04-arm","label":"linux-arm64"},
+            {"os":"ubuntu-22.04-arm","label":"linux-arm64"}
+          ]}' ||
+          '{"include":[
+            {"os":"ubuntu-22.04","label":"linux-x86_64"},
+            {"os":"ubuntu-22.04-arm","label":"linux-arm64"},
             {"os":"windows-2022","label":"windows-x64"},
             {"os":"windows-11-arm","label":"windows-arm64"},
             {"os":"macos-26","label":"macos-arm64"},
@@ -98,7 +106,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxinerama1 xvfb xauth weston
+          sudo apt-get install -y --no-install-recommends binutils libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxinerama1 xvfb xauth weston
       - name: Check formatting and lint
         id: lint
         if: matrix.label == 'linux-x86_64'

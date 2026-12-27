@@ -29,6 +29,20 @@ if [[ $RUNNER_OS = Linux ]]; then
     mkdir "$check/archive"
     tar -xzf "${portable[0]}" --strip-components=1 -C "$check/archive"
     diff -qr "$check/deb/usr" "$check/archive/usr"
+    # Both Linux downloads should work with the same baseline. Check the
+    # installed binary as well as the dependency seen by apt.
+    minimum=$(bash "$(dirname "$0")/linux-glibc.sh" "$check/deb/usr/bin/tamus")
+    declared=$(dpkg-deb -f "${install[0]}" Depends)
+    test "$(cat "$check/archive/usr/share/doc/tamus/GLIBC")" = "$minimum"
+    if [[ ", $declared," != *", libc6 (>= $minimum),"* ]]; then
+        echo "Wrong libc6 dependency in DEB: $declared" >&2
+        exit 1
+    fi
+    if ! dpkg --compare-versions "$minimum" le 2.35; then
+        echo "The Linux download requires glibc $minimum, expected at most 2.35" >&2
+        exit 1
+    fi
+    echo "Verified glibc $minimum in ELF, DEB dependencies and tar archive"
     for package in deb archive; do
         test -x "$check/$package/usr/bin/tamus"
     done

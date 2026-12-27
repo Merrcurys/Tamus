@@ -53,6 +53,9 @@ case "$system" in
         install -D -m644 packaging/org.tamus.Tamus.desktop "$tree/usr/share/applications/org.tamus.Tamus.desktop"
         install -D -m644 packaging/org.tamus.Tamus.xml "$tree/usr/share/mime/packages/org.tamus.Tamus.xml"
         copy_docs "$tree/usr/share/doc/tamus"
+        minimum=$(bash packaging/linux-glibc.sh "$tree/usr/bin/tamus")
+        printf '%s\n' "$minimum" >"$tree/usr/share/doc/tamus/GLIBC"
+        echo "Minimum glibc · $minimum ($arch)"
         "$tree/usr/bin/tamus" check "$tree/usr/share/doc/tamus/Example.rsf"
         tar -C "$work" -czf "$out/$name.tar.gz" "$name"
         if command -v dpkg-deb >/dev/null; then
@@ -65,7 +68,7 @@ Maintainer: Tamus contributors <36565723+Sareff@users.noreply.github.com>
 Description: Native IDEF0 and DFD modeller for Ramus projects
 Section: graphics
 Priority: optional
-Depends: libc6, libgcc-s1, libgl1, libegl1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0
+Depends: libc6 (>= $minimum), libgcc-s1, libgl1, libegl1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0
 Recommends: xdg-desktop-portal, zenity, cups-client
 CONTROL
             dpkg-deb --root-owner-group --build "$tree" "$out/$name.deb"
