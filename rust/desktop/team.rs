@@ -130,6 +130,7 @@ enum Reply {
     Fetched(Revision, Box<Project>, bool),
     Prepared(Box<Outgoing>),
     ChangedKey(Box<(Client, Info)>),
+    Unconfirmed(String),
     Sent(Revision, Box<Project>, u64),
 }
 struct Task {
@@ -383,9 +384,14 @@ impl Desk {
         }
         let c = link.client.clone();
         let message = self.message.clone();
-        self.start(ctx, "Публикую версию", true, move || {
-            let r = c.publish(out.base, &message, &out.data)?;
-            Ok(Reply::Sent(r, Box::new(out.project), revision))
+        self.start(ctx, "Публикую версию", true, move || match c
+            .publish(out.base, &message, &out.data)
+        {
+            Ok(r) => Ok(Reply::Sent(r, Box::new(out.project), revision)),
+            Err(e) if e.downcast_ref::<Problem>().is_none() => {
+                Ok(Reply::Unconfirmed(format!("{e:#}")))
+            }
+            Err(e) => Err(e),
         });
     }
 }
@@ -712,6 +718,13 @@ impl Editor {
             }
             Reply::Fetched(r, p, false) => {
                 self.team.incoming = Some((r, p));
+            }
+            Reply::Unconfirmed(message) => {
+                // A disconnected proxy might have forwarded the request.
+                // Query metadata only. Never retry a PUT or mark the draft
+                // as saved without a verified server acknowledgement.
+                self.team.refresh(ctx);
+                self.team.error = Some(message);
             }
             Reply::Sent(r, p, rev) => {
                 if let Some(link) = self.team.live.as_mut() {
@@ -1491,8 +1504,12 @@ impl Editor {
 mod tests {
     use super::*;
     use tamus::team::{Repository, Server};
+    #[track_caller]
     fn finish(app: &mut Editor, ctx: &Context) {
-        let task = app.team.task.take().expect("ожидалась фоновая операция");
+        let task =
+            app.team.task.take().unwrap_or_else(|| {
+                panic!("ожидалась фоновая операция, ответ {:?}", app.team.error)
+            });
         let answer = task
             .result
             .recv_timeout(Duration::from_secs(20))
@@ -1598,6 +1615,10 @@ mod tests {
         second.team.publish(&ctx, second.doc.revision());
         finish(second, &ctx);
         assert!(second.team.error.is_some());
+        assert_eq!(
+            second.team.error.as_deref(),
+            Some(Problem::Conflict.to_string().as_str())
+        );
         // A conflict automatically requests new metadata, never a replacement.
         finish(second, &ctx);
         let link = second.team.live.as_ref().unwrap();
@@ -1626,6 +1647,39 @@ mod tests {
                 .edited(second.doc.revision())
         );
         assert_eq!(second.team.live.as_ref().unwrap().base.number, 2);
+    }
+    #[test]
+    fn an_interrupted_reply_refreshes_only_the_journal_and_never_resends_the_draft() {
+        let dir = tempfile::tempdir().unwrap();
+        let demo = Project::demo();
+        let repo =
+            Repository::init(&dir.path().join("repo"), "Заказ", &demo.rsf().unwrap()).unwrap();
+        let (_, key) = repo.grant("Нина", Role::Editor).unwrap();
+        let server = Server::bind(repo.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = editor();
+        let client = Client::new(&format!("http://{}", server.address()), key.clone()).unwrap();
+        app.apply_reply(&ctx, Ok(Reply::Join(Box::new(Link::load(client).unwrap()))));
+        app.edit_page("Исправить", |p| {
+            p.blocks[0].name = "Мой черновик".into()
+        });
+        app.team.message = "Оставить подпись".into();
+        let local = app.project().rsf().unwrap();
+        // The server committed the bytes but the response was lost.
+        repo.publish(&key, 1, "Проверка", &local).unwrap();
+        assert!(app.apply_reply(&ctx, Ok(Reply::Unconfirmed("Ответ не получен".into()))));
+        assert!(app.team.task.is_some() && !app.team.writing());
+        finish(&mut app, &ctx);
+        let link = app.team.live.as_ref().unwrap();
+        assert_eq!(link.base.number, 1);
+        assert!(link.behind() && !link.can_publish());
+        assert_eq!(link.recent.len(), 2);
+        assert_eq!(repo.info(&key).unwrap().head.number, 2);
+        assert_eq!(app.team.message, "Оставить подпись");
+        assert_eq!(app.team.error.as_deref(), Some("Ответ не получен"));
+        assert!(app.doc.dirty() && app.doc.can_undo().is_some());
+        assert_eq!(app.project().rsf().unwrap(), local);
     }
     #[test]
     fn simultaneous_additions_keep_the_local_sheet_open_and_are_undoable() {

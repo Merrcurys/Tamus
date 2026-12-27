@@ -319,3 +319,40 @@ fn offline_verification_finds_corruption_in_old_versions_and_does_not_finish_bac
     assert!(!dest.exists());
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
+
+#[test]
+fn rejected_large_uploads_report_the_server_decision_before_transmitting_the_project() {
+    use tamus::team::{Client, Server};
+    let dir = tempfile::tempdir().unwrap();
+    let repo = create(dir.path());
+    let (_, first) = repo.grant("Нина", Role::Editor).unwrap();
+    let (_, second) = repo.grant("Олег", Role::Editor).unwrap();
+    let (reader_id, viewer) = repo.grant("Отдел", Role::Viewer).unwrap();
+    let server = Server::bind(repo.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let url = format!("http://{}", server.address());
+    let writer = Client::new(&url, first).unwrap();
+    let late = Client::new(&url, second).unwrap();
+    let reader = Client::new(&url, viewer).unwrap();
+    let changed = data("Нина");
+    let new = writer.publish(1, "Согласовано", &changed).unwrap();
+    let mut p = Project::demo();
+    let mut attachment = vec![0; 2 * 1024 * 1024];
+    fastrand::Rng::with_seed(1671).fill(&mut attachment);
+    p.db.put_file("legacy/Акт.bin", attachment).unwrap();
+    let large = p.rsf().unwrap();
+    assert!(large.len() > 2 * 1024 * 1024);
+    for _ in 0..3 {
+        problem(late.publish(1, "Устарело", &large), Problem::Conflict);
+        problem(reader.publish(2, "Нельзя", &large), Problem::Permission);
+    }
+    repo.revoke(reader_id.id).unwrap();
+    problem(
+        reader.publish(2, "Закрыт доступ", &large),
+        Problem::Authentication,
+    );
+    assert_eq!(late.info().unwrap().head, new);
+    assert_eq!(late.download(&new).unwrap(), changed);
+    let next = late.publish(2, "Вложение", &large).unwrap();
+    assert_eq!(next.number, 3);
+    assert_eq!(writer.download(&next).unwrap(), large);
+}

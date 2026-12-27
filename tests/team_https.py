@@ -71,8 +71,15 @@ def run_test(binary: Path, folder: Path) -> None:
         addr = urlparse(backend.stdout.readline().strip().split()[-1])
         assert addr.hostname == "127.0.0.1" and addr.port
         paths = []
+        offers = []
 
         class Proxy(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def handle_expect_100(self):
+                offers.append(self.path)
+                return super().handle_expect_100()
+
             def log_message(self, *_):
                 pass
 
@@ -84,13 +91,14 @@ def run_test(binary: Path, folder: Path) -> None:
                 try:
                     data = self.rfile.read(int(self.headers.get("content-length", 0)))
                     headers = {n: v for n, v in self.headers.items()
-                               if n.lower() not in ("connection", "host")}
+                               if n.lower() not in ("connection", "host", "expect")}
                     request.request(self.command, self.path[len("/design"):], data, headers)
                     response = request.getresponse()
                     data = response.read()
                     self.send_response(response.status)
                     self.send_header("Content-Type", response.getheader("Content-Type"))
                     self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Connection", "close")
                     self.end_headers()
                     self.wfile.write(data)
                 finally:
@@ -199,6 +207,10 @@ def run_test(binary: Path, folder: Path) -> None:
                 assert (folder / "variant.rsf").read_bytes() == (folder / "edited.rsf").read_bytes()
                 assert json.loads(command(*team, "log"))[0]["number"] == 3
                 assert "/design/v1/branches/1/rsf" in paths and "/design/v1/branches" in paths
+                # The proxy answered 100 locally. A buffered request to the
+                # backend carries the bytes without a second expectation.
+                assert "/design/v1/rsf" in offers and "/design/v1/branches/1/rsf" in offers
+                assert all(p.endswith("/rsf") for p in offers)
                 cli("server", "backup", repo, "variants", "--full")
                 cli("server", "verify", "variants")
                 cli("server", "revoke", repo, "1")

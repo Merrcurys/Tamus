@@ -339,6 +339,12 @@ impl Client {
             .agent
             .put(self.address("rsf"))
             .header("authorization", self.authorization()?)
+            // The server checks authorization and If-Match before polling
+            // the body. An eager upload can lose a 412 to a reset/broken pipe
+            // while writing the remaining bytes. Let Hyper acknowledge the
+            // headers first. ureq also handles proxies that omit the interim
+            // response by proceeding after its bounded await-100 interval.
+            .header("expect", "100-continue")
             .header("if-match", format!("\"{base}\""))
             .header("content-type", "application/octet-stream")
             .header(super::http::MESSAGE, BASE64.encode(text.as_bytes()))
