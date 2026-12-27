@@ -334,6 +334,9 @@ impl Admin {
 }
 #[derive(Args)]
 pub(super) struct Team {
+    /// Номер ветки проекта. По умолчанию открывается главная
+    #[arg(long, default_value_t = 0)]
+    branch: u64,
     /// Адрес проекта на сервере Tamus
     #[arg(long, default_value = "http://127.0.0.1:7492")]
     server: String,
@@ -351,6 +354,22 @@ pub(super) struct Team {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Ветки проекта, родительские версии и комментарии
+    Branches,
+    /// Создать ветку от указанной версии выбранной ветки
+    Fork {
+        #[arg(long)]
+        base: u64,
+        #[arg(long, short = 'm')]
+        message: String,
+    },
+    /// Изменить комментарий выбранной ветки после проверки номера правки
+    Comment {
+        #[arg(long)]
+        generation: u64,
+        #[arg(long, short = 'm')]
+        message: String,
+    },
     /// Собрать локальный результат и последнюю версию сервера в новом файле
     Merge {
         input: PathBuf,
@@ -413,6 +432,11 @@ fn json(out: &mut impl Write, value: &impl serde::Serialize) -> Result<()> {
 impl Team {
     pub fn run(self, out: &mut impl Write) -> Result<()> {
         let client = Client::with_ca(&self.server, Key::read(&self.key)?, self.ca.as_deref())?;
+        let client = if self.branch == 0 {
+            client
+        } else {
+            client.activate_branch(self.branch)?
+        };
         let get = |n: Option<u64>| -> Result<Revision> {
             if let Some(n) = n {
                 client.revision(n)
@@ -421,6 +445,57 @@ impl Team {
             }
         };
         let r = match self.action {
+            Action::Branches => {
+                let branches = client.branches()?;
+                if self.json {
+                    return json(out, &branches);
+                }
+                for b in branches {
+                    let from = b.parent.map_or_else(
+                        || "Главная".into(),
+                        |parent| format!("из ветки №{parent} версии №{}", b.origin),
+                    );
+                    writeln!(
+                        out,
+                        "{}#{} · {} · {} · версия №{} · правка {} · {}",
+                        if b.id == self.branch { "→ " } else { "" },
+                        b.id,
+                        b.reason,
+                        from,
+                        b.head,
+                        b.generation,
+                        b.author
+                    )?;
+                }
+                return Ok(());
+            }
+            Action::Fork { base, message } => {
+                let b = client.create_branch(base, &message)?;
+                if self.json {
+                    return json(out, &b);
+                }
+                writeln!(
+                    out,
+                    "Создана ветка №{} · {} · для продолжения укажите --branch {}",
+                    b.id, b.reason, b.id
+                )?;
+                return Ok(());
+            }
+            Action::Comment {
+                generation,
+                message,
+            } => {
+                let b = client.edit_branch_comment(generation, &message)?;
+                if self.json {
+                    return json(out, &b);
+                }
+                writeln!(
+                    out,
+                    "Ветка №{} · {} · правка {}",
+                    b.id, b.reason, b.generation
+                )?;
+                return Ok(());
+            }
             Action::ChangeKey { output } => {
                 let (_, info) = client.replace_key(&output)?;
                 if self.json {

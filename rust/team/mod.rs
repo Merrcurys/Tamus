@@ -2,7 +2,10 @@
 //! requires the exact project and revision the copy was based on.
 //! No shared SQL credentials, Java objects, code or remote filesystem paths.
 mod access;
+mod branches;
 pub use access::{Group, ModelAccess};
+pub use branches::Branch;
+use branches::{EditBranch, MAX_BRANCHES};
 mod client;
 pub use client::Client;
 mod http;
@@ -65,6 +68,8 @@ pub struct Revision {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Info {
+    #[serde(default)]
+    pub branch: u64,
     pub project: String,
     pub title: String,
     pub member: Member,

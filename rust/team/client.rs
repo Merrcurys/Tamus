@@ -11,6 +11,7 @@ use url::{Host, Url};
 
 #[derive(Clone)]
 pub struct Client {
+    branch: u64,
     endpoint: String,
     key: Key,
     agent: Agent,
@@ -120,6 +121,7 @@ impl Client {
             .user_agent(concat!("Tamus/", env!("CARGO_PKG_VERSION")))
             .build();
         Ok(Self {
+            branch: 0,
             endpoint,
             key,
             agent: Agent::new_with_config(config),
@@ -135,10 +137,93 @@ impl Client {
         v.set_sensitive(true);
         Ok(v)
     }
+    /// Branch-specific requests have distinct paths. A reverse proxy or
+    /// older server cannot silently treat an ignored header as the root.
+    fn address(&self, resource: &str) -> String {
+        if self.branch == 0 || resource == "branches" {
+            format!("{}/v1/{resource}", self.endpoint)
+        } else {
+            format!("{}/v1/branches/{}/{resource}", self.endpoint, self.branch)
+        }
+    }
+    pub fn branch_id(&self) -> u64 {
+        self.branch
+    }
+    pub fn activate_branch(&self, id: u64) -> Result<Self> {
+        ensure!(id < MAX_BRANCHES as u64, Problem::NotFound);
+        let client = Self {
+            branch: id,
+            ..self.clone()
+        };
+        client.info()?;
+        Ok(client)
+    }
+    pub fn branches(&self) -> Result<Vec<Branch>> {
+        let rows: Vec<Branch> = parse(self.get("branches")?)?;
+        ensure!(
+            !rows.is_empty()
+                && rows.len() <= MAX_BRANCHES
+                && rows.iter().enumerate().all(|(i, b)| b.valid()
+                    && b.id == i as u64
+                    && b.parent
+                        .is_none_or(|parent| rows[parent as usize].head >= b.origin))
+                && (self.branch as usize) < rows.len(),
+            Problem::Corrupt
+        );
+        Ok(rows)
+    }
+    fn edit_branch(&self, action: EditBranch) -> Result<Branch> {
+        let response = self
+            .agent
+            .put(self.address("branches"))
+            .header("authorization", self.authorization()?)
+            .header("content-type", "application/json")
+            .send(serde_json::to_vec(&action)?.as_slice())
+            .context("Проверьте список веток перед повторной попыткой.")?;
+        let b: Branch = parse(response)?;
+        ensure!(
+            b.valid()
+                && match action {
+                    EditBranch::Child {
+                        parent,
+                        base,
+                        reason,
+                    } =>
+                        b.parent == Some(parent)
+                            && b.origin == base
+                            && b.head == 1
+                            && b.reason == reason,
+                    EditBranch::Comment {
+                        id,
+                        generation,
+                        reason,
+                    } =>
+                        b.id == id
+                            && Some(b.generation) == generation.checked_add(1)
+                            && b.reason == reason,
+                },
+            Problem::Corrupt
+        );
+        Ok(b)
+    }
+    pub fn create_branch(&self, base: u64, reason: &str) -> Result<Branch> {
+        self.edit_branch(EditBranch::Child {
+            parent: self.branch,
+            base,
+            reason: comment(reason)?.to_owned(),
+        })
+    }
+    pub fn edit_branch_comment(&self, generation: u64, reason: &str) -> Result<Branch> {
+        self.edit_branch(EditBranch::Comment {
+            id: self.branch,
+            generation,
+            reason: comment(reason)?.to_owned(),
+        })
+    }
     fn get(&self, resource: &str) -> Result<Response<Body>> {
         let r = self
             .agent
-            .get(format!("{}/v1/{resource}", self.endpoint))
+            .get(self.address(resource))
             .header("authorization", self.authorization()?)
             .call()
             .context("Не удалось подключиться к серверу Tamus")?;
@@ -147,7 +232,8 @@ impl Client {
     pub fn info(&self) -> Result<Info> {
         let info: Info = parse(self.get("info")?)?;
         ensure!(
-            info.project == self.key.project
+            info.branch == self.branch
+                && info.project == self.key.project
                 && info.member.id == self.key.id
                 && info.member.active
                 && line(&info.member.name, 96)
@@ -251,7 +337,7 @@ impl Client {
         ensure!(base > 0 && base < u64::MAX, Problem::Conflict);
         let response = self
             .agent
-            .put(format!("{}/v1/rsf", self.endpoint))
+            .put(self.address("rsf"))
             .header("authorization", self.authorization()?)
             .header("if-match", format!("\"{base}\""))
             .header("content-type", "application/octet-stream")

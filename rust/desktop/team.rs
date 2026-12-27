@@ -2,6 +2,7 @@
 //! connection only. All network and archive operations run off the UI thread.
 use super::*;
 use egui::{Align, Frame, Layout, ScrollArea, TextEdit};
+mod branches;
 mod personal;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use tamus::merge::{self, Choices, Conflict, Outcome, Pick};
@@ -24,6 +25,7 @@ impl Link {
         let info = client.info()?;
         let original = client.open(&info.head)?;
         let recent = client.history(info.head.number.checked_add(1))?;
+        ensure!(recent.first() == Some(&info.head), Problem::Corrupt);
         Ok(Self {
             client,
             base: info.head.clone(),
@@ -39,8 +41,17 @@ impl Link {
     fn edited(&self, revision: u64) -> bool {
         self.saved_at != Some(revision)
     }
+    fn title(&self) -> String {
+        if self.info.branch == 0 {
+            self.info.title.clone()
+        } else {
+            format!("{} · ветка №{}", self.info.title, self.info.branch)
+        }
+    }
     fn can_publish(&self) -> bool {
-        self.info.member.role == Role::Editor
+        self.info.member.active
+            && self.info.member.role == Role::Editor
+            && (self.info.branch == 0 || self.info.groups.is_empty())
             && !self.behind()
             && (self.info.groups.is_empty()
                 || self.original.models.iter().any(|m| self.info.can_edit(m))
@@ -109,6 +120,8 @@ impl Proposal {
     }
 }
 enum Reply {
+    Branches(branches::Form),
+    Comment(tamus::team::Branch),
     Reloaded(Box<refresh::Received>),
     Combined(Box<Proposal>),
     Join(Box<Link>),
@@ -130,6 +143,7 @@ pub(super) struct Desk {
     key_file: String,
     ca_file: String,
     personal: Option<personal::Form>,
+    branches: Option<branches::Form>,
     error: Option<String>,
     task: Option<Task>,
     staged: Option<Box<Link>>,
@@ -147,7 +161,7 @@ pub(super) struct Desk {
 
 impl Desk {
     pub(super) fn title(&self) -> Option<String> {
-        self.live.as_ref().map(|l| l.info.title.clone())
+        self.live.as_ref().map(|l| l.title())
     }
     pub(super) fn badge(&self, rev: u64) -> Option<String> {
         let l = self.live.as_ref()?;
@@ -160,7 +174,12 @@ impl Desk {
         } else {
             String::new()
         };
-        Some(format!("Команда  ·  №{}{mark}", l.base.number))
+        let active = if l.info.branch == 0 {
+            "Команда".to_owned()
+        } else {
+            format!("Ветка №{}", l.info.branch)
+        };
+        Some(format!("{active}  ·  №{}{mark}", l.base.number))
     }
     pub(super) fn scope_hint(
         &self,
@@ -179,6 +198,12 @@ impl Desk {
         }
         if info.groups.is_empty() {
             return None;
+        }
+        if info.branch != 0 {
+            return Some((
+                "Только чтение",
+                "Права группы действуют в главной ветке. В других ветках публикация доступна редакторам всего проекта.",
+            ));
         }
         match view {
             View::Diagram if model.is_some_and(|m| info.can_edit(m)) => Some((
@@ -554,6 +579,7 @@ impl Editor {
             self.team.incoming = None;
             self.team.outgoing = None;
             self.team.personal = None;
+            self.team.branches = None;
             self.team.key_file.clear();
             self.team.ca_file.clear();
         }
@@ -621,6 +647,7 @@ impl Editor {
         self.team.disconnect = false;
         self.team.reconnect = false;
         self.team.personal = None;
+        self.team.branches = None;
         if self.team.address.is_empty() {
             self.team.address = format!("http://{}", tamus::team::DEFAULT_ADDRESS);
         }
@@ -632,6 +659,12 @@ impl Editor {
         let reply = match result {
             Ok(reply) => reply,
             Err(e) => {
+                if self.team.branches.is_some()
+                    && e.downcast_ref::<Problem>() == Some(&Problem::Conflict)
+                {
+                    self.team.error = Some("Ветка уже изменилась. Скопируйте свой текст, вернитесь к списку и обновите его перед повторной попыткой.".into());
+                    return true;
+                }
                 if e.downcast_ref::<Problem>() == Some(&Problem::Conflict) {
                     self.team.refresh(ctx);
                 }
@@ -640,6 +673,8 @@ impl Editor {
             }
         };
         match reply {
+            Reply::Branches(form) => self.team.branches = Some(form),
+            Reply::Comment(branch) => self.branch_annotated(branch),
             Reply::Reloaded(received) => return self.received(*received),
             Reply::Combined(plan) => self.team.proposal = Some(plan),
             Reply::Join(link) => {
@@ -751,6 +786,7 @@ impl Editor {
                 return self.connect_form(ui);
             }
             if self.team.personal.is_some(){ return self.personal_form(ui); }
+            if self.team.branches.is_some(){ return self.branch_form(ui); }
             if self.team.disconnect {
                 ui.heading("Отключиться от общего проекта?");
                 ui.label("Текущая модель останется в редакторе. Для повторного подключения понадобится ключ.");
@@ -864,7 +900,9 @@ impl Editor {
             ui,
             subtle(format!(
                 "{}    ·    {}    ·    На основе №{}",
-                l.info.title, l.info.member.name, out.base
+                l.title(),
+                l.info.member.name,
+                out.base
             )),
         );
         if out.data.len() as u64 == l.base.bytes && l.base.verify(&out.data).is_ok() {
@@ -1157,7 +1195,14 @@ impl Editor {
                 refresh = ui.button("Обновить журнал").clicked();
             });
         });
-        line(ui, bold(&link.info.title, 18.));
+        let mut branches = false;
+        ui.horizontal(|ui| {
+            branches = ui
+                .button("Ветки…")
+                .on_hover_text("Список, создание и переключение веток проекта")
+                .clicked();
+            line(ui, bold(link.title(), 18.));
+        });
         line(
             ui,
             subtle(format!(
@@ -1167,7 +1212,11 @@ impl Editor {
                 link.client.endpoint()
             )),
         );
-        if !link.info.groups.is_empty() {
+        if !link.info.groups.is_empty() && link.info.branch != 0 {
+            ui.label(subtle(
+                "В этой ветке доступно чтение. Права ваших групп действуют в главной ветке.",
+            ));
+        } else if !link.info.groups.is_empty() {
             let models = &link.original.models;
             let allowed = models.iter().filter(|m| link.info.can_edit(m)).count();
             let catalogs = link
@@ -1289,6 +1338,9 @@ impl Editor {
             });
         });
         ui.add_space(5.);
+        if branches {
+            self.team.list_branches(ui.ctx(), None);
+        }
         if combine {
             self.team.combine(ui.ctx(), self.project().clone());
         }
@@ -1412,6 +1464,18 @@ impl Editor {
                     .unwrap(),
                 ));
             }
+        }
+        if matches!(view, "team-branches" | "team-branch-create") {
+            repo.create_branch(&key, 0, 1, "Самовывоз со склада")
+                .unwrap();
+            repo.create_branch(&next, 0, 1, "Экспресс-доставка")
+                .unwrap();
+            repo.create_branch(&next, 1, 1, "Выдача по доверенности")
+                .unwrap();
+            self.team.branches = Some(branches::Form::example(
+                repo.branches(&key).unwrap(),
+                view == "team-branch-create",
+            ));
         }
         if view == "team-publish" {
             self.team.message = "Уточнила этап согласования заказа".into();

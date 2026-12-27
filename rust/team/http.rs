@@ -13,6 +13,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use std::{convert::Infallible, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, runtime::Runtime, sync::Semaphore, task::JoinHandle};
 
+const BRANCHES: &str = "/v1/branches";
 const INFO: &str = "/v1/info";
 const PERSONAL_KEY: &str = "/v1/key";
 pub(super) const KEY_KIND: &str = "application/vnd.tamus.key-digest";
@@ -159,18 +160,30 @@ fn number(s: &str) -> Result<u64> {
 fn resource<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
     path.strip_prefix(prefix)?.strip_prefix('/')
 }
-fn read(repo: Repository, key: Key, path: &str) -> Result<Reply> {
+fn route(path: &str) -> Result<(u64, String)> {
+    if let Some(fields) = resource(path, BRANCHES) {
+        let (raw, operation) = fields.split_once('/').context(Problem::NotFound)?;
+        let id = number(raw)?;
+        ensure!(id > 0 && id < MAX_BRANCHES as u64, Problem::NotFound);
+        return Ok((id, format!("/v1/{operation}")));
+    }
+    Ok((0, path.to_owned()))
+}
+fn read(repo: Repository, key: Key, branch: u64, path: &str) -> Result<Reply> {
+    if path == BRANCHES && branch == 0 {
+        return json(&repo.branches(&key)?);
+    }
     if path == INFO {
-        return json(&repo.info(&key)?);
+        return json(&repo.branch_info(&key, branch)?);
     }
     if path == HISTORY {
-        return json(&repo.history(&key, None)?);
+        return json(&repo.branch_history(&key, branch, None)?);
     }
     if let Some(n) = resource(path, HISTORY) {
-        return json(&repo.history(&key, Some(number(n)?))?);
+        return json(&repo.branch_history(&key, branch, Some(number(n)?))?);
     }
     if let Some(n) = resource(path, RSF) {
-        let data = repo.read(&key, number(n)?)?;
+        let data = repo.read_branch(&key, branch, number(n)?)?;
         return Ok(response(StatusCode::OK, "application/octet-stream", data));
     }
     bail!(Problem::NotFound)
@@ -190,11 +203,28 @@ async fn process(repo: Repository, request: Request<Incoming>) -> Result<Reply> 
         .and_then(|s| s.strip_prefix("Bearer "))
         .context(Problem::Authentication)?;
     let key = Key::parse(token)?;
-    let path = meta.uri.path().to_string();
+    let (branch, path) = route(meta.uri.path())?;
     if meta.method == hyper::Method::GET {
-        return tokio::task::spawn_blocking(move || read(repo, key, &path)).await?;
+        return tokio::task::spawn_blocking(move || read(repo, key, branch, &path)).await?;
     }
-    if meta.method == hyper::Method::PUT && path == PERSONAL_KEY {
+    if meta.method == hyper::Method::PUT && path == BRANCHES && branch == 0 {
+        ensure!(
+            get("content-type") == Some("application/json"),
+            Problem::Invalid
+        );
+        let len = number(get("content-length").context(Problem::Invalid)?)?;
+        ensure!(len <= 4096, Problem::Invalid);
+        let bytes = Limited::new(body, 4096)
+            .collect()
+            .await
+            .map_err(|_| Problem::Invalid)?
+            .to_bytes();
+        ensure!(bytes.len() as u64 == len, Problem::Invalid);
+        let request = serde_json::from_slice::<EditBranch>(&bytes).map_err(|_| Problem::Invalid)?;
+        return tokio::task::spawn_blocking(move || json(&repo.edit_branch(&key, request)?))
+            .await?;
+    }
+    if meta.method == hyper::Method::PUT && path == PERSONAL_KEY && branch == 0 {
         ensure!(
             get("content-type") == Some(KEY_KIND) && get("content-length") == Some("64"),
             Problem::Invalid
@@ -228,7 +258,7 @@ async fn process(repo: Repository, request: Request<Incoming>) -> Result<Reply> 
     let len = number(get("content-length").context(Problem::Invalid)?)?;
     ensure!(len <= MAX_BYTES, Problem::TooLarge);
     let (repo, key) = tokio::task::spawn_blocking(move || -> Result<_> {
-        repo.preflight(&key, base)?;
+        repo.preflight(&key, branch, base)?;
         Ok((repo, key))
     })
     .await??;
@@ -238,5 +268,6 @@ async fn process(repo: Repository, request: Request<Incoming>) -> Result<Reply> 
         .map_err(|_| Problem::TooLarge)?
         .to_bytes();
     ensure!(data.len() as u64 == len, Problem::Invalid);
-    tokio::task::spawn_blocking(move || json(&repo.accept(&key, base, &message, &data)?)).await?
+    tokio::task::spawn_blocking(move || json(&repo.accept(&key, branch, base, &message, &data)?))
+        .await?
 }

@@ -140,7 +140,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "admin" | "admin-member" | "admin-group" | "admin-key" | "admin-confirm" =>app.test_admin(&view),
                         "personal-key"=>{app.test_team("team");app.test_key_form();}
                         "join" | "team" | "team-publish" | "team-conflict" | "team-merge"
-                        | "team-review" | "team-groups" | "team-order" | "team-add" => app.test_team(&view),
+                        | "team-review" | "team-branches" | "team-branch-create" | "team-groups" | "team-order" | "team-add" => app.test_team(&view),
                         "print" | "print-grid" | "print-column" | "print-column-pair" | "print-portrait" | "print-printer" | "print-split" | "print-pair" | "print-pair-grid" => {
                             app.test_print(&view)
                         }
@@ -1113,6 +1113,8 @@ impl eframe::App for Editor {
                     std::env::var("TAMUS_TEST_VIEW").as_deref(),
                     Ok("join"
                         | "personal-key"
+                        | "team-branches"
+                        | "team-branch-create"
                         | "team"
                         | "team-publish"
                         | "team-groups"

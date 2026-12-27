@@ -20,7 +20,6 @@ impl Desk {
         let client = link.client.clone();
         self.start(ctx,"Получаю изменения с сервера",false,move||{
             let link=Link::load(client)?;
-            ensure!(link.recent.first()==Some(&link.base),Problem::Corrupt);
             ensure!(
                 link.base.number>requested.number||link.base==requested,
                 "Сервер вернул другую историю проекта. Сохраните локальную копию и проверьте адрес."
@@ -64,6 +63,7 @@ impl Editor {
             return false;
         };
         if link.info.project != new.info.project
+            || link.info.branch != new.info.branch
             || link.base != requested
             || link.info.member.id != new.info.member.id
             || new.base.number < link.info.head.number

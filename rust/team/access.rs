@@ -57,6 +57,7 @@ impl Info {
         self.member.active
             && self.member.role == Role::Editor
             && self.valid_groups()
+            && (self.branch == 0 || self.groups.is_empty())
             && (self.groups.is_empty() || self.groups.iter().any(|g| g.contains(model)))
     }
     /// User classifier values only. An unrestricted editor can additionally
@@ -65,6 +66,7 @@ impl Info {
         self.member.active
             && self.member.role == Role::Editor
             && self.valid_groups()
+            && (self.branch == 0 || self.groups.is_empty())
             && (self.groups.is_empty()
                 || self
                     .groups
@@ -80,6 +82,7 @@ impl Info {
         );
         ensure!(self.valid_groups(), Problem::Corrupt);
         if !self.groups.is_empty() {
+            ensure!(self.branch == 0, Problem::Scope);
             let incoming = Project::from_rsf(data).map_err(|_| Problem::Invalid)?;
             verify(&self.groups, base, &incoming, data)?;
         }

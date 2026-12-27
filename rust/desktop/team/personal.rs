@@ -26,6 +26,7 @@ impl Editor {
             return false;
         };
         if link.info.project != info.project
+            || link.info.branch != info.branch
             || link.info.member.id != info.member.id
             || link.client.endpoint() != client.endpoint()
         {

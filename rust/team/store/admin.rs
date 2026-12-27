@@ -76,7 +76,7 @@ impl Repository {
         let doc = Project::from_rsf(&self.contents(&idx, idx.head())?)?;
         Ok(Administration {
             stamp: idx.stamp()?,
-            revision: idx.head().number,
+            revision: idx.latest(0)?,
             title: idx.title,
             members: idx.users.into_iter().map(|u| u.member).collect(),
             groups: idx.groups,

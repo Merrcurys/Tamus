@@ -34,12 +34,14 @@ MAPPING = """Окно и справка
 About|about|fn show(|only_a_build_number_and_abbreviated_revision_are_shown|Версия, платформа, лицензия и сборка
 Help.Content|guide|fn show(|every_view_resolves_to_existing_content_and_the_manual_contains_no_empty_topics|Справка по разделам редактора и командам
 WindowsControl.simple WindowsControl.classic|panels/docking|fn window_modes(|simple_and_classic_modes_preserve_the_chosen_layout_without_changing_the_project|Простое или классическое управление панелями, вкладки, перемещение и плавающие панели
-RegisterApplication|||-|Коммерческая регистрация старого продукта отсутствует
+RegisterApplication|||-|Регистрация демоверсии Ramus по серийному номеру. В выбранной редакции Ramus она отключена. В Tamus такой регистрации нет
 OpenInNewWindows|companion|fn open_table_window(|second_table_window_shares_live_data_and_undo_but_keeps_its_own_selection|Новое окно классификаторов и матриц с общим документом и отменой
 Совместная работа и версии
 Action.ChangePassword|team/personal|fn personal_form(|changing_my_key_reconnects_without_losing_local_changes_or_authority|Самостоятельная смена секрета для входа. У Tamus это персональный ключ, смены пароля старого сервера Java нет
 Action.EditUsers|admin/mod|fn open_admin(|administrator_changes_permissions_only_after_review_and_waits_for_the_host|Пользователи, роли, группы и права на компьютере сервера Tamus. Отзыв и замена личных ключей. Подключение к базе Java не поддерживается
-Action.AddBranchChild Action.ActivateBranch Action.EditBranchComment|||-|Нет веток старой серверной базы. История локальных копий не засчитана
+Action.AddBranchChild|team/branches|active.create_branch(|child_uses_the_selected_server_version_and_switches_only_this_window|Создать ветку проекта Tamus от выбранной опубликованной версии и открыть её с отдельным журналом
+Action.ActivateBranch|team/branches|fn choose(|switch_previews_an_unchanged_head_and_uses_the_shared_save_prompt|Открыть выбранную ветку Tamus в текущем подключении с подтверждением перед заменой документа. Переключение других рабочих мест и базы Java не выполняется
+Action.EditBranchComment|team/branches|fn branch_annotated(|comment_updates_the_selected_row_without_leaving_the_active_draft|Править описание ветки Tamus с проверкой одновременных изменений и без замены локальной копии
 Action.ShowHistory|catalog/history|fn cell_history_dialog(|history_picker_finds_earlier_values_and_restores_as_a_new_undoable_change|Посмотреть журнал ячейки из RSF. Включить запись простых полей и восстановить сохранённое значение. В части старых событий нет значений
 Refresh|team/refresh|fn reload_shared(|refresh_downloads_a_verified_version_once_and_keeps_edits_for_review|Обновить общий проект Tamus с сервера, пересчитать представления и сохранить свои правки до выбора версии
 Графики
@@ -302,6 +304,15 @@ def across_windows(sites, groups, evidence):
         yield ""
         yield ("Ссылки на команды ведут к коду Ramus. Специфичные для прежнего продукта функции "
                "включены в общий знаменатель. Вопрос о необходимости их переноса решается отдельно.")
+        meta = "common/src/main/java/com/ramussoft/common/Metadata.java"
+        plugin = "idef0-common/src/main/java/com/ramussoft/idef0/IDEF0ViewPlugin.java"
+        require("boolean CORPORATE = true;" in read(RAMUS / meta)
+                and "boolean DEMO = !EDUCATIONAL && !CORPORATE;" in read(RAMUS / meta)
+                and "if ((Metadata.DEMO)" in read(RAMUS / plugin), "Перепроверьте редакцию Ramus")
+        yield ""
+        yield (f"Например, [регистрация]({JAVA}{plugin}#L480-L520) появляется только в демоверсии. "
+               f"В [этой ревизии]({JAVA}{meta}#L15-L20) `CORPORATE = true`, поэтому `DEMO = false`. "
+               "Счётчик всё равно учитывает это имя, чтобы сохранить один и тот же перечень.")
         yield ""
         yield "| Статус | Команда Ramus | Что требуется проверить или добавить |"
         yield "| --- | --- | --- |"

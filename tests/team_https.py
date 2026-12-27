@@ -182,10 +182,29 @@ def run_test(binary: Path, folder: Path) -> None:
                 cli("server", "backup", "standalone", "compact", "--compact")
                 cli("server", "verify", "compact")
                 assert len(list((folder / "compact" / "revisions").glob("*.tmd"))) == 2
+                # The reverse proxy must preserve the branch-qualified path.
+                child = json.loads(command(*second, "fork", "--base", "3", "-m", "Новый вариант"))
+                assert (child["id"], child["origin"], child["head"]) == (1, 3, 1)
+                other_branch = [*second, "--branch", "1"]
+                comment = json.loads(command(*other_branch, "comment", "--generation", "1",
+                                             "-m", "Без отдела"))
+                assert comment["generation"] == 2
+                command(*team, "--branch", "1", "comment", "--generation", "1",
+                        "-m", "Устаревший текст", expect_failure=True)
+                assert json.loads(command(*team, "branches"))[1] == comment
+                command(*other_branch, "publish", "edited.rsf", "--base", "1", "-m", "Вариант")
+                assert json.loads(command(*other_branch, "status"))["head"]["number"] == 2
+                assert json.loads(command(*team, "status")) == unchanged
+                command(*team, "--branch", "1", "download", "variant.rsf")
+                assert (folder / "variant.rsf").read_bytes() == (folder / "edited.rsf").read_bytes()
+                assert json.loads(command(*team, "log"))[0]["number"] == 3
+                assert "/design/v1/branches/1/rsf" in paths and "/design/v1/branches" in paths
+                cli("server", "backup", repo, "variants", "--full")
+                cli("server", "verify", "variants")
                 cli("server", "revoke", repo, "1")
                 command(*team, "status", expect_failure=True)
                 assert json.loads(command(*second, "status"))["head"]["number"] == 3
-                print("HTTPS two clients, key change, stale publication, model and catalog groups, download, compact and full backup, host, trust and revocation checks passed")
+                print("HTTPS two clients, branches, key change, stale publication, model and catalog groups, download, compact and full backup, host, trust and revocation checks passed")
             finally:
                 proxy.shutdown()
                 server.join(timeout=5)

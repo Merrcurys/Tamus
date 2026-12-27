@@ -4,7 +4,9 @@
 use super::*;
 mod admin;
 mod compact;
+mod tracks;
 pub use admin::{AccessEdit, AccessScope, Administration};
+use tracks::Track;
 mod groups;
 use crate::{
     Project,
@@ -24,6 +26,7 @@ const CATALOG_VERSION: u32 = 4;
 // Introduced only after the first group removal. Older servers assume
 // dense group numbers and must not interpret a different group's rights.
 const SPARSE_VERSION: u32 = 5;
+const BRANCH_VERSION: u32 = 6;
 const MIB: u64 = 1024 * 1024;
 const DEFAULT_QUOTA: u64 = 2 * 1024 * MIB;
 
@@ -62,6 +65,8 @@ struct Index {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_group: Option<u64>,
     revisions: Vec<Revision>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tracks: Vec<Track>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     packed: std::collections::BTreeMap<String, Delta>,
 }
@@ -108,11 +113,17 @@ impl Index {
         ensure!(
             matches!(
                 self.format,
-                VERSION | GROUP_VERSION | COMPACT_VERSION | CATALOG_VERSION | SPARSE_VERSION
+                VERSION
+                    | GROUP_VERSION
+                    | COMPACT_VERSION
+                    | CATALOG_VERSION
+                    | SPARSE_VERSION
+                    | BRANCH_VERSION
             ) && (self.format >= CATALOG_VERSION) == self.compact.is_some()
                 && (self.format >= SPARSE_VERSION) == self.last_group.is_some(),
             "Неизвестный формат сервера Tamus"
         );
+        self.validate_tracks()?;
         self.validate_groups()?;
         self.validate_deltas()?;
         ensure!(
@@ -158,7 +169,8 @@ impl Index {
         Ok(&user.member)
     }
     fn head(&self) -> &Revision {
-        self.revisions.last().expect("checked non-empty history")
+        self.at(0, self.latest(0).expect("checked main branch"))
+            .expect("checked main branch history")
     }
     fn used(&self) -> u64 {
         let mut seen = std::collections::BTreeSet::new();
@@ -167,10 +179,6 @@ impl Index {
             .filter(|v| seen.insert(&v.sha256))
             .map(|v| self.size(v))
             .sum()
-    }
-    fn check_base(&self, base: u64) -> Result<()> {
-        ensure!(self.head().number == base, Problem::Conflict);
-        Ok(())
     }
 }
 impl Repository {
@@ -204,6 +212,7 @@ impl Repository {
             groups: vec![],
             last_group: None,
             revisions: vec![initial],
+            tracks: vec![],
             packed: Default::default(),
         };
         make_directory(root)?;
@@ -533,53 +542,75 @@ impl Repository {
         self.write(&index)
     }
     pub fn info(&self, key: &Key) -> Result<Info> {
+        self.branch_info(key, 0)
+    }
+    pub fn branch_info(&self, key: &Key, branch: u64) -> Result<Info> {
         let (_guard, idx) = self.acquire()?;
         let member = idx.authorize(key, false)?.clone();
         Ok(Info {
+            branch,
             groups: idx.for_member(&member),
-            head: idx.head().clone(),
+            head: idx.public(branch, idx.latest(branch)?)?,
             project: idx.project,
             title: idx.title,
             member,
         })
     }
     pub fn history(&self, key: &Key, before: Option<u64>) -> Result<Vec<Revision>> {
+        self.branch_history(key, 0, before)
+    }
+    pub fn branch_history(
+        &self,
+        key: &Key,
+        branch: u64,
+        before: Option<u64>,
+    ) -> Result<Vec<Revision>> {
         let (_guard, idx) = self.acquire()?;
         idx.authorize(key, false)?;
-        let end = before
-            .map(|n| n.saturating_sub(1).min(idx.revisions.len() as u64) as usize)
-            .unwrap_or(idx.revisions.len());
-        Ok(idx.revisions[..end]
-            .iter()
+        let last = idx
+            .latest(branch)?
+            .min(before.unwrap_or(u64::MAX).saturating_sub(1));
+        (1..=last)
             .rev()
             .take(MAX_HISTORY)
-            .cloned()
-            .collect())
+            .map(|local| idx.public(branch, local))
+            .collect()
     }
     pub fn read(&self, key: &Key, number: u64) -> Result<Vec<u8>> {
+        self.read_branch(key, 0, number)
+    }
+    pub fn read_branch(&self, key: &Key, branch: u64, number: u64) -> Result<Vec<u8>> {
         let (guard, idx) = self.acquire()?;
         idx.authorize(key, false)?;
-        let r = idx
-            .revisions
-            .get(slot(number)?)
-            .context(Problem::NotFound)?;
+        let r = idx.at(branch, number)?;
         drop(guard);
         self.contents(&idx, r)
     }
-    pub(super) fn preflight(&self, key: &Key, base: u64) -> Result<()> {
+    pub(super) fn preflight(&self, key: &Key, branch: u64, base: u64) -> Result<()> {
         let (_guard, idx) = self.acquire()?;
-        idx.authorize(key, true)?;
-        idx.check_base(base)
+        idx.writer(key, branch, base)?;
+        Ok(())
     }
     pub fn publish(&self, key: &Key, base: u64, message: &str, data: &[u8]) -> Result<Revision> {
-        self.preflight(key, base)?;
-        self.accept(key, base, message, data)
+        self.publish_branch(key, 0, base, message, data)
+    }
+    pub fn publish_branch(
+        &self,
+        key: &Key,
+        branch: u64,
+        base: u64,
+        message: &str,
+        data: &[u8],
+    ) -> Result<Revision> {
+        self.preflight(key, branch, base)?;
+        self.accept(key, branch, base, message, data)
     }
     // Validation outside of the critical section. Revocation and concurrent
     // writes are checked a second time under the same lock as publication.
     pub(super) fn accept(
         &self,
         key: &Key,
+        branch: u64,
         base: u64,
         message: &str,
         data: &[u8],
@@ -589,8 +620,7 @@ impl Repository {
         let incoming = Project::from_rsf(data).map_err(|_| Problem::Invalid)?;
         let digest = hash(data);
         let (guard, snapshot) = self.acquire()?;
-        let member = snapshot.authorize(key, true)?;
-        snapshot.check_base(base)?;
+        let member = snapshot.writer(key, branch, base)?;
         let groups = snapshot.for_member(member);
         drop(guard);
         if !groups.is_empty() && digest != snapshot.head().sha256 {
@@ -603,18 +633,27 @@ impl Repository {
             self.contents(&snapshot, r)?;
             None
         } else {
-            self.prepare(&snapshot, base + 1, data)?
+            self.prepare(&snapshot, snapshot.revisions.len() as u64 + 1, data)?
         };
         let duplicate = existing.is_some();
         drop(snapshot);
         let (_guard, mut idx) = self.acquire()?;
-        let member = idx.authorize(key, true)?;
+        let member = idx.writer(key, branch, base)?;
         ensure!(idx.for_member(member) == groups, Problem::Scope);
         let author = member.name.clone();
-        idx.check_base(base)?;
-        if digest == idx.head().sha256 {
-            return Ok(idx.head().clone());
+        if digest == idx.at(branch, base)?.sha256 {
+            return idx.public(branch, base);
         }
+        // Another branch may have committed the same content between locks.
+        // Reuse its representation, never supersede its delta reference.
+        let duplicate = if duplicate {
+            true
+        } else if let Some(other) = idx.revisions.iter().find(|r| r.sha256 == digest) {
+            self.contents(&idx, other)?;
+            true
+        } else {
+            false
+        };
         let required = storage
             .as_ref()
             .map_or(data.len() as u64, |(info, _)| info.bytes);
@@ -625,7 +664,7 @@ impl Repository {
             );
         }
         let r = Revision {
-            number: base + 1,
+            number: idx.revisions.len() as u64 + 1,
             sha256: digest,
             bytes: data.len() as u64,
             time: chrono::Utc::now(),
@@ -640,11 +679,11 @@ impl Repository {
             });
             self.put(&idx, &r, encoded.as_deref().unwrap_or(data))?;
         }
-        idx.revisions.push(r.clone());
+        let r = idx.append(branch, r)?;
         // Retiring a model withdraws its assignment atomically. An older
         // snapshot restored later must not revive obsolete permissions.
         // Leave an empty group in place: deleting it could widen privileges.
-        if !idx.groups.is_empty() {
+        if branch == 0 && !idx.groups.is_empty() {
             let current = incoming
                 .models
                 .iter()
