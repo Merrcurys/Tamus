@@ -24,6 +24,8 @@ pub use removal::CatalogCheck;
 mod streams;
 pub use streams::{StreamMember, StreamSource, stream_status};
 mod tables;
+mod transform;
+pub use transform::{CatalogTransform, TransformBranch, TransformMode};
 mod usage;
 mod variants;
 pub use combine::{ItemMerge, MergeField, MergeValue};
@@ -126,7 +128,9 @@ impl Database {
             .collect()
     }
     pub fn item_tree(&self, q: Id) -> Vec<(Id, usize)> {
-        let mut levels = self.levels(q);
+        Self::ordered_items(self.levels(q))
+    }
+    fn ordered_items(mut levels: BTreeMap<Id, Vec<(Id, Id)>>) -> Vec<(Id, usize)> {
         let mut out = vec![];
         let mut walk = vec![(-1, 0)];
         while let Some((id, depth)) = walk.pop() {

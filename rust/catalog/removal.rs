@@ -20,6 +20,7 @@ struct Review {
     by_q: BTreeMap<Id, usize>,
     by_node: BTreeMap<Id, Id>,
     siblings: Vec<Vec<Id>>,
+    retaining_rows: bool,
 }
 impl Review {
     fn new(p: &Project) -> Self {
@@ -50,6 +51,7 @@ impl Review {
             by_q,
             by_node,
             siblings: Vec::new(),
+            retaining_rows: false,
         }
     }
     fn deny(&mut self, q: Id, why: impl Into<String>) {
@@ -174,7 +176,9 @@ impl Review {
             }
         }
         for r in db.rows("elements") {
-            self.deny(r.qualifier(), "Есть записи или история удалённых строк");
+            if !self.retaining_rows || check_branch(r, "elements").is_err() {
+                self.deny(r.qualifier(), "Есть записи или история удалённых строк");
+            }
         }
         for r in db.rows("qualifiers_attributes") {
             let q = r.qualifier();
@@ -252,13 +256,13 @@ impl Review {
             let u = usage.get(node);
             let why = if u.blocks > 0 {
                 "Есть связь с функциональным блоком"
-            } else if u.streams > 0 {
+            } else if u.streams > 0 && !self.retaining_rows {
                 "Участвует в составе потока"
             } else if u.formulas > 0 {
                 "Используется в формуле"
             } else if u.charts > 0 {
                 "Используется в графике"
-            } else if u.children > 0 {
+            } else if u.children > 0 && !self.retaining_rows {
                 "Есть дочерние элементы"
             } else if node < 0 || tree < 0 || key < 0 || hierarchy < 0 {
                 "Повреждена запись дерева"
@@ -363,8 +367,19 @@ impl Review {
                     {
                         continue;
                     }
+                    if self.retaining_rows
+                        && table == "hierarchicals"
+                        && field.as_str() == "PARENT_ELEMENT_ID"
+                        && r.attr() == hierarchy
+                        && self.by_node.contains_key(&id)
+                        && check_branch(r, table).is_ok()
+                    {
+                        continue;
+                    }
                     if table == "any_to_any_elements" && r.attr() == added {
-                        self.deny(q, "Есть связь с потоком");
+                        if !self.retaining_rows || check_branch(r, table).is_err() {
+                            self.deny(q, "Есть связь с потоком");
+                        }
                     } else {
                         self.deny(q, format!("Связь или история в «{table}»"));
                     }
@@ -439,6 +454,35 @@ impl Review {
 }
 
 impl Project {
+    // A structural conversion preserves the identities of the moved
+    // records and shortcuts. Existing stream links therefore remain valid.
+    pub(super) fn check_transform(&self, groups: &BTreeSet<Id>) -> Result<()> {
+        let mut review = Review::new(self);
+        review.retaining_rows = true;
+        for check in &mut review.entries {
+            if groups.contains(&check.entry.qualifier) {
+                check.blocked = None;
+            }
+        }
+        let review = review.check(self);
+        for q in groups {
+            let i = *review
+                .by_q
+                .get(q)
+                .context("Нет пользовательского классификатора")?;
+            let c = &review.entries[i];
+            if let Some(reason) = &c.blocked {
+                bail!("«{}». {reason}", c.entry.name);
+            }
+            ensure!(
+                c.entry.node.is_some(),
+                "Проверьте положение «{}» в дереве",
+                c.entry.name
+            );
+        }
+        Ok(())
+    }
+
     /// Review every table in tree order, including folded or filtered rows.
     pub fn catalog_removals(&self) -> Vec<CatalogCheck> {
         Review::new(self).check(self).entries

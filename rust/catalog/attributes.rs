@@ -138,7 +138,7 @@ impl Database {
         uses
     }
 
-    fn attribute_tree_index(&self, tree: &str, key: &str) -> BTreeMap<Id, Id> {
+    pub(super) fn attribute_tree_index(&self, tree: &str, key: &str) -> BTreeMap<Id, Id> {
         let attr = self.attr(key);
         let q = self.system(tree);
         self.rows("longs")

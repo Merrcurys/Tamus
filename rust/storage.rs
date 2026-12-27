@@ -12,7 +12,7 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 pub const MAX_BYTES: u64 = 128 * 1024 * 1024;
 pub(crate) const MAX_ENTRIES: usize = 8192;
-const MAX_NODES: u32 = 2_500_000;
+pub(crate) const MAX_NODES: u32 = 2_500_000;
 const NODE_LIMIT: &str =
     "Слишком много данных для повторного открытия RSF. Разделите таблицу на несколько проектов.";
 pub const LIVE: Id = 2147483647;
