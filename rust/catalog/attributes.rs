@@ -4,6 +4,7 @@ use super::*;
 mod names;
 pub use names::{NamePlan, NameRow};
 mod remove;
+pub(super) use remove::mentions_number;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AttributeUse {

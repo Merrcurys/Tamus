@@ -19,6 +19,8 @@ mod prices;
 pub use prices::PriceHistory;
 mod reference;
 mod relocate;
+mod removal;
+pub use removal::CatalogCheck;
 mod streams;
 pub use streams::{StreamMember, StreamSource, stream_status};
 mod tables;

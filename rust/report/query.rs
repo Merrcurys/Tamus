@@ -541,37 +541,62 @@ pub(crate) fn rename_qualifier(t: &mut Template, old: &str, new: &str) -> bool {
 /// escaped brackets and similarly named classifiers are not references.
 impl Template {
     pub fn referenced_names(&self) -> BTreeSet<String> {
+        self.reference_names(false).unwrap_or_default()
+    }
+
+    /// Safe deletion requires a complete reference list. The dependency
+    /// browser can still show the readable portions of older templates.
+    pub(crate) fn checked_references(&self) -> Result<BTreeSet<String>> {
+        self.reference_names(true)
+    }
+
+    fn reference_names(&self, strict: bool) -> Result<BTreeSet<String>> {
         let mut result = BTreeSet::new();
         let model = self.props.get("ReportFunction");
         if !model.is_empty() {
             result.insert(model.to_string());
-        }
-        let mut collect = |p: &Properties| {
-            if let Ok(path) = words(p.get("Quary"))
-                && let Some(s) = path.first()
-            {
-                result.insert(s.clone());
+            if strict {
+                result.extend(
+                    model
+                        .split(['|', ';', '\n'])
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned),
+                );
             }
-            if let Ok(values) = parts(p.get("Text")) {
-                for part in values {
-                    if let Part::Field(path, _) = part
-                        && let Some(s) = path.first()
-                    {
-                        result.insert(s.clone());
+        }
+        let mut collect = |p: &Properties| -> Result<()> {
+            let query = p.get("Quary");
+            if !query.trim().is_empty() {
+                match words(query) {
+                    Ok(path) => result.extend(path.into_iter().take(1)),
+                    Err(e) if strict => return Err(e),
+                    _ => {}
+                }
+            }
+            match parts(p.get("Text")) {
+                Ok(values) => {
+                    for part in values {
+                        if let Part::Field(path, _) = part {
+                            result.extend(path.into_iter().take(1));
+                        }
                     }
                 }
+                Err(e) if strict => return Err(e),
+                _ => {}
             }
+            Ok(())
         };
         for s in &self.sections {
-            collect(s.props());
+            collect(s.props())?;
             if let Section::Table { columns, .. } = s {
                 for column in columns {
-                    collect(&column.title);
-                    collect(&column.body);
+                    collect(&column.title)?;
+                    collect(&column.body)?;
                 }
             }
         }
-        result
+        Ok(result)
     }
 }
 

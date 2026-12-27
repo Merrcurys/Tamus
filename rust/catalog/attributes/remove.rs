@@ -189,7 +189,7 @@ impl Database {
     }
 }
 
-fn mentions_number(source: &str, id: Id) -> bool {
+pub(in crate::catalog) fn mentions_number(source: &str, id: Id) -> bool {
     source
         .split(|c: char| !c.is_ascii_digit())
         .any(|n| !n.is_empty() && n.parse::<Id>() == Ok(id))

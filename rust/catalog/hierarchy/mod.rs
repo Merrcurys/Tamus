@@ -76,7 +76,7 @@ impl Hierarchy {
     }
 }
 
-fn path(q: Id) -> String {
+pub(super) fn path(q: Id) -> String {
     format!("user/gui/table/view/com.ramussoft.gui.qualifier.QualifierPlugin$1$2.{q}.xml")
 }
 type Settings = BTreeMap<String, String>;
