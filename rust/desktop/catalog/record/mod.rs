@@ -69,14 +69,14 @@ impl Fields {
             let empty = match kind {
                 "Table" => db.table_rows(item, attr).is_empty(),
                 "ElementList" => db.connected(attr, item).is_empty(),
+                "OtherElement" => db.reference_id(item, attr).is_none(),
                 _ => value.trim().is_empty(),
             };
             if !empty {
                 count += 1;
             }
             let linked = if kind == "OtherElement" {
-                db.value("other_elements", item, attr)
-                    .map(|v| v.id("OTHER_ELEMENT"))
+                db.reference_id(item, attr)
                     .filter(|id| db.element(*id).is_some())
             } else {
                 None

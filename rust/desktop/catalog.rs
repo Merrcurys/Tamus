@@ -17,6 +17,8 @@ mod prices;
 pub(super) use prices::{Draft as PriceDraft, List as PriceList};
 mod record;
 pub(super) use record::Place as RecordPlace;
+mod reference;
+pub(super) use reference::Selector as ReferenceSelector;
 mod relocate;
 pub(super) use relocate::Draft as Relocation;
 mod review;
@@ -69,12 +71,14 @@ pub(super) enum Form {
         kind: usize,
         target: Id,
         existing: Id,
+        caption: Option<Id>,
     },
     Attribute {
         q: Id,
         attr: Id,
         name: String,
         rank: usize,
+        caption: Option<Id>,
     },
     Cell {
         id: Id,
@@ -261,6 +265,7 @@ impl Editor {
             kind,
             target,
             existing: -1,
+            caption: None,
         }));
     }
     fn export_workbook(&mut self, ui: &Ui, root: Option<Id>, title: &str) {
@@ -286,6 +291,11 @@ impl Editor {
     pub(super) fn edit_cell(&mut self, id: Id, a: Id) {
         let db = &self.project().db;
         match db.kind(a) {
+            "OtherElement" => {
+                if let Some(form) = self.result(reference::Selector::new(&self.doc, id, a)) {
+                    self.dialog = Some(Dialog::Reference(Box::new(form)));
+                }
+            }
             "HTMLText" => self.open_description(id, a),
             "Price" => self.open_prices(id, a),
             "ElementList" => {
@@ -357,10 +367,15 @@ impl Editor {
                 rank,
                 q,
                 attr,
+                caption,
             } => {
                 ui.heading("Параметры атрибута");
                 input(ui, "Название во всех классификаторах", name);
                 self.formula_button(ui, self.column_target(*q, *attr));
+                let db = &self.project().db;
+                if let Some((target, _)) = db.reference_setting(*attr) {
+                    reference::column(ui, db, target, caption);
+                }
                 ui.horizontal(|ui| {
                     ui.label("Порядок в этом классификаторе");
                     ui.add(
@@ -375,6 +390,7 @@ impl Editor {
                 kind,
                 target,
                 existing,
+                caption,
             } => {
                 ui.heading("Добавить атрибут");
                 let db = &self.project().db;
@@ -409,13 +425,18 @@ impl Editor {
                         });
                     if matches!(KINDS[*kind].0, "ElementList" | "OtherElement") {
                         ui.label(subtle("Связанный классификатор"));
-                        combo(
+                        if combo(
                             ui,
                             "target",
                             target,
                             &groups(self.project()),
                             ui.available_width(),
-                        );
+                        ) {
+                            *caption = None;
+                        }
+                        if KINDS[*kind].0 == "OtherElement" {
+                            reference::column(ui, db, *target, caption);
+                        }
                     }
                 }
             }
@@ -495,44 +516,6 @@ impl Editor {
                                 text.clear();
                             }
                         });
-                    }
-                    "OtherElement" => {
-                        let group = db
-                            .rows("other_element_properties")
-                            .iter()
-                            .find(|r| r.id("ATTRIBUTE") == *a)
-                            .map_or(-1, |r| r.id("QUALIFIER"));
-                        let mut choices = vec![(-1, "Нет связи".to_string())];
-                        choices.extend(db.items(group).into_iter().map(|e| {
-                            (
-                                e.element(),
-                                format!("{}   #{}", e.get("ELEMENT_NAME"), e.element()),
-                            )
-                        }));
-                        let mut current = text
-                            .strip_prefix('#')
-                            .and_then(|v| v.parse().ok())
-                            .or_else(|| {
-                                db.value("other_elements", *id, *a)
-                                    .map(|r| r.id("OTHER_ELEMENT"))
-                            })
-                            .unwrap_or(-1);
-                        if text.is_empty() {
-                            current = -1;
-                        }
-                        if combo(
-                            ui,
-                            "reference",
-                            &mut current,
-                            &choices,
-                            ui.available_width(),
-                        ) {
-                            *text = if current < 0 {
-                                String::new()
-                            } else {
-                                format!("#{current}")
-                            };
-                        }
                     }
                     "Variant" => {
                         input(ui, "Значение", text);
@@ -657,17 +640,36 @@ impl Editor {
                 name,
                 q,
                 rank,
+                caption,
             } => {
+                let db = &self.project().db;
+                let rename = db
+                    .attribute(*attr)
+                    .is_some_and(|r| r.get("ATTRIBUTE_NAME") != name);
+                let mut order = db.columns(*q).iter().map(|a| a.attr()).collect::<Vec<_>>();
+                let previous = order.iter().position(|a| a == attr);
+                let next = rank.saturating_sub(1).min(order.len().saturating_sub(1));
+                let reorder = previous.is_some_and(|i| i != next);
+                let change = caption.filter(|a| {
+                    db.reference_setting(*attr)
+                        .is_some_and(|(_, show)| show != *a)
+                });
+                if !rename && !reorder && change.is_none() {
+                    return;
+                }
                 self.edit("Настройка атрибута", |p| {
-                    p.db.rename_attribute(*attr, name)?;
-                    let mut order =
-                        p.db.columns(*q)
-                            .iter()
-                            .map(|v| v.attr())
-                            .filter(|a| a != attr)
-                            .collect::<Vec<_>>();
-                    order.insert(rank.saturating_sub(1).min(order.len()), *attr);
-                    p.db.set_column_order(*q, &order)
+                    if let Some(show) = change {
+                        p.db.set_reference_caption(*attr, show)?;
+                    }
+                    if rename {
+                        p.db.rename_attribute(*attr, name)?;
+                    }
+                    if let Some(old) = previous.filter(|i| *i != next) {
+                        order.remove(old);
+                        order.insert(next, *attr);
+                        p.db.set_column_order(*q, &order)?;
+                    }
+                    Ok(())
                 });
             }
             Form::Column {
@@ -676,13 +678,20 @@ impl Editor {
                 kind,
                 target,
                 existing,
+                caption,
             } => {
                 let new = self.edit("Добавление атрибута", |p| {
                     if *existing >= 0 {
                         p.db.attach_column(*q, *existing)?;
                         Ok(*existing)
                     } else {
-                        p.add_column(*q, name, KINDS[*kind].0, *target)
+                        let new = p.add_column(*q, name, KINDS[*kind].0, *target)?;
+                        if KINDS[*kind].0 == "OtherElement"
+                            && let Some(show) = caption
+                        {
+                            p.db.set_reference_caption(new, *show)?;
+                        }
+                        Ok(new)
                     }
                 });
                 if let Some(a) = new
@@ -1095,6 +1104,7 @@ impl Editor {
                         attr: a.attr(),
                         name: title.into(),
                         q,
+                        caption: db.reference_setting(a.attr()).map(|r| r.1),
                         rank: all_columns
                             .iter()
                             .position(|col| col.attr() == a.attr())

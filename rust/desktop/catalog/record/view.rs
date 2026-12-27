@@ -118,7 +118,9 @@ impl Field {
             left += 18.;
         }
         let value = if self.value.is_empty() {
-            if self.edit {
+            if self.linked.is_some() {
+                "У связанной записи поле пустое"
+            } else if self.edit {
                 "Ввести значение…"
             } else {
                 "Нет данных"

@@ -93,6 +93,7 @@ pub(super) enum Dialog {
     CatalogGroup(Box<catalog::GroupDraft>),
     ImportWorkbook(Box<catalog::WorkbookDraft>),
     Description(Box<catalog::DescriptionDraft>),
+    Reference(Box<catalog::ReferenceSelector>),
     Prices(Box<catalog::PriceDraft>),
     PriceList(Box<catalog::PriceList>),
     Formula(formulas::FormulaEditor),
@@ -827,6 +828,7 @@ impl Editor {
                 Dialog::CatalogIcons(form)=>{keep=self.icons_dialog(ui,form);}
                 Dialog::CatalogGroup(form)=>{keep=self.catalog_group_dialog(ui,form);}
                 Dialog::ImportWorkbook(form)=>{keep=self.workbook_dialog(ui,form);}
+                Dialog::Reference(form)=>{keep=form.dialog(ui,&mut self.doc);}
                 Dialog::Description(form)=>{keep=self.description_dialog(ui,form);}
                 Dialog::Prices(form)=>{keep=self.price_dialog(ui,form);}
                 Dialog::PriceList(form)=>{keep=self.price_list_dialog(ui,form);}
