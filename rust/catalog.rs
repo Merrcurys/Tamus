@@ -6,9 +6,27 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod combine;
 pub(crate) mod numeric;
+mod relocate;
 mod usage;
 pub use combine::{ItemMerge, MergeField, MergeValue};
+pub use relocate::{FieldAction, ItemMove, MoveField, MovePolicy};
 pub use usage::{CatalogUsage, ItemUsage};
+
+fn check_branch(r: &Row, table: &str) -> Result<()> {
+    ensure!(
+        r.live()
+            && r.id("BRANCH_ID") <= 0
+            && r.id("CREATED_BRANCH_ID") <= 0
+            && r.id("VALUE_BRANCH_ID") <= 0,
+        "В таблице «{table}» есть история веток. Нужна ручная проверка."
+    );
+    Ok(())
+}
+const META: &[&str] = &[
+    "attributes_data_metadata",
+    "formulas_data_metadata",
+    "formula_dependences_data_metadata",
+];
 
 pub const KINDS: [(&str, &str); 13] = [
     ("Text", "Текст"),

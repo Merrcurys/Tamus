@@ -90,21 +90,6 @@ impl Payload {
         }
     }
 }
-pub(super) fn check_branch(r: &Row, table: &str) -> Result<()> {
-    ensure!(
-        r.live()
-            && r.id("BRANCH_ID") <= 0
-            && r.id("CREATED_BRANCH_ID") <= 0
-            && r.id("VALUE_BRANCH_ID") <= 0,
-        "В таблице «{table}» есть история веток. Нужна ручная проверка."
-    );
-    Ok(())
-}
-pub(super) const META: &[&str] = &[
-    "attributes_data_metadata",
-    "formulas_data_metadata",
-    "formula_dependences_data_metadata",
-];
 impl ItemMerge {
     fn scalar_values(&self, db: &Database, inputs: &mut Candidates) -> Result<()> {
         let q = db.qualifier(self.q).context("Нет классификатора")?;

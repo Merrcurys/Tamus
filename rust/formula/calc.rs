@@ -30,7 +30,7 @@ enum Mode<'a> {
     Set(Target),
     Modules(&'a BTreeSet<Target>),
     Changed(&'a [Cell]),
-    Merged(Id, &'a [Cell]),
+    Moved(&'a BTreeSet<Id>, &'a [Cell]),
     New(Id),
 }
 struct Binding {
@@ -228,7 +228,7 @@ impl Database {
             .iter()
             .map(|(&cell, b)| (cell, b.inputs.clone()))
             .collect::<BTreeMap<_, _>>();
-        let mut dirty: BTreeSet<_> = if let Mode::Changed(sources) | Mode::Merged(_, sources) = mode
+        let mut dirty: BTreeSet<_> = if let Mode::Changed(sources) | Mode::Moved(_, sources) = mode
         {
             sources.iter().copied().collect()
         } else {
@@ -242,7 +242,8 @@ impl Database {
                 Mode::All => true,
                 Mode::Modules(targets) => targets.contains(&rule.target),
                 Mode::Set(target) => rule.target == target,
-                Mode::New(e) | Mode::Merged(e, _) => id == e && rule.automatic,
+                Mode::New(e) => id == e && rule.automatic,
+                Mode::Moved(ids, _) => rule.automatic && ids.contains(&id),
                 Mode::Changed(_) => false,
             };
             if !explicit && (!rule.automatic || rule.inputs.is_disjoint(&dirty)) {
@@ -299,7 +300,14 @@ impl Database {
         Ok(())
     }
     pub(crate) fn recalculate_merged(&mut self, keep: Id, sources: &[Cell]) -> Result<()> {
-        self.calculate(Mode::Merged(keep, sources))?;
+        self.recalculate_moved(&BTreeSet::from([keep]), sources)
+    }
+    pub(crate) fn recalculate_moved(
+        &mut self,
+        moved: &BTreeSet<Id>,
+        sources: &[Cell],
+    ) -> Result<()> {
+        self.calculate(Mode::Moved(moved, sources))?;
         Ok(())
     }
     pub(crate) fn init_formulas(&mut self, id: Id) -> Result<()> {
