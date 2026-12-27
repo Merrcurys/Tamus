@@ -31,6 +31,8 @@ mod register;
 pub use register::{StreamRecord, StreamUse};
 mod streams;
 pub use streams::{StreamMember, StreamSource, stream_status};
+mod table_rows;
+pub use table_rows::TableOperation;
 mod tables;
 mod transform;
 pub use transform::{CatalogTransform, TransformBranch, TransformMode};

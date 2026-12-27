@@ -20,6 +20,26 @@ impl Default for MatrixOptions {
         }
     }
 }
+/// Axis order is a local view preference. Relation keys in a MatrixPlan,
+/// including matrices with identical classifiers, always use the physical
+/// order of the two ends of the attribute.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum MatrixAxes {
+    #[default]
+    Original,
+    Transposed,
+}
+impl MatrixAxes {
+    /// This permutation is its own inverse. Use it at the boundary between
+    /// the view (labels and coordinates) and storage (ordered pairs).
+    pub fn orient<T>(self, (x, y): (T, T)) -> (T, T) {
+        match self {
+            Self::Original => (x, y),
+            Self::Transposed => (y, x),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct MatrixBlock {
     cells: Vec<Vec<String>>,
@@ -220,19 +240,23 @@ impl Snapshot {
 }
 impl Grid {
     pub fn matrix(db: &Database, attr: Id) -> Result<Self> {
+        Self::matrix_view(db, attr, MatrixAxes::Original)
+    }
+    pub fn matrix_view(db: &Database, attr: Id, axes: MatrixAxes) -> Result<Self> {
         let s = Snapshot::read(db, attr)?;
-        check_size(s.rows.len() + 1, s.columns.len() + 1)?;
+        let (rows, columns) = axes.orient((&s.rows, &s.columns));
+        check_size(rows.len() + 1, columns.len() + 1)?;
         let mut grid = Self {
             title: s.title.clone(),
             headers: vec![s.title],
             ..Default::default()
         };
-        grid.headers.extend(headers(&s.columns));
-        for ((x, _), name) in s.rows.iter().zip(headers(&s.rows)) {
+        grid.headers.extend(headers(columns));
+        for ((x, _), name) in rows.iter().zip(headers(rows)) {
             let mut row = vec![name];
-            row.extend(s.columns.iter().map(|(y, _)| {
+            row.extend(columns.iter().map(|(y, _)| {
                 s.links
-                    .get(&(*x, *y))
+                    .get(&axes.orient((*x, *y)))
                     .map_or_else(String::new, |v| encode_tag(v))
             }));
             grid.rows.push(row);
@@ -419,8 +443,19 @@ impl MatrixBlock {
         anchor: (Id, Id),
         options: MatrixOptions,
     ) -> Result<MatrixPlan> {
+        self.plan_view(db, a, anchor, options, MatrixAxes::Original)
+    }
+    pub fn plan_view(
+        &self,
+        db: &Database,
+        a: Id,
+        anchor: (Id, Id),
+        options: MatrixOptions,
+        axes: MatrixAxes,
+    ) -> Result<MatrixPlan> {
         db.matrix_definition(a)?;
         let snap = Snapshot::read(db, a)?;
+        let (display_rows, display_columns) = axes.orient((&snap.rows, &snap.columns));
         let (height, width) = self.dimensions();
         let offset = usize::from(options.headers);
         let (rows, columns) = if options.headers {
@@ -430,16 +465,20 @@ impl MatrixBlock {
             );
             (
                 axis(
-                    &snap.rows,
+                    display_rows,
                     self.cells[1..].iter().map(|r| r[0].clone()),
                     "строки",
                 )?,
-                axis(&snap.columns, self.cells[0][1..].iter().cloned(), "столбца")?,
+                axis(
+                    display_columns,
+                    self.cells[0][1..].iter().cloned(),
+                    "столбца",
+                )?,
             )
         } else {
             (
-                slice(&snap.rows, anchor.0, height, "строк")?,
-                slice(&snap.columns, anchor.1, width, "столбцов")?,
+                slice(display_rows, anchor.0, height, "строк")?,
+                slice(display_columns, anchor.1, width, "столбцов")?,
             )
         };
         let mut plan = MatrixPlan {
@@ -453,7 +492,7 @@ impl MatrixBlock {
         };
         for (&x, row) in rows.iter().zip(&self.cells[offset..]) {
             for (&y, s) in columns.iter().zip(&row[offset..]) {
-                let pair = (x, y);
+                let pair = axes.orient((x, y));
                 let before = plan.snapshot.links.get(&pair).map(String::as_str);
                 let after = decode_tag(s);
                 if before == after {

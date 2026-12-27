@@ -211,7 +211,7 @@ impl Editor {
         self.matrix_mode(d.attribute, false);
         self.catalog.grid = Cursor {
             attribute: Some(d.attribute),
-            pair: Some(pair),
+            pair: Some(self.catalog.axes(d.attribute).orient(pair)),
             reveal: true,
             ..Default::default()
         };

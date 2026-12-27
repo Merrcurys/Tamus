@@ -136,7 +136,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         }
                         "join" | "team" | "team-publish" | "team-conflict" | "team-merge"
                         | "team-review" | "team-groups" | "team-order" | "team-add" => app.test_team(&view),
-                        "print" | "print-grid" | "print-portrait" | "print-printer" | "print-split" | "print-pair" | "print-pair-grid" => {
+                        "print" | "print-grid" | "print-column" | "print-column-pair" | "print-portrait" | "print-printer" | "print-split" | "print-pair" | "print-pair-grid" => {
                             app.test_print(&view)
                         }
                         "passport" => {
@@ -245,7 +245,9 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "matrix-labels"=>{app.switch(View::Matrix);app.open_matrix_labels(app.catalog.projection);}
                         view@("matrix-paste"|"matrix-headers")=>app.test_matrix_paste(view=="matrix-headers"),
                         "raci"=>{app.switch(View::Matrix);app.open_raci(app.catalog.projection);}
+                        view@("matrix-axes"|"pair-axes")=>app.test_matrix_axes(view=="pair-axes"),
                         "matrix" => app.switch(View::Matrix),
+                        "table-transfer"=>app.test_table_transfer(),
                         "catalog" => app.switch(View::Catalog),
                         "catalog-names"=>app.test_names(),
                         view@("split-catalog"|"keep-catalog"|"join-catalog")=>app.test_catalog_transform(view=="keep-catalog"),
@@ -322,6 +324,7 @@ struct Editor {
     report: reports::ReportUi,
     charts: charts::ChartUi,
     tree_filter: String,
+    tree_focus: Option<Id>,
     finder: find::Finder,
     flow: Option<flow::Flow>,
     folded: std::collections::BTreeSet<Id>,
@@ -366,6 +369,7 @@ impl Editor {
             report: Default::default(),
             charts: Default::default(),
             tree_filter: String::new(),
+            tree_focus: None,
             finder: Default::default(),
             flow: None,
             folded: Default::default(),
@@ -419,6 +423,7 @@ impl Editor {
                 self.begin_map();
             }
             self.tree_filter.clear();
+            self.tree_focus = None;
         }
         self.canvas.stop();
         self.view = view;
@@ -1060,6 +1065,8 @@ impl eframe::App for Editor {
                     std::env::var("TAMUS_TEST_VIEW").as_deref(),
                     Ok("print"
                         | "print-grid"
+                        | "print-column"
+                        | "print-column-pair"
                         | "print-portrait"
                         | "print-printer"
                         | "print-split"
@@ -1083,6 +1090,8 @@ impl eframe::App for Editor {
                     Ok("matrices" | "matrix-delete")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::MatrixManager(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("table-transfer") {
+                    assert!(matches!(self.dialog, Some(Dialog::TableRows(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("matrix-labels") {
                     assert!(matches!(self.dialog, Some(Dialog::MatrixLabels(_))));
                 } else if matches!(

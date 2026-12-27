@@ -1,5 +1,6 @@
 //! Modeless printer interaction is deliberately separated from opening the
 //! preview. Selecting a sheet or exporting a PDF never starts a print job.
+mod overview;
 use super::*;
 use egui::{Align, Layout, ScrollArea, TextureHandle};
 use std::collections::VecDeque;
@@ -15,6 +16,37 @@ enum Mode {
     Fit,
     Zoom,
     Grid,
+    Column,
+}
+impl Mode {
+    fn overview(self) -> bool {
+        matches!(self, Self::Grid | Self::Column)
+    }
+    fn label(self) -> &'static str {
+        match self {
+            Self::Fit => "Лист",
+            Self::Zoom => "150 %",
+            Self::Grid => "Сетка",
+            Self::Column => "Столбец",
+        }
+    }
+    fn choose(&mut self, ui: &mut Ui) {
+        let options = |ui: &mut Ui, current: &mut Self| {
+            for mode in [Self::Fit, Self::Zoom, Self::Grid, Self::Column] {
+                ui.selectable_value(current, mode, mode.label());
+            }
+        };
+        if ui.available_width() < 644. {
+            egui::ComboBox::from_id_salt("print-preview-mode")
+                .width(98.)
+                .selected_text(self.label())
+                .show_ui(ui, |ui| options(ui, self))
+                .response
+                .on_hover_text("Режим просмотра страниц");
+        } else {
+            options(ui, self);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -25,7 +57,9 @@ pub(super) struct Panel {
     part: u32,
     separate: bool,
     mode: Mode,
-    cache: VecDeque<(PrintedPage, bool, TextureHandle)>,
+    reveal: bool,
+    column_offset: Option<f32>,
+    cache: VecDeque<(PrintedPage, u32, TextureHandle)>,
     error: String,
     job: Option<mpsc::Receiver<Result<Reply>>>,
     destination: spool::Destination,
@@ -63,6 +97,12 @@ impl Editor {
         let p = &mut self.printing;
         match view {
             "print-grid" => p.mode = Mode::Grid,
+            "print-column" => p.mode = Mode::Column,
+            "print-column-pair" => {
+                p.mode = Mode::Column;
+                p.pagination = Pagination::TwoUp;
+                p.options.paper = Paper::A4;
+            }
             "print-split" => {
                 p.pagination = Pagination::Split;
                 p.options.paper = Paper::A4;
@@ -124,6 +164,7 @@ impl Panel {
     fn open(m: &Model, id: Id) -> Self {
         Self {
             picker: sheets::Picker::new(m, id),
+            reveal: true,
             options: Options {
                 margins: Margins::uniform(10.),
                 ..Default::default()
@@ -352,6 +393,7 @@ impl Panel {
             self.part = 0;
         }
         if previous != (self.options, self.pagination) {
+            self.reveal = true;
             self.release_preview();
             self.error.clear();
         }
@@ -390,6 +432,7 @@ impl Panel {
     fn list(&mut self, ui: &mut Ui, height: f32) {
         if let Some(hit) = self.picker.show(ui, height) {
             self.part = 0;
+            self.reveal = true;
             if matches!(hit, sheets::Pick::Sheet) && self.mode == Mode::Grid {
                 self.mode = Mode::Fit;
             }
@@ -397,9 +440,9 @@ impl Panel {
     }
     fn previews(&self, m: &Model) -> Result<Vec<PrintedPage>> {
         let active = self.picker.sheets[self.picker.active].id;
-        let ids = if self.mode != Mode::Grid && self.pagination == Pagination::Whole {
+        let ids = if !self.mode.overview() && self.pagination == Pagination::Whole {
             self.picker.sheets.iter().map(|n| n.id).collect()
-        } else if self.mode != Mode::Grid && !self.picker.marked.contains(&active) {
+        } else if !self.mode.overview() && !self.picker.marked.contains(&active) {
             vec![active]
         } else {
             self.ids()
@@ -423,6 +466,7 @@ impl Panel {
             self.picker.active = i;
             self.part = first.index;
             self.picker.scroll = true;
+            self.reveal = true;
         }
     }
     fn paper_title(&self, page: &PrintedPage, full: bool) -> String {
@@ -441,16 +485,14 @@ impl Panel {
         let pages = ui
             .horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.;
-                for (mode, txt) in [
-                    (Mode::Fit, "Лист"),
-                    (Mode::Zoom, "150 %"),
-                    (Mode::Grid, "Сетка"),
-                ] {
-                    ui.selectable_value(&mut self.mode, mode, txt);
+                let old_mode = self.mode;
+                self.mode.choose(ui);
+                if old_mode != self.mode {
+                    self.reveal = true;
                 }
                 ui.separator();
                 let previous = self.options.color;
-                let narrow = ui.available_width() < 372.;
+                let narrow = ui.available_width() < 448.;
                 for (mode, compact, hint) in [
                     (
                         printing::ColorMode::Color,
@@ -477,7 +519,7 @@ impl Panel {
                     self.error.clear();
                 }
                 let pages = self.previews(m).unwrap_or_default();
-                if self.mode != Mode::Grid && !pages.is_empty() {
+                if self.mode != Mode::Grid && !pages.is_empty() && ui.available_width() >= 116. {
                     let active = self.selected_page(&pages);
                     let count = pages.len();
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -521,8 +563,8 @@ impl Panel {
             return;
         }
         let current = self.selected_page(&pages);
-        if self.mode == Mode::Grid {
-            self.grid(ui, m, &pages, current, vec2(w, h));
+        if self.mode.overview() {
+            self.overview(ui, m, &pages, current, vec2(w, h));
         } else {
             let page = &pages[current];
             let (mmx, mmy) = page.mm();
@@ -554,49 +596,6 @@ impl Panel {
                 });
             ui.advance_cursor_after_rect(r);
         }
-    }
-    fn grid(&mut self, ui: &mut Ui, m: &Model, pages: &[PrintedPage], active: usize, size: Vec2) {
-        let cols = if size.x >= 650. { 3 } else { 2 };
-        let cell_w = (size.x - 14.) / cols as f32;
-        let cell_h = (cell_w * 0.73 + 36.).min(size.y);
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
-        ScrollArea::vertical()
-            .id_salt("print-grid")
-            .auto_shrink([false, false])
-            .max_height(size.y)
-            .show_rows(ui, cell_h, pages.len().div_ceil(cols), |ui, range| {
-                for row in range {
-                    ui.horizontal(|ui| {
-                        for (i, page) in pages.iter().enumerate().skip(row * cols).take(cols) {
-                            let (r, hit) =
-                                ui.allocate_exact_size(vec2(cell_w, cell_h), egui::Sense::click());
-                            let label = r.center_bottom() - vec2(0., 15.);
-                            if hit.hovered() || i == active {
-                                ui.painter().rect_stroke(
-                                    r.shrink(4.),
-                                    6.,
-                                    Stroke::new(1.5_f32, palette().accent),
-                                    StrokeKind::Inside,
-                                );
-                            }
-                            let mut paper = r.shrink(13.);
-                            paper.max.y -= 19.;
-                            self.draw(ui, m, page, paper, true);
-                            ui.painter().text(
-                                label,
-                                egui::Align2::CENTER_CENTER,
-                                self.paper_title(page, false),
-                                bold_font(13.),
-                                palette().ink,
-                            );
-                            if hit.on_hover_text(self.paper_title(page, true)).clicked() {
-                                self.select_page(page);
-                                self.mode = Mode::Fit;
-                            }
-                        }
-                    });
-                }
-            });
     }
     fn draw(&mut self, ui: &Ui, m: &Model, page: &PrintedPage, available: egui::Rect, small: bool) {
         if !ui.is_rect_visible(available) || ui.is_sizing_pass() {
@@ -640,34 +639,43 @@ impl Panel {
         page: &PrintedPage,
         small: bool,
     ) -> Result<TextureHandle> {
+        let (detail, capacity) = if small {
+            (530, 21)
+        } else if self.mode == Mode::Column {
+            (1180, 8)
+        } else {
+            (1850, 2)
+        };
         if let Some((_, _, handle)) = self
             .cache
             .iter()
-            .find(|(k, grid, _)| k == page && *grid == small)
+            .find(|(k, raster, _)| k == page && *raster == detail)
         {
             return Ok(handle.clone());
         }
         let svg = page.preview(m)?;
         let id = page.parts()[0].sheet;
-        let limit = (ctx.input(|i| i.max_texture_side) as u32).min(if small { 530 } else { 1850 });
+        let limit = (ctx.input(|i| i.max_texture_side) as u32).min(detail);
         let raster = render::pixmap_bounded(&svg, 3., limit)?;
         let img = egui::ColorImage::from_rgba_premultiplied(
             [raster.width() as usize, raster.height() as usize],
             raster.data(),
         );
         let handle = ctx.load_texture(format!("paper-{id}"), img, egui::TextureOptions::LINEAR);
-        let limit = if small { 21 } else { 2 };
         if self
             .cache
             .iter()
-            .filter(|(_, grid, _)| *grid == small)
+            .filter(|(_, raster, _)| *raster == detail)
             .count()
-            >= limit
-            && let Some(i) = self.cache.iter().position(|(_, grid, _)| *grid == small)
+            >= capacity
+            && let Some(i) = self
+                .cache
+                .iter()
+                .position(|(_, raster, _)| *raster == detail)
         {
             self.cache.remove(i);
         }
-        self.cache.push_back((page.clone(), small, handle.clone()));
+        self.cache.push_back((page.clone(), detail, handle.clone()));
         Ok(handle)
     }
 }

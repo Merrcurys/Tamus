@@ -3,7 +3,7 @@
 use super::*;
 use egui::{Align, Layout, ScrollArea, UiBuilder};
 use std::sync::Arc;
-use tamus::{Database, Row};
+use tamus::{Database, Row, tabular::MatrixAxes};
 
 const STEP: f32 = 30.;
 type Items = Arc<Vec<(Id, usize)>>;
@@ -78,6 +78,7 @@ impl Rows {
 }
 
 pub(super) struct Projection {
+    pub axes: MatrixAxes,
     pub revision: u64,
     pub attribute: Id,
     pub rows: Vec<(Id, usize)>,
@@ -90,20 +91,21 @@ impl Projection {
         db: &Database,
         revision: u64,
         a: Id,
-        left: Id,
-        right: Id,
+        groups: (Id, Id),
+        axes: MatrixAxes,
     ) -> &'a Self {
         if cache
             .as_ref()
-            .is_none_or(|r| (r.revision, r.attribute) != (revision, a))
+            .is_none_or(|r| (r.revision, r.attribute, r.axes) != (revision, a, axes))
         {
+            let (left, right) = axes.orient(groups);
             let links = db
                 .rows("element_lists")
                 .iter()
                 .filter(|r| r.live() && r.attr() == a)
                 .map(|r| {
                     (
-                        (r.id("ELEMENT1_ID"), r.id("ELEMENT2_ID")),
+                        axes.orient((r.id("ELEMENT1_ID"), r.id("ELEMENT2_ID"))),
                         r.get("CONNECTION_TYPE").to_owned(),
                     )
                 })
@@ -113,6 +115,7 @@ impl Projection {
             *cache = Some(Self {
                 revision,
                 attribute: a,
+                axes,
                 rows: db.item_tree(left),
                 columns: db.item_tree(right),
                 links,

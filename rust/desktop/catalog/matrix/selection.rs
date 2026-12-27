@@ -66,6 +66,17 @@ impl Area {
     }
 }
 impl Cursor {
+    pub(super) fn flip(&mut self, attribute: Id) {
+        if self.attribute != Some(attribute) {
+            return;
+        }
+        self.pair = self.pair.map(|(x, y)| (y, x));
+        if let Some(anchor) = &mut self.anchor {
+            anchor.first = (anchor.first.1, anchor.first.0);
+        }
+        self.reveal = true;
+        self.offset = Vec2::ZERO;
+    }
     pub(super) fn area(&self, p: &Projection) -> Option<Area> {
         let a = self.anchor?;
         if self.attribute != Some(p.attribute)

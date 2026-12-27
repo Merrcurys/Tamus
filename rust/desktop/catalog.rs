@@ -1,7 +1,7 @@
 use super::*;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use tamus::catalog::{ItemPosition, KINDS};
-use tamus::tabular::Grid;
+use tamus::tabular::{Grid, MatrixAxes};
 
 mod attachment;
 pub(super) use attachment::Draft as Attachment;
@@ -34,6 +34,8 @@ mod removal;
 pub(super) use removal::Draft as RemovalDraft;
 mod review;
 pub(super) use review::TableFilter;
+mod table_rows;
+pub(super) use table_rows::Draft as TableTransfer;
 mod tables;
 mod transform;
 pub(super) use transform::Draft as CatalogTransformDraft;
@@ -60,6 +62,7 @@ pub(super) struct CatalogUi {
     pub(super) projection: Id,
     connection: String,
     mode: ProjectionMode,
+    transposed: std::collections::BTreeSet<Id>,
     pair: pairing::Panel,
     grid: matrix::Cursor,
     pub(super) nested: Option<(Id, Id)>,
@@ -357,7 +360,8 @@ impl Editor {
     fn export_grid(&mut self, ui: &Ui, q: Id, projection: bool, ext: &str) {
         let db = &self.project().db;
         let result = if projection {
-            Grid::matrix(db, q).and_then(|grid| Ok((grid.title.clone(), grid.bytes(ext)?)))
+            Grid::matrix_view(db, q, self.catalog.axes(q))
+                .and_then(|grid| Ok((grid.title.clone(), grid.bytes(ext)?)))
         } else {
             Grid::export_catalog(db, q, ext)
         };
@@ -1126,10 +1130,25 @@ impl Editor {
         let item = self.catalog.active_item(&self.project().db);
         ui.horizontal_wrapped(|ui| {
             if let Some((id, a)) = nested {
-                if ui.button("+  Строка").clicked() {
-                    self.edit("Добавление строки", |p| {
+                if ui.button("+  Строка").clicked()
+                    && let Some(new) = self.edit("Добавление строки", |p| {
                         p.add_table_row(id, a)
-                    });
+                    })
+                {
+                    self.catalog.item = new;
+                    self.catalog.reveal_item = true;
+                }
+                if ui
+                    .button("Копировать или перенести…")
+                    .on_hover_text("Выбрать строки и другую запись того же классификатора")
+                    .clicked()
+                {
+                    let focus = if self.catalog.filter.trim().is_empty() {
+                        self.catalog.item
+                    } else {
+                        -1
+                    };
+                    self.open_table_transfer(id, a, focus);
                 }
             } else if model {
                 let target = self
@@ -1409,6 +1428,14 @@ impl Editor {
                             self.catalog.item = id;
                         }
                         number.on_hover_text("Двойной щелчок открывает карточку записи");
+                    } else {
+                        if number.double_clicked() {
+                            record = Some(id);
+                        } else if number.clicked() {
+                            self.catalog.item = id;
+                        }
+                        number
+                            .on_hover_text("Двойной щелчок открывает копирование и перенос строк");
                     }
                 }
                 return;
@@ -1479,12 +1506,14 @@ impl Editor {
             self.open_grouping(q);
         }
         if let Some(id) = record {
-            self.open_card(id);
+            if let Some((owner, table)) = nested {
+                self.open_table_transfer(owner, table, id);
+            } else {
+                self.open_card(id);
+            }
         }
         if let Some((id, a)) = select {
-            if nested.is_none() {
-                self.catalog.item = id;
-            }
+            self.catalog.item = id;
             self.edit_cell(id, a);
         }
         if let Some(form) = settings {
@@ -1569,6 +1598,13 @@ impl Editor {
                 ProjectionMode::List,
                 "Список связей",
             );
+            let a = self.catalog.projection;
+            let swapped = self.catalog.axes(a) == MatrixAxes::Transposed;
+            if ui.selectable_label(swapped, if compact {"Оси"} else {"Поменять оси"})
+                .on_hover_text("Поменять местами строки и столбцы в этом окне. Порядок связей в проекте сохранится.")
+                .clicked(){
+                self.catalog.flip(a);
+            }
             if !compact && ui.button("Excel…").clicked() {
                 self.export_grid(ui, self.catalog.projection, true, "xlsx");
             }
@@ -1582,8 +1618,9 @@ impl Editor {
         else {
             return;
         };
-        let left = config.id("QUALIFIER1");
-        let right = config.id("QUALIFIER2");
+        let groups = (config.id("QUALIFIER1"), config.id("QUALIFIER2"));
+        let axes = self.catalog.axes(a);
+        let (left, right) = axes.orient(groups);
         let group = |q| db.qualifier(q).map_or("—", |r| r.get("QUALIFIER_NAME"));
         ui.horizontal_wrapped(|ui| {
             if !compact || self.catalog.mode != ProjectionMode::Pair {
@@ -1610,8 +1647,8 @@ impl Editor {
             db,
             self.doc.revision(),
             a,
-            left,
-            right,
+            groups,
+            axes,
         );
         if self.catalog.mode != ProjectionMode::List {
             let view = pairing::View {

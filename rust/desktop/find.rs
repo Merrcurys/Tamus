@@ -15,6 +15,8 @@ enum Action {
     Checks,
     NextIssue,
     Diagrams,
+    FoldAll(bool),
+    Locate,
     Navigator,
     Versions,
     Team,
@@ -99,6 +101,25 @@ impl Command {
             "",
             Glyph::Tree,
         );
+        for (command, label, words) in [
+            (
+                FoldAll(true),
+                "Свернуть все ветки моделей",
+                "дерево папки collapse",
+            ),
+            (
+                FoldAll(false),
+                "Развернуть все ветки моделей",
+                "дерево папки expand",
+            ),
+            (
+                Locate,
+                "Показать текущее место в дереве",
+                "найти блок текущий лист модель locate",
+            ),
+        ] {
+            add(diagram, command, label, words, "", Glyph::Tree);
+        }
         add(
             true,
             Team,
@@ -975,6 +996,8 @@ impl Editor {
                 Action::Checks => self.switch(View::Issues),
                 Action::NextIssue => self.step_issue(false),
                 Action::Diagrams => self.switch(View::Diagram),
+                Action::FoldAll(closed) => self.fold_models(closed),
+                Action::Locate => self.locate_in_tree(),
                 Action::Catalogs => self.switch(View::Catalog),
                 Action::Navigator => self.switch(View::Navigator),
                 Action::Team => self.open_team(),

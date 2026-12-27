@@ -424,3 +424,85 @@ fn clipboard_range_is_bounded_before_visiting_any_cells() {
     .unwrap();
     assert_eq!(a.clipboard().unwrap(), "\t\\×\r\n×\t");
 }
+
+#[test]
+fn transposed_workbook_and_clipboard_use_visible_coordinates_and_canonical_storage() {
+    use tamus::tabular::MatrixAxes::Transposed;
+    let (mut p, a, [x, y, z], [b, c]) = setup();
+    let before = p.rsf().unwrap();
+    let table = Grid::matrix_view(&p.db, a, Transposed).unwrap();
+    assert_eq!(
+        table.headers,
+        ["Согласование", "Отдел снабжения", "Склад", "Офис"]
+    );
+    assert_eq!(table.rows[0], ["Счёт", "Заказ", "Получает", ""]);
+    assert_eq!(table.rows[1], ["Накладная", "×", "", ""]);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("Отделы.xlsx");
+    std::fs::write(&path, table.bytes("xlsx").unwrap()).unwrap();
+    let mut grid = Grid::open(&path, 0).unwrap();
+    assert_eq!(grid.headers, table.headers);
+    grid.rows[1][2] = "A".into();
+    grid.rows[0][3] = "R".into();
+    let data = MatrixBlock::from_grid(grid).unwrap();
+    let plan = data
+        .plan_view(&p.db, a, (-1, -1), MatrixOptions::default(), Transposed)
+        .unwrap();
+    assert_eq!(
+        plan.changes()
+            .iter()
+            .map(|edit| edit.pair)
+            .collect::<Vec<_>>(),
+        [(z, b), (y, c)]
+    );
+    assert_eq!(p.rsf().unwrap(), before);
+    plan.apply(&mut p.db).unwrap();
+    assert_eq!(
+        values(&save(&p), a),
+        [["Заказ", "×"], ["Получает", "A"], ["R", ""]]
+    );
+    let cells = MatrixBlock::from_clipboard("Информация\tПроверка").unwrap();
+    assert!(
+        cells
+            .plan_view(&p.db, a, (b, z), plain(), Transposed)
+            .is_err()
+    );
+    let edit = cells
+        .plan_view(&p.db, a, (c, y), plain(), Transposed)
+        .unwrap();
+    assert_eq!((edit.added, edit.kept), (1, 1));
+    assert_eq!(edit.changes()[0].pair, (z, c));
+    edit.apply(&mut p.db).unwrap();
+    assert_eq!(
+        values(&save(&p), a),
+        [["Заказ", "×"], ["Получает", "A"], ["R", "Проверка"]]
+    );
+    let copy = MatrixBlock::from_grid(Grid::matrix_view(&p.db, a, Transposed).unwrap()).unwrap();
+    let check = MatrixBlock::from_clipboard(&copy.clipboard().unwrap())
+        .unwrap()
+        .plan_view(&p.db, a, (b, x), MatrixOptions::default(), Transposed)
+        .unwrap();
+    assert!(check.changes().is_empty());
+}
+
+#[test]
+fn reversing_a_self_matrix_keeps_two_independent_directions() {
+    use tamus::tabular::MatrixAxes::Transposed;
+    let mut p = Project::empty();
+    let q = p.add_catalog("Мастерские").unwrap();
+    let first = p.add_item(q, -1, "Раскрой").unwrap();
+    let second = p.add_item(q, -1, "Сборка").unwrap();
+    let a = p.add_column(q, "Передача", "ElementList", q).unwrap();
+    p.db.link(a, first, second, Some("Детали")).unwrap();
+    let b = MatrixBlock::from_clipboard("Накладная").unwrap();
+    let plan = b
+        .plan_view(&p.db, a, (first, second), plain(), Transposed)
+        .unwrap();
+    assert_eq!(plan.changes()[0].pair, (second, first));
+    plan.apply(&mut p.db).unwrap();
+    let copy = save(&p);
+    assert_eq!(values(&copy, a), [["", "Детали"], ["Накладная", ""]]);
+    let view = Grid::matrix_view(&copy.db, a, Transposed).unwrap();
+    assert_eq!(view.rows[0], ["Раскрой", "", "Накладная"]);
+    assert_eq!(view.rows[1], ["Сборка", "Детали", ""]);
+}

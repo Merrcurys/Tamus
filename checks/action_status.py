@@ -91,7 +91,8 @@ ExportToIDL|files|m.idl(encoding)|editable_idef0_across_encodings_and_archives|�
 Action.ExportToExcel|catalog|fn export_workbook(|workbook_preserves_tree_codes_typed_dates_and_literal_formulas|Книга с выбранными классификаторами
 Action.ImportFromExcel|catalog/workbook/mod|fn open_workbook_import(|multi_sheet_import_preserves_nested_rows_and_rolls_back_the_whole_group_on_error|Импорт листов книги
 Action.ImportQualifiers Action.ExportQualifiers|transfer|fn accept_transfer(|~|Есть перенос с моделью. Нет независимого обмена только выбранными классификаторами через RSF
-Action.PreviewColumnLayout Action.PreviewGridLayout|print|fn preview(|~|В предпросмотре показывается одна физическая страница. Нет переключения вида всех страниц
+Action.PreviewGridLayout|print/overview|fn overview(|printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview|Сетка выбранных физических страниц, включая части многолистовой диаграммы
+Action.PreviewColumnLayout|print/overview|fn new(|grid_and_column_preserve_sheet_parts_and_limit_rendering_to_visible_rows|Непрерывный вертикальный просмотр выбранных страниц в одну колонку
 Навигация по проекту
 GoBack|browser/mod|fn back(|browser_back_restores_filter_scroll_and_page_after_a_failed_visit|Вернуться к предыдущему документу
 GoForward|browser/mod|fn forward(|browser_forward_reuses_the_original_document_and_changes_branch_only_on_success|Перейти вперёд
@@ -104,7 +105,7 @@ Action.EListProperties|catalog/matrix/labels|fn open_matrix_labels(|titles_and_a
 Action.OpenElementList|catalog/matrix/manage|fn matrix_mode(|opening_a_matrix_in_two_modes_does_not_change_its_links|Два списка
 Action.OpenElementListInTable|catalog/matrix/manage|fn matrix_mode(|opening_a_matrix_in_two_modes_does_not_change_its_links|Табличный вид
 Action.DeleteElementList|catalog/matrix/manage|fn open_matrices(|deletion_is_one_undo_step_and_requires_review|Удаление матрицы с подтверждением
-Action.ElementList.Revert|||-|Нет перемены мест осей в режимах двух списков и таблицы
+Action.ElementList.Revert|catalog/matrix/axes|fn flip(|swapping_axes_preserves_the_selection_and_writes_only_the_displayed_link|Поменять оси в таблице и двух списках без изменения направления связей
 Классификаторы, атрибуты и записи
 Action.OpenQualifier|catalog|fn catalogue(|keyboard_explores_catalog_tree_and_opens_the_visible_name_without_an_edit|Открыть таблицу классификатора
 QualifierPreferencies|catalog|fn catalogue(|~|Доступны название, имена записей и набор атрибутов. Не все параметры классификатора
@@ -113,7 +114,8 @@ Action.QualifiersQualifierAttributes|||-|Нет отдельной настро�
 Action.CheckAll Action.UncheckAll|catalog/pairing|fn actions(|~|Групповая установка и снятие связей. Нет общего выбора во всех диалогах
 Action.ConvertQualifierToElements|catalog/transform|fn open_catalog_transform(|nested_tables_become_a_single_hierarchy_with_the_union_of_fields|Собрать группу в таблицу
 Action.ElementsToQualifier|catalog/transform|fn open_catalog_transform(|promotion_reuses_shortcuts_keeps_stream_status_and_combines_back_to_the_same_content|Разделить записи первого уровня на классификаторы
-Action.CopyTableElementToOtherElement Action.MoveTableElementToOtherElement|||-|Нет команды переноса или копирования вложенной строки к другой записи
+Action.CopyTableElementToOtherElement|catalog/table_rows|fn table_rows_dialog(|copying_selected_table_rows_preserves_attachments_and_uses_the_new_rate|Копирование строк к другому владельцу с отдельными файлами
+Action.MoveTableElementToOtherElement|/catalog/table_rows|fn transfer_table_rows(|moving_table_rows_keeps_their_ids_and_recomputes_dependent_cells_in_one_step|Перенос выбранных строк без замены номера с пересчётом автоматических формул
 Action.JoinElements|catalog/combine|fn start_combine(|consolidate_descendants_and_distinct_typed_values_without_reinterpreting_integer_ids|Объединить записи с разрешением конфликтов
 Action.Recalculate|catalog|Project::recalculate|formulas_persist_and_follow_ids|Пересчёт формул
 Action.SelectUnconnected|catalog/review|Self::Unlinked|~|Можно отфильтровать строки без связей. Нет группового выделения результата
@@ -121,7 +123,7 @@ Action.SetElementQualifier|catalog/relocate|fn start_relocate(|move_overlapping_
 Action.SetFormula|formulas|fn start_formula(|nested_and_cross_catalog|Формула для ячейки или столбца
 Action.SortByName|catalog|"Сортировка"|~|Сортировка записей. Сортировка набора полей не во всех контекстах
 AttributePreferencies|catalog|Настройка атрибута|free_definition_can_be_created_edited_shared_detached_and_restored|Параметры поля
-CollapseAll ExpandAll|catalog/tree|Свернуть дерево|~|Операции с классификаторами. Нет отдельных команд для всего дерева моделей
+CollapseAll ExpandAll|organize|fn fold_models(|folding_all_models_includes_nested_folders_and_locating_only_reopens_the_active_path|Свернуть и развернуть все папки и листы в дереве моделей или записи в классификаторе
 CreateAttribute|catalog|fn new_column(|independent_definitions_are_shared_by_number_and_keep_selection_order|Создание поля
 CreateChildElement|catalog|fn new_item(|catalog_tree_attributes_and_projections|Новая запись под родительской
 CreateElement|catalog|fn new_item(|catalog_tree_attributes_and_projections|Новая запись или вложенная строка

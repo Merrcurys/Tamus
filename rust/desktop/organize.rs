@@ -304,3 +304,90 @@ impl Editor {
         }
     }
 }
+
+impl Editor {
+    /// This tree is local to the editor. Do not mix it with the classifier
+    /// hierarchy, report groups, or the document's navigation history.
+    pub(super) fn fold_models(&mut self, closed: bool) {
+        self.switch(View::Diagram);
+        self.set_side(false, true);
+        self.tree_filter.clear();
+        self.tree_focus = None;
+        self.folded.clear();
+        if closed {
+            for entry in self.doc.project().model_tree() {
+                if entry.qualifier.is_none() {
+                    self.folded.insert(entry.key);
+                }
+            }
+            for model in &self.doc.project().models {
+                for page in model.pages.values() {
+                    if page.blocks.iter().any(|b| b.process()) {
+                        self.folded.insert(page.id);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn locate_in_tree(&mut self) {
+        self.switch(View::Diagram);
+        self.set_side(false, true);
+        self.tree_filter.clear();
+        let sheet = self.doc.page_id();
+        let target = match self.doc.selected() {
+            Some(Selection::Block(id))
+                if self
+                    .doc
+                    .page()
+                    .and_then(|d| d.block(id))
+                    .is_some_and(|b| b.process()) =>
+            {
+                id
+            }
+            _ => sheet,
+        };
+        self.reveal(target);
+        self.tree_focus = Some(target);
+    }
+}
+
+#[cfg(test)]
+mod tree_checks {
+    use super::*;
+    #[test]
+    fn folding_all_models_includes_nested_folders_and_locating_only_reopens_the_active_path() {
+        let mut p = Project::demo();
+        let root = p.models[0].root;
+        let sheet = p.page(root).unwrap().blocks[0].id;
+        let process = p.page(sheet).unwrap().blocks[0].id;
+        let folder = p.add_model_folder(-1, "Маршруты").unwrap();
+        let deep = p.add_model_folder(folder, "Производство").unwrap();
+        let other = p.add_model_folder(-1, "Резерв").unwrap();
+        p.move_model_entry(root, deep, 0).unwrap();
+        let before = p.rsf().unwrap();
+        let mut app = Editor::new(Preferences::default());
+        app.compact = true;
+        app.doc = Session::new(p, true);
+        app.go(sheet, Some(Selection::Block(process)));
+        app.tree_filter = "нет совпадений".into();
+        let revision = app.doc.revision();
+        app.fold_models(true);
+        assert!(app.visible_sides().0);
+        assert!(app.tree_filter.is_empty());
+        for id in [folder, deep, other, root, sheet] {
+            assert!(app.folded.contains(&id), "{id}");
+        }
+        assert!(!app.folded.contains(&process));
+        app.locate_in_tree();
+        assert_eq!(app.tree_focus, Some(process));
+        assert_eq!(app.folded.iter().copied().collect::<Vec<_>>(), [other]);
+        app.fold_models(false);
+        assert!(app.folded.is_empty() && app.tree_focus.is_none());
+        assert_eq!(app.doc.page_id(), sheet);
+        assert_eq!(app.doc.selected(), Some(Selection::Block(process)));
+        assert_eq!(app.doc.revision(), revision);
+        assert_eq!(app.doc.project().rsf().unwrap(), before);
+        assert!(app.doc.can_undo().is_none());
+    }
+}

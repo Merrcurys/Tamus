@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 mod matrix;
-pub use matrix::{MatrixBlock, MatrixChange, MatrixOptions, MatrixPlan};
+pub use matrix::{MatrixAxes, MatrixBlock, MatrixChange, MatrixOptions, MatrixPlan};
 mod prices;
 mod source;
 pub use source::{TableFile, Worksheet};

@@ -16,6 +16,7 @@ pub(in crate::desktop) struct Draft {
     attribute: Id,
     anchor: (Id, Id),
     mode: Mode,
+    axes: MatrixAxes,
     source: Option<Box<super::super::WorkbookDraft>>,
     options: MatrixOptions,
     block: MatrixBlock,
@@ -24,13 +25,21 @@ pub(in crate::desktop) struct Draft {
 }
 
 impl Draft {
-    fn new(doc: &Session, attribute: Id, anchor: (Id, Id), block: MatrixBlock, file: bool) -> Self {
+    fn new(
+        doc: &Session,
+        attribute: Id,
+        anchor: (Id, Id),
+        block: MatrixBlock,
+        file: bool,
+        axes: MatrixAxes,
+    ) -> Self {
         Self::for_mode(
             doc,
             attribute,
             anchor,
             block,
             if file { Mode::File } else { Mode::Clipboard },
+            axes,
         )
     }
     fn for_mode(
@@ -39,6 +48,7 @@ impl Draft {
         anchor: (Id, Id),
         block: MatrixBlock,
         mode: Mode,
+        axes: MatrixAxes,
     ) -> Self {
         let (rows, cols) = block.dimensions();
         let options = MatrixOptions {
@@ -51,6 +61,7 @@ impl Draft {
             attribute,
             anchor,
             mode,
+            axes,
             source: None,
             options,
             block,
@@ -70,7 +81,7 @@ impl Draft {
         let db = &doc.project().db;
         match self
             .block
-            .plan(db, self.attribute, self.anchor, self.options)
+            .plan_view(db, self.attribute, self.anchor, self.options, self.axes)
         {
             Ok(plan) => self.plan = Some(plan),
             Err(e) => self.error = format!("{e:#}"),
@@ -97,7 +108,7 @@ fn describe(value: Option<&str>) -> &str {
         Some(s) => s,
     }
 }
-fn view(ui: &mut Ui, db: &tamus::Database, plan: &MatrixPlan, height: f32) {
+fn view(ui: &mut Ui, db: &tamus::Database, plan: &MatrixPlan, height: f32, axes: MatrixAxes) {
     let c = plan.changes();
     ui.horizontal_wrapped(|ui| {
         ui.label(bold(format!("Добавить · {}", plan.added), 14.));
@@ -134,7 +145,7 @@ fn view(ui: &mut Ui, db: &tamus::Database, plan: &MatrixPlan, height: f32) {
         .show_rows(ui, 22., c.len(), |ui, range| {
             for n in range {
                 let change = &c[n];
-                let (x, y) = change.pair;
+                let (x, y) = axes.orient(change.pair);
                 ui.columns(4, |cols| {
                     for (col, id) in cols.iter_mut().take(2).zip([x, y]) {
                         let name = db.label(id);
@@ -166,13 +177,18 @@ impl Editor {
         block: MatrixBlock,
         source: super::super::WorkbookDraft,
     ) {
-        let mut d = Draft::new(&self.doc, a, (-1, -1), block, true);
+        let mut d = Draft::new(&self.doc, a, (-1, -1), block, true, self.catalog.axes(a));
         d.source = Some(Box::new(source));
         self.dialog = Some(Dialog::MatrixPaste(Box::new(d)));
     }
     fn place_paste(&mut self, a: Id, anchor: (Id, Id), block: MatrixBlock, file: bool) {
         self.dialog = Some(Dialog::MatrixPaste(Box::new(Draft::new(
-            &self.doc, a, anchor, block, file,
+            &self.doc,
+            a,
+            anchor,
+            block,
+            file,
+            self.catalog.axes(a),
         ))));
     }
     pub(super) fn review_range(
@@ -186,7 +202,7 @@ impl Editor {
         let block = MatrixBlock::from_values(rows, cols, |_, _| tag);
         if let Some(b) = self.result(block) {
             let mode = if remove { Mode::Remove } else { Mode::Fill };
-            let d = Draft::for_mode(&self.doc, a, origin, b, mode);
+            let d = Draft::for_mode(&self.doc, a, origin, b, mode, self.catalog.axes(a));
             self.dialog = Some(Dialog::MatrixPaste(Box::new(d)));
         }
     }
@@ -210,7 +226,7 @@ impl Editor {
             .and_then(|v| self.catalog.grid.area(v));
         let all = all || area.is_some_and(|s| s.all);
         let result = if all {
-            Grid::matrix(db, a)
+            Grid::matrix_view(db, a, self.catalog.axes(a))
                 .and_then(MatrixBlock::from_grid)
                 .and_then(|b| b.clipboard())
         } else if let Some((x, y)) = self.catalog.grid.pair
@@ -300,6 +316,14 @@ impl Editor {
             ui.add(Label::new(subtle(format!("{attr} · {rows} × {cols}"))).truncate());
         });
         let old = d.options;
+        let old_axes = d.axes;
+        if d.mode == Mode::File {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(subtle("Порядок в файле"));
+                ui.selectable_value(&mut d.axes, MatrixAxes::Original, "Исходный");
+                ui.selectable_value(&mut d.axes, MatrixAxes::Transposed, "Оси поменяны");
+            });
+        }
         if d.mode == Mode::Clipboard {
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut d.options.headers, true, "По заголовкам");
@@ -336,12 +360,15 @@ impl Editor {
                 );
             }
         }
-        if old != d.options || (d.revision != self.doc.revision() && d.plan.is_some()) {
+        if old_axes != d.axes
+            || old != d.options
+            || (d.revision != self.doc.revision() && d.plan.is_some())
+        {
             d.refresh(&self.doc);
         }
         ui.separator();
         if let Some(plan) = &d.plan {
-            view(ui, db, plan, h);
+            view(ui, db, plan, h, d.axes);
         }
         if !d.error.is_empty() {
             ScrollArea::vertical()
@@ -397,7 +424,7 @@ impl Editor {
     pub(in crate::desktop) fn test_matrix_paste(&mut self, headers: bool) {
         self.switch(View::Matrix);
         let a = self.catalog.projection;
-        let Ok(grid) = Grid::matrix(&self.doc.project().db, a) else {
+        let Ok(grid) = Grid::matrix_view(&self.doc.project().db, a, self.catalog.axes(a)) else {
             return;
         };
         if grid.rows.is_empty() || grid.headers.len() < 2 {
@@ -423,7 +450,7 @@ impl Editor {
             MatrixBlock::from_clipboard("R\tC\nI\tA")
         };
         if let Ok(block) = block {
-            let mut d = Draft::new(&self.doc, a, anchor, block, false);
+            let mut d = Draft::new(&self.doc, a, anchor, block, false, self.catalog.axes(a));
             d.options = MatrixOptions {
                 headers,
                 replace: true,
@@ -583,6 +610,63 @@ mod tests {
         assert!(ed.dialog.is_none());
     }
     #[test]
+    fn swapping_axes_preserves_the_selection_and_writes_only_the_displayed_link() {
+        use egui::{Event::Copy, Modifiers as M};
+        let (ctx, mut ed, a) = editor();
+        let before = ed.project().rsf().unwrap();
+        keys(&ctx, &mut ed, vec![stroke(Key::ArrowDown, M::SHIFT)]);
+        let (x, y) = ed.catalog.grid.pair.unwrap();
+        let rev = ed.doc.revision();
+        ed.catalog.flip(a);
+        assert_eq!(ed.doc.revision(), rev);
+        assert_eq!(ed.catalog.grid.pair, Some((y, x)));
+        assert_eq!(keys(&ctx, &mut ed, vec![Copy]).unwrap(), "Действует\t");
+        let p = ed.catalog.matrix.as_ref().unwrap();
+        assert_eq!(ed.catalog.grid.area(p).unwrap().dimensions(), (1, 2));
+        let copy = keys(&ctx, &mut ed, vec![stroke(Key::A, M::COMMAND), Copy]).unwrap();
+        assert_eq!(
+            copy,
+            MatrixBlock::from_grid(
+                Grid::matrix_view(&ed.project().db, a, MatrixAxes::Transposed).unwrap()
+            )
+            .unwrap()
+            .clipboard()
+            .unwrap()
+        );
+        assert_eq!(ed.project().rsf().unwrap(), before);
+        keys(
+            &ctx,
+            &mut ed,
+            vec![
+                stroke(Key::Escape, M::NONE),
+                egui::Event::Paste("Проверить".into()),
+            ],
+        );
+        let Some(Dialog::MatrixPaste(d)) = ed.dialog.take() else {
+            panic!()
+        };
+        assert_eq!(d.plan.as_ref().unwrap().changes()[0].pair, (x, y));
+        assert_eq!(d.apply(&mut ed.doc).unwrap(), 1);
+        assert_eq!(
+            Grid::matrix(&ed.project().db, a).unwrap().rows[1][1],
+            "Проверить"
+        );
+        assert!(ed.doc.undo());
+        ed.catalog.connection = "R".into();
+        keys(&ctx, &mut ed, vec![stroke(Key::Space, M::NONE)]);
+        assert_eq!(Grid::matrix(&ed.project().db, a).unwrap().rows[1][1], "R");
+        keys(&ctx, &mut ed, vec![stroke(Key::F2, M::NONE)]);
+        let Some(Dialog::Data(Form::Link { pair, text, .. })) = ed.dialog.take() else {
+            panic!()
+        };
+        assert_eq!(pair, (x, y));
+        assert_eq!(text, "R");
+        ed.catalog.flip(a);
+        assert_eq!(ed.catalog.grid.pair, Some((x, y)));
+        assert!(ed.doc.undo());
+        assert_eq!(ed.project().rsf().unwrap(), before);
+    }
+    #[test]
     fn fast_select_all_copy_uses_headers_but_subranges_only_copy_their_cells() {
         use egui::{Event::Copy, Modifiers as M};
         let (ctx, mut ed, a) = editor();
@@ -694,7 +778,7 @@ mod tests {
         let (mut doc, a, xy) = sample();
         let src = doc.project().rsf().unwrap();
         let b = MatrixBlock::from_clipboard("R\tC\nI\t×").unwrap();
-        let mut d = Draft::new(&doc, a, xy, b, false);
+        let mut d = Draft::new(&doc, a, xy, b, false, MatrixAxes::Original);
         assert!(d.plan.is_none());
         assert!(d.apply(&mut doc).is_err());
         d.options.headers = false;
@@ -717,7 +801,7 @@ mod tests {
     fn renamed_or_deleted_matrix_invalidates_the_preview() {
         let (mut doc, a, xy) = sample();
         let b = MatrixBlock::from_clipboard("Матрица\tАкт\nЗаказчик\tR").unwrap();
-        let mut d = Draft::new(&doc, a, xy, b, true);
+        let mut d = Draft::new(&doc, a, xy, b, true, MatrixAxes::Original);
         assert!(d.options.headers);
         assert_eq!(d.plan.as_ref().unwrap().added, 1);
         doc.edit("Удаление", |p| p.db.delete_matrices(&[a].into()))

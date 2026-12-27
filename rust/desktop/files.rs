@@ -130,6 +130,7 @@ pub(super) enum Dialog {
     Chart(Box<charts::ChartAction>),
     Levels(hierarchy::Action),
     Transfer(Box<transfer::Form>),
+    TableRows(Box<catalog::TableTransfer>),
     Organize(organize::Form),
     Stream(Box<streams::Draft>),
     StreamRegister(Box<streams::Register>),
@@ -460,6 +461,7 @@ impl Editor {
         self.finder = Default::default();
         self.flow = None;
         self.folded.clear();
+        self.tree_focus = None;
         self.catalog = Default::default();
         self.report = Default::default();
         self.charts = Default::default();
@@ -907,6 +909,7 @@ impl Editor {
                 Dialog::Chart(action)=>{keep=self.chart_dialog(ui,action);}
                 Dialog::Organize(action)=>{keep=self.organize_dialog(ui,action);}
                 Dialog::Transfer(form)=>{keep=self.transfer_dialog(ui,form);}
+                Dialog::TableRows(form)=>{keep=self.table_rows_dialog(ui,form);}
                 Dialog::Levels(action)=>{keep=self.level_dialog(ui,action);}
                 Dialog::Data(form)=>{keep=self.data_form(ui,form);}
                 Dialog::CombineItems(form)=>{keep=self.combine_dialog(ui,form);}

@@ -4,6 +4,7 @@ use super::*;
 use pairing::{Change, Edit};
 use table::Projection;
 
+mod axes;
 mod manage;
 mod paste;
 mod raci;
@@ -265,8 +266,14 @@ impl Cursor {
 }
 impl Editor {
     pub(super) fn commit_matrix(&mut self, a: Id, edit: Edit) {
+        let axes = self.catalog.axes(a);
         match edit {
-            Edit::Apply(change) => {
+            Edit::Apply(mut change) => {
+                if axes == MatrixAxes::Transposed {
+                    for pair in &mut change.pairs {
+                        *pair = axes.orient(*pair);
+                    }
+                }
                 self.edit("Матричные связи", |p| {
                     p.db.link_many(a, &change.pairs, change.kind.as_deref())
                 });
@@ -274,7 +281,7 @@ impl Editor {
             Edit::Rename(pair, text) => {
                 self.dialog = Some(Dialog::Data(Form::Link {
                     attr: a,
-                    pair,
+                    pair: axes.orient(pair),
                     text,
                 }))
             }
@@ -294,13 +301,14 @@ impl Editor {
         else {
             return;
         };
+        let axes = self.catalog.axes(a);
         let p = table::Projection::get(
             &mut self.catalog.matrix,
             db,
             self.doc.revision(),
             a,
-            r.id("QUALIFIER1"),
-            r.id("QUALIFIER2"),
+            (r.id("QUALIFIER1"), r.id("QUALIFIER2")),
+            axes,
         );
         self.catalog.grid.sync(p);
         for action in selection::actions(ctx) {
@@ -459,6 +467,7 @@ mod tests {
     fn sample() -> Projection {
         Projection {
             attribute: 57,
+            axes: MatrixAxes::Original,
             revision: 0,
             rows: vec![(20, 0), (30, 1), (40, 0)],
             columns: vec![(33, 0), (39, 0)],

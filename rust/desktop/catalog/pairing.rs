@@ -1,5 +1,6 @@
 //! Two classifiers side by side, with the fixed endpoint on either side.
-//! Keep physical (row, column) order even when editing from a column.
+//! Keep visual (row, column) order even when editing from a column.
+//! commit_matrix maps the final edit back to the physical order.
 use super::*;
 use egui::{Align, Layout};
 use tamus::Database;
@@ -156,6 +157,18 @@ impl Pane {
 }
 
 impl Panel {
+    pub(super) fn flip(&mut self, attribute: Id) {
+        if self.attribute == Some(attribute) {
+            self.panes.swap(0, 1);
+            if let Some(anchor) = self.focus.as_mut() {
+                anchor.side = 1 - anchor.side;
+            }
+            for pane in &mut self.panes {
+                pane.previous = None;
+                pane.pending = false;
+            }
+        }
+    }
     fn prepare(&mut self, view: &View<'_>) {
         let key = view.projection.attribute;
         if self.attribute != Some(key) {
@@ -179,7 +192,12 @@ impl Panel {
         let mut action = None;
         ui.columns(2, |cols| {
             for (side, ui) in cols.iter_mut().enumerate() {
-                let id = ("matrix-side", side, view.projection.attribute);
+                let logical = view.projection.axes.orient((0, 1));
+                let id = (
+                    "matrix-side",
+                    if side == 0 { logical.0 } else { logical.1 },
+                    view.projection.attribute,
+                );
                 if let Some(event) = ui
                     .push_id(id, |ui| self.panes[side].show(ui, view, side, self.focus))
                     .inner
@@ -402,6 +420,25 @@ mod tests {
     use tamus::Notation;
 
     #[test]
+    fn swapped_panes_follow_focus_and_filters_and_cancel_pending_removal() {
+        let mut panel = Panel {
+            attribute: Some(55),
+            focus: Some(Anchor { side: 1, id: 12 }),
+            ..Default::default()
+        };
+        panel.panes[0].query = "Накладная".into();
+        panel.panes[0].pending = true;
+        panel.panes[1].query = "Работник".into();
+        panel.flip(55);
+        assert_eq!(panel.focus, Some(Anchor { side: 0, id: 12 }));
+        assert_eq!(panel.panes[0].query, "Работник");
+        assert_eq!(panel.panes[1].query, "Накладная");
+        assert!(!panel.panes[1].pending);
+        panel.flip(55);
+        assert_eq!(panel.focus, Some(Anchor { side: 1, id: 12 }));
+        assert_eq!(panel.panes[0].query, "Накладная");
+    }
+    #[test]
     fn both_directions_use_exact_ids_and_undo_filtered_batches_without_retagging() {
         let mut p = Project::new("Связи", Notation::Idef0);
         let rows = p.add_catalog("Роли").unwrap();
@@ -424,8 +461,14 @@ mod tests {
         let mut prepare_edit =
             |s: &Session, side: usize, id, query: &str, only: bool, add: bool| {
                 let db = &s.project().db;
-                let projection =
-                    table::Projection::get(&mut cache, db, s.revision(), matrix, rows, columns);
+                let projection = table::Projection::get(
+                    &mut cache,
+                    db,
+                    s.revision(),
+                    matrix,
+                    (rows, columns),
+                    MatrixAxes::Original,
+                );
                 let view = View {
                     db,
                     projection,
@@ -486,7 +529,14 @@ mod tests {
         let mut cache = None;
         let mut panel = Panel::default();
         for rev in [1, 2] {
-            let projection = table::Projection::get(&mut cache, &p.db, rev, matrix, group, group);
+            let projection = table::Projection::get(
+                &mut cache,
+                &p.db,
+                rev,
+                matrix,
+                (group, group),
+                MatrixAxes::Original,
+            );
             let view = View {
                 db: &p.db,
                 projection,

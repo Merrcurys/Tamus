@@ -261,6 +261,13 @@ impl Editor {
                     if ui.checkbox(&mut tree, "Дерево проекта").changed() {
                         self.set_side(false, tree)
                     }
+                    if self.view==View::Diagram{
+                        ui.menu_button("Ветки моделей",|ui|{
+                            if menu(ui,"Свернуть все","",true){self.fold_models(true);}
+                            if menu(ui,"Развернуть все","",true){self.fold_models(false);}
+                            if menu(ui,"Показать текущее место","",self.doc.page().is_some()){self.locate_in_tree();}
+                        });
+                    }
                     if self.view == View::Diagram
                         && ui.checkbox(&mut inspector, "Свойства").changed()
                     {
@@ -739,6 +746,7 @@ impl Editor {
                 let mut open_tab = None;
                 let mut open_inner = None;
                 let mut tree_command = None;
+                let focus_in_tree = self.tree_focus.take();
                 let tree = self.doc.project().model_tree();
                 let mut folded = usize::MAX;
                 for entry in &tree {
@@ -838,6 +846,9 @@ impl Editor {
                             vec2(ui.available_width(), 28.),
                             egui::Sense::click(),
                         );
+                        if focus_in_tree == Some(n.id) {
+                            ui.scroll_to_rect(r, Some(egui::Align::Center));
+                        }
                         if selected || s.hovered() {
                             ui.painter().rect_filled(
                                 r,
