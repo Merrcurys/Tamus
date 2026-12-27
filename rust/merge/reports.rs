@@ -161,3 +161,112 @@ pub(super) fn reconnect(local: &Database, remote: &Database, out: &mut Database)
     }
     Ok(())
 }
+
+// A report rename also writes the files of its callers. Only discount
+// those edits if the complete byte sequence is exactly what a rename
+// alone would have produced. A single additional code edit still counts.
+fn caller(db: &Database, path: &str) -> Option<Id> {
+    let id = path
+        .strip_prefix("elements/")?
+        .split_once('/')?
+        .0
+        .parse()
+        .ok()?;
+    (path == db.jssp_path(id)).then_some(id)
+}
+
+pub(super) fn prefer_edits<'a>(
+    base: &'a Database,
+    local: &'a Database,
+    remote: &'a Database,
+) -> impl FnMut(&str) -> Option<super::Pick> + 'a {
+    let mut names = None;
+    move |path| {
+        let id = caller(base, path)?;
+        let before = base.jssp(id).ok()?;
+        let left = local.jssp(id).ok()?;
+        let right = remote.jssp(id).ok()?;
+        let calls = references::calls(before).ok()?;
+        if calls.literal.is_empty() {
+            return None;
+        }
+        let [original, mine, theirs] =
+            &*names.get_or_insert_with(|| [base, local, remote].map(Index::new));
+        let just_renamed = |source: &str, index: &Index| {
+            let changes = calls
+                .literal
+                .iter()
+                .filter_map(|c| {
+                    if numeric(&c.selector).is_some() {
+                        return None;
+                    }
+                    let target = original.find(&c.selector)?;
+                    let updated = index.names.get(&target)?;
+                    (updated != &c.selector
+                        && numeric(updated).is_none()
+                        && index.find(updated) == Some(target))
+                    .then_some((&c.range, updated.as_str()))
+                })
+                .collect::<Vec<_>>();
+            !changes.is_empty() && report::rewrite_calls(before, changes).is_ok_and(|s| s == source)
+        };
+        let direct = |source: &str| references::calls(source).is_ok_and(|calls| calls.dynamic == 0);
+        if just_renamed(left, mine) && direct(right) {
+            Some(super::Pick::Remote)
+        } else if just_renamed(right, theirs) && direct(left) {
+            Some(super::Pick::Local)
+        } else {
+            None
+        }
+    }
+}
+
+fn excerpt(code: &str, at: usize) -> String {
+    let line = code[..at].bytes().filter(|b| *b == b'\n').count() + 1;
+    let offset = code[..at].rfind('\n').map_or(0, |i| i + 1);
+    let start = code[offset..at]
+        .char_indices()
+        .rev()
+        .nth(44)
+        .map_or(offset, |(i, _)| i + offset);
+    let prefix = if start > offset { "…" } else { "" };
+    let snippet = code[start..]
+        .chars()
+        .take(154)
+        .collect::<String>()
+        .replace(['\r', '\n', '\t'], " ");
+    let suffix = if start + snippet.len() < code.len() {
+        "…"
+    } else {
+        ""
+    };
+    format!("Строка {line} · {prefix}{snippet}{suffix}")
+}
+
+/// Show the first real difference in the selected template. Opaque files
+/// keep their standard size and digest labels.
+pub(super) fn conflict(
+    base: &Database,
+    local: &Database,
+    remote: &Database,
+    path: &str,
+) -> Option<super::Conflict> {
+    let id = caller(base, path)?;
+    let [old, mine, theirs] = [base, local, remote].map(|db| db.jssp(id).ok());
+    let (old, mine, theirs) = (old?, mine?, theirs?);
+    let common = old
+        .bytes()
+        .zip(mine.bytes())
+        .zip(theirs.bytes())
+        .take_while(|((a, b), c)| a == b && b == c)
+        .count();
+    let at = old.floor_char_boundary(common);
+    Some(super::Conflict {
+        key: format!("file/{path}"),
+        title: format!("Шаблон «{}» (#{id})", super::short(base.label(id))),
+        original: excerpt(old, at),
+        local: excerpt(mine, at),
+        remote: excerpt(theirs, at),
+        order: None,
+    })
+}

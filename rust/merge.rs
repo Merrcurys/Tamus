@@ -316,6 +316,7 @@ fn files(
         .chain(local.streams.keys())
         .chain(remote.streams.keys())
         .collect::<Set<_>>();
+    let mut prefer_edits = reports::prefer_edits(base, local, remote);
     for path in paths {
         if special.contains(path.as_str()) {
             continue;
@@ -330,7 +331,11 @@ fn files(
             .get(path)
             .copied()
             .or_else(|| automatic(b, l, s))
+            .or_else(|| prefer_edits(path))
             .unwrap_or_else(|| {
+                if let Some(conflict) = reports::conflict(base, local, remote, path) {
+                    return r.choose(conflict);
+                }
                 r.choose(Conflict {
                     key: format!("file/{path}"),
                     title: short(path),

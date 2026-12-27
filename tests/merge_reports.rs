@@ -293,3 +293,119 @@ fn concurrent_new_report_and_catalog_row_keep_distinct_types() {
         assert_eq!(p.db.jssp(report).unwrap(), "<p>Список</p>");
     }
 }
+
+#[test]
+fn an_automatic_rename_does_not_conflict_with_actual_template_edits() {
+    let (mut b, id) = base();
+    let code = r#"<p>Сводка</p><%= data.getReport('Бюджет') %>"#;
+    let caller = b.add_jssp(-1, "План", code, None, false).unwrap();
+    let (mut me, mut other) = (b.clone(), b.clone());
+    me.rename_report(id, "Смета").unwrap();
+    other
+        .set_jssp(caller, &code.replace("Сводка", "За квартал"), None)
+        .unwrap();
+    for (x, y) in [(&me, &other), (&other, &me)] {
+        let p = ready(prepare(&b, x, y, &Choices::new()).unwrap());
+        assert_eq!(
+            p.db.jssp(caller).unwrap(),
+            "<p>За квартал</p><%= data.getReport('Смета') %>"
+        );
+        assert!(
+            p.generate_report(caller, &[])
+                .unwrap()
+                .html()
+                .contains("План закупок")
+        );
+    }
+}
+
+#[test]
+fn independent_renames_in_one_caller_are_both_preserved() {
+    let (mut b, first) = base();
+    let second = b
+        .add_jssp(-1, "Работы", "<p>Задачи</p>", None, false)
+        .unwrap();
+    let caller = b
+        .add_jssp(
+            -1,
+            "Итог",
+            r#"<%=data.getReport("Работы")%><%=data.getReport('Бюджет')%>"#,
+            None,
+            false,
+        )
+        .unwrap();
+    let (mut me, mut other) = (b.clone(), b.clone());
+    me.rename_report(first, "Цены").unwrap();
+    other.rename_report(second, "План").unwrap();
+    let p = ready(prepare(&b, &me, &other, &Choices::new()).unwrap());
+    assert_eq!(
+        p.db.jssp(caller).unwrap(),
+        r#"<%=data.getReport("План")%><%=data.getReport('Цены')%>"#
+    );
+    assert_eq!(
+        p.generate_report(caller, &[]).unwrap().html(),
+        b.generate_report(caller, &[]).unwrap().html()
+    );
+}
+
+#[test]
+fn two_authors_changing_code_get_a_named_conflict_with_a_unicode_excerpt() {
+    let (mut b, _) = base();
+    let text = format!("<p>{}</p>\n<p>Кондитерская</p>", "Годовой отчёт".repeat(55));
+    let caller = b.add_jssp(-1, "Итоги года", &text, None, false).unwrap();
+    let (mut me, mut other) = (b.clone(), b.clone());
+    me.set_jssp(caller, &text.replace("Кондитерская", "Шоколад"), None)
+        .unwrap();
+    other
+        .set_jssp(caller, &text.replace("Кондитерская", "Конфеты"), None)
+        .unwrap();
+    let Outcome::Review(items) = prepare(&b, &me, &other, &Choices::new()).unwrap().outcome else {
+        panic!()
+    };
+    assert_eq!(items.len(), 1);
+    let issue = &items[0];
+    assert!(issue.title.contains("Итоги года"), "{}", issue.title);
+    for (label, word) in [
+        (&issue.original, "Кондитерская"),
+        (&issue.local, "Шоколад"),
+        (&issue.remote, "Конфеты"),
+    ] {
+        assert!(
+            label.contains(word) && label.contains("Строка 2"),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn an_unreadable_or_calculated_caller_still_needs_review() {
+    let (mut b, id) = base();
+    let caller = b
+        .add_jssp(-1, "План", r#"<%=data.getReport("Бюджет")%>"#, None, false)
+        .unwrap();
+    let (mut me, mut other) = (b.clone(), b.clone());
+    me.rename_report(id, "Смета").unwrap();
+    let path = other
+        .db
+        .files()
+        .find(|(k, _)| k.starts_with(&format!("elements/{caller}/")) && k.ends_with("report.jssp"))
+        .unwrap()
+        .0
+        .to_owned();
+    for code in [
+        Some(r#"<%var ref="Бюджет";%><%=data.getReport(ref)%>"#),
+        Some("<%@%>"),
+        None,
+    ] {
+        if let Some(text) = code {
+            other.db.put_file(&path, text.as_bytes().to_vec()).unwrap();
+        } else {
+            other.db.remove_file(&path).unwrap();
+        }
+        let Outcome::Review(items) = prepare(&b, &me, &other, &Choices::new()).unwrap().outcome
+        else {
+            panic!()
+        };
+        assert_eq!(items.len(), 1);
+    }
+}
