@@ -363,7 +363,7 @@ enum ReportsCmd {
         #[arg(long, default_value_t = 1)]
         sheet: usize,
     },
-    /// Вывести классификатор или матрицу в Excel/CSV
+    /// Вывести классификатор, группу или матрицу в Excel, отдельную таблицу в CSV/TSV
     Table {
         input: PathBuf,
         output: PathBuf,
@@ -1220,16 +1220,9 @@ fn run() -> Result<()> {
                         q.get("QUALIFIER_NAME") == name || format!("#{}", q.qualifier()) == name
                     })
                     .context("Нет классификатора с таким именем")?;
-                Grid::catalog(&p.db, q.qualifier())?.bytes(&ext)?
-            } else if ext == "xlsx" {
-                let tables = p
-                    .catalogs()
-                    .into_iter()
-                    .map(|q| Grid::catalog(&p.db, q.qualifier()))
-                    .collect::<Result<Vec<_>>>()?;
-                Grid::xlsx(&tables)?
+                p.export_catalogs(Some(q.qualifier()), &ext)?
             } else {
-                bail!("Укажите --catalog или книгу .xlsx для всех классификаторов")
+                p.export_catalogs(None, &ext)?
             };
             write_new(&output, &bytes)
         }

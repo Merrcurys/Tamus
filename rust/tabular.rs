@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use calamine::{Reader, open_workbook_auto_from_rs};
-use rust_xlsxwriter::{Color, Format, Workbook};
+use rust_xlsxwriter::{Color, ExcelDateTime, Format, FormatAlign, Workbook};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::Path;
@@ -61,6 +61,35 @@ fn infer(values: impl Iterator<Item = String>) -> String {
         }
     }
     if kind.is_empty() { "Text" } else { kind }.into()
+}
+
+// Excel stores dates as serial numbers with either the 1900 or the 1904
+// epoch. A time has no timezone, so don't invent one or discard the time.
+fn cell_text(cell: &calamine::Data) -> String {
+    if let calamine::Data::DateTime(day) = cell
+        && day.is_datetime()
+        && day.as_f64() >= 0.
+        && day.as_f64() < 2_958_466.
+    {
+        let (y, m, d, h, mi, s, ms) = day.to_ymd_hms_milli();
+        let mut text = if day.as_f64() >= 1. || y == 1904 {
+            format!("{y:04}-{m:02}-{d:02}")
+        } else {
+            String::new()
+        };
+        if text.is_empty() || (h, mi, s, ms) != (0, 0, 0, 0) {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(&format!("{h:02}:{mi:02}:{s:02}"));
+            if ms != 0 {
+                text.push_str(&format!(".{ms:03}"));
+            }
+        }
+        text
+    } else {
+        cell.to_string()
+    }
 }
 
 impl Grid {
@@ -151,7 +180,7 @@ impl Grid {
         );
         let lines = range
             .rows()
-            .map(|row| row.iter().map(ToString::to_string).collect())
+            .map(|row| row.iter().map(cell_text).collect())
             .collect();
         Self::parse(title, lines)
     }
@@ -197,7 +226,23 @@ impl Grid {
         let header = Format::new()
             .set_bold()
             .set_font_color(Color::White)
-            .set_background_color(Color::RGB(0x1e5ac5));
+            .set_background_color(Color::RGB(0x1e5ac5))
+            .set_align(FormatAlign::VerticalCenter)
+            .set_align(FormatAlign::Left)
+            .set_indent(1);
+        let date = Format::new().set_num_format("dd.mm.yyyy");
+        let level = Format::new()
+            .set_align(FormatAlign::Center)
+            .set_font_color(Color::RGB(0x536b83));
+        let labels = (0..=7)
+            .map(|d| {
+                Format::new()
+                    .set_align(FormatAlign::Left)
+                    .set_indent(d)
+                    .set_text_wrap()
+            })
+            .collect::<Vec<_>>();
+        let wrapped = Format::new().set_text_wrap();
         let mut names = BTreeSet::new();
         for table in tables {
             ensure!(!table.headers.is_empty(), "Нет столбцов");
@@ -219,8 +264,20 @@ impl Grid {
                 name = format!("{} {id}", base.chars().take(22).collect::<String>());
             }
             sheet.set_name(name)?;
-            sheet.set_freeze_panes(1, 1)?;
+            let nested = table.headers.len() > 1 && table.headers[0] == DEPTH;
+            sheet.set_freeze_panes(1, if nested { 2 } else { 1 })?;
             sheet.set_row_height(0, 22.)?;
+            sheet
+                .set_paper_size(9)
+                .set_print_fit_to_pages(1, 0)
+                .set_repeat_rows(0, 0)?;
+            if table.headers.len() > 5 {
+                sheet.set_landscape();
+            }
+            if nested {
+                sheet.group_symbols_above(true);
+            }
+            let mut widths = Vec::with_capacity(table.headers.len());
             for (index, h) in table.headers.iter().enumerate() {
                 let col = index.try_into()?;
                 sheet.write_string_with_format(0, col, h, &header)?;
@@ -229,16 +286,43 @@ impl Grid {
                     .iter()
                     .take(500)
                     .filter_map(|r| r.get(index))
-                    .map(|s| s.chars().count())
+                    .flat_map(|s| s.lines().map(|line| line.chars().count()))
                     .max()
                     .unwrap_or(1)
-                    .max(h.chars().count());
-                sheet.set_column_width(col, (width + 5).clamp(12, 65) as f64)?;
+                    .max(h.chars().count() + 4);
+                let padding = if nested && index == 1 { 12 } else { 5 };
+                let width = (width + padding).clamp(14, 65);
+                sheet.set_column_width(col, width as f64)?;
+                widths.push(width);
             }
             for (idx, row) in table.rows.iter().enumerate() {
                 let r = (idx + 1).try_into()?;
+                // Excel supports seven nested outlines. Keep the exact level
+                // in the first column even when the hierarchy goes deeper.
+                let depth = if nested {
+                    row.first()
+                        .and_then(|d| d.parse::<usize>().ok())
+                        .unwrap_or_default()
+                        .min(7)
+                } else {
+                    0
+                };
+                for _ in 0..depth {
+                    sheet.group_rows(r, r)?;
+                }
                 for (i, value) in row.iter().enumerate() {
                     let col = i.try_into()?;
+                    if nested
+                        && i == 0
+                        && let Ok(n) = value.parse::<u32>()
+                    {
+                        sheet.write_number_with_format(r, col, n, &level)?;
+                        continue;
+                    }
+                    if nested && i == 1 {
+                        sheet.write_string_with_format(r, col, value, &labels[depth])?;
+                        continue;
+                    }
                     match table.kinds.get(i).map(|s| s.as_str()) {
                         Some("Long" | "Double" | "Price" | "Currency")
                             if value.len() <= 15
@@ -246,8 +330,23 @@ impl Grid {
                         {
                             sheet.write_number(r, col, value.parse::<f64>()?)?;
                         }
+                        Some("Date")
+                            if value.len() == 10
+                                && chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").is_ok()
+                                && let Ok(day) = ExcelDateTime::parse_from_str(value) =>
+                        {
+                            sheet.write_datetime_with_format(r, col, day, &date)?;
+                        }
                         Some("Boolean") if matches!(value.as_str(), "Да" | "Нет") => {
                             sheet.write_boolean(r, col, value == "Да")?;
+                        }
+                        _ if spans.is_empty()
+                            && (value.contains('\n')
+                                || widths
+                                    .get(i)
+                                    .is_some_and(|w| value.chars().count() + 2 > *w)) =>
+                        {
+                            sheet.write_string_with_format(r, col, value, &wrapped)?;
                         }
                         _ => {
                             sheet.write_string(r, col, value)?;
@@ -365,6 +464,50 @@ impl Grid {
 }
 
 impl Project {
+    /// Export a branch in the same preorder as the classifier sidebar.
+    /// Folders with data are possible in legacy files. Keep those rows and
+    /// any empty leaves that serve as templates, skip only empty parents.
+    pub fn catalog_grids(&self, root: Option<Id>) -> Result<Vec<Grid>> {
+        let tree = self.catalog_tree();
+        let selection = if let Some(q) = root {
+            if self.models.iter().any(|m| m.qualifier == q) {
+                return Ok(vec![Grid::catalog(&self.db, q)?]);
+            }
+            let start = tree
+                .iter()
+                .position(|e| e.qualifier == q)
+                .context("Нет классификатора")?;
+            let tail = &tree[start + 1..];
+            let descendants = tail
+                .iter()
+                .take_while(|e| e.depth > tree[start].depth)
+                .count();
+            &tree[start..=start + descendants]
+        } else {
+            &tree
+        };
+        selection
+            .iter()
+            .filter(|e| e.children == 0 || e.records > 0)
+            .map(|e| {
+                Grid::catalog(&self.db, e.qualifier)
+                    .with_context(|| format!("Классификатор «{}»", e.name))
+            })
+            .collect()
+    }
+
+    pub fn export_catalogs(&self, root: Option<Id>, ext: &str) -> Result<Vec<u8>> {
+        if ext == "xlsx" {
+            return Grid::xlsx(&self.catalog_grids(root)?);
+        }
+        let q = root.context("Укажите --catalog или книгу .xlsx для всех классификаторов")?;
+        ensure!(
+            !self.db.is_catalog_group(q),
+            "Для группы выберите книгу .xlsx. Для CSV или TSV укажите один классификатор внутри группы."
+        );
+        Grid::catalog(&self.db, q)?.bytes(ext)
+    }
+
     /// Import into a new qualifier in one transaction. A malformed cell never
     /// leaves an incomplete classifier or attribute behind.
     pub fn import_grid(&mut self, grid: &Grid, name: &str) -> Result<Id> {

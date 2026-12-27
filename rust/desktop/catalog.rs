@@ -263,6 +263,22 @@ impl Editor {
             existing: -1,
         }));
     }
+    fn export_workbook(&mut self, root: Option<Id>, title: &str) {
+        let Some(mut path) = save_to(title, "xlsx") else {
+            return;
+        };
+        if path.extension().is_none() {
+            path.set_extension("xlsx");
+        }
+        let result = self
+            .project()
+            .export_catalogs(root, "xlsx")
+            .and_then(|bytes| write_file(&path, &bytes));
+        if self.result(result).is_some() {
+            self.notify(format!("Сохранено · {}", path.display()));
+        }
+    }
+
     fn export_grid(&mut self, q: Id, projection: bool, ext: &str) {
         let db = &self.project().db;
         let result = if projection {
@@ -876,14 +892,35 @@ impl Editor {
                         name,
                     }));
                 }
-                ui.menu_button("Экспорт", |ui| {
-                    for ext in ["xlsx", "csv", "tsv"] {
-                        if ui.button(ext.to_uppercase()).clicked() {
-                            self.export_grid(self.catalog.q, false, ext);
-                            ui.close();
-                        }
-                    }
-                });
+                let entries = self.catalog_entries();
+                let group = entries
+                    .iter()
+                    .find(|e| e.qualifier == self.catalog.q && e.children > 0);
+                if let Some(group) = group
+                    && ui
+                        .button("Группа в Excel…")
+                        .on_hover_text("Отдельный лист для каждого классификатора внутри группы")
+                        .clicked()
+                {
+                    self.export_workbook(Some(group.qualifier), &group.name);
+                }
+                if group.is_none_or(|e| e.records > 0) {
+                    ui.menu_button(
+                        if group.is_some() {
+                            "Свои записи"
+                        } else {
+                            "Экспорт"
+                        },
+                        |ui| {
+                            for ext in ["xlsx", "csv", "tsv"] {
+                                if ui.button(ext.to_uppercase()).clicked() {
+                                    self.export_grid(self.catalog.q, false, ext);
+                                    ui.close();
+                                }
+                            }
+                        },
+                    );
+                }
             });
         }
         let q = nested.map_or(self.catalog.q, |(_, a)| self.project().db.table_group(a));
@@ -1357,18 +1394,8 @@ impl Editor {
     }
 
     pub(super) fn report_overview(&mut self, ui: &mut Ui) {
-        if ui.button("Классификаторы в Excel…").clicked()
-            && let Some(path) = save_to("Классификаторы", "xlsx")
-        {
-            let result = self
-                .project()
-                .catalogs()
-                .iter()
-                .map(|q| Grid::catalog(&self.project().db, q.qualifier()))
-                .collect::<Result<Vec<_>>>()
-                .and_then(|tables| Grid::xlsx(&tables))
-                .and_then(|bytes| write_file(&path, &bytes));
-            self.result(result);
+        if ui.button("Классификаторы в Excel…").clicked() {
+            self.export_workbook(None, "Классификаторы");
         }
         ui.separator();
         for m in &self.project().models {

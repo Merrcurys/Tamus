@@ -119,7 +119,7 @@ enum Command {
 }
 
 impl Editor {
-    fn catalog_entries(&mut self) -> Arc<Vec<CatalogEntry>> {
+    pub(super) fn catalog_entries(&mut self) -> Arc<Vec<CatalogEntry>> {
         self.catalog
             .groups
             .sync(self.doc.project(), self.doc.revision(), self.catalog.q)
