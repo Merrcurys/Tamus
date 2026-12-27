@@ -119,6 +119,7 @@ impl Dialog {
             Dialog::Dates(f) => f.guard(),
             Dialog::Description(f) => f.guard(),
             Dialog::Prices(f) => f.guard(),
+            Dialog::Data(f) => f.guard(),
             _ => false,
         }
     }

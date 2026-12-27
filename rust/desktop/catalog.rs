@@ -24,6 +24,7 @@ pub(super) use relocate::Draft as Relocation;
 mod review;
 pub(super) use review::TableFilter;
 mod tree;
+mod variants;
 mod workbook;
 pub(super) use workbook::Draft as WorkbookDraft;
 
@@ -72,6 +73,7 @@ pub(super) enum Form {
         target: Id,
         existing: Id,
         caption: Option<Id>,
+        variants: Option<Box<variants::Draft>>,
     },
     Attribute {
         q: Id,
@@ -79,6 +81,7 @@ pub(super) enum Form {
         name: String,
         rank: usize,
         caption: Option<Id>,
+        variants: Option<Box<variants::Draft>>,
     },
     Cell {
         id: Id,
@@ -95,6 +98,25 @@ pub(super) enum Form {
         id: Id,
         parent: Id,
     },
+}
+impl Form {
+    pub(super) fn guard(&mut self) -> bool {
+        self.variants().is_some_and(variants::Draft::guard)
+    }
+    fn variants(&mut self) -> Option<&mut variants::Draft> {
+        match self {
+            Form::Column {
+                kind,
+                existing,
+                variants,
+                ..
+            } if *existing < 0 && KINDS[*kind].0 == "Variant" => {
+                Some(variants.get_or_insert_with(Default::default))
+            }
+            Form::Attribute { variants, .. } => variants.as_deref_mut(),
+            _ => None,
+        }
+    }
 }
 pub(super) fn groups(p: &Project) -> Vec<(Id, String)> {
     p.catalogs()
@@ -266,6 +288,7 @@ impl Editor {
             target,
             existing: -1,
             caption: None,
+            variants: None,
         }));
     }
     fn export_workbook(&mut self, ui: &Ui, root: Option<Id>, title: &str) {
@@ -319,6 +342,9 @@ impl Editor {
     }
 
     pub(super) fn data_form(&mut self, ui: &mut Ui, form: &mut Form) -> bool {
+        if let Some(result) = form.variants().and_then(|draft| draft.confirm(ui)) {
+            return result;
+        }
         let mut submit = false;
         let mut close = false;
         let mut enter = true;
@@ -368,6 +394,7 @@ impl Editor {
                 q,
                 attr,
                 caption,
+                ..
             } => {
                 ui.heading("Параметры атрибута");
                 input(ui, "Название во всех классификаторах", name);
@@ -391,6 +418,7 @@ impl Editor {
                 target,
                 existing,
                 caption,
+                ..
             } => {
                 ui.heading("Добавить атрибут");
                 let db = &self.project().db;
@@ -518,20 +546,7 @@ impl Editor {
                         });
                     }
                     "Variant" => {
-                        input(ui, "Значение", text);
-                        ScrollArea::vertical().max_height(150.).show(ui, |ui| {
-                            for v in db
-                                .rows("variant_properties")
-                                .iter()
-                                .filter(|r| r.id("ATTRIBUTE") == *a)
-                            {
-                                ui.selectable_value(
-                                    text,
-                                    v.get("VALUE").to_owned(),
-                                    v.get("VALUE"),
-                                );
-                            }
-                        });
+                        submit = variants::cell(ui, db, *a, text);
                     }
                     "Text" => {
                         enter = false;
@@ -559,6 +574,11 @@ impl Editor {
         if close {
             return false;
         }
+        let mut valid = true;
+        if let Some(draft) = form.variants() {
+            enter = false;
+            (valid, submit) = draft.show(ui);
+        }
         ui.separator();
         ui.horizontal(|ui| {
             if allowed {
@@ -571,8 +591,9 @@ impl Editor {
                     )
                     .clicked()
                 } else {
-                    primary(ui, "Применить").clicked()
-                        || submit
+                    ui.add_enabled_ui(valid, |ui| primary(ui, "Применить").clicked())
+                        .inner
+                        || (submit && valid)
                         || (enter && ui.input(|i| i.key_pressed(Key::Enter)))
                 };
             }
@@ -586,9 +607,16 @@ impl Editor {
         });
         if submit {
             self.apply_data(form);
+            if let Some(draft) = form.variants()
+                && matches!(self.dialog, Some(Dialog::Error(_)))
+                && let Some(Dialog::Error(error)) = self.dialog.take()
+            {
+                draft.error = error;
+                return true;
+            }
             return false;
         }
-        !close
+        !close || form.guard()
     }
 
     fn apply_data(&mut self, form: &Form) {
@@ -641,6 +669,7 @@ impl Editor {
                 q,
                 rank,
                 caption,
+                variants,
             } => {
                 let db = &self.project().db;
                 let rename = db
@@ -654,10 +683,17 @@ impl Editor {
                     db.reference_setting(*attr)
                         .is_some_and(|(_, show)| show != *a)
                 });
-                if !rename && !reorder && change.is_none() {
+                let options = variants
+                    .as_ref()
+                    .map(|d| d.options())
+                    .filter(|list| db.variant_options(*attr) != *list);
+                if !rename && !reorder && change.is_none() && options.is_none() {
                     return;
                 }
                 self.edit("Настройка атрибута", |p| {
+                    if let Some(list) = options {
+                        p.db.set_variant_options(*attr, list)?;
+                    }
                     if let Some(show) = change {
                         p.db.set_reference_caption(*attr, show)?;
                     }
@@ -679,6 +715,7 @@ impl Editor {
                 target,
                 existing,
                 caption,
+                variants,
             } => {
                 let new = self.edit("Добавление атрибута", |p| {
                     if *existing >= 0 {
@@ -686,6 +723,11 @@ impl Editor {
                         Ok(*existing)
                     } else {
                         let new = p.add_column(*q, name, KINDS[*kind].0, *target)?;
+                        if KINDS[*kind].0 == "Variant"
+                            && let Some(draft) = variants
+                        {
+                            p.db.set_variant_options(new, draft.options())?;
+                        }
                         if KINDS[*kind].0 == "OtherElement"
                             && let Some(show) = caption
                         {
@@ -1105,6 +1147,7 @@ impl Editor {
                         name: title.into(),
                         q,
                         caption: db.reference_setting(a.attr()).map(|r| r.1),
+                        variants: variants::Draft::read(db, a.attr()),
                         rank: all_columns
                             .iter()
                             .position(|col| col.attr() == a.attr())

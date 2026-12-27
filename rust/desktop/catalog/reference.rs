@@ -514,6 +514,7 @@ mod tests {
             q: sales,
             attr: link,
             caption: Some(a),
+            variants: None,
         };
         app.apply_data(&field(job));
         assert!(!app.doc.dirty());
@@ -535,6 +536,7 @@ mod tests {
             kind,
             target: team,
             caption: Some(job),
+            variants: None,
             existing: -1,
         });
         let a = app.project().db.columns(sales)[2].attr();
