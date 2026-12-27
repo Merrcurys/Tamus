@@ -515,6 +515,7 @@ mod tests {
             attr: link,
             caption: Some(a),
             variants: None,
+            currency: None,
         };
         app.apply_data(&field(job));
         assert!(!app.doc.dirty());
@@ -537,6 +538,7 @@ mod tests {
             target: team,
             caption: Some(job),
             variants: None,
+            currency: None,
             existing: -1,
             table: None,
         });

@@ -6,6 +6,7 @@ use tamus::tabular::Grid;
 mod attachment;
 pub(super) use attachment::Draft as Attachment;
 mod combine;
+mod currency;
 pub(super) use combine::Draft as Combine;
 mod description;
 pub(super) use description::Draft as DescriptionDraft;
@@ -77,6 +78,7 @@ pub(super) enum Form {
         table: Option<Box<tables::Draft>>,
         caption: Option<Id>,
         variants: Option<Box<variants::Draft>>,
+        currency: Option<Box<currency::Draft>>,
     },
     Attribute {
         q: Id,
@@ -85,6 +87,7 @@ pub(super) enum Form {
         rank: usize,
         caption: Option<Id>,
         variants: Option<Box<variants::Draft>>,
+        currency: Option<Box<currency::Draft>>,
     },
     Cell {
         id: Id,
@@ -303,6 +306,7 @@ impl Editor {
             target,
             existing: -1,
             table: None,
+            currency: None,
             caption: None,
             variants: None,
         }));
@@ -317,14 +321,12 @@ impl Editor {
     fn export_grid(&mut self, ui: &Ui, q: Id, projection: bool, ext: &str) {
         let db = &self.project().db;
         let result = if projection {
-            Grid::matrix(db, q)
+            Grid::matrix(db, q).and_then(|grid| Ok((grid.title.clone(), grid.bytes(ext)?)))
         } else {
-            Grid::catalog(db, q)
+            Grid::export_catalog(db, q, ext)
         };
-        if let Some(grid) = self.result(result)
-            && let Some(data) = self.result(grid.bytes(ext))
-        {
-            self.export_bytes(&grid.title, ext, data, ui.input(|i| i.modifiers.shift));
+        if let Some((title, data)) = self.result(result) {
+            self.export_bytes(&title, ext, data, ui.input(|i| i.modifiers.shift));
         }
     }
     pub(super) fn edit_cell(&mut self, id: Id, a: Id) {
@@ -423,12 +425,17 @@ impl Editor {
                 q,
                 attr,
                 caption,
+                currency,
                 ..
             } => {
                 ui.heading("Параметры атрибута");
                 input(ui, "Название во всех классификаторах", name);
                 self.formula_button(ui, self.column_target(*q, *attr));
                 let db = &self.project().db;
+                if let Some(draft) = currency {
+                    valid = draft.show(ui);
+                    enter = !egui::Popup::is_any_open(ui.ctx());
+                }
                 if let Some((target, _)) = db.reference_setting(*attr) {
                     reference::column(ui, db, target, caption);
                 }
@@ -448,6 +455,7 @@ impl Editor {
                 existing,
                 caption,
                 table,
+                currency,
                 ..
             } => {
                 if *existing < 0 && KINDS[*kind].0 == "Table" {
@@ -485,6 +493,11 @@ impl Editor {
                                 ui.selectable_value(kind, i, t.1);
                             }
                         });
+                    if KINDS[*kind].0 == "Currency" {
+                        valid = currency.get_or_insert_with(Default::default).show(ui)
+                            && !name.trim().is_empty();
+                        enter = !egui::Popup::is_any_open(ui.ctx());
+                    }
                     if KINDS[*kind].0 == "Table" {
                         let draft =
                             table.get_or_insert_with(|| Box::new(tables::Draft::new(db, *q)));
@@ -559,6 +572,22 @@ impl Editor {
                                 .desired_width(f32::INFINITY),
                         )
                         .request_focus();
+                    }
+                    "Currency" => {
+                        let code = db.currency_code(*a).unwrap_or_default();
+                        let label = if code.is_empty() {
+                            "Сумма".into()
+                        } else {
+                            format!("Сумма · {code}")
+                        };
+                        input(ui, &label, text).request_focus();
+                        let v = text.trim().replace(',', ".");
+                        valid = v.is_empty() || v.parse::<f64>().is_ok_and(f64::is_finite);
+                        if !valid {
+                            ui.colored_label(palette().danger, "Введите число, например 1250,50.");
+                        } else if !v.is_empty() {
+                            ui.label(subtle(tamus::catalog::currency::display(&v, code)));
+                        }
                     }
                     "Date" => {
                         ui.label(subtle("Дата"));
@@ -699,6 +728,7 @@ impl Editor {
                 rank,
                 caption,
                 variants,
+                currency,
             } => {
                 let db = &self.project().db;
                 let rename = db
@@ -716,10 +746,14 @@ impl Editor {
                     .as_ref()
                     .map(|d| d.options())
                     .filter(|list| db.variant_options(*attr) != *list);
-                if !rename && !reorder && change.is_none() && options.is_none() {
+                let unit = currency.as_deref().and_then(currency::Draft::changed);
+                if !rename && !reorder && change.is_none() && options.is_none() && unit.is_none() {
                     return;
                 }
                 self.edit("Настройка атрибута", |p| {
+                    if let Some(unit) = unit {
+                        p.db.set_currency_code(*attr, unit)?;
+                    }
                     if let Some(list) = options {
                         p.db.set_variant_options(*attr, list)?;
                     }
@@ -746,6 +780,7 @@ impl Editor {
                 caption,
                 variants,
                 table,
+                currency,
             } => {
                 let new = self.edit("Добавление атрибута", |p| {
                     if *existing >= 0 {
@@ -758,6 +793,12 @@ impl Editor {
                         p.add_table(*q, name, &draft.selected)
                     } else {
                         let new = p.add_column(*q, name, KINDS[*kind].0, *target)?;
+                        if KINDS[*kind].0 == "Currency"
+                            && let Some(unit) =
+                                currency.as_deref().and_then(currency::Draft::changed)
+                        {
+                            p.db.set_currency_code(new, unit)?;
+                        }
                         if KINDS[*kind].0 == "Variant"
                             && let Some(draft) = variants
                         {
@@ -1193,6 +1234,7 @@ impl Editor {
                         q,
                         caption: db.reference_setting(a.attr()).map(|r| r.1),
                         variants: variants::Draft::read(db, a.attr()),
+                        currency: currency::Draft::read(db, a.attr()),
                         rank: all_columns
                             .iter()
                             .position(|col| col.attr() == a.attr())

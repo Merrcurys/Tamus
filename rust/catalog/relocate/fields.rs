@@ -9,6 +9,7 @@ pub(super) fn split_file(path: &str) -> Option<(Id, Id, &str)> {
 fn compatible(db: &Database, from: Id, to: Id) -> bool {
     let kind = db.kind(from);
     kind == db.kind(to)
+        && (kind != "Currency" || db.currency_code(from) == db.currency_code(to))
         && matches!(
             kind,
             "Text"
@@ -133,6 +134,12 @@ impl ItemMove {
             {
                 FieldAction::Discard
             } else if let Some(other) = target.iter().find(|r| r.get("ATTRIBUTE_NAME") == name) {
+                if kind == "Currency" && db.kind(other.attr()) == kind {
+                    ensure!(
+                        db.currency_code(a) == db.currency_code(other.attr()),
+                        "В поле «{name}» другая валюта. Дайте полям разные названия, чтобы не смешать суммы."
+                    );
+                }
                 ensure!(
                     other.attr() != dst && compatible(db, a, other.attr()),
                     "Поле «{name}» в целевом классификаторе имеет другое назначение или тип. Переименуйте одно из полей."

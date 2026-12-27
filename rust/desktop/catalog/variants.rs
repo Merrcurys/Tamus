@@ -326,6 +326,7 @@ mod tests {
             name: "Статус".into(),
             caption: None,
             variants: Draft::read(&app.project().db, a),
+            currency: None,
         };
         let d = edit.variants().unwrap();
         assert_eq!(d.used(0), 1);

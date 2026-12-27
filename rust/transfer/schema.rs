@@ -275,6 +275,12 @@ impl Copy<'_> {
                 kind == self.dst.db.kind(id),
                 "В проекте уже есть поле с другим типом"
             );
+            if kind == "Currency" {
+                ensure!(
+                    self.src.currency_code(a) == self.dst.db.currency_code(id),
+                    "У поля «{name}» разные валюты. Отключите повторное использование записей."
+                );
+            }
             if kind == "ElementList" {
                 ensure!(
                     self.dst
@@ -314,18 +320,20 @@ impl Copy<'_> {
         } else {
             self.dst.add_column(left, name, kind, target)?
         };
-        if kind == "Currency"
-            && let Some(src) = self
-                .src
-                .rows("currency_properties")
-                .iter()
-                .find(|r| r.id("ATTRIBUTE") == a)
-        {
-            self.dst.db.upsert(
-                "currency_properties",
-                &["ATTRIBUTE"],
-                row! {"ATTRIBUTE":dest,"CODE":src.get("CODE")},
-            );
+        if kind == "Currency" {
+            // New fields default to RUB, but an older source can be unitless.
+            if let Some(code) = self.src.currency_code(a) {
+                self.dst.db.upsert(
+                    "currency_properties",
+                    &["ATTRIBUTE"],
+                    row! {"ATTRIBUTE":dest,"CODE":code},
+                );
+            } else {
+                self.dst
+                    .db
+                    .edit("currency_properties")
+                    .retain(|r| r.id("ATTRIBUTE") != dest);
+            }
         }
         if kind == "Variant" {
             let mut options = self

@@ -13,6 +13,8 @@ mod prices;
 mod source;
 pub use source::{TableFile, Worksheet};
 
+type CurrencyColumns = BTreeMap<usize, String>;
+
 const DEPTH: &str = "Уровень (Ramus)";
 const MAX_CELLS: usize = 1_000_000;
 pub fn extension(path: &Path) -> String {
@@ -193,16 +195,20 @@ impl Grid {
     }
 
     pub fn xlsx(tables: &[Self]) -> Result<Vec<u8>> {
-        Self::workbook(tables, &[])
+        Self::workbook(tables, &[], &[])
     }
 
     /// The report title occupies the first spreadsheet row. Range offsets
     /// start at the first data row in the exported grid.
     pub(crate) fn report_xlsx(&self, spans: &[[usize; 4]]) -> Result<Vec<u8>> {
-        Self::workbook(std::slice::from_ref(self), spans)
+        Self::workbook(std::slice::from_ref(self), spans, &[])
     }
 
-    fn workbook(tables: &[Self], spans: &[[usize; 4]]) -> Result<Vec<u8>> {
+    fn workbook(
+        tables: &[Self],
+        spans: &[[usize; 4]],
+        currencies: &[CurrencyColumns],
+    ) -> Result<Vec<u8>> {
         ensure!(!tables.is_empty(), "Нет таблиц для экспорта");
         let mut wb = Workbook::new();
         let header = Format::new()
@@ -231,7 +237,14 @@ impl Grid {
             .collect::<Vec<_>>();
         let wrapped = Format::new().set_text_wrap();
         let mut names = BTreeSet::new();
-        for table in tables {
+        let mut units = BTreeMap::<(&str, usize), Format>::new();
+        for (page, table) in tables.iter().enumerate() {
+            let code = |col: usize| {
+                currencies
+                    .get(page)
+                    .and_then(|row| row.get(&col))
+                    .map(String::as_str)
+            };
             ensure!(!table.headers.is_empty(), "Нет столбцов");
             let sheet = wb.add_worksheet();
             let title = table
@@ -277,7 +290,13 @@ impl Grid {
                     .max()
                     .unwrap_or(1)
                     .max(h.chars().count() + 4);
-                let padding = if nested && index == 1 { 12 } else { 5 };
+                let padding = if nested && index == 1 {
+                    12
+                } else if code(index).is_some() {
+                    14
+                } else {
+                    5
+                };
                 let width = (width + padding).clamp(14, 65);
                 sheet.set_column_width(col, width as f64)?;
                 widths.push(width);
@@ -316,12 +335,37 @@ impl Grid {
                                 && value.parse::<f64>().is_ok_and(f64::is_finite) =>
                         {
                             let number = value.parse::<f64>()?;
-                            if matches!(table.kinds[i].as_str(), "Price" | "Currency")
-                                && let Some(format) = amounts.get(
-                                    crate::catalog::numeric::comparable(value)
-                                        .split_once('.')
-                                        .map_or(0, |(_, digits)| digits.len().saturating_sub(2)),
-                                )
+                            let precision = || {
+                                crate::catalog::numeric::comparable(value)
+                                    .split_once('.')
+                                    .map_or(0, |(_, digits)| digits.len())
+                            };
+                            if let Some(unit) = code(i) {
+                                let places =
+                                    precision().max(crate::catalog::currency::digits(unit));
+                                if places <= 13 {
+                                    let format = units.entry((unit, places)).or_insert_with(|| {
+                                        let decimals = if places == 0 {
+                                            String::new()
+                                        } else {
+                                            format!(".{}", "0".repeat(places))
+                                        };
+                                        Format::new()
+                                            .set_num_format(format!("#,##0{decimals} \"{unit}\""))
+                                    });
+                                    sheet.write_number_with_format(r, col, number, format)?;
+                                } else {
+                                    // Preserve a small amount in scientific notation.
+                                    let format =
+                                        units.entry((unit, usize::MAX)).or_insert_with(|| {
+                                            Format::new().set_num_format(format!(
+                                                "0.##############E+00 \"{unit}\""
+                                            ))
+                                        });
+                                    sheet.write_number_with_format(r, col, number, format)?;
+                                }
+                            } else if matches!(table.kinds[i].as_str(), "Price" | "Currency")
+                                && let Some(format) = amounts.get(precision().saturating_sub(2))
                             {
                                 sheet.write_number_with_format(r, col, number, format)?;
                             } else {
@@ -388,6 +432,21 @@ impl Grid {
     }
 
     pub fn catalog(db: &Database, q: Id) -> Result<Self> {
+        Ok(Self::catalog_values(db, q)?.0)
+    }
+
+    /// Export just the selected classifier, even if it is also a parent.
+    pub fn export_catalog(db: &Database, q: Id, ext: &str) -> Result<(String, Vec<u8>)> {
+        let (grid, columns) = Self::catalog_values(db, q)?;
+        let bytes = if ext == "xlsx" {
+            Self::workbook(std::slice::from_ref(&grid), &[], &[columns])?
+        } else {
+            grid.bytes(ext)?
+        };
+        Ok((grid.title, bytes))
+    }
+    fn catalog_values(db: &Database, q: Id) -> Result<(Self, CurrencyColumns)> {
+        let mut currencies = CurrencyColumns::new();
         let group = db.qualifier(q).context("Нет классификатора")?;
         let mut t = Self {
             title: group.get("QUALIFIER_NAME").into(),
@@ -402,6 +461,13 @@ impl Grid {
             t.kinds.push("Long".into());
         }
         for c in &cols {
+            // Never insert arbitrary text from an RSF into an Excel number format.
+            if let Some(code) = db
+                .currency_code(c.attr())
+                .filter(|s| s.len() == 3 && s.bytes().all(|c| c.is_ascii_uppercase()))
+            {
+                currencies.insert(t.headers.len(), code.to_owned());
+            }
             t.headers.push(c.get("ATTRIBUTE_NAME").into());
             t.kinds.push(db.kind(c.attr()).into());
         }
@@ -419,7 +485,7 @@ impl Grid {
             }));
             t.rows.push(row);
         }
-        Ok(t)
+        Ok((t, currencies))
     }
     pub fn matrix(db: &Database, attr: Id) -> Result<Self> {
         let config = db
@@ -498,10 +564,13 @@ impl Project {
     }
 
     pub fn catalog_grids(&self, root: Option<Id>) -> Result<Vec<Grid>> {
+        Ok(self.catalog_values(root)?.0)
+    }
+    fn catalog_values(&self, root: Option<Id>) -> Result<(Vec<Grid>, Vec<CurrencyColumns>)> {
         self.selected_catalogs(root)?
             .into_iter()
             .map(|q| {
-                Grid::catalog(&self.db, q).with_context(|| {
+                Grid::catalog_values(&self.db, q).with_context(|| {
                     format!(
                         "Классификатор «{}»",
                         self.db.qualifier(q).map_or("", |r| r.get("QUALIFIER_NAME"))
@@ -513,7 +582,8 @@ impl Project {
 
     pub fn export_catalogs(&self, root: Option<Id>, ext: &str) -> Result<Vec<u8>> {
         if ext == "xlsx" {
-            return Grid::xlsx(&self.catalog_grids(root)?);
+            let (tables, units) = self.catalog_values(root)?;
+            return Grid::workbook(&tables, &[], &units);
         }
         let q = root.context("Укажите --catalog или книгу .xlsx для всех классификаторов")?;
         ensure!(

@@ -619,6 +619,14 @@ impl Records {
                 r.put("Отображаемое поле", id(row.id("QUALIFIER_ATTRIBUTE")));
             }
         }
+        for row in db.rows("currency_properties").iter().filter(|r| r.live()) {
+            if let Some(r) = self
+                .all
+                .get_mut(&(Kind::Column, row.id("ATTRIBUTE").to_string()))
+            {
+                r.put("Валюта", row.get("CODE"));
+            }
+        }
         for row in db.rows("variant_properties").iter().filter(|r| r.live()) {
             if let Some(r) = self
                 .all

@@ -43,30 +43,7 @@ pub(in crate::desktop) struct Draft {
 }
 
 fn amount(text: &str) -> String {
-    let text = for_display("Price", text.to_owned());
-    let (sign, raw) = text
-        .strip_prefix('-')
-        .map_or(("", text.as_str()), |v| ("−", v));
-    let (whole, frac) = raw.split_once('.').unwrap_or((raw, ""));
-    if whole.is_empty()
-        || !whole.bytes().all(|d| d.is_ascii_digit())
-        || !frac.bytes().all(|d| d.is_ascii_digit())
-    {
-        return text;
-    }
-    let mut result = sign.to_owned();
-    for (i, c) in whole.chars().enumerate() {
-        if i > 0 && (whole.len() - i).is_multiple_of(3) {
-            result.push('\u{a0}');
-        }
-        result.push(c);
-    }
-    result.push(',');
-    result.push_str(frac);
-    for _ in frac.len()..2 {
-        result.push('0');
-    }
-    result
+    tamus::catalog::currency::amount(&for_display("Price", text.to_owned()), 2)
 }
 
 impl Fields {

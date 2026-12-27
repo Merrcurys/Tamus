@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod attachments;
 mod combine;
+pub mod currency;
 mod groups;
 pub use groups::{CatalogDrop, CatalogEntry};
 pub mod icons;
@@ -157,7 +158,11 @@ impl Database {
                 .reference_id(id, attr)
                 .map_or_else(String::new, |to| self.reference_caption(attr, to));
         }
-        for_display(self.kind(attr), self.cell(id, attr))
+        let value = for_display(self.kind(attr), self.cell(id, attr));
+        if let Some(code) = self.currency_code(attr) {
+            return currency::display(&value, code);
+        }
+        value
     }
 
     pub fn cell(&self, id: Id, attr: Id) -> String {

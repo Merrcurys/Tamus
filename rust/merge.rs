@@ -166,6 +166,7 @@ fn compatible(base: &Database, local: &Database, remote: &Database) -> Result<()
         "formulas",
         "qualifiers_attributes",
         "attributes",
+        "currency_properties",
         "variant_properties",
         "element_list_properties",
     ] {
