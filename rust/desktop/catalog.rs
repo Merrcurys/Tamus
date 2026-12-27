@@ -20,7 +20,7 @@ mod library;
 pub(super) use library::Draft as AttributeLibrary;
 mod names;
 pub(super) use names::Draft as NameDraft;
-mod matrix;
+pub(super) mod matrix;
 mod pairing;
 mod prices;
 pub(super) use prices::{Draft as PriceDraft, List as PriceList};
@@ -287,6 +287,7 @@ impl Editor {
             .db
             .rows("element_list_properties")
             .iter()
+            .filter(|r| r.live())
             .filter_map(|r| {
                 let a = self.project().db.attribute(r.attr())?;
                 (!a.flag("ATTRIBUTE_SYSTEM"))
@@ -561,12 +562,15 @@ impl Editor {
                 }
             }
             Form::Link {
-                pair: (x, y), text, ..
+                attr,
+                pair: (x, y),
+                text,
             } => {
                 ui.heading("Метка связи");
                 let db = &self.project().db;
                 ui.label(format!("{} → {}", db.label(*x), db.label(*y)));
                 input(ui, "Метка", text).request_focus();
+                matrix::picker(ui, db, *attr, text);
                 ui.label(subtle("Пустая метка сохраняет связь."));
             }
             Form::Cell { id, a, text } => {
@@ -1417,6 +1421,17 @@ impl Editor {
             {
                 self.doc.end_group();
             }
+            if !options.is_empty() {
+                if ui.button("Управление…").clicked() {
+                    self.open_matrices(self.catalog.projection, false);
+                }
+                if ui.button("Метки…").clicked() {
+                    self.open_matrix_labels(self.catalog.projection);
+                }
+            }
+            if !options.is_empty() && self.catalog.mode == ProjectionMode::Grid {
+                self.exchange(ui);
+            }
             if compact && !options.is_empty() && ui.button("Excel…").clicked() {
                 self.export_grid(ui, self.catalog.projection, true, "xlsx");
             }
@@ -1469,6 +1484,7 @@ impl Editor {
                     .hint_text("Метка связи")
                     .desired_width(130.),
             );
+            matrix::picker(ui, db, a, &mut self.catalog.connection);
             if self.catalog.mode == ProjectionMode::Pair {
                 ui.label(subtle("Выберите элемент и отметьте связи в другом списке"));
             } else if self.catalog.mode == ProjectionMode::Grid {

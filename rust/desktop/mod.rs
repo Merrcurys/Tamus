@@ -190,6 +190,9 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.import_dialog(app.file.clone().unwrap(), None);
                         }
                         "model-table" => app.open_model_table(app.doc.page_id(), -1),
+                        view@("matrices"|"matrix-delete")=>app.test_matrices(view=="matrix-delete"),
+                        "matrix-labels"=>{app.switch(View::Matrix);app.open_matrix_labels(app.catalog.projection);}
+                        view@("matrix-paste"|"matrix-headers")=>app.test_matrix_paste(view=="matrix-headers"),
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
                         "catalog-names"=>app.test_names(),

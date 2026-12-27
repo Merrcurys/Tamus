@@ -96,6 +96,9 @@ pub(super) enum Dialog {
     Names(Box<catalog::NameDraft>),
     RemoveCatalogs(Box<catalog::RemovalDraft>),
     TransformCatalog(Box<catalog::CatalogTransformDraft>),
+    MatrixManager(Box<catalog::matrix::Manager>),
+    MatrixLabels(Box<catalog::matrix::Labels>),
+    MatrixPaste(Box<catalog::matrix::Paste>),
     ImportWorkbook(Box<catalog::WorkbookDraft>),
     Description(Box<catalog::DescriptionDraft>),
     Attachment(Box<catalog::Attachment>),
@@ -116,6 +119,8 @@ pub(super) enum Dialog {
 impl Dialog {
     pub(super) fn guard_draft(&mut self) -> bool {
         match self {
+            Dialog::MatrixManager(d) => d.guard(),
+            Dialog::MatrixLabels(d) => d.guard(),
             Dialog::Script(d) => d.guard(),
             Dialog::Stream(d) => d.guard(),
             Dialog::Grouping(d) => d.guard(),
@@ -841,6 +846,9 @@ impl Editor {
                 Dialog::Names(form)=>{keep=self.catalog_names_dialog(ui,form);}
                 Dialog::RemoveCatalogs(form)=>{keep=self.catalog_removal_dialog(ui,form);}
                 Dialog::TransformCatalog(form)=>{keep=self.catalog_transform_dialog(ui,form);}
+                Dialog::MatrixManager(form)=>{keep=self.matrices_dialog(ui,form);}
+                Dialog::MatrixLabels(form)=>{keep=self.matrix_labels_dialog(ui,form);}
+                Dialog::MatrixPaste(form)=>{keep=self.matrix_paste_dialog(ui,form);}
                 Dialog::ImportWorkbook(form)=>{keep=self.workbook_dialog(ui,form);}
                 Dialog::Attachment(form)=>{keep=self.attachment_dialog(ui,form);}
                 Dialog::Reference(form)=>{keep=form.dialog(ui,&mut self.doc);}

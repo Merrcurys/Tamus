@@ -117,3 +117,49 @@ fn failure_in_a_worker_returns_the_draft_for_correction() {
     assert_eq!(tables[1].kinds[1], "Text");
     assert_eq!(tables[1].rows[0][1], "700");
 }
+
+#[test]
+fn matrix_selection_keeps_original_sheets_and_returns_for_another_choice() {
+    let (mut e, _dir, path) = setup();
+    let mut p = e.project().clone();
+    let a = p.add_catalog("Роли").unwrap();
+    let b = p.add_catalog("Документы").unwrap();
+    p.add_item(a, -1, "Пермь").unwrap();
+    p.add_item(b, -1, "Размер").unwrap();
+    let m = p.add_column(a, "Вход", "ElementList", b).unwrap();
+    e.doc = Session::new(p, true);
+    e.switch(View::Matrix);
+    let mut selection = Selection::read_source(&path, BTreeSet::new(), true).unwrap();
+    assert_eq!(selection.grids[&0].rows[0][1], "001");
+    std::fs::write(&path, b"replaced").unwrap();
+    selection.current = 1;
+    selection.reload();
+    assert_eq!(selection.grids.len(), 1);
+    assert_eq!(selection.grids[&1].rows[0][1], "700");
+    let mut d = Draft {
+        revision: e.doc.revision(),
+        matrix: Some(m),
+        selection: Some(Box::new(selection)),
+        ..Default::default()
+    };
+    let before = e.project().rsf().unwrap();
+    e.preview_matrix_sheet(&mut d, m).unwrap();
+    assert!(matches!(e.dialog, Some(Dialog::MatrixPaste(_))));
+    assert_eq!(e.project().rsf().unwrap(), before);
+}
+#[test]
+fn old_matrix_preview_cannot_redirect_a_sheet() {
+    let (mut e, _dir, path) = setup();
+    let selection = Selection::read_source(&path, BTreeSet::new(), true).unwrap();
+    let mut d = Draft {
+        revision: e.doc.revision(),
+        matrix: Some(500),
+        selection: Some(Box::new(selection)),
+        ..Default::default()
+    };
+    e.doc
+        .edit("Изменение", |p| p.add_catalog("Ещё один"))
+        .unwrap();
+    assert!(e.preview_matrix_sheet(&mut d, 500).is_err());
+    assert!(d.selection.unwrap().grids.contains_key(&0));
+}

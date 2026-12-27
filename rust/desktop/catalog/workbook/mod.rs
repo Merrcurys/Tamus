@@ -17,6 +17,7 @@ struct Choice {
 }
 
 struct Selection {
+    matrix: bool,
     source: TableFile,
     choices: Vec<Choice>,
     group: String,
@@ -53,7 +54,10 @@ fn names(project: &Project) -> BTreeSet<String> {
 }
 
 impl Selection {
-    fn open(path: &Path, mut used: BTreeSet<String>) -> Result<Self> {
+    fn open(path: &Path, used: BTreeSet<String>) -> Result<Self> {
+        Self::read_source(path, used, false)
+    }
+    fn read_source(path: &Path, mut used: BTreeSet<String>, matrix: bool) -> Result<Self> {
         let source = TableFile::open(path)?;
         let stem = path.file_stem().unwrap_or_default().to_string_lossy();
         let current = source
@@ -81,6 +85,7 @@ impl Selection {
             .collect();
         let group = available(&stem, &mut used);
         let mut selection = Self {
+            matrix,
             source,
             choices,
             group,
@@ -96,6 +101,16 @@ impl Selection {
         self.grids.clear();
         self.samples.clear();
         self.error.clear();
+        if self.matrix {
+            let index = self.choices[self.current].sheet.index;
+            match self.source.matrix_grid(index) {
+                Ok(g) => {
+                    self.grids.insert(index, g);
+                }
+                Err(e) => self.error = format!("{e:#}"),
+            }
+            return;
+        }
         let selected = self
             .choices
             .iter()
@@ -209,6 +224,7 @@ enum Action {
 
 #[derive(Default)]
 pub(in crate::desktop) struct Draft {
+    matrix: Option<Id>,
     revision: u64,
     path: String,
     focused: bool,
@@ -257,10 +273,19 @@ impl Draft {
                 self.path = path.display().to_string();
                 self.selection = None;
                 self.message = "Чтение таблицы…".into();
-                let used = names(project);
+                let matrix = self.matrix.is_some();
+                let used = if matrix {
+                    BTreeSet::new()
+                } else {
+                    names(project)
+                };
                 self.start(ctx, move || {
                     Ok(Reply::Preview(
-                        Box::new(Selection::open(&path, used)?),
+                        Box::new(if matrix {
+                            Selection::read_source(&path, used, true)?
+                        } else {
+                            Selection::open(&path, used)?
+                        }),
                         String::new(),
                     ))
                 });
@@ -295,6 +320,36 @@ impl Draft {
 }
 
 impl Editor {
+    pub(super) fn open_matrix_import(&mut self, a: Id) {
+        self.dialog = Some(Dialog::ImportWorkbook(Box::new(Draft {
+            matrix: Some(a),
+            revision: self.doc.revision(),
+            ..Default::default()
+        })));
+    }
+    fn preview_matrix_sheet(&mut self, d: &mut Draft, a: Id) -> Result<()> {
+        ensure!(
+            d.revision == self.doc.revision(),
+            "Проект изменился. Откройте импорт заново."
+        );
+        let s = d
+            .selection
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("Выберите файл"))?;
+        ensure!(s.matrix && s.error.is_empty(), "Проверьте выбранный лист");
+        let index = s.choices[s.current].sheet.index;
+        let grid = s
+            .grids
+            .remove(&index)
+            .ok_or_else(|| anyhow::anyhow!("Сначала выберите лист"))?;
+        let block = tamus::tabular::MatrixBlock::from_grid(grid)?;
+        self.preview_matrix_file(a, block, std::mem::take(d));
+        Ok(())
+    }
+    pub(super) fn return_to_matrix_book(&mut self, ctx: &Context, mut d: Box<Draft>) {
+        d.action(ctx, Action::Reload, self.project());
+        self.dialog = Some(Dialog::ImportWorkbook(d));
+    }
     pub(super) fn open_workbook_import(&mut self) {
         self.dialog = Some(Dialog::ImportWorkbook(Box::new(Draft {
             revision: self.doc.revision(),
@@ -333,6 +388,15 @@ impl Editor {
         let action = d.form(ui, self.project());
         if matches!(action, Action::Close) {
             return false;
+        }
+        if matches!(action, Action::Import)
+            && let Some(a) = d.matrix
+        {
+            match self.preview_matrix_sheet(d, a) {
+                Ok(()) => return false,
+                Err(err) => d.error = format!("{err:#}"),
+            }
+            return true;
         }
         d.action(ui.ctx(), action, self.project());
         true

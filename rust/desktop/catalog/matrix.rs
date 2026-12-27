@@ -4,6 +4,14 @@ use super::*;
 use pairing::{Change, Edit};
 use table::Projection;
 
+mod manage;
+mod paste;
+pub(in crate::desktop) use paste::Draft as Paste;
+mod labels;
+pub(in crate::desktop) use labels::Draft as Labels;
+pub(super) use labels::picker;
+pub(in crate::desktop) use manage::Draft as Manager;
+
 const HEAD: f32 = 205.;
 const WIDTH: f32 = 110.;
 const STEP: f32 = 30.;
@@ -248,6 +256,53 @@ impl Editor {
             r.id("QUALIFIER1"),
             r.id("QUALIFIER2"),
         );
+        self.catalog.grid.sync(p);
+        if let Some(text) = ctx.input_mut(|input| {
+            let index = input
+                .events
+                .iter()
+                .position(|event| matches!(event, egui::Event::Paste(_)))?;
+            if let egui::Event::Paste(s) = input.events.remove(index) {
+                Some(s)
+            } else {
+                None
+            }
+        }) {
+            self.receive_matrix_paste(a, &text);
+            return;
+        }
+        let copy = ctx.input(|i| {
+            let shift = i
+                .events
+                .iter()
+                .find_map(|e| match e {
+                    egui::Event::Key {
+                        key: Key::C,
+                        modifiers,
+                        ..
+                    } => Some(modifiers.shift),
+                    _ => None,
+                })
+                .unwrap_or(i.modifiers.shift);
+            i.events
+                .iter()
+                .any(|e| match e {
+                    egui::Event::Key {
+                        key: Key::C,
+                        modifiers,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    } => modifiers.command && !modifiers.alt,
+                    egui::Event::Copy => true,
+                    _ => false,
+                })
+                .then_some(shift)
+        });
+        if let Some(all) = copy {
+            self.copy_matrix(ctx, all);
+            return;
+        }
         let actions = ctx.input(|i| {
             i.events
                 .iter()

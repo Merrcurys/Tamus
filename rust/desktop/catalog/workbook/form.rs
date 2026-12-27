@@ -198,7 +198,11 @@ impl Draft {
         };
         let mut action = Action::None;
         ui.set_width(width);
-        ui.heading("Импорт таблиц");
+        ui.heading(if self.matrix.is_some() {
+            "Матрица из файла"
+        } else {
+            "Импорт таблиц"
+        });
         if self.busy.is_some() {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -225,7 +229,7 @@ impl Draft {
             if edit.changed() {
                 self.error.clear();
             }
-            ui.label("Первая строка содержит заголовки, первый столбец задаёт названия записей. Перед импортом можно выбрать листы и изменить типы полей.");
+            ui.label(if self.matrix.is_some(){"В первой строке и первом столбце укажите названия или номера существующих записей. Выберите один лист и проверьте связи перед вставкой."}else{"Первая строка содержит заголовки, первый столбец задаёт названия записей. Перед импортом можно выбрать листы и изменить типы полей."});
             if !self.error.is_empty() {
                 warning(ui, &self.error);
             }
@@ -262,6 +266,18 @@ impl Draft {
             ui.add(egui::Label::new(subtle(filename)).truncate())
                 .on_hover_text(&self.path);
         });
+        if let Some(a) = self.matrix {
+            if !matches!(action, Action::None) {
+                return action;
+            }
+            let db = &project.db;
+            let name = db.attribute(a).map_or("—", |r| r.get("ATTRIBUTE_NAME"));
+            ui.add(egui::Label::new(bold(format!("Матрица · {name}  #{a}"), 14.)).truncate());
+            if !self.error.is_empty() {
+                warning(ui, &self.error);
+            }
+            return s.choose_matrix_sheet(ui, size.y);
+        }
         let count = s.choices.iter().filter(|c| c.checked).count();
         let rows: usize = s.grids.values().map(|g| g.rows.len()).sum();
         let show_list = s.choices.len() > 1 || s.choices[0].sheet.hidden;
@@ -336,6 +352,87 @@ impl Draft {
             if valid.is_ok()
                 && (submit.clicked()
                     || ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.command))
+            {
+                action = Action::Import;
+            }
+            if ui.button("Отмена").clicked() {
+                action = Action::Close;
+            }
+        });
+        action
+    }
+}
+
+impl Selection {
+    fn choose_matrix_sheet(&mut self, ui: &mut Ui, height: f32) -> Action {
+        let old = self.current;
+        let label = |s: &Worksheet| {
+            format!(
+                "{} · {}{}",
+                s.index + 1,
+                s.title,
+                if s.hidden { " (скрыт)" } else { "" }
+            )
+        };
+        ui.horizontal(|ui| {
+            ui.label("Лист");
+            ComboBox::from_id_salt("matrix-sheet")
+                .width(ui.available_width() - 12.)
+                .truncate()
+                .selected_text(label(&self.choices[self.current].sheet))
+                .show_ui(ui, |ui| {
+                    for (n, choice) in self.choices.iter().enumerate() {
+                        ui.selectable_value(&mut self.current, n, label(&choice.sheet));
+                    }
+                });
+        });
+        if old != self.current {
+            return Action::Reload;
+        }
+        let grid = self.grids.get(&self.choices[self.current].sheet.index);
+        if !self.error.is_empty() {
+            warning(ui, &self.error);
+        }
+        if let Some(grid) = grid {
+            ui.label(subtle(format!("Строк данных · {}     Столбцов · {}     Первый столбец и строка содержат заголовки.",grid.rows.len(),grid.headers.len()-1)));
+            ui.separator();
+            let n = grid.headers.len().min(7);
+            let width = (ui.available_width() / n as f32 - 9.).clamp(90., 220.);
+            ScrollArea::both()
+                .id_salt("matrix-sheet-preview")
+                .max_height((height - 320.).clamp(85., 270.))
+                .show(ui, |ui| {
+                    for (i, row) in std::iter::once(&grid.headers)
+                        .chain(grid.rows.iter().take(6))
+                        .enumerate()
+                    {
+                        ui.horizontal(|ui| {
+                            for (j, text) in row.iter().take(n).enumerate() {
+                                let s = if i == 0 || j == 0 {
+                                    bold(text, 14.)
+                                } else {
+                                    RichText::new(text)
+                                };
+                                ui.add_sized([width, 20.], egui::Label::new(s).truncate())
+                                    .on_hover_text(text);
+                            }
+                        });
+                    }
+                });
+            if grid.headers.len() > n || grid.rows.len() > 6 {
+                ui.label(subtle(
+                    "Показано начало листа. При проверке учитываются все данные.",
+                ));
+            }
+        }
+        ui.separator();
+        let mut action = Action::None;
+        let allow = grid.is_some() && self.error.is_empty();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled_ui(allow, |ui| primary(ui, "Проверить связи").clicked())
+                .inner
+                || (allow && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Enter)))
             {
                 action = Action::Import;
             }

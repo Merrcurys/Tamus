@@ -582,6 +582,9 @@ impl Editor {
                 active,
                 col,
             );
+            if self.view == View::Matrix {
+                response.context_menu(|ui| self.matrix_context(ui, id));
+            }
             if response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(&name)
