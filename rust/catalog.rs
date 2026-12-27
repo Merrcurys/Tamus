@@ -15,6 +15,8 @@ mod prices;
 pub use prices::PriceHistory;
 mod reference;
 mod relocate;
+mod streams;
+pub use streams::{StreamMember, StreamSource, stream_status};
 mod tables;
 mod usage;
 mod variants;
@@ -651,7 +653,7 @@ impl Database {
         let a = self.attr("F_STREAM_ADDED");
         self.rows("any_to_any_elements")
             .iter()
-            .filter(|r| r.element() == stream && r.attr() == a)
+            .filter(|r| r.live() && r.element() == stream && r.attr() == a)
             .map(|r| (r.id("OTHER_ELEMENT"), r.get("ELEMENT_STATUS").into()))
             .collect()
     }
@@ -669,7 +671,7 @@ impl Database {
         for r in self
             .rows("any_to_any_elements")
             .iter()
-            .filter(|r| r.attr() == a)
+            .filter(|r| r.live() && r.attr() == a)
         {
             let Some(name) = labels.get(&r.id("OTHER_ELEMENT")) else {
                 continue;
@@ -680,7 +682,7 @@ impl Database {
             }
             t.push_str(name);
             let status = r.get("ELEMENT_STATUS");
-            let shown = status.split_once('|').map_or(status, |(_, title)| title);
+            let shown = stream_status(status);
             if !shown.trim().is_empty() {
                 t.push_str(" (");
                 t.push_str(shown);
@@ -726,17 +728,7 @@ impl Project {
                     .any(|a| a.stream == stream),
             "Неизвестный поток"
         );
-        for (id, _) in items {
-            self.db.element(*id).context("Нет связанного элемента")?;
-        }
-        let a = self.db.attr("F_STREAM_ADDED");
-        ensure!(a >= 0, "Атрибут потока отсутствует");
-        self.db
-            .edit("any_to_any_elements")
-            .retain(|r| r.element() != stream || r.attr() != a);
-        for (id, status) in items {
-            self.db.add_stream_link(stream, a, *id, status);
-        }
+        self.db.write_stream_items(stream, items)?;
         for e in self
             .models
             .iter_mut()
@@ -744,7 +736,13 @@ impl Project {
             .flat_map(|p| &mut p.arrows)
         {
             if e.stream == stream && !e.alternative {
-                e.derived = automatic;
+                // Ramus stores no separate flag for automatic captions. Keep the
+                // in-memory result identical to reopening the same project.
+                if automatic && items.is_empty() && !e.name.is_empty() {
+                    e.invalidate_caption();
+                    e.name.clear();
+                }
+                e.derived = !items.is_empty() && (automatic || e.name.trim().is_empty());
             }
         }
         self.refresh_titles();
@@ -908,6 +906,7 @@ impl Project {
             .set("QUALIFIER_NAME", name);
         if let Some(node) = self.db.qualifier_node("QualifiersQualifier", q) {
             self.db.rename_element(node, name);
+            self.refresh_titles();
         }
         Ok(())
     }

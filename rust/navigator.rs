@@ -215,11 +215,15 @@ impl Navigator {
         for r in db
             .rows("any_to_any_elements")
             .iter()
-            .filter(|r| r.attr() == attr && r.element() >= 0)
+            .filter(|r| r.live() && r.attr() == attr && r.element() >= 0)
         {
-            if let Some(&document) = items.get(&r.id("OTHER_ELEMENT")) {
-                let raw = r.get("ELEMENT_STATUS");
-                let status = raw.split_once('|').map_or(raw, |s| s.1).trim();
+            let id = r.id("OTHER_ELEMENT");
+            if let Some(document) = items
+                .get(&id)
+                .copied()
+                .or_else(|| db.stream_catalog(id).map(|qualifier| Catalog { qualifier }))
+            {
+                let status = crate::catalog::stream_status(r.get("ELEMENT_STATUS")).trim();
                 documents
                     .entry(r.element())
                     .or_default()

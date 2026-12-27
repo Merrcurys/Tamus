@@ -225,7 +225,17 @@ impl Viewer<'_> {
                 if !items.is_empty() {
                     out.push_str("<h2>Состав потока</h2><dl class=\"summary\">");
                     for (id, status) in items {
-                        let status = status.split_once('|').map_or(status.as_str(), |v| v.1);
+                        let status = crate::catalog::stream_status(&status);
+                        if let Some(q) = self.db.stream_catalog(id) {
+                            let name = self.db.qualifier(q).unwrap().get("QUALIFIER_NAME");
+                            let catalog = link(&format!("catalog-{q}"), name);
+                            row(
+                                out,
+                                "Классификатор",
+                                &format!("{catalog}  {}", escape(status)),
+                            );
+                            continue;
+                        }
                         let q = self
                             .items
                             .get(&id)

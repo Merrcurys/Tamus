@@ -147,7 +147,7 @@ impl<'a> Graph<'a> {
             .filter(|r| r.attr() == added)
         {
             let raw = r.get("ELEMENT_STATUS");
-            let status = raw.split_once('|').map_or(raw, |(_, s)| s);
+            let status = crate::catalog::stream_status(raw);
             if !status.trim().is_empty() {
                 g.statuses
                     .insert((r.element(), r.id("OTHER_ELEMENT")), status);

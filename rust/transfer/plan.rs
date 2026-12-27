@@ -6,6 +6,7 @@ pub(super) struct Plan {
     pub groups: BTreeSet<Id>,
     pub rows: BTreeSet<Id>,
     pub streams: BTreeSet<Id>,
+    pub catalog_nodes: BTreeMap<Id, Id>,
     pub nested: BTreeMap<Id, (Id, Id)>,
     pub blocks: BTreeSet<Id>,
 }
@@ -92,7 +93,7 @@ impl Plan {
         for r in db
             .rows("any_to_any_elements")
             .iter()
-            .filter(|r| r.attr() == added)
+            .filter(|r| r.live() && r.attr() == added)
         {
             edges
                 .entry(r.element())
@@ -126,6 +127,7 @@ impl Plan {
             }
         }
         let streams = db.system("F_STREAMS");
+        let catalog_tree = db.system("QualifiersQualifier");
         let mut visited = BTreeSet::new();
         while !groups.is_empty() || !queue.is_empty() {
             while let Some(q) = groups.pop() {
@@ -175,7 +177,13 @@ impl Plan {
                 continue;
             }
             if let Some(&q) = by_id.get(&id) {
-                if q == streams {
+                if q == catalog_tree {
+                    if let Some(link) = db.stream_catalog(id).filter(|q| !models.contains(q)) {
+                        plan.catalog_nodes.insert(id, link);
+                        groups.push(link);
+                    }
+                    continue;
+                } else if q == streams {
                     plan.streams.insert(id);
                 } else if plan.blocks.contains(&id) || plan.nested.contains_key(&id) {
                     plan.rows.insert(id);

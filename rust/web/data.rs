@@ -109,7 +109,7 @@ impl Viewer<'_> {
                     count <= 500_000,
                     "Слишком много связей потоков для одного файла"
                 );
-                let shown = status.split_once('|').map_or(status.as_str(), |v| v.1);
+                let shown = crate::catalog::stream_status(&status);
                 let label = if shown.trim().is_empty() {
                     "Входит в поток".to_owned()
                 } else {
@@ -281,6 +281,11 @@ impl Viewer<'_> {
             }
             out.push_str("</tbody></table></div>");
         }
+        self.related_links(out, id);
+        b.end()
+    }
+
+    fn related_links(&self, out: &mut String, id: Id) {
         if let Some(related) = self.links.get(&id) {
             out.push_str("<h2>Связи</h2><dl class=\"summary\">");
             for (role, target, name) in related {
@@ -288,7 +293,6 @@ impl Viewer<'_> {
             }
             out.push_str("</dl>");
         }
-        b.end()
     }
 
     fn catalog(&self, b: &mut Book, r: &Row, model: bool) -> Result<()> {
@@ -319,6 +323,9 @@ impl Viewer<'_> {
                 "<div class=\"line-links\">{}</div>",
                 self.sheet(m.root)
             )?;
+        }
+        if let Some(node) = self.db.qualifier_node("QualifiersQualifier", q) {
+            self.related_links(out, node);
         }
         if !rows.is_empty() {
             let name_attr = r.id("ATTRIBUTE_FOR_NAME");

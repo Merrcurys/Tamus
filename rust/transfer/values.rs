@@ -2,6 +2,15 @@ use super::*;
 
 impl Copy<'_> {
     pub(super) fn values(&mut self) -> Result<()> {
+        // A whole classifier link only needs the schema and the catalog node.
+        // Do not implicitly export all its records with the selected branch.
+        for (&node, q) in &self.plan.catalog_nodes {
+            let dest = *self
+                .groups
+                .get(q)
+                .context("Не перенесён связанный классификатор")?;
+            self.ids.insert(node, self.dst.stream_catalog_node(dest)?);
+        }
         for &stream in &self.plan.streams {
             let id = self.ids[&stream];
             if self.dst.db.element(id).is_none() {

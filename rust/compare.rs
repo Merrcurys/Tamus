@@ -255,12 +255,12 @@ impl Records {
         for row in
             p.db.rows("any_to_any_elements")
                 .iter()
-                .filter(|row| row.attr() == attached)
+                .filter(|row| row.live() && row.attr() == attached)
         {
-            streams
-                .entry(row.element())
-                .or_default()
-                .push((row.id("OTHER_ELEMENT"), row.get("ELEMENT_STATUS")));
+            streams.entry(row.element()).or_default().push((
+                row.id("OTHER_ELEMENT"),
+                crate::catalog::stream_status(row.get("ELEMENT_STATUS")),
+            ));
         }
         let mut positions = Map::new();
         let mut siblings = Map::<Id, usize>::new();
