@@ -410,7 +410,13 @@ impl Grid {
             if nested {
                 row.push(depth.to_string());
             }
-            row.extend(cols.iter().map(|col| db.cell(id, col.attr())));
+            row.extend(cols.iter().map(|col| {
+                if db.kind(col.attr()) == "HTMLText" {
+                    db.display_cell(id, col.attr())
+                } else {
+                    db.cell(id, col.attr())
+                }
+            }));
             t.rows.push(row);
         }
         Ok(t)

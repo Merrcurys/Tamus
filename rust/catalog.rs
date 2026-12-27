@@ -52,6 +52,9 @@ pub const KINDS: [(&str, &str); 13] = [
 // Trim only floating point noise within a single representable step.
 // Retain real high-precision values and never feed this back into storage.
 pub fn for_display(kind: &str, value: String) -> String {
+    if kind == "HTMLText" {
+        return crate::description::visible(&value);
+    }
     if !matches!(kind, "Double" | "Price" | "Currency") {
         return value;
     }
@@ -155,7 +158,10 @@ impl Database {
         if kind == "HTMLText" {
             return self
                 .file(&format!("elements/{id}/{attr}/Core/index.html"))
-                .map_or_else(String::new, |v| String::from_utf8_lossy(v).into_owned());
+                .map_or_else(String::new, |v| {
+                    crate::description::decode(v)
+                        .unwrap_or_else(|_| String::from_utf8_lossy(v).into_owned())
+                });
         }
         if kind == "ElementList" {
             return self

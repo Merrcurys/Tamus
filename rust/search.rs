@@ -541,6 +541,38 @@ fn item_text(
             text.push_str(value);
         }
     }
+    for (path, raw) in db.files() {
+        let Some((id, a)) = crate::description::address(path) else {
+            continue;
+        };
+        if !ids.contains(&id) || !attrs.contains_key(&a) || db.kind(a) != "HTMLText" {
+            continue;
+        }
+        let text = details.entry(id).or_default();
+        if text.len() >= 64 * 1024 {
+            continue;
+        }
+        let Ok(d) = crate::description::decode(raw)
+            .and_then(|s| crate::description::Description::parse(&s))
+        else {
+            continue;
+        };
+        if d.text().is_empty() {
+            continue;
+        }
+        if !text.is_empty() {
+            text.push_str(" · ");
+        }
+        text.push_str(attrs[&a]);
+        text.push_str(" — ");
+        text.push_str(
+            &d.text()[..d.text().floor_char_boundary(
+                (64usize * 1024)
+                    .saturating_sub(text.len())
+                    .min(d.text().len()),
+            )],
+        );
+    }
     details
 }
 

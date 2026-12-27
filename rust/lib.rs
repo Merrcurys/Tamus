@@ -26,6 +26,7 @@ pub mod chart;
 pub mod compare;
 pub mod dates;
 pub mod decomposition;
+pub mod description;
 pub mod dfds;
 pub mod directory;
 pub mod editing;

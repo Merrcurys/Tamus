@@ -5,10 +5,10 @@ use super::format::{Decoration, Format};
 use crate::storage::escape;
 use std::fmt::Write as _;
 
-const BOLD: u8 = 1;
-const ITALIC: u8 = 2;
-const UNDERLINE: u8 = 4;
-const STRIKE: u8 = 8;
+pub const BOLD: u8 = 1;
+pub const ITALIC: u8 = 2;
+pub const UNDERLINE: u8 = 4;
+pub const STRIKE: u8 = 8;
 
 pub(super) enum Tag {
     Break,
@@ -85,7 +85,7 @@ pub fn slice(marks: &[u8], start: usize, len: usize) -> &[u8] {
         .unwrap_or_default()
 }
 
-pub(super) fn runs<'a>(text: &'a str, marks: &'a [u8]) -> impl Iterator<Item = (u8, &'a str)> {
+pub(crate) fn runs<'a>(text: &'a str, marks: &'a [u8]) -> impl Iterator<Item = (u8, &'a str)> {
     let mut offset = 0;
     std::iter::from_fn(move || {
         if offset == text.len() {
@@ -107,7 +107,7 @@ pub(super) fn runs<'a>(text: &'a str, marks: &'a [u8]) -> impl Iterator<Item = (
     })
 }
 
-pub(super) fn html(text: &str, marks: &[u8]) -> String {
+pub(crate) fn html(text: &str, marks: &[u8]) -> String {
     if marks.is_empty() {
         return escape(text);
     }

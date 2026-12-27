@@ -3,7 +3,7 @@
 mod docx;
 mod format;
 mod graph;
-mod inline;
+pub(crate) mod inline;
 mod jssp;
 mod markup;
 mod output;
@@ -137,7 +137,7 @@ impl Project {
             .db
             .columns(q)
             .into_iter()
-            .filter(|a| !matches!(self.db.kind(a.attr()), "Table" | "HTMLText"))
+            .filter(|a| self.db.kind(a.attr()) != "Table")
             .collect::<Vec<_>>();
         fields.sort_by_key(|a| a.attr() != source.id("ATTRIBUTE_FOR_NAME"));
         for a in fields.into_iter().take(12) {

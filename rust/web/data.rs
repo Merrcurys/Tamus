@@ -179,11 +179,14 @@ impl Viewer<'_> {
                 // Rich text may have been produced by a plugin. Do not copy
                 // its markup, event handlers or resource links into the page.
                 let rich = self.db.cell(id, attr);
-                let plain = readable(&rich);
-                if !download && plain.chars().count() > 170 {
-                    format!("{}…", escape(&plain.chars().take(170).collect::<String>()))
-                } else {
-                    escape(&plain)
+                match crate::description::Description::parse(&rich) {
+                    Ok(d) if download => d.fragment(),
+                    Ok(d) if d.text().chars().nth(170).is_some() => format!(
+                        "{}…",
+                        escape(&d.text().chars().take(170).collect::<String>())
+                    ),
+                    Ok(d) => escape(d.text()),
+                    Err(_) => "Описание слишком велико для предпросмотра".into(),
                 }
             }
             _ => escape(&self.db.display_cell(id, attr)),
@@ -414,41 +417,4 @@ impl Viewer<'_> {
         }
         Ok(())
     }
-}
-
-// Extract text only. If a body is not well-formed XML, preserve the
-// source as plain escaped text. Never resolve DTDs or external entities.
-fn readable(raw: &str) -> String {
-    if !raw.contains('<') {
-        return raw.to_owned();
-    }
-    let xml = format!("<wrapper>{}</wrapper>", raw.replace("&nbsp;", "&#160;"));
-    let Ok(doc) = roxmltree::Document::parse_with_options(
-        &xml,
-        roxmltree::ParsingOptions {
-            allow_dtd: false,
-            nodes_limit: 100_000,
-            ..Default::default()
-        },
-    ) else {
-        return raw.to_owned();
-    };
-    let mut out = String::new();
-    for n in doc.descendants() {
-        if n.ancestors()
-            .any(|a| a.is_element() && matches!(a.tag_name().name(), "style" | "script" | "head"))
-        {
-            continue;
-        }
-        if n.is_text() {
-            out.push_str(n.text().unwrap_or_default());
-        }
-        if n.is_element()
-            && matches!(n.tag_name().name(), "p" | "br" | "li" | "div" | "tr")
-            && !out.ends_with('\n')
-        {
-            out.push('\n');
-        }
-    }
-    out.trim().into()
 }

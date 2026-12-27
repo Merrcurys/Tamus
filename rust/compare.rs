@@ -829,6 +829,18 @@ impl Records {
                 }
             }
             let mut r = Record::new(name, context, target);
+            if let Some((id, a)) = crate::description::address(name)
+                && db.kind(a) == "HTMLText"
+                && db.element(id).is_some()
+                && let Some(attr) = db.attribute(a)
+            {
+                r.title = format!("Описание · {}", attr.get("ATTRIBUTE_NAME"));
+                if let Ok(d) = crate::description::decode(data)
+                    .and_then(|s| crate::description::Description::parse(&s))
+                {
+                    r.put("Текст", d.into_text());
+                }
+            }
             r.put("Содержимое", file_summary(data));
             self.all.insert((Kind::File, name.to_string()), r);
         }
