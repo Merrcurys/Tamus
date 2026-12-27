@@ -20,6 +20,9 @@ pub(super) struct Groups {
     textures: icons::Textures,
 }
 impl Groups {
+    pub(super) fn unfold(&mut self, q: Id) {
+        self.folded.remove(&q);
+    }
     pub(super) fn reveal(&mut self, q: Id) {
         let Some(mut i) = self.entries.iter().position(|e| e.qualifier == q) else {
             return;
@@ -117,6 +120,7 @@ enum Command {
     Fold(bool),
     Rename(Id),
     Free(Id),
+    Transform(Id),
 }
 
 impl Editor {
@@ -128,6 +132,7 @@ impl Editor {
     fn folder_action(&mut self, action: Command) {
         match action {
             Command::Free(q) => self.open_catalog_removal(q),
+            Command::Transform(q) => self.open_catalog_transform(q),
             Command::Rename(q) => {
                 let Some(row) = self.project().db.qualifier(q) else {
                     return;
@@ -228,8 +233,13 @@ impl Editor {
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             ui.label(bold(&group.name, 17.));
-            if group.records == 0 && ui.button("+  В группу").clicked() {
-                self.folder_action(Command::Child(q));
+            if group.records == 0 {
+                if ui.button("+  В группу").clicked() {
+                    self.folder_action(Command::Child(q));
+                }
+                if ui.button("Собрать в одну таблицу…").clicked() {
+                    self.folder_action(Command::Transform(q));
+                }
             }
         });
         ui.label(subtle("Выберите вложенный классификатор. Для изменения порядка перетащите его в дереве слева."));
@@ -326,4 +336,9 @@ fn actions(ui: &mut Ui, entries: &[CatalogEntry], at: usize, action: &mut Option
         entry(Command::Move(q, After(next.qualifier)), "Ниже в списке");
     }
     entry(Command::Free(q), "Свободные классификаторы…");
+    if row.children > 0 {
+        entry(Command::Transform(q), "Собрать в одну таблицу…");
+    } else if row.records > 0 {
+        entry(Command::Transform(q), "Разделить на классификаторы…");
+    }
 }

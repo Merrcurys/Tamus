@@ -34,6 +34,8 @@ pub(super) use removal::Draft as RemovalDraft;
 mod review;
 pub(super) use review::TableFilter;
 mod tables;
+mod transform;
+pub(super) use transform::Draft as CatalogTransformDraft;
 mod tree;
 mod variants;
 mod workbook;

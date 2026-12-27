@@ -95,6 +95,7 @@ pub(super) enum Dialog {
     Attributes(Box<catalog::AttributeLibrary>),
     Names(Box<catalog::NameDraft>),
     RemoveCatalogs(Box<catalog::RemovalDraft>),
+    TransformCatalog(Box<catalog::CatalogTransformDraft>),
     ImportWorkbook(Box<catalog::WorkbookDraft>),
     Description(Box<catalog::DescriptionDraft>),
     Attachment(Box<catalog::Attachment>),
@@ -837,6 +838,7 @@ impl Editor {
                 Dialog::Attributes(form)=>{keep=self.library_dialog(ui,form);}
                 Dialog::Names(form)=>{keep=self.catalog_names_dialog(ui,form);}
                 Dialog::RemoveCatalogs(form)=>{keep=self.catalog_removal_dialog(ui,form);}
+                Dialog::TransformCatalog(form)=>{keep=self.catalog_transform_dialog(ui,form);}
                 Dialog::ImportWorkbook(form)=>{keep=self.workbook_dialog(ui,form);}
                 Dialog::Attachment(form)=>{keep=self.attachment_dialog(ui,form);}
                 Dialog::Reference(form)=>{keep=form.dialog(ui,&mut self.doc);}
