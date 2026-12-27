@@ -21,6 +21,7 @@ pub(super) enum Request {
 pub(super) enum FileTask {
     Open,
     Compare,
+    RamusCopy,
     Save,
     Print,
     Export(&'static str, bool),
@@ -34,7 +35,12 @@ impl FileTask {
     }
     fn ext(self) -> &'static str {
         match self {
-            Self::Open | Self::Compare | Self::Save | Self::Import(_) | Self::Branch(..) => "rsf",
+            Self::Open
+            | Self::Compare
+            | Self::RamusCopy
+            | Self::Save
+            | Self::Import(_)
+            | Self::Branch(..) => "rsf",
             Self::Print => "pdf",
             Self::Export(ext, _) => ext,
             Self::Idl(_) => "idl",
@@ -47,6 +53,7 @@ impl FileTask {
             Self::Import(_) => "Вставить из файла",
             Self::Branch(..) => "Копировать в файл",
             Self::Save => "Сохранить проект",
+            Self::RamusCopy => "Сохранить новую копию для Java Ramus",
             Self::Print => "Сохранить выбранные листы в PDF",
             Self::Export(_, _) | Self::Idl(_) => "Экспортировать",
         }
@@ -68,6 +75,7 @@ pub(super) enum Dialog {
     Readers(readers::Form),
     Dates(Box<dates::Form>),
     Owners(owners::Form),
+    RamusCopy(Box<tamus::compatibility::Review>),
     Version(versions::Action),
     Team,
     Print,
@@ -539,6 +547,9 @@ impl Editor {
         if stem.trim().is_empty() {
             stem = "Проект".into();
         }
+        if task == FileTask::RamusCopy {
+            stem.push_str(" — для Ramus");
+        }
         if matches!(task, FileTask::Branch(..)) {
             stem.push_str(" — копия");
         }
@@ -578,6 +589,20 @@ impl Editor {
                 )));
                 return false;
             }
+            if task == FileTask::RamusCopy
+                && (path.exists()
+                    || self
+                        .working
+                        .as_ref()
+                        .is_some_and(|copy| copy.matches_path(&path))
+                    || self.file.as_ref() == Some(&path))
+            {
+                self.dialog = Some(Dialog::Error(
+                    "Выберите новое имя. Копия для Java Ramus не заменяет существующий файл."
+                        .into(),
+                ));
+                return false;
+            }
             if path.exists() && task.ext() != "ramus" && (!native || extended) {
                 self.dialog = Some(Dialog::Overwrite { task, path });
                 return false;
@@ -588,6 +613,14 @@ impl Editor {
     fn execute(&mut self, task: FileTask, path: PathBuf) -> bool {
         if task == FileTask::Open {
             self.request(Request::Open(path));
+            return true;
+        }
+        if task == FileTask::RamusCopy {
+            let result = self.project().write_ramus_copy(&path);
+            if self.result(result).is_none() {
+                return false;
+            }
+            self.notify(format!("Копия для Ramus сохранена · {}", path.display()));
             return true;
         }
         if task == FileTask::Compare {
@@ -797,6 +830,7 @@ impl Editor {
                     });
                 }
                 Dialog::Print=>{keep=self.print_dialog(ui);}
+                Dialog::RamusCopy(f)=>{keep=self.ramus_copy_dialog(ui,f);}
                 Dialog::Owners(f)=>{keep=self.owners_dialog(ui,f);}
                 Dialog::Readers(f)=>{keep=self.reader_dialog(ui,f);}
                 Dialog::Dates(f)=>{keep=self.date_dialog(ui,f);}
@@ -1040,6 +1074,33 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), b"project");
     }
 
+    #[test]
+    fn ramus_copy_includes_pending_edits_keeps_the_open_session_and_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
+        editor.request(Request::Demo);
+        let source = dir.path().join("Модель.rsf");
+        assert!(editor.choose_path(FileTask::Save, source.clone(), false));
+        let before = fs::read(&source).unwrap();
+        editor.edit_page("Черновик", |d| d.status = 1);
+        editor.open_ramus_copy();
+        assert!(matches!(editor.dialog, Some(Dialog::RamusCopy(_))));
+        editor.dialog = None;
+        let task = FileTask::RamusCopy;
+        assert!(!editor.choose_path(task, source.clone(), true));
+        assert!(matches!(editor.dialog, Some(Dialog::Error(_))));
+        editor.dialog = None;
+        let output = dir.path().join(editor.default_name(task));
+        assert_ne!(source, output);
+        assert!(editor.choose_path(task, output.clone(), false));
+        let copy = Project::open(&output).unwrap();
+        assert_eq!(copy.models[0].pages[&copy.models[0].root].status, 1);
+        assert!(!editor.choose_path(task, output, false));
+        assert!(matches!(editor.dialog, Some(Dialog::Error(_))));
+        assert_eq!(fs::read(&source).unwrap(), before);
+        assert_eq!(editor.file, Some(source));
+        assert!(editor.doc.dirty() && editor.doc.can_undo().is_some());
+    }
     #[test]
     fn copy_does_not_replace_open_file_or_mark_project_saved() {
         let dir = tempfile::tempdir().unwrap();

@@ -10,6 +10,7 @@ mod catalog;
 mod charts;
 mod checks;
 mod clipboard;
+mod compatibility;
 mod dates;
 mod decompose;
 mod files;
@@ -144,6 +145,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             }
                         }
                         "help" => app.dialog=Some(Dialog::Help(guide::Guide::new(View::Diagram))),
+                        "ramus-copy" => app.open_ramus_copy(),
                         "owners" => app.open_owners(),
                         "readers" => app.test_readers(),
                         "dates" => app.open_dates(Some(2)),
@@ -1012,6 +1014,8 @@ impl eframe::App for Editor {
                     ));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("help") {
                     assert!(matches!(self.dialog, Some(Dialog::Help(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("ramus-copy") {
+                    assert!(matches!(self.dialog, Some(Dialog::RamusCopy(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("owners") {
                     assert!(matches!(self.dialog, Some(Dialog::Owners(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("readers") {

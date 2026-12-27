@@ -187,6 +187,16 @@ enum ProjectFilesCmd {
         #[arg(long)]
         dfd: bool,
     },
+    /// Проверить модули Java Ramus, при желании записать новую проверенную копию RSF
+    RamusCopy {
+        input: PathBuf,
+        /// Новый файл. Без этого параметра только проверка, без записи
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Машиночитаемая сводка без имён объектов и путей
+        #[arg(long)]
+        json: bool,
+    },
     /// Показать дерево и статистику
     Info { input: PathBuf },
     /// Объединить изменения двух редакторов от общей версии в новый файл
@@ -610,6 +620,31 @@ fn run() -> Result<()> {
             prefer,
             &mut output_stream,
         ),
+        Some(Command::ProjectFiles(ProjectFilesCmd::RamusCopy {
+            input,
+            output,
+            json,
+        })) => {
+            let p = load(&input)?;
+            let review = p.ramus_review()?;
+            if let Some(path) = &output {
+                p.write_ramus_copy(path)?;
+            }
+            if json {
+                writeln!(output_stream, "{}", serde_json::to_string_pretty(&review)?)?;
+            } else {
+                writeln!(output_stream, "{}", review.summary())?;
+                if let Some(path) = output {
+                    writeln!(output_stream, "Копия сохранена · {}", path.display())?;
+                } else {
+                    writeln!(
+                        output_stream,
+                        "Только проверка. Для записи копии укажите --output."
+                    )?;
+                }
+            }
+            Ok(())
+        }
         Some(Command::ProjectFiles(ProjectFilesCmd::Info { input })) => {
             let p = load(&input).with_context(|| format!("Ошибка в {}", input.display()))?;
             for entry in p.model_tree() {

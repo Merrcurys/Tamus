@@ -1,0 +1,540 @@
+//! Read-only compatibility check against the reference Ramus FileDatabaseFactory.
+//! A normal save never changes the required modules. An explicit copy may
+//! remove one legacy requirement, only after proving both tables are empty.
+use crate::{
+    Database, Project,
+    storage::{properties, write_new},
+};
+use anyhow::{Context, Result, ensure};
+use roxmltree::{Document, ParsingOptions};
+use serde::Serialize;
+use std::{collections::BTreeSet, path::Path};
+
+const MANIFEST: &str = "data/application_metadata.xml";
+const WAY: &str = "Attribute.Doc.Way";
+// MemoryDatabase.getEngine(null).getPluginProperty("Core", "PluginFactory")
+// from 209dd812c4de75e429e65058ff3479a5eef48c1e. Identifiers are case sensitive.
+const REGISTERED: &[&str] = &[
+    "Attribute.Chart.Link",
+    "Attribute.Chart.TableChart",
+    "Attribute.Core.Boolean",
+    "Attribute.Core.Currency",
+    "Attribute.Core.Date",
+    "Attribute.Core.Double",
+    "Attribute.Core.ElementList",
+    "Attribute.Core.File",
+    "Attribute.Core.HTMLText",
+    "Attribute.Core.Hierarchical",
+    "Attribute.Core.Icon",
+    "Attribute.Core.Long",
+    "Attribute.Core.OtherElement",
+    "Attribute.Core.Price",
+    "Attribute.Core.Table",
+    "Attribute.Core.Text",
+    "Attribute.Core.Variant",
+    "Attribute.Eval.Function",
+    "Attribute.IDEF0.AnyToAny",
+    "Attribute.IDEF0.Color",
+    "Attribute.IDEF0.DFDSName",
+    "Attribute.IDEF0.DecompositionType",
+    "Attribute.IDEF0.FRectangle",
+    "Attribute.IDEF0.Font",
+    "Attribute.IDEF0.OunerId",
+    "Attribute.IDEF0.ProjectPreferences",
+    "Attribute.IDEF0.Sector",
+    "Attribute.IDEF0.SectorBorder",
+    "Attribute.IDEF0.SectorPoint",
+    "Attribute.IDEF0.SectorProperties",
+    "Attribute.IDEF0.Status",
+    "Attribute.IDEF0.TextLabel",
+    "Attribute.IDEF0.Type",
+    "Attribute.IDEF0.VisualData",
+    "Autochange",
+    "Chart",
+    "Core",
+    "Eval",
+    "IDEF0",
+    "ReportCorePlugin",
+];
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Review {
+    pub models: usize,
+    pub sheets: usize,
+    pub blocks: usize,
+    pub arrows: usize,
+    pub reports: usize,
+    pub manual_owners: usize,
+    pub required: usize,
+    pub missing: Vec<String>,
+    pub unused_doc_way: bool,
+}
+impl Review {
+    pub fn can_export(&self) -> bool {
+        self.missing.is_empty()
+    }
+    pub fn summary(&self) -> String {
+        let mut lines = vec![
+            format!(
+                "Моделей {} · Листов {} · Блоков {} · Стрелок {}",
+                self.models, self.sheets, self.blocks, self.arrows
+            ),
+            format!(
+                "Отчётов {} · Требуемых модулей {}",
+                self.reports, self.required
+            ),
+        ];
+        if self.unused_doc_way {
+            lines.push("Старый модуль Doc.Way пуст. В копии можно снять требование модуля, сохранив обе таблицы.".into());
+        }
+        if self.missing.is_empty() {
+            lines.push("Список модулей для копии проверен. Проверьте результат и отчёты в своей версии Ramus.".into());
+        } else {
+            lines.push(format!("В проверенной версии Java Ramus отсутствуют модули {}. Копия заблокирована, чтобы сохранить их данные.", self.missing.join(", ")));
+        }
+        if self.manual_owners != 0 {
+            lines.push(format!("Проверьте ответственных в XML-отчётах. Ручных назначений, отличающихся от механизмов, — {}.", self.manual_owners));
+        }
+        lines.join("\n")
+    }
+}
+
+fn requirements(db: &Database) -> Result<Vec<&str>> {
+    let count = db
+        .metadata
+        .get("PluginCount")
+        .context("Нет списка модулей Ramus")?
+        .parse::<usize>()
+        .context("Не удалось прочитать число модулей Ramus")?;
+    ensure!(
+        count
+            == db
+                .metadata
+                .keys()
+                .filter(|k| k.starts_with("Plugin_"))
+                .count(),
+        "Число модулей Ramus не совпадает с перечнем"
+    );
+    let mut ids = BTreeSet::new();
+    (0..count)
+        .map(|i| {
+            let key = format!("Plugin_{i}");
+            let name = db
+                .metadata
+                .get(&key)
+                .with_context(|| format!("Нет записи {key}"))?
+                .as_str();
+            ensure!(
+                !name.trim().is_empty()
+                    && name.len() <= 512
+                    && !name.chars().any(char::is_control)
+                    && ids.insert(name),
+                "Некорректная запись {key}"
+            );
+            Ok(name)
+        })
+        .collect()
+}
+
+const EMPTY_TABLES: [(&str, &str); 2] = [
+    ("document_ways", "data/Doc/attribute_document_ways.xml"),
+    ("doc_preferences", "data/Doc/attribute_doc_preferences.xml"),
+];
+
+fn definitely_empty(db: &Database, key: &str, path: &str) -> bool {
+    if !db
+        .tables
+        .get(key)
+        .is_some_and(|t| t.path == path && t.rows().is_empty())
+    {
+        return false;
+    }
+    let Some(xml) = db.file(path).and_then(|b| std::str::from_utf8(b).ok()) else {
+        return false;
+    };
+    // Unknown or repeated data sections count as data, even if the table
+    // reader did not recognize a row. Do not rely on the live-row filter.
+    let Ok(doc) = Document::parse_with_options(
+        xml,
+        ParsingOptions {
+            nodes_limit: 4096,
+            ..Default::default()
+        },
+    ) else {
+        return false;
+    };
+    let root = doc.root_element();
+    let mut children = root.children().filter(|n| n.is_element());
+    if !children.next().is_some_and(|n| n.has_tag_name("fields")) {
+        return false;
+    }
+    let Some(data) = children.next().filter(|n| n.has_tag_name("data")) else {
+        return false;
+    };
+    children.next().is_none()
+        && data
+            .children()
+            .all(|n| n.is_comment() || (n.is_text() && n.text().unwrap_or("").trim().is_empty()))
+}
+
+fn unused_doc_way(db: &Database) -> bool {
+    if db.rows("attributes").iter().any(|a| {
+        a.get("ATTRIBUTE_TYPE_PLUGIN_NAME")
+            .eq_ignore_ascii_case("Doc")
+    }) || !EMPTY_TABLES
+        .iter()
+        .all(|&(key, path)| definitely_empty(db, key, path))
+    {
+        return false;
+    }
+    let doc_path = |s: &str| s.split('/').any(|p| p.eq_ignore_ascii_case("Doc"));
+    if db
+        .streams
+        .keys()
+        .any(|s| doc_path(s) && !EMPTY_TABLES.iter().any(|&(_, path)| path == s))
+        || db
+            .rows("streams")
+            .iter()
+            .any(|r| doc_path(r.get("STREAM_ID")))
+    {
+        return false;
+    }
+    let mut names = BTreeSet::new();
+    for row in db.rows("persistents") {
+        let name = row.get("TABLE_NAME");
+        let plugin = row.get("PLUGIN_NAME");
+        let kind = row.get("TYPE_NAME");
+        let class = row.get("CLASS_NAME");
+        if !plugin.eq_ignore_ascii_case("Doc")
+            && !class.starts_with("com.dsoft.ds.pb.Doc")
+            && !matches!(
+                name,
+                "ramus_attribute_document_ways" | "ramus_attribute_doc_preferences"
+            )
+        {
+            continue;
+        }
+        if plugin != "Doc"
+            || kind != "Way"
+            || !names.insert(name)
+            || !matches!(
+                (name, class),
+                (
+                    "ramus_attribute_document_ways",
+                    "com.dsoft.ds.pb.DocPersistent"
+                ) | (
+                    "ramus_attribute_doc_preferences",
+                    "com.dsoft.ds.pb.DocPreferencesPersistent"
+                )
+            )
+        {
+            return false;
+        }
+    }
+    names.len() == 2
+}
+
+// Preserve comments, extra properties and ordering. Change only the count,
+// the obsolete entry and subsequent numbered keys. Never rebuild unknown XML.
+fn remove_requirement(db: &mut Database) -> Result<()> {
+    let names = requirements(db)?;
+    let index = names
+        .iter()
+        .position(|&s| s == WAY)
+        .context("Нет Doc.Way")?;
+    let count = names.len();
+    let xml = std::str::from_utf8(db.file(MANIFEST).context("Нет исходного перечня модулей")?)?;
+    let start = xml.find("<properties").context("Нет элемента properties")?;
+    let doc = Document::parse_with_options(
+        &xml[start..],
+        ParsingOptions {
+            nodes_limit: 65536,
+            ..Default::default()
+        },
+    )?;
+    let mut keys = BTreeSet::new();
+    let mut edits = Vec::new();
+    let mut expected = db.metadata.clone();
+    for entry in doc
+        .root_element()
+        .children()
+        .filter(|n| n.has_tag_name("entry"))
+    {
+        let attr = entry.attribute_node("key").context("У записи нет ключа")?;
+        let key = attr.value();
+        ensure!(keys.insert(key), "В перечне модулей повторяется ключ");
+        if key == "PluginCount" || key.starts_with("Plugin_") {
+            ensure!(
+                entry.children().count() == 1 && entry.first_child().is_some_and(|c| c.is_text()),
+                "Нестандартная запись модуля"
+            );
+            if key == "PluginCount" {
+                let value = (count - 1).to_string();
+                edits.push((entry.first_child().unwrap().range(), value.clone()));
+                expected.insert("PluginCount".into(), value);
+            } else {
+                let i = key["Plugin_".len()..].parse::<usize>()?;
+                if i == index {
+                    edits.push((entry.range(), String::new()));
+                } else if i > index {
+                    edits.push((attr.range_value(), format!("Plugin_{}", i - 1)));
+                }
+            }
+        }
+    }
+    for (i, &name) in names.iter().enumerate().skip(index + 1) {
+        expected.insert(format!("Plugin_{}", i - 1), name.to_owned());
+    }
+    expected.remove(&format!("Plugin_{}", count - 1));
+    let mut copy = xml.to_owned();
+    let mut at = start;
+    copy.truncate(start);
+    for (range, value) in edits {
+        copy.push_str(&xml[at..start + range.start]);
+        copy.push_str(&value);
+        at = start + range.end;
+    }
+    copy.push_str(&xml[at..]);
+    ensure!(
+        properties(&copy)? == expected,
+        "Не удалось проверить изменённый перечень модулей"
+    );
+    db.metadata = expected;
+    db.streams.insert(MANIFEST.into(), copy.into_bytes().into());
+    Ok(())
+}
+
+impl Project {
+    /// Summarise the current in-memory project. No script is executed and
+    /// no connection is made to an external application or network.
+    pub fn ramus_review(&self) -> Result<Review> {
+        let names = requirements(&self.db)?;
+        let unused_doc_way = names.contains(&WAY) && unused_doc_way(&self.db);
+        let missing = names
+            .iter()
+            .copied()
+            .filter(|s| !(REGISTERED.contains(s) || unused_doc_way && *s == WAY))
+            .map(str::to_owned)
+            .collect();
+        let owners = self.responsibilities()?;
+        let mut review = Review {
+            models: self.models.len(),
+            sheets: 0,
+            blocks: 0,
+            arrows: 0,
+            reports: self.db.reports().len(),
+            manual_owners: 0,
+            required: names.len(),
+            missing,
+            unused_doc_way,
+        };
+        for page in self.models.iter().flat_map(|m| m.pages.values()) {
+            review.sheets += 1;
+            review.blocks += page.blocks.len();
+            review.arrows += page.arrows.len();
+            review.manual_owners += page
+                .blocks
+                .iter()
+                .filter(|b| owners.review_manual_owner(self, b))
+                .count();
+        }
+        Ok(review)
+    }
+
+    /// Build in memory, reopen and compare the logical records before the
+    /// atomic create-only publication. Do not advance the editor baseline.
+    pub fn write_ramus_copy(&self, path: &Path) -> Result<()> {
+        ensure!(
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("rsf")),
+            "Для копии требуется расширение .rsf"
+        );
+        ensure!(
+            !path.exists(),
+            "Выберите новое имя. Копия не заменяет существующий файл."
+        );
+        let review = self.ramus_review()?;
+        ensure!(
+            review.can_export(),
+            "В Java Ramus отсутствуют модули {}. Данные не изменены.",
+            review.missing.join(", ")
+        );
+        let mut db = self.to_database()?;
+        if review.unused_doc_way {
+            ensure!(unused_doc_way(&db), "Модуль Doc.Way содержит данные");
+            remove_requirement(&mut db)?;
+        }
+        let bytes = db.encode()?;
+        let reopened = Self::from_rsf(&bytes)?;
+        let changed = self.compare(&reopened)?;
+        ensure!(
+            changed.changes.is_empty(),
+            "Копия отличается от модели. {}",
+            changed.summary()
+        );
+        ensure!(
+            reopened.ramus_review()?.can_export(),
+            "Не удалось подтвердить перечень модулей копии"
+        );
+        for (name, data) in db.files() {
+            ensure!(
+                Some(data) == reopened.db.file(name),
+                "Содержимое вложения не совпадает"
+            );
+        }
+        write_new(path, &bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Notation, storage::properties_xml};
+    use std::fs;
+
+    fn legacy() -> Project {
+        let p = Project::new("Секретное название", Notation::Idef0);
+        let mut db = p.to_database().unwrap();
+        let count = requirements(&db).unwrap().len();
+        let original = db.metadata.insert("Plugin_1".into(), WAY.into()).unwrap();
+        db.metadata.insert(format!("Plugin_{count}"), original);
+        db.metadata
+            .insert("PluginCount".into(), (count + 1).to_string());
+        db.metadata
+            .insert("Особое поле".into(), "Текст & ещё".into());
+        let meta = String::from_utf8(properties_xml(&db.metadata))
+            .unwrap()
+            .replace(
+                "<properties>",
+                "<properties>\n<comment>Старое пояснение</comment>",
+            );
+        db.streams.insert(MANIFEST.into(), meta.into_bytes().into());
+        for (i, (key, path)) in EMPTY_TABLES.iter().enumerate() {
+            let name = format!("ramus_attribute_{key}");
+            let class = if i == 0 {
+                "com.dsoft.ds.pb.DocPersistent"
+            } else {
+                "com.dsoft.ds.pb.DocPreferencesPersistent"
+            };
+            db.edit("persistents").push(row!{"PERSISTENT_ID":2000+i,"TABLE_NAME":name,"TABLE_TYPE":0,"CLASS_NAME":class,"PLUGIN_NAME":"Doc","TYPE_NAME":"Way","PERSISTENT_EXISTS":"TRUE"});
+            let xml = r#"<table><fields><field id="0" name="ELEMENT_ID" type="BIGINT"/></fields><data/></table>"#;
+            db.streams.insert((*path).into(), xml.as_bytes().into());
+        }
+        db.put_file("other/document.bin", vec![2, 0, 9]).unwrap();
+        Project::from_rsf(&db.encode().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn only_manifest_changes_and_subsequent_numbering_and_comment_survive() {
+        let p = legacy();
+        let before = p.rsf().unwrap();
+        let review = p.ramus_review().unwrap();
+        assert!(review.unused_doc_way && review.can_export());
+        assert!(!review.summary().contains("Секретное"));
+        let names = requirements(&p.db)
+            .unwrap()
+            .into_iter()
+            .filter(|&n| n != WAY)
+            .collect::<Vec<_>>();
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("Для коллег.RSF");
+        p.write_ramus_copy(&out).unwrap();
+        let copy = Project::open(&out).unwrap();
+        assert_eq!(names, requirements(&copy.db).unwrap());
+        assert_eq!(before, p.rsf().unwrap());
+        assert!(p.compare(&copy).unwrap().changes.is_empty());
+        assert_eq!(p.db.streams.len(), copy.db.streams.len());
+        for (path, bytes) in &p.db.streams {
+            if path != MANIFEST {
+                assert_eq!(copy.db.file(path), Some(bytes.as_ref()), "{path}");
+            }
+        }
+        let xml = std::str::from_utf8(copy.db.file(MANIFEST).unwrap()).unwrap();
+        assert!(xml.contains("<comment>Старое пояснение</comment>"));
+        assert!(!xml.contains(WAY));
+        assert_eq!(copy.db.metadata["Особое поле"], "Текст & ещё");
+        assert!(p.write_ramus_copy(&out).is_err());
+    }
+
+    #[test]
+    fn legacy_table_with_data_unknown_child_or_unrecognized_file_is_never_detached() {
+        let mut p = legacy();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("не создавать.rsf");
+        let assert_blocked = |p: &Project| {
+            let review = p.ramus_review().unwrap();
+            assert!(!review.can_export() && !review.unused_doc_way);
+            assert_eq!(review.missing, [WAY]);
+            assert!(p.write_ramus_copy(&path).is_err());
+            assert!(!path.exists());
+        };
+        for &(key, file) in &EMPTY_TABLES {
+            let mut active = p.clone();
+            active.db.edit(key).push(row! {"ELEMENT_ID":17});
+            assert_blocked(&active);
+            let mut raw = p.clone();
+            let xml = std::str::from_utf8(p.db.file(file).unwrap())
+                .unwrap()
+                .replace("<data/>", "<data><opaque/></data>");
+            raw.db.streams.insert(file.into(), xml.into_bytes().into());
+            assert_blocked(&raw);
+            raw.db.streams.remove(file);
+            assert_blocked(&raw);
+        }
+        let mut field = p.clone();
+        field.db.edit("attributes")[0].set("ATTRIBUTE_TYPE_PLUGIN_NAME", "Doc");
+        assert_blocked(&field);
+        let mut schema = p.clone();
+        schema
+            .db
+            .edit("persistents")
+            .retain(|r| r.get("TYPE_NAME") != "Way");
+        assert_blocked(&schema);
+        p.db.put_file("elements/123/7/Doc/rules.xml", vec![71])
+            .unwrap();
+        assert_blocked(&p);
+    }
+
+    #[test]
+    fn extra_dependency_and_invalid_lists_are_not_silently_removed() {
+        let mut p = legacy();
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("Копия.rsf");
+        p.db.metadata
+            .insert("Plugin_0".into(), "CustomSuite".into());
+        assert_eq!(p.ramus_review().unwrap().missing, ["CustomSuite"]);
+        assert!(p.write_ramus_copy(&dest).is_err());
+        assert!(!dest.exists());
+        p.db.metadata.insert("Plugin_0".into(), WAY.into());
+        assert!(p.ramus_review().is_err());
+        p.db.metadata
+            .insert("PluginCount".into(), usize::MAX.to_string());
+        assert!(p.ramus_review().is_err());
+        let mut p = legacy();
+        let xml = std::str::from_utf8(p.db.file(MANIFEST).unwrap())
+            .unwrap()
+            .replace(
+                "</properties>",
+                r#"<entry key="Plugin_1">Attribute.Doc.Way</entry></properties>"#,
+            );
+        p.db.streams
+            .insert(MANIFEST.into(), xml.into_bytes().into());
+        assert!(p.write_ramus_copy(&dest).is_err());
+        assert!(!dest.exists());
+    }
+
+    #[test]
+    fn ordinary_copy_preserves_pending_changes_cannot_destroy_existing_file() {
+        let p = Project::new("Основная модель", Notation::Dfd);
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("Копия.rsf");
+        p.write_ramus_copy(&out).unwrap();
+        let data = fs::read(&out).unwrap();
+        assert_eq!(data, p.rsf().unwrap());
+        assert!(!p.ramus_review().unwrap().unused_doc_way);
+        let other = Project::new("Другой файл", Notation::Idef0);
+        assert!(other.write_ramus_copy(&out).is_err());
+        assert_eq!(fs::read(&out).unwrap(), data);
+        assert!(p.write_ramus_copy(&dir.path().join("Проект.zip")).is_err());
+    }
+}

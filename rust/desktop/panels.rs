@@ -110,6 +110,9 @@ impl Editor {
     }
     fn export_menu(&mut self, ui: &mut Ui) {
         ui.set_min_width(238.);
+        if menu(ui, "Копия для Java Ramus · RSF…", "", true) {
+            self.open_ramus_copy();
+        }
         if menu(ui, "Проект для браузера · HTML…", "", true) {
             self.dialog = Some(Dialog::Web(false));
         }
