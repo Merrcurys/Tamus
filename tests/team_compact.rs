@@ -170,7 +170,6 @@ fn a_broken_delta_or_checkpoint_is_never_returned_or_copied() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn legacy_projects_and_repeated_model_scoped_edits_restore_exactly() {
     for file in [
         "ru/Пример модели.rsf",
@@ -178,7 +177,7 @@ fn legacy_projects_and_repeated_model_scoped_edits_restore_exactly() {
         "en/Enterprise activity.rsf",
     ] {
         let t = tempfile::tempdir().unwrap();
-        let data = fs::read(format!("../ramus/dest/doc/{file}")).unwrap();
+        let data = fs::read(format!("tests/data/models/{file}")).unwrap();
         let repo = Repository::init_compact(&t.path().join("team"), "Архив", &data).unwrap();
         let root = repo.models().unwrap()[0].0.root;
         let g = repo.set_group(None, "Модель", &[root]).unwrap();

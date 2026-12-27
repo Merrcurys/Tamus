@@ -91,10 +91,9 @@ fn all_workspaces_have_destinations_and_data_is_live() {
     assert_eq!(first(&support, "D2").1, "База знаний");
 }
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn every_legacy_flow_is_reachable_and_leaf_codes_resolve() {
     let p = Project::open(std::path::Path::new(
-        "../ramus/dest/doc/ru/Model example.rsf",
+        "tests/data/models/ru/Model example.rsf",
     ))
     .unwrap();
     let index = Index::new(&p);

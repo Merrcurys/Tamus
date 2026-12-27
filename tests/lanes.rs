@@ -254,7 +254,6 @@ fn cannot_swing_a_bundle_across_a_note_or_new_obstacle() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn feedback_sectors_separate_and_reopen_in_all_three_teaching_models() {
     fn shared(d: &Page) -> usize {
         let routes = paths(d);
@@ -269,7 +268,7 @@ fn feedback_sectors_separate_and_reopen_in_all_three_teaching_models() {
         "ru/Model example.rsf",
         "en/Enterprise activity.rsf",
     ] {
-        let mut p = Project::open(&std::path::Path::new("../ramus/dest/doc").join(file)).unwrap();
+        let mut p = Project::open(&std::path::Path::new("tests/data/models").join(file)).unwrap();
         let mut before = 0;
         let mut after = 0;
         for d in p.models[0].pages.values_mut() {

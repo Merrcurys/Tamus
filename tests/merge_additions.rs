@@ -323,14 +323,13 @@ fn changes_to_sibling_order_are_never_silently_discarded() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn legacy_additions_retain_existing_pages_and_new_streams() {
     for name in [
         "ru/Пример модели.rsf",
         "ru/Model example.rsf",
         "en/Enterprise activity.rsf",
     ] {
-        let base = Project::open(&std::path::Path::new("../ramus/dest/doc").join(name)).unwrap();
+        let base = Project::open(&std::path::Path::new("tests/data/models").join(name)).unwrap();
         let root = base.models[0].root;
         let (mut a, mut b) = (base.clone(), base.clone());
         let local = add(&mut a, root, "Согласование", 60.);

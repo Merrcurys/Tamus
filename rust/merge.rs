@@ -294,7 +294,7 @@ fn replace_table(out: &mut Database, source: &Database, name: &str) {
 }
 fn same(a: Option<&Table>, b: Option<&Table>) -> bool {
     match (a, b) {
-        (Some(a), Some(b)) => a.fields == b.fields && a.path == b.path && a.rows() == b.rows(),
+        (Some(a), Some(b)) => a.same_layout(b) && a.rows() == b.rows(),
         (None, None) => true,
         _ => false,
     }
@@ -498,10 +498,12 @@ fn combine(
             continue;
         }
         let (Some(b), Some(l), Some(s), Some(fields)) = (b, l, s, fields) else {
-            bail!("Обе версии изменили таблицу {table}. Нужна ручная проверка.");
+            bail!(
+                "Обе версии изменили таблицу «{table}». Сохраните локальную копию и сравните данные модуля в исходной, своей и серверной версиях. Автоматический перенос остановлен."
+            );
         };
         ensure!(
-            b.fields == l.fields && b.fields == s.fields && b.path == l.path && b.path == s.path,
+            b.same_layout(l) && b.same_layout(s),
             "Изменилась схема таблицы {table}"
         );
         let ordered = if table == "hierarchicals" {

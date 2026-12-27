@@ -577,7 +577,7 @@ def report(evidence):
            "`python3 checks/port_status.py --java-locales` после подготовки эталона. "
            "Для проверки в Rust без Java достаточно `cargo test --locked --test decimal_copy`.")
     yield ""
-    yield ("Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из шести "
+    yield ("Запустите `cargo test --locked --workspace`. Для проверки всех тестов из шести "
            "таблиц укажите `--log` с путём к текстовому журналу успешного запуска. "
            "Контрольный шаблон отдельно запускается командой "
            "`cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. "
@@ -594,6 +594,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     version = subprocess.check_output(["git", "-C", RAMUS, "rev-parse", "HEAD"], text=True).strip()
     require(version == VERSION, "Проверьте версию соседнего репозитория Ramus")
+    for name in ("ru/Model example.rsf", "ru/Пример модели.rsf", "en/Enterprise activity.rsf"):
+        sample = ROOT / "tests/data/models" / name
+        require(sample.read_bytes() == (RAMUS / "dest/doc" / name).read_bytes(),
+                f"Учебная модель отличается от Ramus {VERSION[:7]} · {name}")
     if args.java_fields:
         project_contract("field_contract", "TAMUS_TEST_JAVA_FIELDS")
     if args.java_locales:

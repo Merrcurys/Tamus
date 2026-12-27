@@ -167,14 +167,13 @@ fn no_model_or_broken_report_can_still_be_browsed() {
 }
 
 #[test]
-#[ignore = "Учебные модели Ramus по соседству"]
 fn original_projects_have_no_missing_links() {
     for file in [
         "ru/Model example.rsf",
         "ru/Пример модели.rsf",
         "en/Enterprise activity.rsf",
     ] {
-        let p = Project::open(&Path::new("../ramus/dest/doc").join(file)).unwrap();
+        let p = Project::open(&Path::new("tests/data/models").join(file)).unwrap();
         let data = p.web(Default::default()).unwrap();
         assert!(links(&data) > 1000);
         let sectors = p.models[0]

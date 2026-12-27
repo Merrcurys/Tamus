@@ -65,13 +65,16 @@ pub(super) fn prepare(db: &mut Database) -> Timestamps {
     let sources = db
         .tables
         .iter()
-        .filter(|(_, table)| !table.timestamps.is_empty() && !table.rows().is_empty())
-        .map(|(key, table)| (key.clone(), table.timestamps.clone()))
+        .filter(|(_, table)| !table.rows().is_empty())
+        .filter_map(|(key, table)| {
+            let fields = table.timestamps().cloned().collect::<Vec<_>>();
+            (!fields.is_empty()).then(|| (key.clone(), fields))
+        })
         .collect::<Vec<_>>();
     for (key, fields) in sources {
         let calendar_key = matches!(key.as_str(), "readers" | "prices");
         for i in 0..db.rows(&key).len() {
-            for field in fields.iter() {
+            for field in &fields {
                 let r = &db.rows(&key)[i];
                 if !r.contains(field) {
                     continue;

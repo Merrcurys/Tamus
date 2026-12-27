@@ -387,7 +387,7 @@ def report(sites, dynamic, groups, evidence):
     yield "## Как повторить"
     yield ""
     yield ("Нужны JDK 17 или 21, Python 3 и чистая копия эталона в `../ramus`. "
-           "Сохраните вывод `cargo test --locked --workspace -- --include-ignored` в файл "
+           "Сохраните вывод `cargo test --locked --workspace` в файл "
            "и запустите `python3 -B checks/action_status.py --log /путь/к/журналу`. "
            "Для обновления ссылок после проверки кода добавьте `--write`. Без журнала проверяются "
            "только исходники, имена тестов и совпадение с этим файлом.")

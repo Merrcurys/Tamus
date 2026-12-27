@@ -153,7 +153,6 @@ fn limits_and_structural_errors_are_reported() {
 }
 
 #[test]
-#[ignore = "Учебные модели Ramus"]
 fn legacy_projects_keep_all_interfaces_and_joints() {
     for name in [
         "ru/Model example",
@@ -161,7 +160,7 @@ fn legacy_projects_keep_all_interfaces_and_joints() {
         "en/Enterprise activity",
     ] {
         let p = Project::open(std::path::Path::new(&format!(
-            "../ramus/dest/doc/{name}.rsf"
+            "tests/data/models/{name}.rsf"
         )))
         .unwrap();
         let idl = p.models[0].idl(Encoding::Utf8).unwrap();

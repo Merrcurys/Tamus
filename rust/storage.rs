@@ -157,7 +157,8 @@ pub struct Table {
     header_nodes: u32,
     source_nodes: u32,
     pub fields: Arc<Vec<String>>,
-    pub(crate) timestamps: Arc<Vec<String>>,
+    /// Type names indexed by XML field id. An untyped legacy field stays distinct.
+    types: Arc<Vec<String>>,
     rows: Arc<Vec<Row>>,
     index: OnceLock<Arc<Positions>>,
     dirty: bool,
@@ -183,7 +184,7 @@ impl Table {
         let fields_node = child(root, "fields")?;
         let data = child(root, "data")?;
         let mut columns = BTreeMap::new();
-        let mut timestamps = Vec::new();
+        let mut types = BTreeMap::new();
         for field in fields_node.children().filter(|n| n.has_tag_name("field")) {
             let id: usize = field
                 .attribute("id")
@@ -193,12 +194,8 @@ impl Table {
                 .attribute("name")
                 .context("Нет имени столбца")?
                 .to_ascii_uppercase();
-            if field
-                .attribute("type")
-                .is_some_and(|kind| kind.eq_ignore_ascii_case("TIMESTAMP"))
-            {
-                timestamps.push(key.clone());
-            }
+            let kind = field.attribute("type").unwrap_or_default();
+            types.insert(id, kind.to_ascii_uppercase());
             ensure!(
                 columns.insert(id, key).is_none(),
                 "Повторяется номер столбца {id}"
@@ -242,11 +239,22 @@ impl Table {
             header_nodes: doc.descendants().take_while(|node| *node != data).count() as u32,
             source_nodes,
             fields: Arc::new(fields),
-            timestamps: Arc::new(timestamps),
+            types: Arc::new(types.into_values().collect()),
             rows: Arc::new(rows),
             index: OnceLock::new(),
             dirty: false,
         }))
+    }
+
+    pub(crate) fn same_layout(&self, other: &Table) -> bool {
+        self.path == other.path && self.fields == other.fields && self.types == other.types
+    }
+
+    pub(crate) fn timestamps(&self) -> impl Iterator<Item = &String> {
+        self.fields
+            .iter()
+            .zip(self.types.iter())
+            .filter_map(|(name, ty)| (ty == "TIMESTAMP").then_some(name))
     }
 
     pub fn rows(&self) -> &[Row] {
@@ -857,7 +865,7 @@ impl Database {
                     "Для таблицы {name} нужен неизвестный модуль Ramus"
                 );
                 old.fields = template.fields.clone();
-                old.timestamps = template.timestamps.clone();
+                old.types = template.types.clone();
                 old.header = template.header.clone();
                 old.header_nodes = template.header_nodes;
                 let fields = old.fields.clone();

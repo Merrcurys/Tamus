@@ -103,10 +103,9 @@ fn raci_and_chart_sources_survive_serializing() {
     }
 }
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn legacy_connections_are_reciprocal_and_resolvable() {
     let p = Project::open(std::path::Path::new(
-        "../ramus/dest/doc/ru/Model example.rsf",
+        "tests/data/models/ru/Model example.rsf",
     ))
     .unwrap();
     let n = Navigator::new(&p);

@@ -286,9 +286,8 @@ fn reusing_a_catalog_respects_existing_cells_and_unrelated_branches() {
 }
 
 #[test]
-#[ignore = "Образец из соседнего Ramus"]
 fn legacy_branch_keeps_links_and_reopens() {
-    let p = Project::open(Path::new("../ramus/dest/doc/ru/Model example.rsf")).unwrap();
+    let p = Project::open(Path::new("tests/data/models/ru/Model example.rsf")).unwrap();
     let m = &p.models[0];
     let node = m.tree().into_iter().find(|n| n.code == "A1").unwrap();
     let (out, stats) = p.copy_branch(node.id, Options::default()).unwrap();

@@ -16,6 +16,9 @@ pub(super) struct Destination {
     pub copies: u16,
 }
 
+#[cfg(any(windows, test))]
+mod raster;
+
 #[cfg(windows)]
 pub(super) fn send(
     model: &Model,
@@ -24,21 +27,10 @@ pub(super) fn send(
     pagination: Pagination,
     _: &Destination,
 ) -> Result<Option<String>> {
-    use tamus::render;
+    use tamus_winprint::Job;
     let output = settings.output(model, ids, pagination)?;
-    let Some(mut job) = tamus_winprint::Job::choose(&format!("Tamus · {}", model.name))? else {
-        return Ok(None);
-    };
-    for sheet in &output {
-        let page = sheet.preview(model)?;
-        let map = render::pixmap_bounded(&page, 300. / 72., 4960)?;
-        job.page(map.width(), map.height(), map.take())?;
-    }
-    job.finish()?;
-    Ok(Some(format!(
-        "В очередь печати передано листов · {}",
-        output.len()
-    )))
+    let job = Job::choose(&format!("Tamus · {}", model.name))?;
+    raster::submit(model, &output, job, Job::page, Job::finish)
 }
 
 #[cfg(not(windows))]
@@ -179,6 +171,10 @@ mod cups {
             printer.name.clear();
             printer.copies = 0;
             assert!(submit(&fake, settings, &printer, &pdf).is_err());
+            printer.copies = 1;
+            std::fs::write(&fake, "#!/bin/sh\necho 'Printer offline' >&2\nexit 1\n").unwrap();
+            let rejected = submit(&fake, settings, &printer, &pdf).unwrap_err();
+            assert!(rejected.to_string().contains("Printer offline"));
         }
     }
 }

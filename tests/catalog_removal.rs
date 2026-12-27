@@ -231,7 +231,6 @@ fn recheck_selection_after_preview_and_preserve_unrecognized_attached_data() {
 }
 
 #[test]
-#[ignore = "uses the original RSF samples from ../ramus"]
 fn legacy_empty_classifier_removal_keeps_each_drawing_and_surviving_shortcuts() {
     for (name, eligible) in [
         // The value 12 in the JSSP stylesheet is the font size.
@@ -239,7 +238,7 @@ fn legacy_empty_classifier_removal_keeps_each_drawing_and_surviving_shortcuts() 
         ("ru/Пример модели.rsf", vec![11, 12, 13, 17]),
         ("en/Enterprise activity.rsf", vec![11, 12, 13]),
     ] {
-        let path = std::path::Path::new("../ramus/dest/doc").join(name);
+        let path = std::path::Path::new("tests/data/models").join(name);
         let mut p = Project::open(&path).unwrap();
         let old = p.clone();
         let before = p.rsf().unwrap();

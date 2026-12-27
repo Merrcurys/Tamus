@@ -166,14 +166,13 @@ fn loops_disconnected_joints_and_long_chains() {
     assert_eq!(m.trace(1, 5000).unwrap().steps.len(), 10000);
 }
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn all_legacy_flows_reach_only_real_arrows() {
     for file in [
         "ru/Model example.rsf",
         "ru/Пример модели.rsf",
         "en/Enterprise activity.rsf",
     ] {
-        let p = Project::open(&std::path::Path::new("../ramus/dest/doc").join(file)).unwrap();
+        let p = Project::open(&std::path::Path::new("tests/data/models").join(file)).unwrap();
         let m = &p.models[0];
         let graph = Graph::new(m);
         let mut widest = 0;

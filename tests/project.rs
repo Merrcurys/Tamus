@@ -93,14 +93,13 @@ fn feedback_and_delete_subtree() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn legacy_edit_preserves_other_pages_and_streams() {
     for file in [
         "ru/Пример модели.rsf",
         "ru/Model example.rsf",
         "en/Enterprise activity.rsf",
     ] {
-        let mut p = Project::from_rsf(&std::fs::read(format!("../ramus/dest/doc/{file}")).unwrap())
+        let mut p = Project::from_rsf(&std::fs::read(format!("tests/data/models/{file}")).unwrap())
             .unwrap();
         let m = &mut p.models[0];
         let root = m.root;

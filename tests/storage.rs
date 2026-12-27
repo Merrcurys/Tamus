@@ -50,19 +50,17 @@ fn malformed_archive() {
     }
 }
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn upstream_storage() {
     for path in [
         "ru/Пример модели.rsf",
         "ru/Model example.rsf",
         "en/Enterprise activity.rsf",
     ] {
-        roundtrip(&std::fs::read(format!("../ramus/dest/doc/{path}")).unwrap());
+        roundtrip(&std::fs::read(format!("tests/data/models/{path}")).unwrap());
     }
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn upstream_diagrams() {
     for (path, blocks, arrows) in [
         ("ru/Пример модели.rsf", 27, 353),
@@ -70,7 +68,7 @@ fn upstream_diagrams() {
         ("en/Enterprise activity.rsf", 24, 326),
     ] {
         let db =
-            Database::decode(&std::fs::read(format!("../ramus/dest/doc/{path}")).unwrap()).unwrap();
+            Database::decode(&std::fs::read(format!("tests/data/models/{path}")).unwrap()).unwrap();
         let mut models = db.models().unwrap();
         assert_eq!(models.len(), 1);
         let m = models.remove(0);

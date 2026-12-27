@@ -317,6 +317,38 @@ jobs:
           name: Tamus-macos-universal
           path: target/universal/*
           retention-days: 14
+      # Opt in on a push. Reuse this runner only after the release packages
+      # have been built and verified. Pull requests never start a second pass.
+      - name: Measure Rust line coverage
+        if: matrix.label == 'linux-x86_64' && github.event_name == 'push' && contains(github.event.head_commit.message, '[coverage]')
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup component add llvm-tools-preview
+          python3 -B checks/rust_coverage.py --json target/coverage.json | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          stats = json.loads(Path("target/coverage.json").read_text(encoding="utf-8"))
+          if stats["revision"] != os.environ["GITHUB_SHA"]:
+              raise SystemExit("Отчёт собран для другой версии")
+          for key in ("test_names", "files"):
+              values = stats.pop(key)
+              if isinstance(values, dict):
+                  values = list(values.items())
+              for index in range(0, len(values), 32):
+                  print("TAMUS_" + key.upper(), json.dumps(values[index:index+32]))
+          print("TAMUS_COVERAGE", json.dumps(stats))
+          PY
+      - name: Check team history and recovery
+        if: matrix.label == 'linux-x86_64' && github.event_name == 'push' && contains(github.event.head_commit.message, '[coverage]')
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in 0 10 1; do
+            echo "Attachment replacement interval $n"
+            python3 -B checks/team_history.py target/release/tamus --replace "$n"
+          done
       - name: Visual checks
         if: ${{ !cancelled() && steps.desktop.outcome == 'success' }}
         uses: ./.github/actions/archive
@@ -330,4 +362,5 @@ jobs:
             target/report.docx
             target/chart.pdf
             target/project.html
+            target/coverage.json
           retention-days: 7

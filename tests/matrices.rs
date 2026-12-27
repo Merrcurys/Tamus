@@ -210,9 +210,8 @@ fn comparison_distinguishes_an_untagged_relation_from_a_literal_role() {
 }
 
 #[test]
-#[ignore = "uses the original RSF samples from ../ramus"]
 fn legacy_matrix_properties_labels_and_deletion_keep_the_project_readable() {
-    let path = std::path::Path::new("../ramus/dest/doc/ru/Model example.rsf");
+    let path = std::path::Path::new("tests/data/models/ru/Model example.rsf");
     let mut p = Project::open(path).unwrap();
     let m = p.db.matrix_info()[0].clone();
     assert_eq!(m.attribute, 45);

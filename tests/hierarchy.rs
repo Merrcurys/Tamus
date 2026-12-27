@@ -209,10 +209,9 @@ fn dfd_leaf_levels() {
     assert_eq!(states(&p, root), (0, 0, 0));
 }
 #[test]
-#[ignore = "учебная модель Ramus"]
 fn real_interfaces_are_not_stream_ids() {
     let p = Project::open(std::path::Path::new(
-        "../ramus/dest/doc/ru/Model example.rsf",
+        "tests/data/models/ru/Model example.rsf",
     ))
     .unwrap();
     let root = p.models[0].root;
@@ -379,14 +378,13 @@ fn center_all_orders_two_ends_sharing_sides_and_preserves_manual_work() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn center_all_legacy_models_survive_reopening_without_losing_crosspoints() {
     for file in [
         "ru/Пример модели.rsf",
         "ru/Model example.rsf",
         "en/Enterprise activity.rsf",
     ] {
-        let mut p = Project::open(&std::path::Path::new("../ramus/dest/doc").join(file)).unwrap();
+        let mut p = Project::open(&std::path::Path::new("tests/data/models").join(file)).unwrap();
         let root = p.models[0].root;
         let old = states(&p, root);
         let mut total = 0;
@@ -660,10 +658,9 @@ fn wrap_active_page_preserves_parent_name_and_all_previous_cross_sheet_connectio
 }
 
 #[test]
-#[ignore = "учебная модель Ramus"]
 fn wrap_original_page_keeps_paired_ports_and_existing_tunnels_after_reopening() {
     let source = Project::open(std::path::Path::new(
-        "../ramus/dest/doc/ru/Model example.rsf",
+        "tests/data/models/ru/Model example.rsf",
     ))
     .unwrap();
     let root = source.models[0].root;

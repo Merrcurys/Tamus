@@ -171,10 +171,9 @@ fn multi_page_headers_repeat_on_split_rows() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn legacy_standard_reports() {
     for input in ["ru/Model example.rsf", "en/Enterprise activity.rsf"] {
-        let p = Project::open(&Path::new("../ramus/dest/doc").join(input)).unwrap();
+        let p = Project::open(&Path::new("tests/data/models").join(input)).unwrap();
         let data = p.db.reports();
         assert!(data.len() >= 2);
         for report in data {

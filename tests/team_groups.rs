@@ -349,14 +349,13 @@ fn a_journal_from_before_groups_preserves_its_existing_members() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn legacy_schema_upgrade_is_reproduced_without_granting_catalog_access() {
     for file in [
         "ru/Пример модели.rsf",
         "ru/Model example.rsf",
         "en/Enterprise activity.rsf",
     ] {
-        let data = fs::read(format!("../ramus/dest/doc/{file}")).unwrap();
+        let data = fs::read(format!("tests/data/models/{file}")).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let repo = Repository::init(&dir.path().join("repo"), "Архив", &data).unwrap();
         let root = repo.models().unwrap()[0].0.root;

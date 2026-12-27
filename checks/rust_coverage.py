@@ -132,6 +132,7 @@ def prepare(work):
     wrapper.write_text('#!/bin/sh\nexec "$@" -C instrument-coverage\n', encoding="utf-8")
     wrapper.chmod(0o700)
     env = dict(os.environ, RUSTC_WORKSPACE_WRAPPER=str(wrapper), CARGO_INCREMENTAL="0",
+               LLVM_PROFILE_FILE=str(work / "compile-%m.profraw"), CARGO_PROFILE_DEV_DEBUG="0",
                CARGO_PROFILE_TEST_DEBUG="0", CARGO_PROFILE_TEST_CODEGEN_UNITS="48")
     output = command("cargo", "test", "--locked", "-p", "tamus", "--no-run",
                      "--target-dir", build, "--message-format=json-render-diagnostics", env=env)
@@ -156,7 +157,7 @@ def prepare(work):
 
 
 def run_tests(objects, raw):
-    count = 0
+    names = []
     for name in sorted(set(objects) - {"tamus"}):
         print(f"Проверяется {name}", file=sys.stderr, flush=True)
         dest = raw / name
@@ -170,9 +171,11 @@ def run_tests(objects, raw):
         if result.returncode or not done:
             print(result.stdout, file=sys.stderr)
             raise RuntimeError(f"Не все тесты прошли · {name}")
-        count += int(done[1])
-    print(f"Тестов Tamus · {count}")
-    return count
+        passed = re.findall(r"^test (\S+) \.\.\. ok$", result.stdout, re.M)
+        require(len(passed) == int(done[1]), f"Неполный список тестов · {name}")
+        names.extend(passed)
+    print(f"Тестов Tamus · {len(names)}")
+    return sorted(names)
 
 
 def logged_tests(paths, expected):
@@ -189,7 +192,7 @@ def logged_tests(paths, expected):
         )))
     require(len(summaries) == expected and sum(summaries) == len(names) and names,
             "Неполный журнал тестов")
-    return len(names)
+    return sorted(names)
 
 
 def main():
@@ -200,9 +203,8 @@ def main():
     args = parser.parse_args()
     require(bool(args.log) == bool(args.profiles), "Используйте --profiles вместе с --log")
     require(sys.platform.startswith("linux"), "Сценарий измерения проверен на Linux")
-    require((ROOT.parent / "ramus/dest/doc/ru/Пример модели.rsf").is_file(), "Нужны исходные примеры в ../ramus")
+    require((ROOT / "tests/data/models/ru/Пример модели.rsf").is_file(), "Не найдены учебные модели")
     llvm_tools()
-    count = None
     with tempfile.TemporaryDirectory(prefix="tamus-coverage-") as directory:
         work = Path(directory).resolve()
         print(command("rustc", "--version").strip(), platform.machine())
@@ -210,12 +212,12 @@ def main():
             base = args.profiles.resolve()
             files = {name: base / name for name in targets()}
             raw = base / "raw"
-            count = logged_tests(args.log, len(files) - 1)
-            print(f"Тестов Tamus по журналу · {count}")
+            names = logged_tests(args.log, len(files) - 1)
+            print(f"Тестов Tamus по журналу · {len(names)}")
         else:
             files = prepare(work)
             raw = work / "raw"
-            count = run_tests(files, raw)
+            names = run_tests(files, raw)
         lines = combine(raw, files, work / "tamus.profdata")
         stats = report(lines)
         if args.json:
@@ -223,7 +225,8 @@ def main():
                 "revision": command("git", "rev-parse", "HEAD").strip(),
                 "system": platform.system(),
                 "arch": platform.machine(),
-                "tests": count,
+                "tests": len(names),
+                "test_names": names,
                 "compiler": command("rustc", "--version").strip(),
                 "files": {
                     name: {"covered": n, "total": total} for name, (n, total) in sorted(stats.items())

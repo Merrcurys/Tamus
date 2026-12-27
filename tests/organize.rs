@@ -139,10 +139,9 @@ fn catalog_rename_keeps_template_references() {
 }
 
 #[test]
-#[ignore = "Учебный проект из соседнего репозитория Ramus"]
 fn legacy_without_model_tree_is_upgraded_on_edit() {
     let mut p = Project::open(std::path::Path::new(
-        "../ramus/dest/doc/ru/Model example.rsf",
+        "tests/data/models/ru/Model example.rsf",
     ))
     .unwrap();
     let root = p.models[0].root;

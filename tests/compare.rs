@@ -114,14 +114,13 @@ fn new_and_removed_items_have_correct_destinations() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn legacy_renames_do_not_report_other_visual_changes() {
     for name in [
         "ru/Пример модели.rsf",
         "ru/Model example.rsf",
         "en/Enterprise activity.rsf",
     ] {
-        let p = Project::open(&std::path::Path::new("../ramus/dest/doc").join(name)).unwrap();
+        let p = Project::open(&std::path::Path::new("tests/data/models").join(name)).unwrap();
         let other = Project::from_rsf(&p.rsf().unwrap()).unwrap();
         assert!(p.compare(&other).unwrap().changes.is_empty());
         let mut b = other.clone();

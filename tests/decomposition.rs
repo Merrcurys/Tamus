@@ -269,10 +269,9 @@ fn live_layers_invalidate_on_drag_resize_content_theme_and_resolution_change() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn legacy_live_dense_sheet_has_no_stale_marks() {
     let p = Project::open(std::path::Path::new(
-        "../ramus/dest/doc/ru/Model example.rsf",
+        "tests/data/models/ru/Model example.rsf",
     ))
     .unwrap();
     let m = &p.models[0];

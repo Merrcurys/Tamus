@@ -159,7 +159,6 @@ fn malformed_directory() {
     }
 }
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn legacy_in_directory() {
     for name in [
         "ru/Model example.rsf",
@@ -168,7 +167,7 @@ fn legacy_in_directory() {
     ] {
         let temp = tempdir().unwrap();
         let base = temp.path().join("archive.ramus");
-        let p = Project::open(&Path::new("../ramus/dest/doc").join(name)).unwrap();
+        let p = Project::open(&Path::new("tests/data/models").join(name)).unwrap();
         p.write_directory(&base).unwrap();
         let copy = Project::open(&base).unwrap();
         assert_eq!(copy.models[0].tree().len(), p.models[0].tree().len());

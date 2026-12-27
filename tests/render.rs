@@ -48,10 +48,9 @@ fn dfd_and_sheet_formats() {
     assert!(old.max().distance(p.page(id).unwrap().blocks[0].rect.max()) < 0.0001);
 }
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn classifier_labels_in_legacy_render() {
     let p = Project::open(std::path::Path::new(
-        "../ramus/dest/doc/ru/Model example.rsf",
+        "tests/data/models/ru/Model example.rsf",
     ))
     .unwrap();
     let m = &p.models[0];
@@ -191,14 +190,13 @@ fn short_port_auto_leader_is_saved_and_can_be_edited_and_undone() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn reflow_dense_upstream_projects_without_overlapping_flow_text() {
     for name in [
         "ru/Model example",
         "ru/Пример модели",
         "en/Enterprise activity",
     ] {
-        let path = format!("../ramus/dest/doc/{name}.rsf");
+        let path = format!("tests/data/models/{name}.rsf");
         let mut p = Project::open(std::path::Path::new(&path)).unwrap();
         let mut count = 0;
         for d in p.models[0].pages.values_mut() {

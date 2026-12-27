@@ -191,14 +191,13 @@ fn folder_lock_and_untracked_links_cannot_be_overwritten() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn three_upstream_examples_are_idempotent_after_a_real_edit() {
     for name in [
         "ru/Пример модели.rsf",
         "ru/Model example.rsf",
         "en/Enterprise activity.rsf",
     ] {
-        let p = Project::open(&Path::new("../ramus/dest/doc").join(name)).unwrap();
+        let p = Project::open(&Path::new("tests/data/models").join(name)).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("пример.ramus");
         p.write_directory(&root).unwrap();

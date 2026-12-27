@@ -48,7 +48,6 @@ fn cli_summary_does_not_export_or_disclose_the_model() {
 }
 
 #[test]
-#[ignore = "Три учебных RSF из соседнего репозитория Ramus"]
 fn legacy_ru_file_only_relaxes_an_empty_dependency_and_preserves_every_other_entry() {
     let dir = tempfile::tempdir().unwrap();
     for (name, doc) in [
@@ -56,7 +55,7 @@ fn legacy_ru_file_only_relaxes_an_empty_dependency_and_preserves_every_other_ent
         ("ru/Model example.rsf", false),
         ("en/Enterprise activity.rsf", false),
     ] {
-        let input = Path::new("../ramus/dest/doc").join(name);
+        let input = Path::new("tests/data/models").join(name);
         let source = fs::read(&input).unwrap();
         let p = Project::from_rsf(&source).unwrap();
         let review = p.ramus_review().unwrap();

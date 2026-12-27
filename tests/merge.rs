@@ -134,14 +134,13 @@ fn formulas_use_the_combined_inputs() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn legacy_merge_independent_renames_preserves_routes() {
     for file in [
         "ru/Пример модели.rsf",
         "ru/Model example.rsf",
         "en/Enterprise activity.rsf",
     ] {
-        let base = Project::open(&std::path::Path::new("../ramus/dest/doc").join(file)).unwrap();
+        let base = Project::open(&std::path::Path::new("tests/data/models").join(file)).unwrap();
         let inner = base.page(base.models[0].root).unwrap().blocks[0].id;
         let (mut a, mut b) = (base.clone(), base.clone());
         a.page_mut(inner).unwrap().blocks[0].name = "Регистрация".into();

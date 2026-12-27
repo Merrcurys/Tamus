@@ -101,14 +101,13 @@ fn sibling_position_uses_the_list_after_removing_the_source_and_sort_keeps_level
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn legacy_projects_keep_their_own_classifier_order() {
     for (name, first, last) in [
         ("ru/Model example.rsf", 10, 19),
         ("en/Enterprise activity.rsf", 19, 10),
         ("ru/Пример модели.rsf", 10, 19),
     ] {
-        let file = std::path::Path::new("../ramus/dest/doc").join(name);
+        let file = std::path::Path::new("tests/data/models").join(name);
         let mut p = Project::open(&file).unwrap();
         let original = reopen(&p);
         let tree = p.catalog_tree();

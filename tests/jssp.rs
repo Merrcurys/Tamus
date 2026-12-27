@@ -416,10 +416,9 @@ fn report_inclusion_is_local_bounded_lazy_and_detects_cycles() {
 }
 
 #[test]
-#[ignore = "needs upstream Ramus in ../ramus"]
 fn guide_sections_combine_in_project_order_without_resetting_process_codes() {
     let p = Project::open(std::path::Path::new(
-        "../ramus/dest/doc/ru/Model example.rsf",
+        "tests/data/models/ru/Model example.rsf",
     ))
     .unwrap();
     let source = r#"<html><head><style>p{font-size:11pt;}</style></head><body>
