@@ -104,7 +104,7 @@ pub(super) enum Dialog {
     PriceList(Box<catalog::PriceList>),
     Formula(formulas::FormulaEditor),
     Script(Box<scripts::Draft>),
-    Report(Box<reports::ReportAction>),
+    Report(Box<reports::ReportDialog>),
     Chart(Box<charts::ChartAction>),
     Levels(hierarchy::Action),
     Transfer(Box<transfer::Form>),

@@ -108,6 +108,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                 #[cfg(feature = "screenshot")]
                 if let Ok(view) = std::env::var("TAMUS_TEST_VIEW") {
                     match view.as_str() {
+                        "report-rename" | "report-delete" =>app.test_report_links(&view),
                         "report" | "report-form" | "report-html" => {
                             app.switch(View::Reports);
                             app.report.open_form(&view);
@@ -1067,6 +1068,11 @@ impl eframe::App for Editor {
                         matches!(self.dialog, Some(Dialog::Transfer(_))),
                         "Не открылись параметры переноса"
                     );
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("report-rename" | "report-delete")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::Report(_))));
                 } else if matches!(
                     std::env::var("TAMUS_TEST_VIEW").as_deref(),
                     Ok("quick" | "commands")

@@ -1,6 +1,8 @@
 //! Native report browser and form editor. The preview and exported PDF
 //! use exactly the same paginated drawing commands.
 mod form;
+mod links;
+pub(in crate::desktop) use links::ReportDialog;
 mod source;
 use super::*;
 use egui::{ComboBox, ScrollArea, TextEdit};
@@ -70,7 +72,7 @@ impl ReportUi {
         self.selected.iter().copied().collect()
     }
 }
-pub(in crate::desktop) enum ReportAction {
+enum ReportAction {
     Create {
         name: String,
         q: Id,
@@ -86,22 +88,48 @@ pub(in crate::desktop) enum ReportAction {
 }
 
 impl Editor {
-    fn ask_report(&mut self, a: ReportAction) {
-        self.dialog = Some(Dialog::Report(Box::new(a)));
-    }
-    pub(in crate::desktop) fn report_dialog(&mut self, ui: &mut Ui, a: &mut ReportAction) -> bool {
+    pub(in crate::desktop) fn report_dialog(
+        &mut self,
+        ui: &mut Ui,
+        state: &mut ReportDialog,
+    ) -> bool {
         let mut keep = true;
+        if state.revision != self.doc.revision() {
+            ui.label("Проект изменился. Откройте параметры отчёта заново.");
+            return !ui.button("Закрыть").clicked();
+        }
+        let a = &mut state.action;
+        if !state.usage.callers.is_empty() {
+            ui.set_width((ui.ctx().screen_rect().width() - 110.).clamp(420., 560.));
+        }
         match a {
             ReportAction::Delete(id) => {
                 let id = *id;
-                ui.heading("Удалить отчёт?");
-                ui.label(format!(
-                    "«{}» и его шаблон будут удалены из проекта.",
-                    self.project().db.label(id)
-                ));
+                let blocked = state.usage.allow_delete(id).err();
+                if let Some(reason) = &blocked {
+                    ui.heading("Отчёт используется");
+                    ui.add(egui::Label::new(self.project().db.label(id)).truncate());
+                    ui.add(
+                        egui::Label::new(RichText::new(reason.to_string()).color(palette().danger))
+                            .wrap(),
+                    );
+                } else {
+                    ui.heading("Удалить отчёт?");
+                    ui.label(format!(
+                        "«{}» и его шаблон будут удалены из проекта.",
+                        self.project().db.label(id)
+                    ));
+                }
+                if self.report_dependencies(ui, &state.usage, true) {
+                    return false;
+                }
+                ui.separator();
                 ui.horizontal(|ui| {
                     if ui
-                        .button(RichText::new("Удалить").color(palette().danger))
+                        .add_enabled(
+                            blocked.is_none(),
+                            egui::Button::new(RichText::new("Удалить").color(palette().danger)),
+                        )
                         .clicked()
                     {
                         if self
@@ -162,8 +190,11 @@ impl Editor {
                 ui.label("Название");
                 let field = ui.add(TextEdit::singleline(name).desired_width(f32::INFINITY));
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                if !ui.memory(|m| m.has_focus(field.id)) {
+                if std::mem::take(&mut state.focus) {
                     field.request_focus();
+                }
+                if field.changed() {
+                    state.error.clear();
                 }
                 let db = &self.project().db;
                 ui.label("Расположение");
@@ -184,6 +215,16 @@ impl Editor {
                             );
                         }
                     });
+                if self.report_dependencies(ui, &state.usage, false) {
+                    return false;
+                }
+                if !state.error.is_empty() {
+                    ui.add(
+                        egui::Label::new(RichText::new(&state.error).color(palette().danger))
+                            .wrap(),
+                    );
+                }
+                ui.separator();
                 let valid = !name.trim().is_empty();
                 let submit = ui
                     .horizontal(|ui| {
@@ -207,7 +248,7 @@ impl Editor {
                     })
                     .inner;
                 if submit {
-                    let res = self.edit(
+                    let res = self.doc.edit(
                         if creating {
                             "Новый отчёт"
                         } else {
@@ -237,11 +278,17 @@ impl Editor {
                             _ => unreachable!(),
                         },
                     );
-                    if let Some(id) = res {
-                        self.report
-                            .select(id, if creating { Tab::Form } else { self.report.tab });
+                    match res {
+                        Ok(id) => {
+                            self.report
+                                .select(id, if creating { Tab::Form } else { self.report.tab });
+                            keep = false;
+                        }
+                        Err(error) => {
+                            state.error = format!("{error:#}");
+                            state.focus = true;
+                        }
                     }
-                    keep = false;
                 }
             }
         }
