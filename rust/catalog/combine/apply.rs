@@ -126,7 +126,7 @@ impl ItemMerge {
                 .iter()
                 .filter(|r| r.element() == self.keep && r.attr() == a)
             {
-                merged.insert(r.get("START_DATE").to_owned(), r.clone());
+                merged.insert(crate::dates::comparable(r.get("START_DATE")), r.clone());
             }
             for (slot, val) in selected {
                 if let Slot::Price(attr, date) = slot
@@ -137,7 +137,9 @@ impl ItemMerge {
             }
             db.edit("prices")
                 .retain(|r| r.element() != self.keep || r.attr() != a);
-            for (i, mut row) in merged.into_values().enumerate() {
+            let mut rows = merged.into_values().collect::<Vec<_>>();
+            rows.sort_by_cached_key(|r| crate::dates::instant(r.get("START_DATE")));
+            for (i, mut row) in rows.into_iter().enumerate() {
                 row.set("POSITION", i);
                 db.push("prices", row);
             }

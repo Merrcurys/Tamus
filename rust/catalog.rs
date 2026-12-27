@@ -17,7 +17,7 @@ pub use combine::{ItemMerge, MergeField, MergeValue};
 pub use relocate::{FieldAction, ItemMove, MoveField, MovePolicy};
 pub use usage::{CatalogUsage, ItemUsage};
 
-fn check_branch(r: &Row, table: &str) -> Result<()> {
+pub(crate) fn check_branch(r: &Row, table: &str) -> Result<()> {
     ensure!(
         r.live()
             && r.id("BRANCH_ID") <= 0

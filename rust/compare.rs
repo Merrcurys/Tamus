@@ -647,6 +647,35 @@ impl Records {
             .iter()
             .map(|r| ((r.id("ATTRIBUTE"), r.id("VARIANT_ID")), r.get("VALUE")))
             .collect::<Map<_, _>>();
+        // A price cell can contain repeated instants. Ramus preserves their
+        // relative order through POSITION, even if the XML is out of order.
+        let mut prices = db.rows("prices").iter().collect::<Vec<_>>();
+        prices.sort_by_key(|r| r.id("POSITION"));
+        let mut occurrences = Map::new();
+        for row in prices {
+            let (i, a) = (row.element(), row.attr());
+            let Some(name) = names.get(&a) else { continue };
+            let Some(record) = self.objects.get(&i).and_then(|k| self.all.get_mut(k)) else {
+                continue;
+            };
+            let stamp = crate::dates::comparable(row.get("START_DATE"));
+            let date = if stamp.is_empty() {
+                "без даты"
+            } else {
+                &stamp
+            };
+            let count = occurrences.entry((i, a, stamp.clone())).or_insert(0usize);
+            *count += 1;
+            let number = if *count > 1 {
+                format!(" · запись {count}")
+            } else {
+                String::new()
+            };
+            record.put(
+                format!("{name} · {date}{number} · #{a}"),
+                crate::catalog::numeric::comparable(row.get("VALUE")),
+            );
+        }
         let table_id = db.attr("TableElementIdAttribute");
         for table in [
             "texts",
@@ -654,7 +683,6 @@ impl Records {
             "doubles",
             "dates",
             "currencies",
-            "prices",
             "booleans",
             "variants",
             "attached_files",
@@ -689,7 +717,7 @@ impl Records {
                     "other_elements" => id(row.id("OTHER_ELEMENT")),
                     "attached_files" => row.get("NAME").into(),
                     "dates" => crate::dates::comparable(row.get("VALUE")),
-                    "doubles" | "prices" | "currencies" => {
+                    "doubles" | "currencies" => {
                         crate::catalog::numeric::comparable(row.get("VALUE"))
                     }
                     "booleans" => flag(row.flag("VALUE")).into(),
@@ -700,12 +728,7 @@ impl Records {
                         .into(),
                     _ => row.get("VALUE").to_owned(),
                 };
-                let label = if table == "prices" {
-                    format!("{name} · {}", row.get("START_DATE"))
-                } else {
-                    name.to_string()
-                };
-                r.put(format!("{label} · #{a}"), value);
+                r.put(format!("{name} · #{a}"), value);
             }
         }
     }

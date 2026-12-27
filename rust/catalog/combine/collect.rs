@@ -17,11 +17,25 @@ impl Slot {
             Self::Name => "Название".into(),
             Self::Icon => "Значок".into(),
             Self::Field(a) => attr(db, *a),
-            Self::Price(a, date) => format!(
-                "{} · {}",
-                attr(db, *a),
-                date.split('T').next().unwrap_or(date)
-            ),
+            Self::Price(a, date) => {
+                let when = crate::dates::instant(date).map_or_else(
+                    || {
+                        if date.is_empty() {
+                            "без даты".to_owned()
+                        } else {
+                            date.clone()
+                        }
+                    },
+                    |stamp| {
+                        if stamp.time() == chrono::NaiveTime::MIN {
+                            stamp.format("%d.%m.%Y").to_string()
+                        } else {
+                            stamp.format("%d.%m.%Y %T%.f UTC").to_string()
+                        }
+                    },
+                );
+                format!("{} · {when}", attr(db, *a))
+            }
             Self::Matrix(a, x, y) => {
                 format!("{} · {} → {}", attr(db, *a), label(db, *x), label(db, *y))
             }
@@ -40,6 +54,12 @@ impl Payload {
     fn comparison_key(&self) -> Self {
         let mut key = self.clone();
         for (table, row) in &mut key.rows {
+            if table == "prices" && row.contains("START_DATE") {
+                row.set(
+                    "START_DATE",
+                    crate::dates::comparable(row.get("START_DATE")),
+                );
+            }
             if matches!(table.as_str(), "doubles" | "prices" | "currencies")
                 && row.contains("VALUE")
             {
@@ -153,7 +173,7 @@ impl ItemMerge {
                     }
                     "prices" if db.kind(a) == "Price" && columns.contains(&a) => {
                         row.clear("POSITION");
-                        Slot::Price(a, raw.get("START_DATE").to_owned())
+                        Slot::Price(a, crate::dates::comparable(raw.get("START_DATE")))
                     }
                     table
                         if scalar(db.kind(a)) == Some(table)
@@ -341,5 +361,49 @@ mod tests {
             assert!(err.to_string().contains("повторяются значения"));
             assert_eq!(before, damaged.rsf().unwrap());
         }
+    }
+}
+
+#[cfg(test)]
+mod dated_prices {
+    use crate::{Id, Project};
+
+    fn sample() -> (Project, Id, Id, Id) {
+        let mut p = Project::demo();
+        let q = p.add_catalog("Магазины").unwrap();
+        let a = p.add_item(q, -1, "Аптека").unwrap();
+        let b = p.add_item(q, -1, "Аптека").unwrap();
+        let price = p.add_column(q, "Тариф", "Price", -1).unwrap();
+        p.db.set_price(a, price, "2026-03-05", 145.).unwrap();
+        p.db.set_price(b, price, "2026-03-05", 145.).unwrap();
+        p.db.edit("prices")[1].set("START_DATE", "2026-03-05T05:30:00+05:30");
+        (p, a, b, price)
+    }
+    #[test]
+    fn equal_instants_in_two_time_zones_use_one_entry() {
+        let (mut p, a, b, price) = sample();
+        p.db.edit("prices")[1].set("VALUE", "1.45E2");
+        p.db.set_price(b, price, "2027-01-01", 190.).unwrap();
+        let plan = p.plan_item_merge(a, &[b]).unwrap();
+        assert_eq!(plan.conflicts().count(), 0);
+        plan.apply(&mut p, &[]).unwrap();
+        let h = p.db.price_history(a, price).unwrap();
+        assert_eq!(h.rows().len(), 2);
+        assert_eq!(h.rows()[0].get("START_DATE"), "2026-03-05T00:00:00.000Z");
+        assert_eq!(h.latest(), Some("190"));
+    }
+    #[test]
+    fn chosen_value_keeps_its_original_spelling_without_an_extra_date() {
+        let (mut p, a, b, price) = sample();
+        p.db.edit("prices")[1].set("VALUE", "151.00");
+        let plan = p.plan_item_merge(a, &[b]).unwrap();
+        assert_eq!(plan.conflicts().count(), 1);
+        let c = plan.conflicts().next().unwrap();
+        let index = c.options.iter().position(|v| v.item == b).unwrap();
+        plan.apply(&mut p, &[index]).unwrap();
+        let h = p.db.price_history(a, price).unwrap();
+        assert_eq!(h.rows().len(), 1);
+        assert_eq!(h.rows()[0].get("START_DATE"), "2026-03-05T05:30:00+05:30");
+        assert_eq!(h.latest(), Some("151.00"));
     }
 }

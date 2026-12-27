@@ -5,6 +5,9 @@
 //! an opaque plugin field, nor does it renumber a previously shared object.
 mod icons;
 mod order;
+#[cfg(test)]
+mod price_tests;
+mod prices;
 mod promoted;
 mod renumber;
 use crate::{Database, Id, Project, Row, storage::Table};
@@ -522,6 +525,13 @@ fn combine(
                 // Both editors calculated the same output using different inputs.
                 // Recompute after combining the inputs instead of asking the user.
                 Pick::Remote
+            } else if table == "prices" {
+                rows.extend(prices::combine(
+                    name(base, table, &key),
+                    [bv, lv, sv],
+                    &mut resolver,
+                ));
+                continue;
             } else {
                 let (id, title) = name(base, table, &key);
                 resolver.choose(Conflict {
