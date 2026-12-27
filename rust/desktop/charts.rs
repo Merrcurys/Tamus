@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use tamus::{
     Database,
     chart::{self, Chart, Kind, Placement, Source},
-    storage::{read_file, write_file},
+    storage::read_file,
     tabular::Grid,
 };
 
@@ -543,16 +543,13 @@ impl Editor {
         });
         keep
     }
-    pub(super) fn export_chart(&mut self, ext: &str) {
+    pub(super) fn export_chart(&mut self, ext: &str, manual: bool) {
         let id = self.charts.id;
         let db = &self.project().db;
-        if let Some(path) = catalog::save_to(db.chart_name(id), ext) {
-            let result = db
-                .export_chart(id, ext)
-                .and_then(|bytes| write_file(&path, &bytes));
-            if self.result(result).is_some() {
-                self.notify(format!("Сохранено · {}", path.display()));
-            }
+        let name = db.chart_name(id).to_owned();
+        let data = db.export_chart(id, ext);
+        if let Some(data) = self.result(data) {
+            self.export_bytes(&name, ext, data, manual);
         }
     }
     pub(super) fn chart_export_menu(&mut self, ui: &mut Ui) {
@@ -572,7 +569,7 @@ impl Editor {
             }
             if ui.button(name).clicked() {
                 ui.close();
-                self.export_chart(ext);
+                self.export_chart(ext, ui.input(|i| i.modifiers.shift));
             }
         }
     }

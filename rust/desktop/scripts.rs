@@ -2,10 +2,7 @@
 //! A parse error or failed recalculation keeps the editor and draft intact.
 use super::*;
 use egui::{ComboBox, ScrollArea, TextEdit};
-use tamus::{
-    script,
-    storage::{read_file, write_file},
-};
+use tamus::{script, storage::read_file};
 const MODULE: &str = "function sum(a, b) {\n    return a.doubleValue() + b.doubleValue();\n}\n";
 const TEMPLATE: &str = r#"<h1>Список элементов</h1>
 <table>
@@ -44,6 +41,7 @@ pub(super) struct Draft {
     problem: bool,
     names: Vec<script::ModuleInfo>,
     initial_focus: bool,
+    export: Option<files::Export>,
 }
 impl Draft {
     fn module(p: &Project, name: Option<&str>) -> Result<Self> {
@@ -120,6 +118,9 @@ impl Draft {
         if self.report { "jssp" } else { "js" }
     }
     pub(super) fn guard(&mut self) -> bool {
+        if self.export.take().is_some() {
+            return true;
+        }
         if self.dirty {
             self.confirm = Confirm::Discard;
         }
@@ -264,10 +265,14 @@ impl Draft {
                 if ui.button("В файл…").clicked() {
                     let ext = self.ext();
                     let stem = self.name.strip_suffix(".js").unwrap_or(&self.name);
-                    if let Some(path) = catalog::save_to(stem, ext) {
-                        let result = write_file(&path, self.body.as_bytes())
-                            .map(|_| format!("Сохранено · {}", path.display()));
-                        self.feedback(result);
+                    let mut out =
+                        files::Export::new(stem, ext, self.body.as_bytes().to_vec(), None);
+                    match out.pick(ui.input(|i| i.modifiers.shift)) {
+                        files::Saved::Done(path) => {
+                            self.feedback(Ok(format!("Сохранено · {}", path.display())))
+                        }
+                        files::Saved::Pending => self.export = Some(out),
+                        files::Saved::Cancelled => {}
                     }
                 }
                 if ui
@@ -530,6 +535,17 @@ impl Editor {
     }
 
     pub(super) fn script_dialog(&mut self, ui: &mut Ui, d: &mut Draft) -> bool {
+        if let Some(output) = &mut d.export {
+            match output.show(ui) {
+                files::Saved::Pending => {}
+                files::Saved::Done(path) => {
+                    d.export = None;
+                    d.feedback(Ok(format!("Сохранено · {}", path.display())));
+                }
+                files::Saved::Cancelled => d.export = None,
+            }
+            return true;
+        }
         let size = ui.ctx().screen_rect().size();
         let width = (size.x - 90.).clamp(670., 954.);
         ui.set_width(width);
@@ -715,6 +731,20 @@ mod tests {
                 assert!(text.get(s.byte_range).is_some());
             }
         }
+    }
+    #[test]
+    fn cancelling_export_does_not_discard_unsaved_code() {
+        let mut d = Draft::module(&Project::demo(), None).unwrap();
+        d.body.push_str("// локальная правка");
+        d.changed();
+        let data = d.body.clone();
+        let mut file = files::Export::new(&d.name, d.ext(), data.as_bytes().to_vec(), None);
+        assert!(matches!(file.pick(true), files::Saved::Pending));
+        d.export = Some(file);
+        assert!(d.guard() && d.export.is_none());
+        assert_eq!(d.body, data);
+        assert!(d.dirty && d.confirm == Confirm::None);
+        assert!(d.guard() && d.confirm == Confirm::Discard);
     }
     #[test]
     fn module_and_report_drafts_only_touch_the_document_on_apply() {

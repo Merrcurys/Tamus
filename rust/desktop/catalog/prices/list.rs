@@ -25,6 +25,7 @@ struct Job {
 
 pub(in crate::desktop) struct List {
     q: Id,
+    manual: bool,
     preview_rows: usize,
     all: bool,
     history: bool,
@@ -39,6 +40,7 @@ impl List {
     fn new(q: Id) -> Self {
         Self {
             q,
+            manual: false,
             preview_rows: 4,
             all: false,
             history: false,
@@ -257,22 +259,9 @@ impl Editor {
         let result = f.update(&self.doc, ui.ctx());
         if let Some((bytes, ext)) = result
             && let Some(grid) = &f.grid
-            && let Some(mut path) = save_to(&grid.title, ext)
+            && self.export_bytes(&grid.title, ext, bytes, f.manual)
         {
-            if path.extension().is_none() {
-                path.set_extension(ext);
-            }
-            if tamus::tabular::extension(&path) != ext {
-                f.error = format!("Для выбранного формата укажите расширение .{ext}");
-            } else {
-                match write_file(&path, &bytes) {
-                    Ok(()) => {
-                        self.notify(format!("Сохранено · {}", path.display()));
-                        return false;
-                    }
-                    Err(e) => f.error = format!("{e:#}"),
-                }
-            }
+            return false;
         }
         if let Some(grid) = &f.grid {
             f.preview_rows = grid.rows.len().clamp(4, 11);
@@ -315,6 +304,7 @@ impl Editor {
                         ui.button(title)
                     };
                     if button.clicked() {
+                        f.manual = ui.input(|i| i.modifiers.shift);
                         f.export(ui.ctx(), ext);
                     }
                 }

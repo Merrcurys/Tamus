@@ -1,5 +1,7 @@
 use super::*;
+mod export;
 use directories::ProjectDirs;
+pub(super) use export::{Export, Saved};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use tamus::{storage::write_file, templates::Example, working::WorkingCopy};
@@ -79,6 +81,7 @@ pub(super) enum Dialog {
         task: FileTask,
         path: PathBuf,
     },
+    ExportPath(Box<Export>),
     Error(String),
     Help(guide::Guide),
     Quick,
@@ -825,6 +828,11 @@ impl Editor {
                 Dialog::Prices(form)=>{keep=self.price_dialog(ui,form);}
                 Dialog::PriceList(form)=>{keep=self.price_list_dialog(ui,form);}
                 Dialog::Formula(f)=>{ui.set_width(490.);keep=self.formula_dialog(ui,f);}
+                Dialog::ExportPath(file)=>match file.show(ui) {
+                    Saved::Pending=>{},
+                    Saved::Done(path)=>{self.notify(format!("Сохранено · {}",path.display()));keep=false;},
+                    Saved::Cancelled=>keep=false,
+                },
                 Dialog::Error(e)=>{
                     ui.heading(RichText::new("Не удалось выполнить действие").color(palette().danger));
                     egui::ScrollArea::vertical().max_height(280.).show(ui,|ui|{ui.label(e.as_str());});

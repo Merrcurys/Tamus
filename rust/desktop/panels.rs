@@ -81,11 +81,11 @@ impl Editor {
         ui.menu_button("Экспорт", |ui| self.export_menu(ui));
         if self.view == View::Charts {
             if menu(ui, "Печать графика в PDF…", "Ctrl+P", self.charts.id > 0) {
-                self.export_chart("pdf");
+                self.export_chart("pdf", ui.input(|i| i.modifiers.shift));
             }
         } else if self.view == View::Reports && self.report.id > 0 {
             if menu(ui, "Печать отчёта в PDF…", "Ctrl+P", true) {
-                self.export_report("pdf");
+                self.export_report("pdf", ui.input(|i| i.modifiers.shift));
             }
         } else if menu(
             ui,

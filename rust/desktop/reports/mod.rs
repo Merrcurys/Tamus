@@ -6,7 +6,7 @@ use super::*;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use std::collections::BTreeSet;
 use tamus::report::{self, Template};
-use tamus::storage::{read_file, write_file};
+use tamus::storage::read_file;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -247,30 +247,20 @@ impl Editor {
         }
         keep
     }
-    pub(in crate::desktop) fn export_report(&mut self, ext: &str) {
+    pub(in crate::desktop) fn export_report(&mut self, ext: &str, manual: bool) {
         let id = self.report.id;
-        let name = self.project().db.label(id);
-        let Some(path) = catalog::save_to(name, ext) else {
-            return;
-        };
-        let result = if ext == "jssp" {
-            self.project()
-                .db
-                .jssp(id)
-                .and_then(|text| write_file(&path, text.as_bytes()))
-        } else if ext == "xml" {
-            self.project()
-                .db
-                .report_xml(id)
-                .and_then(|b| write_file(&path, b))
-        } else {
-            self.project()
+        let db = &self.project().db;
+        let name = db.label(id).to_owned();
+        let data = match ext {
+            "jssp" => db.jssp(id).map(|s| s.as_bytes().to_vec()),
+            "xml" => db.report_xml(id).map(<[u8]>::to_vec),
+            _ => self
+                .project()
                 .generate_report(id, &self.report.selection())
-                .and_then(|doc| doc.export(ext))
-                .and_then(|b| write_file(&path, &b))
+                .and_then(|doc| doc.export(ext)),
         };
-        if self.result(result).is_some() {
-            self.notify(format!("Сохранено · {}", path.display()));
+        if let Some(data) = self.result(data) {
+            self.export_bytes(&name, ext, data, manual);
         }
     }
     fn import_report(&mut self) {
@@ -445,7 +435,7 @@ impl Editor {
                     ] {
                         if ui.button(label).clicked() {
                             ui.close();
-                            self.export_report(ext);
+                            self.export_report(ext, ui.input(|i| i.modifiers.shift));
                         }
                     }
                 },

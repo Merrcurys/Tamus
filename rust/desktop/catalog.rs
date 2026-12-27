@@ -177,14 +177,6 @@ fn input(ui: &mut Ui, label: &str, text: &mut String) -> egui::Response {
     ui.label(subtle(label));
     ui.add(TextEdit::singleline(text).desired_width(f32::INFINITY))
 }
-pub(super) fn save_to(title: &str, ext: &str) -> Option<PathBuf> {
-    let safe = title.replace(['\\', '/', ':', '?', '*', '|', '"', '<', '>'], "_");
-    rfd::FileDialog::new()
-        .set_title("Экспорт")
-        .set_file_name(format!("{safe}.{ext}"))
-        .add_filter(ext.to_uppercase(), &[ext])
-        .save_file()
-}
 impl Editor {
     pub(super) fn select_data_source(&mut self, id: Id) {
         if self.view == View::Matrix {
@@ -261,42 +253,24 @@ impl Editor {
             existing: -1,
         }));
     }
-    fn export_workbook(&mut self, root: Option<Id>, title: &str) {
-        let Some(mut path) = save_to(title, "xlsx") else {
-            return;
-        };
-        if path.extension().is_none() {
-            path.set_extension("xlsx");
-        }
-        let result = self
-            .project()
-            .export_catalogs(root, "xlsx")
-            .and_then(|bytes| write_file(&path, &bytes));
-        if self.result(result).is_some() {
-            self.notify(format!("Сохранено · {}", path.display()));
+    fn export_workbook(&mut self, ui: &Ui, root: Option<Id>, title: &str) {
+        let data = self.project().export_catalogs(root, "xlsx");
+        if let Some(data) = self.result(data) {
+            self.export_bytes(title, "xlsx", data, ui.input(|i| i.modifiers.shift));
         }
     }
 
-    fn export_grid(&mut self, q: Id, projection: bool, ext: &str) {
+    fn export_grid(&mut self, ui: &Ui, q: Id, projection: bool, ext: &str) {
         let db = &self.project().db;
         let result = if projection {
             Grid::matrix(db, q)
         } else {
             Grid::catalog(db, q)
         };
-        let Some(grid) = self.result(result) else {
-            return;
-        };
-        if let Some(path) = save_to(&grid.title, ext) {
-            let path = if path.extension().is_none() {
-                path.with_extension(ext)
-            } else {
-                path
-            };
-            let result = grid.bytes(ext).and_then(|b| write_file(&path, &b));
-            if self.result(result).is_some() {
-                self.notify(format!("Сохранено · {}", path.display()));
-            }
+        if let Some(grid) = self.result(result)
+            && let Some(data) = self.result(grid.bytes(ext))
+        {
+            self.export_bytes(&grid.title, ext, data, ui.input(|i| i.modifiers.shift));
         }
     }
     pub(super) fn edit_cell(&mut self, id: Id, a: Id) {
@@ -824,7 +798,7 @@ impl Editor {
                         .on_hover_text("Отдельный лист для каждого классификатора внутри группы")
                         .clicked()
                 {
-                    self.export_workbook(Some(group.qualifier), &group.name);
+                    self.export_workbook(ui, Some(group.qualifier), &group.name);
                 }
                 if (group.is_some()
                     || self
@@ -850,7 +824,7 @@ impl Editor {
                         |ui| {
                             for ext in ["xlsx", "csv", "tsv"] {
                                 if ui.button(ext.to_uppercase()).clicked() {
-                                    self.export_grid(self.catalog.q, false, ext);
+                                    self.export_grid(ui, self.catalog.q, false, ext);
                                     ui.close();
                                 }
                             }
@@ -1152,7 +1126,7 @@ impl Editor {
                 self.doc.end_group();
             }
             if compact && !options.is_empty() && ui.button("Excel…").clicked() {
-                self.export_grid(self.catalog.projection, true, "xlsx");
+                self.export_grid(ui, self.catalog.projection, true, "xlsx");
             }
         });
         if options.is_empty() {
@@ -1179,7 +1153,7 @@ impl Editor {
                 "Список связей",
             );
             if !compact && ui.button("Excel…").clicked() {
-                self.export_grid(self.catalog.projection, true, "xlsx");
+                self.export_grid(ui, self.catalog.projection, true, "xlsx");
             }
         });
         let a = self.catalog.projection;
@@ -1331,7 +1305,7 @@ impl Editor {
 
     pub(super) fn report_overview(&mut self, ui: &mut Ui) {
         if ui.button("Классификаторы в Excel…").clicked() {
-            self.export_workbook(None, "Классификаторы");
+            self.export_workbook(ui, None, "Классификаторы");
         }
         ui.separator();
         for m in &self.project().models {

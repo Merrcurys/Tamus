@@ -558,12 +558,12 @@ impl Editor {
             if pressed(Key::P) {
                 if self.view == View::Charts {
                     if self.charts.id > 0 {
-                        self.export_chart("pdf");
+                        self.export_chart("pdf", mods.shift);
                     }
                     return;
                 }
                 if self.view == View::Reports && self.report.id > 0 {
-                    self.export_report("pdf");
+                    self.export_report("pdf", mods.shift);
                     return;
                 }
                 self.open_print();
