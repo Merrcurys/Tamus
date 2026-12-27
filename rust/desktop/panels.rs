@@ -83,6 +83,9 @@ impl Editor {
         if menu(ui, "Сравнить с файлом…", "", true) {
             self.file_task(FileTask::Compare);
         }
+        if menu(ui, "Просмотр страниц…", "", true) {
+            self.open_browser();
+        }
         let view = if self.preview.is_some() {
             "Локальный сервер · работает…"
         } else {

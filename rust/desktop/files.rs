@@ -83,6 +83,7 @@ pub(super) enum Dialog {
     Team,
     Print,
     Web(bool),
+    Browser(Box<browser::Form>),
     Preview(preview::Form),
     Settings(Box<settings::Form>),
     ProjectOptions(Box<project_options::Form>),
@@ -840,6 +841,7 @@ impl Editor {
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }
+                Dialog::Browser(f)=>{keep=f.show(ui,self.project());}
                 Dialog::Preview(form)=>{keep=self.preview_dialog(ui,form);}
                 Dialog::Web(attachments)=>{
                     ui.heading("Копия проекта для браузера");

@@ -93,10 +93,10 @@ OPEN_TAB|+|hierarchy|Открыть в новой вкладке|Новая вк
 OPEN_IN_INNER_TAB|+|tabs|fn show_destination(|Внутренние вкладки группы с независимым масштабом и выбором листа при декомпозиции
 CREATE_PARALEL|+|hierarchy|Копировать в файл|Копия ветви в RSF
 LOAD_FROM_PARALEL|+|hierarchy|Вставить из файла|Импорт ветви из RSF
-GO_NEXT|~|navigation|fn navigate_history(|История переходов внутри редактора. Нет встроенного браузера
-GO_BACK|~|navigation|fn navigate_history(|История переходов внутри редактора. Нет встроенного браузера
-GO_TO_URL|-|||Открыть URL во встроенном браузере
-GO_HOME|-|||Стартовая страница встроенного браузера
+GO_NEXT|+|browser/mod|fn forward(|Следующая страница из памяти
+GO_BACK|+|browser/mod|fn back(|К предыдущей странице с прокруткой и фильтром
+GO_TO_URL|+|browser/mod|fn go_to_url(|Встроенное чтение HTML и текста по HTTP или HTTPS без скриптов и форм
+GO_HOME|+|browser/mod|fn home(|Оглавление проекта без подключения к сети
 SHOW_STREAMS|+|streams/register|fn open_register(|Список потоков со связанными объектами, поиском по названию и составу
 MODEL_PROPETIES|+|properties|Свойства модели|Свойства модели
 DIAGRAM_PROPETIES|+|properties|fn page_props(|Свойства листа
@@ -197,6 +197,10 @@ TUNNEL_ARROW|explicit_and_missing_tunnels_and_linked_ports_with_different_names
 CENTER_ADDED_SECTORS|reconnect_and_center_without_scrambling_order
 FUNCTION_MOVE|pointer_motion_reroutes_all_four_sides_before_release_with_one_undo
 FUNCTION_ADD_LEVEL FUNCTION_REMOVE_LEVEL|insert_between_connected_sheets_and_collapse
+GO_BACK|browser_back_restores_filter_scroll_and_page_after_a_failed_visit
+GO_NEXT|browser_forward_reuses_the_original_document_and_changes_branch_only_on_success
+GO_HOME|browser_home_uses_offline_articles_and_keeps_the_project_untouched
+GO_TO_URL|browser_opens_an_explicit_url_handles_relative_links_and_never_fetches_passive_resources
 PROGRAM_OPTIONS|application_settings_apply_atomically_and_survive_restart_without_editing_the_model
 PROJECT_OPTIONS|project_options_target_the_base_function_from_a_child_and_undo_every_field_together
 OPEN_WEB_SERVER|local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files

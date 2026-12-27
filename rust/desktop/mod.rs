@@ -4,6 +4,7 @@ mod about;
 #[cfg(target_os = "linux")]
 mod appearance;
 mod autosave;
+mod browser;
 mod calendar;
 mod canvas;
 mod catalog;
@@ -211,6 +212,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "wrap-sheet" => app.open_wrap(),
                         "project" | "paper" | "project-readers" => app.test_project_options(&view),
                         "settings" | "settings-block" | "settings-tables" | "settings-screen" | "settings-start" =>app.test_settings(&view),
+                        "browser" | "browser-sheet" | "browser-index" =>app.test_browser(&view),
                         "preview-web" => app.open_preview(),
                         "images" => app.open_images(),
                         "templates" | "save-sheet" => app.test_templates(&view),
@@ -1136,6 +1138,11 @@ impl eframe::App for Editor {
                         | "settings-start")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Settings(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("browser" | "browser-sheet" | "browser-index")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::Browser(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("preview-web") {
                     assert!(matches!(self.dialog, Some(Dialog::Preview(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("images") {

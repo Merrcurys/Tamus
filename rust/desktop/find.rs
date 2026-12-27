@@ -37,6 +37,7 @@ enum Action {
     ExportHtml,
     ProgramOptions,
     ProjectOptions,
+    Browser,
     Preview,
     Appearance(egui::ThemePreference),
     Help,
@@ -270,6 +271,14 @@ impl Command {
             "формат A4 A3 размер листов статус читатели автор префикс масштаб",
             "",
             Glyph::Tree,
+        );
+        add(
+            true,
+            Browser,
+            "Просмотр страниц",
+            "встроенный браузер проект сайт назад вперёд ссылка адрес URL HTML домой",
+            "",
+            Glyph::Display,
         );
         add(
             true,
@@ -998,6 +1007,7 @@ impl Editor {
                 }
                 Action::ProgramOptions => self.open_settings(),
                 Action::ProjectOptions => self.project_options(),
+                Action::Browser => self.open_browser(),
                 Action::Preview => self.open_preview(),
                 Action::ExportHtml => {
                     self.dialog = Some(Dialog::Web(false));

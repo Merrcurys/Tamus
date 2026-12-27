@@ -12,6 +12,7 @@ fn hotspots(svg: &mut String, d: &Page, paths: &[ArrowGeometry]) -> Result<()> {
         .context("У диаграммы нет рабочей области")?
         .len();
     svg.truncate(end);
+    svg.push_str("<g class=\"targets\" stroke=\"none\" fill=\"none\">");
     for (a, path) in d.arrows.iter().zip(paths) {
         let title = escape(&flow_name(a));
         write!(
@@ -41,7 +42,7 @@ fn hotspots(svg: &mut String, d: &Page, paths: &[ArrowGeometry]) -> Result<()> {
             b.id
         )?;
     }
-    svg.push_str("</g></svg>");
+    svg.push_str("</g></g></svg>");
     Ok(())
 }
 

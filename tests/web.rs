@@ -191,3 +191,34 @@ fn original_projects_have_no_missing_links() {
         assert_eq!(data.matches("aria-label=\"Блок · ").count(), blocks);
     }
 }
+
+#[test]
+fn internal_reader_shares_the_offline_export_directory_without_leaking_attachments_or_markup() {
+    let mut p = Project::demo();
+    p.models[0].project = r#"<article id="index">Тест</article>"#.into();
+    let q = p.add_catalog("Руководства").unwrap();
+    let i = p.add_item(q, -1, "Образец").unwrap();
+    let col = p.add_column(q, "Архив", "File", -1).unwrap();
+    p.db.attach_file(i, col, "test.bin", b"1234onlyprivate".to_vec())
+        .unwrap();
+    let book = p.articles().unwrap();
+    let page = format!("page-{}", p.models[0].root);
+    assert!(book.get("home").unwrap().contains("&lt;article"));
+    assert!(book.get("index").unwrap().contains("Алфавитный указатель"));
+    assert!(book.get(&page).unwrap().contains("<svg "));
+    assert!(book.get("absent").is_none());
+    let html = p.web(Default::default()).unwrap();
+    for key in book.keys() {
+        let text = book.get(key).unwrap();
+        assert_eq!(text.matches("<article ").count(), 1, "{key}");
+        assert_eq!(text.matches("</article>").count(), 1, "{key}");
+        if key != "home" {
+            assert!(html.contains(text), "{key}");
+        }
+        assert!(!text.contains("data:application") && !text.contains("MTIzNG9ubHlw"));
+        for tail in text.split("href=\"#").skip(1) {
+            let target = tail.split('"').next().unwrap();
+            assert!(book.get(target).is_some(), "broken {key} → {target}");
+        }
+    }
+}
