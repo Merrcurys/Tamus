@@ -175,7 +175,10 @@ jobs:
           grep -q 'class="folder">Models' target/project.html
       - name: Compare both RSF saves with a separate XML reader
         if: matrix.label == 'linux-x86_64'
-        run: python3 -B checks/trial_copies.py target/debug/tamus
+        run: |
+          python3 -B checks/test_progress.py
+          python3 -B checks/progress.py checks/coverage_48.json
+          python3 -B checks/trial_copies.py target/debug/tamus
       - name: Check client and server through local HTTPS
         if: matrix.label == 'linux-x86_64'
         run: python3 tests/team_https.py target/debug/tamus
@@ -351,10 +354,17 @@ jobs:
             opts+=(--trace-actions)
           fi
           python3 -B checks/rust_coverage.py --json target/coverage.json "${opts[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 - <<'PY'
-          import json, os
+          python3 -B - <<'PY'
+          import json, os, sys
           from pathlib import Path
-          stats = json.loads(Path("target/coverage.json").read_text(encoding="utf-8"))
+          sys.path.insert(0, str(Path("checks").resolve()))
+          from progress import read, summarize
+          stats = read(Path("target/coverage.json"))
+          summary = summarize(stats)
+          print("TAMUS_CHECKED_TOTALS", json.dumps({
+              k: summary[k] for k in ("lines", "areas", "actions", "command_lines", "isolated")
+              if k in summary
+          }))
           if stats["revision"] != os.environ["GITHUB_SHA"]:
               raise SystemExit("Отчёт собран для другой версии")
           keys = ["test_names", "files", "command_lines"]

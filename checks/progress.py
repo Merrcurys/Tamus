@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Read one saved LLVM run. Requires only Python and the matching command tables."""
+import argparse
+import json
+from pathlib import Path
+import re
+
+from action_status import MAPPING
+from command_hits import action_groups, analyze
+from port_status import COMMANDS
+from command_traces import linked_results
+from rust_coverage import GROUPS, area, require
+
+
+def read(path):
+    def checked(pairs):
+        values = dict(pairs)
+        require(len(values) == len(pairs), "В отчёте повторяется ключ")
+        return values
+
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=checked)
+
+
+def fraction(hit, total):
+    require(0 <= hit <= total, "Некорректное число попаданий")
+    return {"hit": hit, "total": total, "remaining": total - hit,
+            "percent": round(100 * hit / total, 2) if total else None}
+
+
+def summarize(data):
+    sha = data["revision"]
+    require(isinstance(sha, str) and re.fullmatch(r"[a-f\d]{40}", sha, re.ASCII),
+            "Нужен полный идентификатор коммита")
+    names = data["test_names"]
+    require(isinstance(names, list) and all(isinstance(n, str) and n.strip() for n in names)
+            and type(data["tests"]) is int and data["tests"] == len(names) == len(set(names)) > 0,
+            "Имена тестов и счётчик расходятся")
+    files = data["files"]
+    require(isinstance(files, dict) and files, "Нет данных по исходным файлам")
+    counts = {name: [0, 0] for name in GROUPS}
+    missing = {}
+    for path, stats in files.items():
+        require(re.fullmatch(r"rust/(?:[\w-]+/)*[\w-]+\.rs", path), "Недопустимый путь Rust")
+        hit, lines = stats["covered"], stats["total"]
+        require(type(lines) is int and type(hit) is int and 0 <= hit <= lines and lines > 0,
+                f"Некорректный счётчик строк · {path}")
+        value = counts[area(path)]
+        value[0] += hit
+        value[1] += lines
+        if hit != lines:
+            missing[path] = lines - hit
+    require(all(n > 0 for _, n in counts.values()), "Отсутствует часть приложения")
+    run, total = map(sum, zip(*counts.values()))
+    sites = data["command_lines"]
+    require(sites and all(p in files or hit is None for p, _, hit, _ in sites),
+            "В таблице есть строка без исходного файла")
+    actions = analyze(sites, names, revision=sha)
+    # A linked line is a subset of the counters in its file. Alias rows
+    # already share a single location in the exported table.
+    linked = {}
+    for path, _, hit, _ in sites:
+        if hit is None:
+            continue
+        hits = linked.setdefault(path, [0, 0])
+        hits[int(hit)] += 1
+        require(hits[1] <= files[path]["covered"] and hits[0] <= missing.get(path, 0),
+                f"Расходятся строки файла и ссылки команд · {path}")
+    groups, expected = action_groups(sha)
+    measured = len(actions["hit"]) + len(actions["miss"])
+    unique_tests = {test for test in expected.values() if test}
+    addresses = {key: f"{path}#L{n}"
+                 for path, n, _, pairs in sites for key, _ in pairs}
+    references = {
+        command: sorted({addresses[key] for key in aliases if key in addresses})
+        for command, aliases in groups.items()
+    }
+    descriptions = {}
+    for row in COMMANDS.splitlines() + MAPPING.splitlines():
+        if "|" not in row:
+            continue
+        keys, *_, label = row.split("|")
+        for key in keys.split():
+            if key in groups:
+                descriptions[key] = label
+    require(descriptions.keys() == groups.keys(), "Для части действий отсутствует описание")
+    summary = {
+        "revision": sha, "system": data["system"], "arch": data["arch"],
+        "tests": len(names), "files": len(files), "lines": fraction(run, total),
+        "areas": {group: fraction(h, n) for group, (h, n) in counts.items()},
+        "actions": fraction(len(groups) - len(actions["excluded"]), len(groups)),
+        "action_tests": len(unique_tests),
+        "command_lines": fraction(len(actions["hit"]), measured),
+        "without_counter": actions["na"], "without_action": actions["excluded"],
+        "without_hit": actions["miss"], "references": references, "descriptions": descriptions,
+        "remaining_by_file": dict(sorted(missing.items(), key=lambda p: (-p[1], p[0]))),
+    }
+    if "command_tests" in data:
+        rows = data["command_tests"]
+        result = linked_results(sites, names, rows, emit=None, revision=sha)
+        summary["isolated"] = fraction(len(result["both"]) + len(result["isolated"]), measured)
+        summary["groups"] = result
+    return summary
+
+
+def show(part):
+    def count(value):
+        return f"{value:,}".replace(",", " ")
+
+    percent = part["percent"]
+    if percent is None:
+        return "нет измеримых строк"
+    percent = f"{percent:.2f}".replace(".", ",")
+    return f"{count(part['hit'])} из {count(part['total'])} · {percent}%"
+
+
+def display(result, missing=False):
+    print(f"Tamus · {result['revision']} · {result['system']} {result['arch']}")
+    print(f"Тестов приложения · {result['tests']}. Файлов с измерениями · {result['files']}.")
+    lines = result["lines"]
+    print(f"Выполненные строки · {show(lines)}. Без попаданий · {lines['remaining']}.")
+    for group, part in result["areas"].items():
+        print(f"  {group} · {show(part)}. Без попаданий · {part['remaining']}.")
+    print(f"Команды с аналогом и тестом · {show(result['actions'])}")
+    print(f"Разных тестов в перечнях · {result['action_tests']}")
+    print(f"Хотя бы один тест дошёл до ссылки · {show(result['command_lines'])}")
+    if "isolated" in result:
+        print(f"Указанный в перечне тест дошёл до ссылки · {show(result['isolated'])}")
+    print(f"Без счётчика · {len(result['without_counter'])}. "
+          f"Без аналога · {len(result['without_action'])}.")
+    print("Показатели относятся к разным множествам. Общую готовность они не измеряют.")
+    if not missing:
+        return
+    sections = [
+        ("Без аналога", result["without_action"]),
+        ("Без счётчика", result["without_counter"]),
+        ("Без попаданий в общем прогоне", result["without_hit"]),
+    ]
+    if "groups" in result:
+        sections.append(("Есть попадание только в общем прогоне", result["groups"]["other"]))
+        sections.append(("Есть попадание только в отдельном прогоне", result["groups"]["isolated"]))
+    for label, keys in sections:
+        if keys:
+            print(f"\n{label} · {len(keys)}")
+            for key in keys:
+                print(f"  {key} · {result['descriptions'][key]}")
+                for target in result["references"][key]:
+                    print(f"    {target}")
+    print("\nЧисло строк без попаданий по файлам")
+    for path, number in result["remaining_by_file"].items():
+        print(f"  {number:>5}  {path}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Сверка сохранённых результатов LLVM по коду Tamus")
+    parser.add_argument("report", type=Path, help="Сохранённый JSON со строками и командами")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="Выдать сводку в JSON")
+    output.add_argument("--missing", action="store_true", help="Показать имена команд и файлы")
+    args = parser.parse_args()
+    try:
+        result = summarize(read(args.report))
+    except (OSError, KeyError, TypeError, ValueError, AttributeError) as error:
+        parser.error(f"Нельзя подтвердить замер · {error}")
+    if args.json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        display(result, args.missing)
+
+
+if __name__ == "__main__":
+    main()

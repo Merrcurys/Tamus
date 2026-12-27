@@ -612,3 +612,22 @@ fn docbook_rejects_malformed_results_and_never_resolves_external_entities() {
         .unwrap();
     assert!(p.report_xml_output(id, &[]).is_err());
 }
+
+#[test]
+fn saved_time_report_keeps_the_millisecond_and_the_previous_utc_day() {
+    let source = r#"<html><body>
+<% var d = "2024-03-01T00:00:00.001+05:45".dateValue(); %>
+<p><%= d.toJSON() %></p>
+<p><%= d.toUTCString() %></p>
+<p><%= d.getUTCMilliseconds() %> ms</p>
+</body></html>"#;
+    let mut p = Project::empty();
+    let id = p.add_jssp(-1, "Отгрузка", source, None, false).unwrap();
+    let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    let doc = p.generate_report(id, &[]).unwrap();
+    let html = doc.html();
+    assert!(html.contains("2024-02-29T18:15:00.001Z"));
+    assert!(html.contains("Thu, 29 Feb 2024 18:15:00 GMT"));
+    assert!(html.contains("1 ms"));
+    assert_eq!(p.db.jssp(id).unwrap(), source);
+}

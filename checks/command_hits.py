@@ -11,7 +11,7 @@ from action_status import MAPPING, OVERLAP
 from port_status import COMMANDS, COMMAND_TESTS, STATUS, require
 
 
-def action_groups():
+def action_groups(revision=None):
     main = {}
     for pair in COMMAND_TESTS.splitlines():
         keys, test = pair.split("|")
@@ -38,11 +38,18 @@ def action_groups():
             and right <= plugins.keys(), "Неизвестная или повторная пара команд")
     groups = {k: (k, left[k]) if k in left else (k,) for k in frame}
     groups.update({k: (k,) for k in plugins if k not in right})
+    # Reproduce the original two ledgers. Their FUNCTION_MOVE row pointed
+    # at a drag on one sheet. Current runs check a change of parent instead.
+    if revision in {
+        "6ca698d44b65f56e257379c95295e7d94c363311",
+        "6103f89da82f223c4f3e5160e84b2dcb4874f542",
+    }:
+        frame["FUNCTION_MOVE"] = "pointer_motion_reroutes_all_four_sides_before_release_with_one_undo"
     return groups, {**frame, **plugins}
 
 
-def analyze(sites, test_names):
-    groups, expected = action_groups()
+def analyze(sites, test_names, *, revision=None):
+    groups, expected = action_groups(revision)
     passed = {test.split("::")[-1] for test in test_names}
     seen = set()
     points = {}
@@ -69,8 +76,8 @@ def analyze(sites, test_names):
     return result
 
 
-def display(sites, names, show_missing=False):
-    data = analyze(sites, names)
+def display(sites, names, show_missing=False, *, revision=None):
+    data = analyze(sites, names, revision=revision)
     hit, miss = len(data["hit"]), len(data["miss"])
     print(f"Действий без повторов · {sum(map(len, data.values()))}. "
           f"С попаданием · {hit}. Без попаданий · {miss}. "
@@ -90,11 +97,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     saved = json.loads(args.report.read_text(encoding="utf-8"))
     require(saved.get("command_lines"), "В этом файле нет замера по ссылкам")
-    display(saved["command_lines"], saved["test_names"], args.missing)
+    display(saved["command_lines"], saved["test_names"], args.missing, revision=saved["revision"])
     if "command_tests" in saved:
         from command_traces import linked_results
 
-        by_test = linked_results(saved["command_lines"], saved["test_names"], saved["command_tests"])
+        by_test = linked_results(saved["command_lines"], saved["test_names"],
+                                 saved["command_tests"], revision=saved["revision"])
         if args.missing:
             for status in ("other", "neither", "isolated"):
                 for name in by_test[status]:

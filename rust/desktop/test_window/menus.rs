@@ -213,3 +213,214 @@ fn refreshing_a_browser_copy_keeps_its_address_and_emits_only_one_open_request()
     assert!(app.preview.is_none() && app.doc.dirty());
     assert_eq!(app.project().rsf().unwrap(), updated);
 }
+
+#[test]
+fn edit_menu_transfers_the_process_and_child_sheet_only_on_paste() {
+    fn add(p: &mut Project, sheet: Id, x: f64, title: &str) -> Id {
+        p.add_block(sheet, Point::new(x, 210.), title, 3).unwrap()
+    }
+
+    let mut p = Project::new("Исполнение", Notation::Idef0);
+    let root = p.models[0].root;
+    let from = add(&mut p, root, 115., "Заказы");
+    let to = add(&mut p, root, 600., "Поставки");
+    p.decompose(root, from, Notation::Idef0).unwrap();
+    p.decompose(root, to, Notation::Idef0).unwrap();
+    let source = add(&mut p, from, 110., "Принять");
+    let process = add(&mut p, from, 460., "Согласовать");
+    add(&mut p, to, 450., "Подготовить");
+    p.connect(
+        from,
+        End::Block(source, Side::Right, 0.5),
+        End::Block(process, Side::Left, 0.25),
+        "Заявление",
+    )
+    .unwrap();
+    p.decompose(from, process, Notation::Idef0).unwrap();
+    let child = add(&mut p, process, 300., "Подписать");
+    p.page_mut(process).unwrap().arrows[0].b = End::Block(child, Side::Left, 0.5);
+    let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    let stream = p.page(from).unwrap().arrows[0].stream;
+    let before = p.rsf().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = Editor::new(Preferences::from_dir(dir.path().into()));
+    app.doc = Session::new(p, true);
+    app.go(from, Some(Selection::Block(process)));
+    let mut w = Window::new(&mut app, vec2(1500., 1060.));
+    let cut = "Перенести на другой лист";
+    w.menu(&mut app, "Правка", cut);
+    assert!(app.pending_move.is_some() && w.shows("Выберите другой лист"));
+    assert_eq!(app.project().rsf().unwrap(), before);
+    w.click(&mut app, "Отмена   Esc");
+    assert!(app.pending_move.is_none() && !app.doc.dirty());
+    assert_eq!(app.project().rsf().unwrap(), before);
+
+    app.doc.select(Some(Selection::Block(process)));
+    w.redraw(&mut app);
+    w.menu(&mut app, "Правка", cut);
+    app.go(to, None);
+    w.redraw(&mut app);
+    assert!(w.shows("Перенести сюда") && app.doc.can_undo().is_none());
+    w.menu(&mut app, "Правка", "Вставить");
+    assert!(app.pending_move.is_none() && app.doc.dirty());
+    assert_eq!(app.doc.selected(), Some(Selection::Block(process)));
+    let moved = app.project().rsf().unwrap();
+    let copy = Project::from_rsf(&moved).unwrap();
+    assert!(copy.page(from).unwrap().block(process).is_none());
+    assert!(copy.page(to).unwrap().block(process).is_some());
+    assert!(copy.page(process).unwrap().block(child).is_some());
+    for id in [from, to, process] {
+        let edges = &copy.page(id).unwrap().arrows;
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].stream, stream);
+    }
+    app.history(false);
+    assert_eq!(app.project().rsf().unwrap(), before);
+    assert!(app.doc.can_undo().is_none() && !app.doc.dirty());
+    app.history(true);
+    assert_eq!(app.project().rsf().unwrap(), moved);
+}
+
+#[test]
+fn aligning_a_block_or_sheet_and_switching_the_grid_respects_the_saved_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::demo();
+    let page = p.models[0].root;
+    let id = p.page(page).unwrap().blocks[0].id;
+    for offset in [0.09, 0.12] {
+        p.connect(
+            page,
+            End::Border(Side::Left, offset),
+            End::Block(id, Side::Left, offset),
+            "Заказ",
+        )
+        .unwrap();
+    }
+    let before = p.rsf().unwrap();
+    let mut expected = p.page(page).unwrap().clone();
+    assert!(expected.center_ports(id).unwrap() > 0);
+    let mut app = Editor::new(Preferences::from_dir(dir.path().into()));
+    app.doc = Session::new(p, true);
+    app.go(page, Some(Selection::Block(id)));
+    app.open_properties();
+    let mut w = Window::new(&mut app, vec2(1600., 1240.));
+    w.menu(&mut app, "Действия с блоком", "Центрировать стрелки");
+    assert_eq!(app.doc.page().unwrap().arrows, expected.arrows);
+    let aligned = app.project().rsf().unwrap();
+    assert_ne!(aligned, before);
+    assert_eq!(app.doc.selected(), Some(Selection::Block(id)));
+    let revision = app.doc.revision();
+    w.menu(&mut app, "Модель", "Центрировать все стрелки");
+    assert_eq!(app.doc.revision(), revision);
+    app.history(false);
+    assert_eq!(app.project().rsf().unwrap(), before);
+    w.redraw(&mut app);
+    w.menu(&mut app, "Модель", "Центрировать все стрелки");
+    assert_eq!(app.project().rsf().unwrap(), aligned);
+    app.history(false);
+    assert_eq!(app.project().rsf().unwrap(), before);
+    assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
+
+    w.redraw(&mut app);
+    let grid = app.prefs.grid;
+    w.menu(&mut app, "Вид", "Показать сетку");
+    w.key(&mut app, Key::Escape, egui::Modifiers::NONE);
+    assert_eq!(app.prefs.grid, !grid);
+    assert_eq!(app.project().rsf().unwrap(), before);
+    assert!(app.doc.can_undo().is_none() && !app.doc.dirty());
+}
+
+#[test]
+fn choose_a_block_count_before_creating_a_child_diagram_then_undo_in_one_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, mut w) = demo(dir.path());
+    let parent = app.doc.page().unwrap().blocks[0].id;
+    let process = app.project().page(parent).unwrap().blocks[0].id;
+    let before = app.project().rsf().unwrap();
+    let select = Some(Selection::Block(process));
+    let choice = "Открыть декомпозицию";
+    let count = |app: &Editor| match &app.dialog {
+        Some(Dialog::Decompose(f)) => f.count,
+        _ => panic!("Ожидается выбор числа блоков"),
+    };
+    app.go(parent, select);
+    w.redraw(&mut app);
+    w.menu(&mut app, "Модель", choice);
+    assert_eq!(count(&app), tamus::decomposition::DEFAULT);
+    w.click(&mut app, "5");
+    assert_eq!(count(&app), 5);
+    w.click(&mut app, "Отмена");
+    assert!(app.dialog.is_none() && app.doc.can_undo().is_none());
+    assert_eq!(app.project().rsf().unwrap(), before);
+
+    app.doc.select(select);
+    w.redraw(&mut app);
+    w.menu(&mut app, "Модель", choice);
+    w.click(&mut app, "6");
+    assert_eq!(count(&app), 6);
+    w.click(&mut app, "+");
+    assert_eq!(count(&app), 7);
+    w.click(&mut app, "−");
+    assert_eq!(count(&app), 6);
+    assert_eq!(app.doc.page_id(), parent);
+    assert_eq!(app.project().rsf().unwrap(), before);
+    w.click(&mut app, "Создать");
+    assert!(app.dialog.is_none() && app.doc.dirty());
+    assert_eq!(app.doc.page_id(), process);
+    let after = app.project().rsf().unwrap();
+    let reopened = Project::from_rsf(&after).unwrap();
+    assert_eq!(reopened.page(process).unwrap().blocks.len(), 6);
+    app.history(false);
+    assert_eq!(app.project().rsf().unwrap(), before);
+    assert!(app.doc.can_undo().is_none() && !app.doc.dirty());
+    app.history(true);
+    assert_eq!(app.project().rsf().unwrap(), after);
+}
+
+#[test]
+fn properties_choose_each_standard_process_kind_and_a_sheet_status_in_the_visible_editor() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::new("Исполнение", Notation::Idef0);
+    let sheet = p.models[0].root;
+    let id = p
+        .add_block(sheet, Point::new(340., 190.), "Согласование", 3)
+        .unwrap();
+    let before = p.rsf().unwrap();
+    let mut app = Editor::new(Preferences::from_dir(dir.path().into()));
+    app.doc = Session::new(p, true);
+    app.go(sheet, Some(Selection::Block(id)));
+    app.open_properties();
+    let mut w = Window::new(&mut app, vec2(1580., 1240.));
+    let mut current = "Операция";
+    for (expected, label) in [
+        (0, "Комплекс процессов"),
+        (1, "Процесс"),
+        (2, "Часть процесса"),
+        (3, "Операция"),
+        (4, "Действие"),
+    ] {
+        assert!(w.shows("Тип блока"));
+        w.click(&mut app, current);
+        w.click(&mut app, label);
+        let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+        let block = copy.page(sheet).unwrap().block(id).unwrap();
+        assert_eq!(block.kind, expected, "{label}");
+        assert_eq!(block.name, "Согласование");
+        current = label;
+    }
+    app.doc.select(None);
+    w.redraw(&mut app);
+    assert!(w.shows("Свойства модели"));
+    let status = app.doc.page().unwrap().status;
+    let previous = model::STATUSES[status.clamp(0, 4) as usize];
+    let choice = if status == 2 { 1 } else { 2 };
+    w.click(&mut app, previous);
+    w.click(&mut app, model::STATUSES[choice]);
+    let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+    assert_eq!(copy.page(sheet).unwrap().status, choice as i32);
+    while app.doc.can_undo().is_some() {
+        assert!(app.doc.undo());
+    }
+    assert_eq!(app.project().rsf().unwrap(), before);
+    assert!(!app.doc.dirty());
+}

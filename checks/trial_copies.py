@@ -125,6 +125,10 @@ def test_one(binary, name):
         require(saved == inspect(again.read_bytes()), "Повторное сохранение изменило данные")
         require(file.read_bytes() == original, "Утрачена исходная копия")
         result = compare(source, saved)
+        # All three distributed fixtures round trip without adding derived
+        # tables or records. Keep the very first write under the same test.
+        require(count(saved) == count(source) and result["changed"] == result["added"] == 0,
+                "При первом сохранении изменились исходные записи или состав таблиц")
         for key, n in zip(("tables", "rows", "streams"), count(saved)):
             require(data[key] == {"matched": n, "total": n}, "Различаются счётчики " + key)
     require(input_path.read_bytes() == original, "Изменился исходный образец")

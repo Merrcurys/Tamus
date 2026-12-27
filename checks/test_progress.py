@@ -1,0 +1,126 @@
+"""Cross-check all totals without a JDK, cargo, Git or compiled code."""
+from contextlib import redirect_stdout
+from copy import deepcopy
+from io import StringIO
+from pathlib import Path
+import tempfile
+import unittest
+
+from command_hits import action_groups
+from progress import display, read, summarize
+
+
+def fixture():
+    groups, tests = action_groups()
+    paths = ["rust/project.rs", "rust/desktop/test.rs", "rust/main.rs"]
+    by_file = {path: {"covered": n, "total": 1000} for path, n in zip(paths, [900, 600, 0])}
+    names = sorted({"example::" + name for name in tests.values() if name})
+    flat = [(key, name) for key, name in tests.items() if name]
+    single = [k for k, keys in groups.items() if len(keys) == 1 and tests[k]]
+    pair = next(keys for keys in groups.values() if len(keys) == 2 and all(tests[k] for k in keys))
+    hit = {single[0], pair[1]}
+    picked = {single[1], pair[1]}
+    rows = []
+    sites = []
+    for n, (key, name) in enumerate(flat, 1):
+        active = None if key == single[2] else key in hit
+        linked = None if key == single[2] else key in picked
+        sites.append([paths[1], n, active, [[key, name]]])
+        rows.append([key, "example", "example::" + name, linked])
+    return {
+        "revision": "a" * 40, "system": "Linux", "arch": "x86_64",
+        "tests": len(names), "test_names": names, "files": by_file,
+        "command_lines": sites, "command_tests": rows,
+    }
+
+
+class TestReport(unittest.TestCase):
+    def test_current_commands_have_unambiguous_links_to_handlers_and_tests(self):
+        from port_status import Evidence, ROOT
+        from rust_coverage import command_lines
+
+        _, tests = action_groups()
+        evidence = Evidence(None)
+        documents = {}
+        # Check both implementation and test links on disk. A synthetic
+        # empty counter set lets this run on hosts without llvm-tools.
+        with redirect_stdout(StringIO()):
+            sites = command_lines({}, sorted(evidence.tests))
+        bound = {key: name for _, _, _, pairs in sites for key, name in pairs}
+        self.assertEqual(bound, {k: t for k, t in tests.items() if t})
+        for path, prefix in [("PORTING.md", "| ["), ("ACTIONS.md", "| `")]:
+            for line in (ROOT / path).read_text(encoding="utf-8").splitlines():
+                if not line.startswith(prefix):
+                    continue
+                key = line[len(prefix):].split("]" if prefix.endswith("[") else "`", 1)[0]
+                if key in bound:
+                    self.assertNotIn(key, documents)
+                    documents[key] = line
+        self.assertEqual(set(documents), set(bound))
+        for key, test in bound.items():
+            self.assertTrue(documents[key].endswith(" | " + evidence.link(test) + " |"), key)
+
+    def test_denominators_and_aliases_remain_separate(self):
+        data = fixture()
+        groups, tests = action_groups()
+        defined = sum(all(tests[k] for k in keys) for keys in groups.values())
+        output = StringIO()
+        with redirect_stdout(output):
+            report = summarize(data)
+        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(report["lines"], {
+            "hit": 1500, "total": 3000, "percent": 50, "remaining": 1500,
+        })
+        self.assertEqual(sum(report["remaining_by_file"].values()), 1500)
+        self.assertEqual(report["actions"]["total"], len(groups))
+        self.assertEqual(report["actions"]["hit"], defined)
+        self.assertEqual(report["command_lines"]["total"], defined - 1)
+        self.assertEqual(report["command_lines"]["hit"], 2)
+        self.assertEqual(report["isolated"]["hit"], 2)
+        counts = {k: len(v) for k, v in report["groups"].items()}
+        self.assertEqual(counts, {"both": 1, "other": 1, "isolated": 1, "neither": defined - 4})
+        with redirect_stdout(output):
+            display(report, True)
+        self.assertIn("rust/desktop/test.rs#L", output.getvalue())
+        self.assertIn("Регистрация демоверсии", output.getvalue())
+        self.assertEqual(set(report["descriptions"]), set(groups))
+        del data["command_tests"]
+        self.assertNotIn("isolated", summarize(data))
+
+    def test_different_revisions_preserve_the_original_test_binding(self):
+        _, old = action_groups("6103f89da82f223c4f3e5160e84b2dcb4874f542")
+        _, now = action_groups()
+        self.assertIn("pointer_motion", old["FUNCTION_MOVE"])
+        self.assertIn("transfers_the_process", now["FUNCTION_MOVE"])
+        old_data = fixture()
+        old_data["revision"] = "6103f89da82f223c4f3e5160e84b2dcb4874f542"
+        with self.assertRaises(ValueError):
+            summarize(old_data)
+
+    def test_rejects_bad_totals_and_incomplete_proof(self):
+        source = fixture()
+        for change in (
+            lambda d: d.update(revision="truncated"),
+            lambda d: d.update(tests=True),
+            lambda d: d["files"]["rust/main.rs"].update(covered=1001),
+            lambda d: d["files"]["rust/desktop/test.rs"].update(covered=0),
+            lambda d: d["files"]["rust/main.rs"].update(total=-1),
+            lambda d: d["files"].pop("rust/main.rs"),
+            lambda d: d["test_names"].pop(),
+            lambda d: d["command_lines"].pop(),
+            lambda d: d["command_tests"].pop(),
+            lambda d: d["command_lines"][0].__setitem__(0, "rust/absent.rs"),
+        ):
+            edited = deepcopy(source)
+            change(edited)
+            with self.assertRaises(ValueError):
+                summarize(edited)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "counts.json"
+            path.write_text('{"files": {}, "files": {}}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                read(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

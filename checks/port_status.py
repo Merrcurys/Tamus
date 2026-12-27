@@ -86,7 +86,7 @@ FUNCTION_TYPE_PROCESS_PART|+|/model|Часть процесса|Часть пр�
 FUNCTION_TYPE_OPERATION|+|/model|(3, "Операция")|Операция
 FUNCTION_TYPE_ACTION|+|/model|(4, "Действие")|Действие
 CENTER_ADDED_SECTORS|+|hierarchy|self.center_connections(Some(id));|Центрировать порт у блока
-FUNCTION_MOVE|+|panels|self.cut(ui.ctx());|Переместить блок
+FUNCTION_MOVE|+|panels|self.cut(ui.ctx());|Перенести процесс на другой лист с сохранением дочерних листов и потоков
 FUNCTION_ADD_LEVEL|+|/hierarchy|fn insert_level(|Вставить уровень
 FUNCTION_REMOVE_LEVEL|+|/hierarchy|fn remove_level(|Убрать промежуточный уровень
 OPEN_TAB|+|hierarchy|Открыть в новой вкладке|Новая вкладка
@@ -195,7 +195,7 @@ SET_LOOK_FOR_CHILDRENS|style_propagation_and_invalid_removals_do_not_lose_conten
 SET_LOOK_FOR_CHILDRENS_FONT SET_LOOK_FOR_CHILDRENS_BACKGROUND SET_LOOK_FOR_CHILDRENS_FOREGROUND|selective_process_style_skips_special_nodes_and_keeps_saved_undo_history
 TUNNEL_ARROW|explicit_and_missing_tunnels_and_linked_ports_with_different_names
 CENTER_ADDED_SECTORS|reconnect_and_center_without_scrambling_order
-FUNCTION_MOVE|pointer_motion_reroutes_all_four_sides_before_release_with_one_undo
+FUNCTION_MOVE|edit_menu_transfers_the_process_and_child_sheet_only_on_paste
 FUNCTION_ADD_LEVEL FUNCTION_REMOVE_LEVEL|insert_between_connected_sheets_and_collapse
 GO_BACK|browser_back_restores_filter_scroll_and_page_after_a_failed_visit
 GO_NEXT|browser_forward_reuses_the_original_document_and_changes_branch_only_on_success

@@ -224,3 +224,65 @@ fn modules_cannot_shadow_the_existing_functions_or_change_stored_results() {
     let copy = Project::from_rsf(&p.rsf().unwrap()).unwrap();
     assert_eq!(copy.db.file("script/js/eval/old.js").unwrap(), code);
 }
+
+#[test]
+fn utc_date_methods_agree_across_offsets_and_the_repeated_hour() {
+    // ISO, millisecond component, epoch and English UTC string checked with JS Date.
+    let module = r#"
+        function clockStamp(x) {
+            var d=x.dateValue();
+            if(d.getMilliseconds()!==d.getUTCMilliseconds())return "different millisecond";
+            if(d.getTimezoneOffset()!==0)return "local time";
+            if(d.toJSON()!==d.toISOString())return "different ISO";
+            return d.toJSON()+"|"+d.getMilliseconds()+"|"+d.getTime()+"|"+d.toUTCString();
+        }
+    "#;
+    let mut p = Project::empty();
+    p.set_module("Часы", module).unwrap();
+    let copy = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    for (input, expected) in [
+        (
+            "1969-12-31T23:59:59.999Z",
+            "1969-12-31T23:59:59.999Z|999|-1|Wed, 31 Dec 1969 23:59:59 GMT",
+        ),
+        (
+            "1970-01-01T00:00:00.000Z",
+            "1970-01-01T00:00:00.000Z|0|0|Thu, 01 Jan 1970 00:00:00 GMT",
+        ),
+        (
+            "2024-03-01T00:00:00.001+05:45",
+            "2024-02-29T18:15:00.001Z|1|1709230500001|Thu, 29 Feb 2024 18:15:00 GMT",
+        ),
+        (
+            "2024-02-29T23:59:59.123-04:00",
+            "2024-03-01T03:59:59.123Z|123|1709265599123|Fri, 01 Mar 2024 03:59:59 GMT",
+        ),
+        (
+            "2024-11-03T01:30:45.007-04:00",
+            "2024-11-03T05:30:45.007Z|7|1730611845007|Sun, 03 Nov 2024 05:30:45 GMT",
+        ),
+        (
+            "2024-11-03T01:30:45.007-05:00",
+            "2024-11-03T06:30:45.007Z|7|1730615445007|Sun, 03 Nov 2024 06:30:45 GMT",
+        ),
+        (
+            "2025-01-01T00:00:00.005+14:00",
+            "2024-12-31T10:00:00.005Z|5|1735639200005|Tue, 31 Dec 2024 10:00:00 GMT",
+        ),
+        (
+            "2024-12-31T23:59:59.045-11:00",
+            "2025-01-01T10:59:59.045Z|45|1735729199045|Wed, 01 Jan 2025 10:59:59 GMT",
+        ),
+    ] {
+        let expr = format!("clockStamp('{input}')");
+        assert_eq!(copy.db.evaluate(&expr).unwrap().as_text(), expected, "{expr}");
+    }
+    assert_eq!(
+        copy.db.evaluate("clockStamp(-1)").unwrap().as_text(),
+        "1969-12-31T23:59:59.999Z|999|-1|Wed, 31 Dec 1969 23:59:59 GMT"
+    );
+    for input in ["2023-02-29", "2024-01-01T12:34:56.1234Z", "bad"] {
+        let expr = format!("clockStamp('{input}')");
+        assert!(copy.db.evaluate(&expr).is_err(), "{expr}");
+    }
+}

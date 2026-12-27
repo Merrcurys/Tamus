@@ -266,6 +266,31 @@ fn shaded_cell(
     s.on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(text)
 }
+fn column_position(ui: &mut Ui, rank: &mut usize, total: usize) {
+    let count = total.max(1);
+    ui.label(subtle("Порядок в этом классификаторе"));
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add_enabled(*rank > 1, egui::Button::new("Левее"))
+            .on_hover_text("Передвинуть столбец на одну позицию влево")
+            .clicked()
+        {
+            *rank -= 1;
+        }
+        let number = egui::DragValue::new(rank).range(1..=count);
+        ui.add(number)
+            .on_hover_text("Введите номер столбца или перетащите число");
+        ui.label(subtle(format!("из {count}")));
+        if ui
+            .add_enabled(*rank < count, egui::Button::new("Правее"))
+            .on_hover_text("Передвинуть столбец на одну позицию вправо")
+            .clicked()
+        {
+            *rank += 1;
+        }
+    });
+}
+
 fn input(ui: &mut Ui, label: &str, text: &mut String) -> egui::Response {
     ui.label(subtle(label));
     ui.add(TextEdit::singleline(text).desired_width(f32::INFINITY))
@@ -527,13 +552,7 @@ impl Editor {
                     reference::column(ui, db, target, caption);
                 }
                 if *q >= 0 {
-                    ui.horizontal(|ui| {
-                        ui.label("Порядок в этом классификаторе");
-                        ui.add(
-                            egui::DragValue::new(rank)
-                                .range(1..=self.project().db.columns(*q).len().max(1)),
-                        );
-                    });
+                    column_position(ui, rank, db.columns(*q).len());
                 }
             }
             Form::Column {
@@ -1841,6 +1860,136 @@ impl Editor {
 mod tests {
     use super::*;
     use tamus::editing::Session;
+
+    #[test]
+    fn header_moves_shared_columns_in_both_directions_only_when_applied() {
+        fn columns(p: &Project, q: Id) -> Vec<Id> {
+            p.db.columns(q).iter().map(|r| r.attr()).collect()
+        }
+
+        let mut p = Project::empty();
+        let q = p.add_catalog("Этапы").unwrap();
+        let other = p.add_catalog("Архив").unwrap();
+        let cost = p.add_column(q, "Смета", "Long", -1).unwrap();
+        let days = p.add_column(q, "Срок", "Long", -1).unwrap();
+        p.db.share_attributes(&[cost, days], &[other]).unwrap();
+        let order = p.add_item(q, -1, "Отгрузка").unwrap();
+        p.db.set_cell(order, days, "12").unwrap();
+        let original = columns(&p, q);
+        let shared = columns(&p, other);
+        let mut swapped = original.clone();
+        let i = original.iter().position(|a| *a == days).unwrap();
+        swapped.swap(i, i - 1);
+        let before = p.rsf().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().into()));
+        app.doc = Session::new(p, true);
+        app.switch(View::Catalog);
+        app.select_data_source(q);
+        let size = vec2(1320., 890.);
+        let mut w = crate::desktop::test_window::Window::new(&mut app, size);
+
+        w.click(&mut app, "Срок");
+        assert!(w.shows("Параметры атрибута") && w.shows("Правее"));
+        w.click(&mut app, "Левее");
+        w.click(&mut app, "Отмена");
+        assert_eq!(app.project().rsf().unwrap(), before);
+        assert!(app.doc.can_undo().is_none());
+
+        w.click(&mut app, "Срок");
+        w.click(&mut app, "Левее");
+        w.click(&mut app, "Применить");
+        let bytes = app.project().rsf().unwrap();
+        let reopened = Project::from_rsf(&bytes).unwrap();
+        assert_eq!(columns(&reopened, q), swapped);
+        assert_eq!(columns(&reopened, other), shared);
+        assert_eq!(reopened.db.cell(order, days), "12");
+
+        w.click(&mut app, "Срок");
+        w.click(&mut app, "Правее");
+        w.click(&mut app, "Применить");
+        assert_eq!(columns(app.project(), q), original);
+        assert_eq!(columns(app.project(), other), shared);
+        app.history(false);
+        assert_eq!(app.project().rsf().unwrap(), bytes);
+        app.history(false);
+        assert_eq!(app.project().rsf().unwrap(), before);
+        assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
+        app.history(true);
+        assert_eq!(app.project().rsf().unwrap(), bytes);
+    }
+
+    #[test]
+    fn restoring_hidden_columns_keeps_the_selection_filter_and_saved_order() {
+        let mut p = Project::empty();
+        let q = p.add_catalog("Адреса").unwrap();
+        let phone = p.add_column(q, "Телефон", "Text", -1).unwrap();
+        let city = p.add_column(q, "Город", "Text", -1).unwrap();
+        let item = p.add_item(q, -1, "Филиал").unwrap();
+        p.db.set_cell(item, phone, "12345").unwrap();
+        p.db.set_cell(item, city, "Томск").unwrap();
+        let before = p.rsf().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().into()));
+        app.doc = Session::new(p, true);
+        app.switch(View::Catalog);
+        app.select_data_source(q);
+        app.catalog.item = item;
+        app.catalog.filter = "Филиал".into();
+        let size = vec2(1400., 930.);
+        let mut w = crate::desktop::test_window::Window::new(&mut app, size);
+        assert!(w.shows("Томск") && !w.shows("Вернуть столбцы"));
+        w.menu(&mut app, "Вид таблицы", "Город");
+        w.key(&mut app, Key::Escape, egui::Modifiers::NONE);
+        assert!(!w.shows("Томск") && w.shows("12345"));
+        assert_eq!(app.catalog.filter, "Филиал");
+        w.click(&mut app, "Вернуть столбцы · 1");
+        assert!(w.shows("Томск") && !w.shows("Вернуть столбцы"));
+        assert_eq!(app.catalog.item, item);
+        assert_eq!(app.catalog.filter, "Филиал");
+        assert_eq!(app.project().rsf().unwrap(), before);
+        assert!(app.doc.can_undo().is_none() && !app.doc.dirty());
+    }
+
+    #[test]
+    fn catalog_recalculate_updates_manual_cells_and_can_be_undone_after_a_quantity_change() {
+        let mut p = Project::empty();
+        let q = p.add_catalog("Продажи").unwrap();
+        let amount = p.add_column(q, "Количество", "Long", -1).unwrap();
+        let total = p.add_column(q, "Сумма", "Double", -1).unwrap();
+        let item = p.add_item(q, -1, "Чай").unwrap();
+        p.db.set_cell(item, amount, "3").unwrap();
+        let target = tamus::formula::Target::Cell {
+            element: item,
+            attribute: total,
+        };
+        p.set_formula(target, "[Количество]*1,25", false).unwrap();
+        assert_eq!(p.db.cell(item, total), "3.75");
+        p.set_user_cell(item, amount, "5").unwrap();
+        assert_eq!(p.db.cell(item, total), "3.75");
+        let before = p.rsf().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().into()));
+        app.doc = Session::new(p, true);
+        app.switch(View::Catalog);
+        app.select_data_source(q);
+        let size = vec2(1320., 890.);
+        let mut w = crate::desktop::test_window::Window::new(&mut app, size);
+        w.click(&mut app, "Пересчитать");
+        assert_eq!(app.project().db.cell(item, total), "6.25");
+        assert_eq!(app.project().db.cell(item, amount), "5");
+        assert!(app.doc.dirty() && app.dialog.is_none());
+        let saved = app.project().rsf().unwrap();
+        let reopened = Project::from_rsf(&saved).unwrap();
+        assert_eq!(reopened.db.cell(item, total), "6.25");
+        assert!(!reopened.db.formula(target).unwrap().automatic);
+        app.history(false);
+        assert_eq!(app.project().rsf().unwrap(), before);
+        assert!(app.doc.can_undo().is_none() && !app.doc.dirty());
+        app.history(true);
+        assert_eq!(app.project().rsf().unwrap(), saved);
+    }
+
     #[test]
     fn catalog_menu_reorders_and_nests_records_by_selection_then_restores_the_original() {
         let mut p = Project::empty();

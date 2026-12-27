@@ -87,12 +87,12 @@ def trace(work, root, tools, counters, objects, sites, inventory):
     return records
 
 
-def linked_results(sites, test_names, records):
+def linked_results(sites, test_names, records, *, emit=print, revision=None):
     """Keep normal and isolated evidence separate. Never replace a null."""
     from command_hits import action_groups, analyze
     from port_status import require
 
-    ordinary = analyze(sites, test_names)
+    ordinary = analyze(sites, test_names, revision=revision)
     expected = {key: (test, seen) for _, _, seen, pairs in sites for key, test in pairs}
     names = set(test_names)
     probes = {}
@@ -109,7 +109,7 @@ def linked_results(sites, test_names, records):
                 f"Тест из разных исполняемых файлов · {full}")
         probes[key] = linked
     require(probes.keys() == expected.keys(), "Неполный список отдельных профилей")
-    groups, _ = action_groups()
+    groups, _ = action_groups(revision)
     seen = set(ordinary["hit"])
     categories = {"both": [], "isolated": [], "other": [], "neither": []}
     measurable = seen | set(ordinary["miss"])
@@ -124,12 +124,14 @@ def linked_results(sites, test_names, records):
         categories[bucket].append(key)
     counts = {name: len(keys) for name, keys in categories.items()}
     require(sum(counts.values()) == len(measurable), "Не все действия сверены")
+    if emit is None:
+        return categories
     independent = counts["both"] + counts["isolated"]
     active = {test for test, seen in expected.values() if seen is not None}
-    print(f"Тестов с отдельным профилем · {len(active)} из {len(locations)}")
+    emit(f"Тестов с отдельным профилем · {len(active)} из {len(locations)}")
     if measurable:
-        print(f"Указанный тест дошёл до ссылки · {independent} из {len(measurable)} · "
+        emit(f"Указанный тест дошёл до ссылки · {independent} из {len(measurable)} · "
               f"{100 * independent / len(measurable):.2f}%")
-    print(f"Оба прогона · {counts['both']}. Только отдельный · {counts['isolated']}. "
+    emit(f"Оба прогона · {counts['both']}. Только отдельный · {counts['isolated']}. "
           f"Только общий · {counts['other']}. Ни один · {counts['neither']}.")
     return categories

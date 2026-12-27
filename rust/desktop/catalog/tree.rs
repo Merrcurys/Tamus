@@ -273,6 +273,23 @@ impl CatalogUi {
                 reset = true;
             }
         });
+        if let Some(hidden) = self.tree.columns.get(&q) {
+            let count = columns
+                .iter()
+                .skip(1)
+                .filter(|col| hidden.contains(&col.attr()))
+                .count();
+            if count > 0
+                && ui
+                    .small_button(format!("Вернуть столбцы · {count}"))
+                    .on_hover_text("Показать все скрытые столбцы в этом классификаторе")
+                    .clicked()
+            {
+                self.tree.columns.remove(&q);
+                self.reveal_item = true;
+                reset = true;
+            }
+        }
         if reset {
             self.rows = None;
         }

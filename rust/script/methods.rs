@@ -177,7 +177,13 @@ pub(super) fn member(v: &Val, name: &str, args: &[Val]) -> Result<Val> {
                 "getHours" | "getUTCHours" => d.hour() as f64,
                 "getMinutes" | "getUTCMinutes" => d.minute() as f64,
                 "getSeconds" | "getUTCSeconds" => d.second() as f64,
-                "toISOString" => {
+                "getMilliseconds" | "getUTCMilliseconds" => d.timestamp_subsec_millis() as f64,
+                // Both local and UTC components are evaluated in the same fixed zone.
+                "getTimezoneOffset" => 0.,
+                "toUTCString" => {
+                    return Val::text(d.format("%a, %d %b %Y %H:%M:%S GMT").to_string());
+                }
+                "toJSON" | "toISOString" => {
                     return Val::text(d.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
                 }
                 _ => bail!("Не поддерживается свойство даты {name}"),
