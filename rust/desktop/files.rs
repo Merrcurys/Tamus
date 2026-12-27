@@ -94,6 +94,7 @@ pub(super) enum Dialog {
     Grouping(Box<catalog::HierarchyDraft>),
     Attributes(Box<catalog::AttributeLibrary>),
     Names(Box<catalog::NameDraft>),
+    RemoveCatalogs(Box<catalog::RemovalDraft>),
     ImportWorkbook(Box<catalog::WorkbookDraft>),
     Description(Box<catalog::DescriptionDraft>),
     Attachment(Box<catalog::Attachment>),
@@ -117,6 +118,7 @@ impl Dialog {
             Dialog::Stream(d) => d.guard(),
             Dialog::Grouping(d) => d.guard(),
             Dialog::Attributes(d) => d.guard(),
+            Dialog::RemoveCatalogs(d) => d.guard(),
             Dialog::Readers(f) => f.guard(),
             Dialog::Dates(f) => f.guard(),
             Dialog::Description(f) => f.guard(),
@@ -834,6 +836,7 @@ impl Editor {
                 Dialog::Grouping(form)=>{keep=self.grouping_dialog(ui,form);}
                 Dialog::Attributes(form)=>{keep=self.library_dialog(ui,form);}
                 Dialog::Names(form)=>{keep=self.catalog_names_dialog(ui,form);}
+                Dialog::RemoveCatalogs(form)=>{keep=self.catalog_removal_dialog(ui,form);}
                 Dialog::ImportWorkbook(form)=>{keep=self.workbook_dialog(ui,form);}
                 Dialog::Attachment(form)=>{keep=self.attachment_dialog(ui,form);}
                 Dialog::Reference(form)=>{keep=form.dialog(ui,&mut self.doc);}

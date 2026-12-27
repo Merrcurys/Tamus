@@ -190,6 +190,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
                         "catalog-names"=>app.test_names(),
+                        view@("empty-tables"|"empty-confirm")=>app.test_catalog_removal(view=="empty-confirm"),
                         view@("attributes"|"attribute-sharing")=>app.test_attribute_library(view),
                         view@("grouping"|"grouping-settings") => app.test_grouping(view),
                         view@("record"|"record-empty")=>app.test_record(view),
@@ -1036,6 +1037,11 @@ impl eframe::App for Editor {
                     Ok("attributes" | "attribute-sharing")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Attributes(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("empty-tables" | "empty-confirm")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::RemoveCatalogs(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("catalog-names") {
                     assert!(matches!(self.dialog, Some(Dialog::Names(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("grouping-settings") {

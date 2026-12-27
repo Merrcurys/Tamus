@@ -29,6 +29,8 @@ mod reference;
 pub(super) use reference::Selector as ReferenceSelector;
 mod relocate;
 pub(super) use relocate::Draft as Relocation;
+mod removal;
+pub(super) use removal::Draft as RemovalDraft;
 mod review;
 pub(super) use review::TableFilter;
 mod tables;

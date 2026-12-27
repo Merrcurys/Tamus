@@ -116,6 +116,7 @@ enum Command {
     Sort,
     Fold(bool),
     Rename(Id),
+    Free(Id),
 }
 
 impl Editor {
@@ -126,6 +127,7 @@ impl Editor {
     }
     fn folder_action(&mut self, action: Command) {
         match action {
+            Command::Free(q) => self.open_catalog_removal(q),
             Command::Rename(q) => {
                 let Some(row) = self.project().db.qualifier(q) else {
                     return;
@@ -323,4 +325,5 @@ fn actions(ui: &mut Ui, entries: &[CatalogEntry], at: usize, action: &mut Option
     if let Some(next) = entries[at + 1..].iter().find(|r| r.parent == row.parent) {
         entry(Command::Move(q, After(next.qualifier)), "Ниже в списке");
     }
+    entry(Command::Free(q), "Свободные классификаторы…");
 }
