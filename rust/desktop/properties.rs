@@ -525,9 +525,10 @@ impl Editor {
         arrow_stroke(ui, &mut a);
         font(ui, &mut a.font, &mut a.color);
         ui.separator();
+        let mut automatic_path = false;
         ui.horizontal_wrapped(|ui| {
             if ui.button("Автомаршрут").clicked() {
-                a.reroute();
+                automatic_path = true;
             }
             if ui.button("Развернуть").clicked() {
                 a.reversed();
@@ -569,6 +570,9 @@ impl Editor {
                         Ok(())
                     });
             self.result(result);
+        }
+        if automatic_path {
+            self.automatic_path(id);
         }
         section(ui, "Связи с листами");
         self.port_actions(ui, id);

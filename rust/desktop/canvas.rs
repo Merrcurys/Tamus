@@ -1,5 +1,6 @@
 use super::*;
 mod activation;
+mod arrow_menu;
 mod guides;
 mod leader;
 mod texture;
@@ -227,6 +228,7 @@ pub(super) struct Canvas {
     pulse: Option<(Rect, Instant)>,
     gesture: Option<Gesture>,
     last_click: Option<activation::Click>,
+    menu_point: Option<Point>,
     start: Option<Target>,
     across: Option<through::Pending>,
 }
@@ -244,6 +246,7 @@ impl Default for Canvas {
             pulse: None,
             gesture: None,
             last_click: None,
+            menu_point: None,
             start: None,
             across: None,
         }
@@ -722,6 +725,7 @@ impl Editor {
         }
         if response.secondary_clicked() {
             self.canvas.select_tool(Tool::Select);
+            self.canvas.menu_point = Some(q);
             self.doc.select(
                 hit(
                     d,
@@ -1321,6 +1325,7 @@ impl Editor {
                     ui.menu_button("Связи с листами", |ui| {
                         self.port_actions(ui, id)
                     });
+                    self.arrow_actions(ui, id);
                 }
                 if ui.button("Перенести на другой лист    Ctrl+X").clicked() {
                     self.cut(ui.ctx());
