@@ -19,7 +19,7 @@ fn ordinary(db: &Database, q: Id) -> bool {
         !group.flag("QUALIFIER_SYSTEM")
             || matches!(
                 group.get("QUALIFIER_NAME"),
-                "F_STREAMS" | "F_SECTORS" | "IconsQualifier"
+                "F_STREAMS" | "F_SECTORS" | "IconsQualifier" | "F_REPORTS_QUALIFIER"
             )
             || group
                 .get("QUALIFIER_NAME")
@@ -141,6 +141,8 @@ pub(super) fn elements(
         "Изменились классификаторы. Проверьте номера новых объектов вручную."
     );
 
+    let report_paths = super::reports::separate(base, local, remote, &mapping)?;
+
     // A numeric cell or a qualifier/attribute ID may have the same number
     // as a new element. Only these system Long values actually reference it.
     let links = [
@@ -203,7 +205,7 @@ pub(super) fn elements(
             }
         }
     }
-    attachments(base, local, remote, &mapping)?;
+    attachments(base, local, remote, &mapping, &report_paths)?;
     Ok(mapping)
 }
 
@@ -212,6 +214,7 @@ fn attachments(
     local: &mut Database,
     remote: &Database,
     mapping: &Replacements,
+    reports: &Map<String, String>,
 ) -> Result<()> {
     let tables = [base, &*local]
         .into_iter()
@@ -220,6 +223,12 @@ fn attachments(
     let mut paths = Map::new();
     for (path, bytes) in &local.streams {
         if tables.contains(path.as_str()) {
+            continue;
+        }
+        if let Some(target) = reports.get(path) {
+            if target != path {
+                paths.insert(path.clone(), target.clone());
+            }
             continue;
         }
         let changed = base.streams.get(path) != Some(bytes);

@@ -47,27 +47,31 @@ fn number(selector: &str) -> Option<Id> {
     selector.strip_prefix('#')?.parse().ok()
 }
 
-fn replace(source: &str, ranges: &[Range<usize>], name: &str) -> Result<String> {
-    ensure!(
-        name.len() <= script::MAX_SOURCE,
-        "Название слишком длинное для шаблона"
-    );
-    let single = references::literal(name, true)?;
-    let double = references::literal(name, false)?;
+/// Only replace quoted arguments which the interpreter has mapped to an
+/// actual call. Multiple targets can change in one merge. Replacements
+/// use the original byte offsets so swaps cannot cascade.
+pub(crate) fn rewrite_calls<'a>(
+    source: &str,
+    changes: impl IntoIterator<Item = (&'a Range<usize>, &'a str)>,
+) -> Result<String> {
     let mut next = String::new();
     let mut start = 0;
-    for r in ranges {
-        next.push_str(&source[start..r.start]);
-        let literal = if source[r.clone()].starts_with('\'') {
-            &single
-        } else {
-            &double
-        };
+    for (r, selector) in changes {
         ensure!(
-            next.len() + literal.len() <= script::MAX_SOURCE,
+            start <= r.start && r.start < r.end && source.get(r.clone()).is_some(),
+            "Некорректные границы ссылки в отчёте"
+        );
+        ensure!(
+            selector.len() <= script::MAX_SOURCE,
+            "Название слишком длинное для шаблона"
+        );
+        let text = references::literal(selector, source[r.clone()].starts_with('\''))?;
+        next.push_str(&source[start..r.start]);
+        ensure!(
+            next.len() + text.len() <= script::MAX_SOURCE,
             "После переименования шаблон превысит 256 КиБ"
         );
-        next.push_str(literal);
+        next.push_str(&text);
         start = r.end;
     }
     next.push_str(&source[start..]);
@@ -192,12 +196,13 @@ impl Database {
             {
                 check_branch(stream, "streams")?;
             }
-            let updated = replace(self.jssp(report)?, &ranges, name).with_context(|| {
-                format!(
-                    "Не удалось обновить ссылки в «{}» (#{report})",
-                    self.label(report)
-                )
-            })?;
+            let updated = rewrite_calls(self.jssp(report)?, ranges.iter().map(|r| (r, name)))
+                .with_context(|| {
+                    format!(
+                        "Не удалось обновить ссылки в «{}» (#{report})",
+                        self.label(report)
+                    )
+                })?;
             self.put_file(&path, updated.into_bytes())?;
         }
         self.rename_element(id, name);

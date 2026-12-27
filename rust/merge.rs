@@ -10,6 +10,7 @@ mod price_tests;
 mod prices;
 mod promoted;
 mod renumber;
+mod reports;
 use crate::{Database, Id, Project, Row, storage::Table};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
@@ -572,6 +573,7 @@ fn combine(
         return Ok(Outcome::Review(resolver.pending.into_values().collect()));
     }
     validate_hierarchy(base, &out)?;
+    reports::reconnect(local, remote, &mut out)?;
     if !calculated.is_empty() {
         let inputs = changed_inputs(base, &out)?;
         if !inputs.is_empty() {

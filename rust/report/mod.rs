@@ -10,6 +10,7 @@ mod markup;
 mod output;
 mod print;
 mod query;
+pub(crate) use links::rewrite_calls;
 pub use links::{Caller, ReportUsage};
 pub use query::escape_name;
 pub(crate) use query::rename_qualifier;
@@ -37,7 +38,7 @@ pub struct Report {
 }
 
 impl Database {
-    fn report_path(&self, id: Id) -> String {
+    pub(crate) fn report_path(&self, id: Id) -> String {
         format!("elements/{id}/{}/report.1.xml", self.attr(NAME))
     }
     fn check_report(&self, id: Id) -> Result<()> {

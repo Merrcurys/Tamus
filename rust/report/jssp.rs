@@ -505,7 +505,7 @@ impl Host for View<'_> {
 }
 
 impl Database {
-    pub(super) fn jssp_path(&self, id: Id) -> String {
+    pub(crate) fn jssp_path(&self, id: Id) -> String {
         format!("elements/{id}/{}/report.jssp", self.attr(NAME))
     }
     pub fn jssp(&self, id: Id) -> Result<&str> {
