@@ -275,8 +275,8 @@ impl Command {
             true,
             Help,
             "Показать справку",
-            "управление клавиши помощь help",
-            "",
+            "управление клавиши помощь руководство help",
+            "F1",
             Glyph::Inspect,
         );
         commands
@@ -905,7 +905,7 @@ impl Editor {
                     self.dialog = Some(Dialog::Web(false));
                 }
                 Action::Appearance(choice) => self.choose_theme(choice),
-                Action::Help => self.dialog = Some(Dialog::Help),
+                Action::Help => self.dialog = Some(Dialog::Help(guide::Guide::new(self.view))),
             },
         }
     }

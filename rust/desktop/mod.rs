@@ -13,6 +13,7 @@ mod files;
 mod find;
 mod flow;
 mod formulas;
+mod guide;
 mod hierarchy;
 mod input;
 mod navigation;
@@ -133,6 +134,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                                 app.prefs.tree = false;
                             }
                         }
+                        "help" => app.dialog=Some(Dialog::Help(guide::Guide::new(View::Diagram))),
                         "owners" => app.open_owners(),
                         "readers" => app.test_readers(),
                         "decompose" => app.test_decompose(),
@@ -459,6 +461,10 @@ impl Editor {
             return;
         }
         let pressed = |k| ctx.input(|i| i.key_pressed(k));
+        if pressed(Key::F1) && mods.is_none() {
+            self.dialog = Some(Dialog::Help(guide::Guide::new(self.view)));
+            return;
+        }
         if empty_paste && self.view == View::Diagram && !ctx.wants_keyboard_input() {
             self.paste();
             return;
@@ -916,6 +922,8 @@ impl eframe::App for Editor {
                         self.dialog,
                         Some(Dialog::Levels(hierarchy::Action::Pair(_)))
                     ));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("help") {
+                    assert!(matches!(self.dialog, Some(Dialog::Help(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("owners") {
                     assert!(matches!(self.dialog, Some(Dialog::Owners(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("readers") {
@@ -1016,6 +1024,31 @@ mod tests {
                 modifiers,
             );
         }
+    }
+
+    #[test]
+    fn f1_guide_can_be_filtered_and_closed_without_touching_the_project() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        key(&ctx, &mut app, Key::F1, Modifiers::NONE);
+        assert!(matches!(app.dialog, Some(Dialog::Help(_))));
+        key(&ctx, &mut app, Key::F1, Modifiers::NONE);
+        assert!(app.dialog.is_none());
+        app.request(Request::Demo);
+        let snapshot = app.doc.project().rsf().unwrap();
+        key(&ctx, &mut app, Key::F1, Modifiers::NONE);
+        run(
+            &ctx,
+            &mut app,
+            vec![Event::Text("Ctrl+X".into())],
+            Modifiers::NONE,
+        );
+        assert!(matches!(app.dialog, Some(Dialog::Help(_))));
+        key(&ctx, &mut app, Key::ArrowDown, Modifiers::NONE);
+        key(&ctx, &mut app, Key::Escape, Modifiers::NONE);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.doc.project().rsf().unwrap(), snapshot);
     }
 
     #[test]

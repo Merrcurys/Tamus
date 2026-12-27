@@ -412,7 +412,12 @@ impl Editor {
         let p = ui.painter().clone();
         for (x, w, label, dialog) in [
             (0., 114., "О программе", Dialog::About),
-            (125., 83., "Справка", Dialog::Help),
+            (
+                125.,
+                83.,
+                "Справка",
+                Dialog::Help(guide::Guide::new(View::Home)),
+            ),
         ] {
             let rc = BoxRect::from_center_size(b - vec2(x + w / 2., 0.), vec2(w, 34.));
             let hit = ui
