@@ -13,6 +13,7 @@ on:
       - examples/**
       - src/base.rsf
       - .github/workflows/native.yml
+      - .github/actions/archive/**
   pull_request:
     branches: [main]
     paths:
@@ -25,6 +26,7 @@ on:
       - examples/**
       - src/base.rsf
       - .github/workflows/native.yml
+      - .github/actions/archive/**
   workflow_dispatch:
 
 permissions:
@@ -161,6 +163,7 @@ jobs:
         if: matrix.label == 'linux-x86_64'
         run: python3 tests/team_https.py target/debug/tamus
       - name: Open the converted project in a real window
+        id: desktop
         timeout-minutes: 3
         shell: bash
         env:
@@ -245,20 +248,6 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
           TAMUS_SCREENSHOT_TO: target/window-wayland.png
         run: bash packaging/test-wayland.sh
-      - name: Visual checks
-        uses: actions/upload-artifact@v7
-        with:
-          name: Review-${{ matrix.label }}
-          path: |
-            target/window*.png
-            target/sheets.pdf
-            target/selection.pdf
-            target/report.pdf
-            target/report.docx
-            target/chart.pdf
-            target/project.html
-          if-no-files-found: error
-          retention-days: 7
       - name: Package Linux and macOS
         if: runner.os != 'Windows'
         run: bash packaging/package.sh
@@ -302,20 +291,18 @@ jobs:
           cd ../portable
           sha256sum Tamus-*.zip > SHA256SUMS
           sha256sum -c SHA256SUMS
-      - name: Archive portable Windows
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v7
-        with:
-          name: Portable-${{ matrix.label }}
-          path: target/portable/*
-          if-no-files-found: error
-          retention-days: 14
       - name: Archive
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/archive
         with:
           name: Tamus-${{ matrix.label }}
           path: target/packages/*
-          if-no-files-found: error
+          retention-days: 14
+      - name: Archive portable Windows
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/archive
+        with:
+          name: Portable-${{ matrix.label }}
+          path: target/portable/*
           retention-days: 14
       - name: Build a universal disk image for Intel and Apple Silicon
         if: matrix.label == 'macos-x86_64'
@@ -333,9 +320,22 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Archive universal macOS
         if: matrix.label == 'macos-x86_64'
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/archive
         with:
           name: Tamus-macos-universal
           path: target/universal/*
-          if-no-files-found: error
           retention-days: 14
+      - name: Visual checks
+        if: ${{ !cancelled() && steps.desktop.outcome == 'success' }}
+        uses: ./.github/actions/archive
+        with:
+          name: Review-${{ matrix.label }}
+          path: |
+            target/window*.png
+            target/sheets.pdf
+            target/selection.pdf
+            target/report.pdf
+            target/report.docx
+            target/chart.pdf
+            target/project.html
+          retention-days: 7

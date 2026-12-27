@@ -1,0 +1,35 @@
+name: Архивы Tamus
+description: Отправить один архив с одной повторной попыткой при сбое хранилища GitHub
+inputs:
+  name:
+    description: Уникальное имя архива в этой сборке
+    required: true
+  path:
+    description: Подготовленные файлы
+    required: true
+  retention-days:
+    description: Срок хранения в днях
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Отправка архива
+      id: upload
+      continue-on-error: true
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        retention-days: ${{ inputs.retention-days }}
+        if-no-files-found: error
+    # A network failure can leave a partly uploaded artifact under this
+    # job's unique name. The second attempt must propagate any failure.
+    - name: Повторная отправка архива
+      if: ${{ steps.upload.outcome == 'failure' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        retention-days: ${{ inputs.retention-days }}
+        if-no-files-found: error
+        overwrite: true
