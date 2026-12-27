@@ -1,0 +1,160 @@
+use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+use std::io::Cursor;
+use tamus::{
+    Id, Project,
+    catalog::{
+        MovePolicy,
+        icons::{Kind::*, MAX_BYTES, thumbnail},
+    },
+};
+
+fn png(width: u32, height: u32, color: u8) -> Vec<u8> {
+    let img = RgbaImage::from_pixel(width, height, Rgba([color, 100, 175, 216]));
+    let mut buf = Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(img)
+        .write_to(&mut buf, ImageFormat::Png)
+        .unwrap();
+    buf.into_inner()
+}
+
+fn setup() -> (Project, Id, Id, Id, Id) {
+    let mut p = Project::demo();
+    let q = p.add_catalog("Регионы").unwrap();
+    let dst = p.add_catalog("Представительства").unwrap();
+    let a = p.add_item(q, -1, "Урал").unwrap();
+    let b = p.add_item(q, a, "Пермь").unwrap();
+    (p, q, dst, a, b)
+}
+fn reopen(p: &Project) -> Project {
+    Project::from_rsf(&p.rsf().unwrap()).unwrap()
+}
+
+#[test]
+fn keep_aspect_transparency_and_share_normalized_icon_without_name_collisions() {
+    let (mut p, ..) = setup();
+    let original = png(48, 24, 112);
+    let id = p.add_icon("Участок", &original).unwrap();
+    assert_eq!(p.add_icon("Участок № 2", &original).unwrap(), id);
+    let other = p.add_icon("Участок", &png(8, 10, 113)).unwrap();
+    assert_ne!(other, id);
+    let p = reopen(&p);
+    let names =
+        p.db.icon_entries()
+            .map(|r| r.get("NAME"))
+            .collect::<Vec<_>>();
+    assert_eq!(names, ["Участок", "Участок (2)"]);
+    let img = p.db.icon_image(id).unwrap();
+    assert_eq!(img.dimensions(), (16, 16));
+    assert_eq!(img.get_pixel(6, 3)[3], 0);
+    assert_eq!(img.get_pixel(6, 4)[3], 216);
+    assert_eq!(img.get_pixel(6, 12)[3], 0);
+    let pixel = p.db.icon_image(other).unwrap();
+    assert_eq!(pixel.get_pixel(3, 3)[3], 0);
+    assert_eq!(pixel.get_pixel(4, 3)[0], 113);
+}
+
+#[test]
+fn classifier_defaults_share_images_without_crossing_qualifiers_or_states() {
+    let (mut p, q, dst, a, b) = setup();
+    let open = p.add_icon("Работа", &png(16, 16, 10)).unwrap();
+    let closed = p.add_icon("Итог", &png(16, 16, 20)).unwrap();
+    let before = reopen(&p);
+    p.set_item_icons(q, &[a, b, a], Some(open)).unwrap();
+    p.set_default_icon(q, Open, Some(open)).unwrap();
+    p.set_default_icon(q, Closed, Some(closed)).unwrap();
+    p.set_default_icon(q, Leaf, Some(closed)).unwrap();
+    p.set_default_icon(dst, Leaf, Some(closed)).unwrap();
+    p.set_default_icon(q, Leaf, Some(open)).unwrap();
+    p.set_item_icons(q, &[b], None).unwrap();
+    let mut p = reopen(&p);
+    let defaults = p.db.icon_defaults(q);
+    assert_eq!(
+        (defaults.open, defaults.closed, defaults.leaf),
+        (Some(open), Some(closed), Some(open))
+    );
+    assert_eq!(p.db.icon_defaults(dst).leaf, Some(closed));
+    assert_eq!(p.db.item_icon(a), Some(open));
+    assert_eq!(p.db.item_icon(b), None);
+    assert_eq!(p.db.parent(b), a);
+    let changes = before.compare(&p).unwrap();
+    assert_eq!((changes.added, changes.edited, changes.removed), (0, 3, 0));
+    assert!(
+        changes
+            .changes
+            .iter()
+            .any(|c| c.fields.iter().any(|f| f.name == "Значок раскрытой ветки"))
+    );
+    p.set_default_icon(dst, Leaf, None).unwrap();
+    p.set_default_icon(q, Closed, None).unwrap();
+    assert_eq!(p.db.icon_defaults(dst), Default::default());
+    assert_eq!(p.db.icon_defaults(q).closed, None);
+    assert_eq!(p.db.icon_defaults(q).leaf, Some(open));
+    assert_eq!(p.db.icon_entries().count(), 2);
+}
+
+#[test]
+fn invalid_picture_id_or_mixed_selection_does_not_change_any_row() {
+    let (mut p, q, dst, a, b) = setup();
+    let other = p.add_item(dst, -1, "Отдел").unwrap();
+    let icon = p.add_icon("Офис", &png(24, 16, 10)).unwrap();
+    let before = p.rsf().unwrap();
+    for bad in [
+        vec![1, 2],
+        vec![0; MAX_BYTES + 1],
+        png(1025, 4, 0),
+        b"<svg>image</svg>".to_vec(),
+    ] {
+        assert!(p.add_icon("Лишний", &bad).is_err());
+    }
+    assert!(thumbnail(b"").is_err());
+    assert!(p.add_icon("x/y", &png(8, 8, 1)).is_err());
+    assert!(p.set_item_icons(q, &[a, other], Some(icon)).is_err());
+    assert!(p.set_item_icons(q, &[], Some(icon)).is_err());
+    assert!(p.set_item_icons(q, &[a], Some(b)).is_err());
+    assert!(p.set_default_icon(q, Leaf, Some(a)).is_err());
+    assert!(p.set_default_icon(-1, Leaf, Some(icon)).is_err());
+    assert_eq!(p.rsf().unwrap(), before);
+}
+
+#[test]
+fn item_icons_follow_their_rows_after_reorder_merge_and_classifier_move() {
+    let (mut p, q, dst, a, b) = setup();
+    let icon = p.add_icon("Папка", &png(16, 16, 110)).unwrap();
+    let copy = p.add_item(q, -1, "Пермь").unwrap();
+    p.set_item_icons(q, &[a, copy], Some(icon)).unwrap();
+    p.db.move_item(a, -1, 1).unwrap();
+    assert_eq!(p.db.item_icon(a), Some(icon));
+    p.plan_item_merge(b, &[copy])
+        .unwrap()
+        .apply(&mut p, &[])
+        .unwrap();
+    assert_eq!(p.db.item_icon(b), Some(icon));
+    p.plan_item_move(&[a], dst, -1, MovePolicy::Preserve)
+        .unwrap()
+        .apply(&mut p, false)
+        .unwrap();
+    let p = reopen(&p);
+    assert_eq!(p.db.item_icon(a), Some(icon));
+    assert_eq!(p.db.item_icon(b), Some(icon));
+    assert_eq!(p.db.parent(b), a);
+    assert_eq!(p.db.item_tree(dst), [(a, 0), (b, 1)]);
+}
+
+#[test]
+fn directory_and_rsf_preserve_binary_icon_and_default() {
+    let (mut p, q, _, a, _) = setup();
+    let icon = p.add_icon("Подразделение", &png(16, 16, 255)).unwrap();
+    p.set_item_icons(q, &[a], Some(icon)).unwrap();
+    p.set_default_icon(q, Leaf, Some(icon)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Значки.ramus");
+    p.write_directory(&path).unwrap();
+    let restored = reopen(&Project::open_directory(&path).unwrap());
+    assert_eq!(
+        p.db.icon_image(icon).unwrap(),
+        restored.db.icon_image(icon).unwrap()
+    );
+    assert_eq!(restored.db.item_icon(a), Some(icon));
+    assert_eq!(restored.db.icon_defaults(q).leaf, Some(icon));
+    assert!(p.compare(&restored).unwrap().changes.is_empty());
+}

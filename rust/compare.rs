@@ -446,6 +446,22 @@ impl Records {
     fn classifiers(&mut self, p: &Project) {
         let db = &p.db;
         let owners = p.owner_catalogs().unwrap_or_default();
+        let icons = db
+            .icon_entries()
+            .map(|r| {
+                let hash = format!("{:x}", Sha256::digest(r.get("ICON").as_bytes()));
+                (
+                    r.element(),
+                    format!("{} · #{} · {}", r.get("NAME"), r.element(), &hash[..12]),
+                )
+            })
+            .collect::<Map<_, _>>();
+        let icon = |id: Id| {
+            icons
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| format!("Значок #{id}"))
+        };
         let mut labels = Map::new();
         let mut attrs = Set::new();
         let mut nested = Set::new();
@@ -469,6 +485,18 @@ impl Records {
                 (!nested.contains(&code)).then_some(Target::Catalog { qualifier: code }),
             );
             r.put("Название элемента", id(q.id("ATTRIBUTE_FOR_NAME")));
+            if !icons.is_empty() {
+                let defaults = db.icon_defaults(code);
+                for (field, value) in [
+                    ("Значок записи", defaults.leaf),
+                    ("Значок раскрытой ветки", defaults.open),
+                    ("Значок свёрнутой ветки", defaults.closed),
+                ] {
+                    if let Some(i) = value {
+                        r.put(field, icon(i));
+                    }
+                }
+            }
             if owners.contains(&code) {
                 r.put("Определять ответственных по механизмам", "Да");
             }
@@ -515,6 +543,9 @@ impl Records {
                 r.title = format!("Строка #{item}");
             }
             r.put("Классификатор", id(qualifier));
+            if let Some(i) = db.item_icon(item) {
+                r.put("Значок", icon(i));
+            }
             if let Some(&(parent, prev)) = parents.get(&item) {
                 r.put("Родитель", id(parent));
                 r.put("После", id(prev));

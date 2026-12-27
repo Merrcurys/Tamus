@@ -212,16 +212,6 @@ impl<'a> Encoder<'a> {
     }
 }
 
-fn encode_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        let n = *b ^ 128;
-        s.push(HEX[(n >> 4) as usize] as char);
-        s.push(HEX[(n & 15) as usize] as char);
-    }
-    s
-}
 fn decode_field(field: &Field, v: &Y) -> Result<String> {
     if let Some(ty) = field.reference {
         if let Some(n) = v.as_i64() {
@@ -236,7 +226,7 @@ fn decode_field(field: &Field, v: &Y) -> Result<String> {
         _ => bail!("Ожидалось простое значение «{}»", field.name),
     };
     Ok(match field.kind {
-        8 => encode_hex(&STANDARD.decode(raw)?),
+        8 => crate::legacy::encode_hex(&STANDARD.decode(raw)?),
         5 => {
             ensure!(raw.parse::<f64>()?.is_finite(), "Некорректное число");
             raw

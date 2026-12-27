@@ -5,6 +5,7 @@ use chrono::{DateTime, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod combine;
+pub mod icons;
 pub(crate) mod numeric;
 mod relocate;
 mod usage;

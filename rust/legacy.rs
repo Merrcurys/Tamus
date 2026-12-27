@@ -7,6 +7,17 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::BTreeMap;
 
+pub(crate) fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let n = *b ^ 128;
+        s.push(HEX[(n >> 4) as usize] as char);
+        s.push(HEX[(n & 15) as usize] as char);
+    }
+    s
+}
+
 pub(crate) fn decode_hex(s: &str) -> Result<Vec<u8>> {
     ensure!(
         s.len().is_multiple_of(2) && s.is_ascii(),
