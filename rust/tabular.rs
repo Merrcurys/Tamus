@@ -35,11 +35,21 @@ fn infer(values: impl Iterator<Item = String>) -> String {
         let lower = value.to_lowercase();
         let k = if matches!(lower.as_str(), "да" | "нет" | "true" | "false") {
             "Boolean"
-        } else if value.len() > 1 && value.starts_with('0') && value.as_bytes()[1].is_ascii_digit()
+        } else if value.len() > 1
+            && value.starts_with(['0', '+'])
+            && value.as_bytes()[1].is_ascii_digit()
         {
             "Text"
         } else if value.parse::<i64>().is_ok() {
             "Long"
+        } else if value
+            .strip_prefix('-')
+            .unwrap_or(&value)
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+        {
+            // An unbounded account or registration code must not round to f64.
+            "Text"
         } else if value
             .replace(',', ".")
             .parse::<f64>()
@@ -557,11 +567,15 @@ impl Project {
             path.truncate(depth + 1);
             path[depth].1 = item;
             path.push((item, -1));
-            for (attr, value) in columns.iter().zip(row.iter().skip(first + 1)) {
+            for (i, (attr, value)) in columns.iter().zip(row.iter().skip(first + 1)).enumerate() {
                 if !value.is_empty() {
-                    self.db
-                        .set_cell_raw(item, *attr, value)
-                        .with_context(|| format!("Строка {}", index + 2))?;
+                    self.db.set_cell_raw(item, *attr, value).with_context(|| {
+                        format!(
+                            "Строка {}, столбец «{}»",
+                            index + 2,
+                            grid.headers[first + 1 + i]
+                        )
+                    })?;
                 }
             }
         }

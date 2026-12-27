@@ -15,6 +15,8 @@ mod relocate;
 pub(super) use relocate::Draft as Relocation;
 mod review;
 mod tree;
+mod workbook;
+pub(super) use workbook::Draft as WorkbookDraft;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 enum ProjectionMode {
@@ -81,11 +83,6 @@ pub(super) enum Form {
     Parent {
         id: Id,
         parent: Id,
-    },
-    Import {
-        path: String,
-        name: String,
-        sheet: usize,
     },
 }
 pub(super) fn groups(p: &Project) -> Vec<(Id, String)> {
@@ -607,30 +604,6 @@ impl Editor {
                     }
                 }
             }
-            Form::Import { path, name, sheet } => {
-                ui.heading("Импорт таблицы");
-                input(ui, "CSV, TSV, Excel или ODS", path);
-                if ui.button("Выбрать файл…").clicked()
-                    && let Some(p) = rfd::FileDialog::new()
-                        .add_filter("Таблица", &["xlsx", "xls", "xlsb", "ods", "csv", "tsv"])
-                        .pick_file()
-                {
-                    *path = p.display().to_string();
-                    *name = p
-                        .file_stem()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_string();
-                }
-                input(ui, "Новый классификатор", name);
-                ui.horizontal(|ui| {
-                    ui.label("Номер листа");
-                    ui.add(egui::DragValue::new(sheet).range(1..=10000));
-                });
-                ui.label(subtle(
-                    "Первая строка содержит заголовки. Первый столбец задаёт названия элементов.",
-                ));
-            }
         }
         if close {
             return false;
@@ -782,25 +755,6 @@ impl Editor {
                     Ok(())
                 });
             }
-            Form::Import { path, name, sheet } => {
-                if let Some(q) = self.edit("Импорт таблицы", |p| {
-                    let grid = Grid::open(Path::new(path), sheet.saturating_sub(1))?;
-                    p.import_grid(
-                        &grid,
-                        if name.trim().is_empty() {
-                            &grid.title
-                        } else {
-                            name
-                        },
-                    )
-                }) {
-                    self.catalog.q = q;
-                    self.catalog.item = -1;
-                    self.catalog.nested = None;
-                    self.catalog.filter.clear();
-                    self.catalog.review = Default::default();
-                }
-            }
         }
         self.sync_catalog();
     }
@@ -822,11 +776,7 @@ impl Editor {
                 self.notify(format!("Пересчитано ячеек · {n}"));
             }
             if ui.button("Импорт…").clicked() {
-                self.dialog = Some(Dialog::Data(Form::Import {
-                    path: String::new(),
-                    name: String::new(),
-                    sheet: 1,
-                }));
+                self.open_workbook_import();
             }
             if self.catalog.nested.is_none() {
                 self.group_menu(ui);

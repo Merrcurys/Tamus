@@ -263,3 +263,26 @@ fn worksheet_errors_report_the_real_coordinate_of_the_source_cell() {
         "{error}"
     );
 }
+
+#[test]
+fn keep_phone_plus_sign_and_an_out_of_range_integer_instead_of_rounding() {
+    let grid = Grid::from_csv(
+        "Партнёры",
+        "Название;Телефон;Счёт;Стоимость\nСевер;+79001234567;612345678901234567890;124,5"
+            .as_bytes(),
+    )
+    .unwrap();
+    assert_eq!(grid.kinds, ["Text", "Text", "Text", "Double"]);
+    let mut p = Project::empty();
+    let q = p.import_grid(&grid, "Партнёры").unwrap();
+    let mut out = Grid::catalog(&p.db, q).unwrap();
+    assert_eq!(out.rows[0][1], "+79001234567");
+    assert_eq!(out.rows[0][2], "612345678901234567890");
+    assert_eq!(out.rows[0][3], "124.5");
+    out.kinds[1] = "Date".into();
+    let message = format!("{:#}", p.import_grid(&out, "Копия").unwrap_err());
+    assert!(
+        message.contains("Строка 2") && message.contains("Телефон"),
+        "{message}"
+    );
+}
