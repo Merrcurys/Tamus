@@ -14,9 +14,11 @@ pub use prices::PriceHistory;
 mod reference;
 mod relocate;
 mod usage;
+mod variants;
 pub use combine::{ItemMerge, MergeField, MergeValue};
 pub use relocate::{FieldAction, ItemMove, MoveField, MovePolicy};
 pub use usage::{CatalogUsage, ItemUsage};
+pub use variants::VariantOption;
 
 pub(crate) fn check_branch(r: &Row, table: &str) -> Result<()> {
     ensure!(
@@ -198,7 +200,11 @@ impl Database {
             "Variant" => self
                 .rows("variant_properties")
                 .iter()
-                .find(|v| v.id("ATTRIBUTE") == attr && v.id("VARIANT_ID") == r.id("VARIANT_ID"))
+                .find(|v| {
+                    v.live()
+                        && v.id("ATTRIBUTE") == attr
+                        && v.id("VARIANT_ID") == r.id("VARIANT_ID")
+                })
                 .map_or("", |v| v.get("VALUE"))
                 .into(),
             "File" => r.get("NAME").into(),
@@ -281,28 +287,7 @@ impl Database {
             }
             "Boolean" => row! {"VALUE":match v.to_lowercase().as_str(){
             "да"|"истина"|"true"|"1"=>1,"нет"|"ложь"|"false"|"0"=>0,_=>bail!("Укажите «Да» или «Нет»")}},
-            "Variant" => {
-                let n = if let Some(option) = self
-                    .rows("variant_properties")
-                    .iter()
-                    .find(|r| r.id("ATTRIBUTE") == attr && r.get("VALUE") == text)
-                {
-                    option.id("VARIANT_ID")
-                } else {
-                    let id = self.next("variant_properties", "VARIANT_ID");
-                    let pos = self
-                        .rows("variant_properties")
-                        .iter()
-                        .filter(|r| r.id("ATTRIBUTE") == attr)
-                        .count();
-                    self.push(
-                        "variant_properties",
-                        row! {"ATTRIBUTE":attr,"VARIANT_ID":id,"VALUE":text,"POSITION":pos},
-                    );
-                    id
-                };
-                row! {"VARIANT_ID":n}
-            }
+            "Variant" => row! {"VARIANT_ID":self.variant_for_value(attr,text)?},
             "OtherElement" => {
                 let dest = self
                     .rows("other_element_properties")

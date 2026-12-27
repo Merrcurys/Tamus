@@ -619,7 +619,7 @@ impl Records {
                 r.put("Отображаемое поле", id(row.id("QUALIFIER_ATTRIBUTE")));
             }
         }
-        for row in db.rows("variant_properties") {
+        for row in db.rows("variant_properties").iter().filter(|r| r.live()) {
             if let Some(r) = self
                 .all
                 .get_mut(&(Kind::Column, row.id("ATTRIBUTE").to_string()))
@@ -627,6 +627,10 @@ impl Records {
                 r.put(
                     format!("Вариант #{}", row.id("VARIANT_ID")),
                     row.get("VALUE"),
+                );
+                r.put(
+                    format!("Порядок варианта #{}", row.id("VARIANT_ID")),
+                    row.id("POSITION").saturating_add(1).to_string(),
                 );
             }
         }
