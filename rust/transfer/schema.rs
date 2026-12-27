@@ -309,7 +309,11 @@ impl Copy<'_> {
             "Нужен модуль {}",
             attr.get("ATTRIBUTE_TYPE_PLUGIN_NAME")
         );
-        let dest = self.dst.add_column(left, name, kind, target)?;
+        let dest = if kind == "Table" {
+            self.dst.table_shell(left, name)?
+        } else {
+            self.dst.add_column(left, name, kind, target)?
+        };
         if kind == "Currency"
             && let Some(src) = self
                 .src

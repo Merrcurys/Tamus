@@ -24,6 +24,7 @@ mod relocate;
 pub(super) use relocate::Draft as Relocation;
 mod review;
 pub(super) use review::TableFilter;
+mod tables;
 mod tree;
 mod variants;
 mod workbook;
@@ -73,6 +74,7 @@ pub(super) enum Form {
         kind: usize,
         target: Id,
         existing: Id,
+        table: Option<Box<tables::Draft>>,
         caption: Option<Id>,
         variants: Option<Box<variants::Draft>>,
     },
@@ -103,6 +105,18 @@ pub(super) enum Form {
 impl Form {
     pub(super) fn guard(&mut self) -> bool {
         self.variants().is_some_and(variants::Draft::guard)
+            || self.table().is_some_and(tables::Draft::guard)
+    }
+    fn table(&mut self) -> Option<&mut tables::Draft> {
+        match self {
+            Form::Column {
+                kind,
+                existing,
+                table,
+                ..
+            } if *existing < 0 && KINDS[*kind].0 == "Table" => table.as_deref_mut(),
+            _ => None,
+        }
     }
     fn variants(&mut self) -> Option<&mut variants::Draft> {
         match self {
@@ -288,6 +302,7 @@ impl Editor {
             kind,
             target,
             existing: -1,
+            table: None,
             caption: None,
             variants: None,
         }));
@@ -353,6 +368,9 @@ impl Editor {
 
     pub(super) fn data_form(&mut self, ui: &mut Ui, form: &mut Form) -> bool {
         if let Some(result) = form.variants().and_then(|draft| draft.confirm(ui)) {
+            return result;
+        }
+        if let Some(result) = form.table().and_then(|draft| draft.confirm(ui)) {
             return result;
         }
         let mut submit = false;
@@ -429,8 +447,12 @@ impl Editor {
                 target,
                 existing,
                 caption,
+                table,
                 ..
             } => {
+                if *existing < 0 && KINDS[*kind].0 == "Table" {
+                    ui.set_width((ui.ctx().screen_rect().width() - 60.).clamp(420., 560.));
+                }
                 ui.heading("Добавить атрибут");
                 let db = &self.project().db;
                 let mut choices = vec![(-1, "Создать новый".to_owned())];
@@ -453,6 +475,7 @@ impl Editor {
                     ui.label(subtle("Тип данных"));
                     ComboBox::from_id_salt("column-kind")
                         .width(ui.available_width())
+                        .height((ui.ctx().screen_rect().height() * 0.5).clamp(160., 460.))
                         .selected_text(KINDS[*kind].1)
                         .show_ui(ui, |ui| {
                             for (i, t) in KINDS.iter().enumerate() {
@@ -462,6 +485,14 @@ impl Editor {
                                 ui.selectable_value(kind, i, t.1);
                             }
                         });
+                    if KINDS[*kind].0 == "Table" {
+                        let draft =
+                            table.get_or_insert_with(|| Box::new(tables::Draft::new(db, *q)));
+                        enter = false;
+                        valid = draft.show(ui) && !name.trim().is_empty();
+                        submit =
+                            ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Enter));
+                    }
                     if matches!(KINDS[*kind].0, "ElementList" | "OtherElement") {
                         ui.label(subtle("Связанный классификатор"));
                         if combo(
@@ -598,6 +629,13 @@ impl Editor {
         });
         if submit {
             self.apply_data(form);
+            if let Some(draft) = form.table()
+                && matches!(self.dialog, Some(Dialog::Error(_)))
+                && let Some(Dialog::Error(error)) = self.dialog.take()
+            {
+                draft.error = error;
+                return true;
+            }
             if let Some(draft) = form.variants()
                 && matches!(self.dialog, Some(Dialog::Error(_)))
                 && let Some(Dialog::Error(error)) = self.dialog.take()
@@ -707,11 +745,17 @@ impl Editor {
                 existing,
                 caption,
                 variants,
+                table,
             } => {
                 let new = self.edit("Добавление атрибута", |p| {
                     if *existing >= 0 {
                         p.db.attach_column(*q, *existing)?;
                         Ok(*existing)
+                    } else if KINDS[*kind].0 == "Table"
+                        && let Some(draft) = table
+                        && !draft.use_default()
+                    {
+                        p.add_table(*q, name, &draft.selected)
                     } else {
                         let new = p.add_column(*q, name, KINDS[*kind].0, *target)?;
                         if KINDS[*kind].0 == "Variant"

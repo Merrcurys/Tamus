@@ -538,6 +538,7 @@ mod tests {
             caption: Some(job),
             variants: None,
             existing: -1,
+            table: None,
         });
         let a = app.project().db.columns(sales)[2].attr();
         assert_eq!(app.project().db.reference_setting(a), Some((team, job)));

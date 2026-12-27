@@ -14,6 +14,7 @@ mod prices;
 pub use prices::PriceHistory;
 mod reference;
 mod relocate;
+mod tables;
 mod usage;
 mod variants;
 pub use combine::{ItemMerge, MergeField, MergeValue};
@@ -530,6 +531,16 @@ impl Project {
         Ok(id)
     }
     pub fn add_column(&mut self, q: Id, name: &str, kind: &str, target: Id) -> Result<Id> {
+        self.create_column(q, name, kind, target, None)
+    }
+    fn create_column(
+        &mut self,
+        q: Id,
+        name: &str,
+        kind: &str,
+        target: Id,
+        table_columns: Option<&[Id]>,
+    ) -> Result<Id> {
         let group = self.db.qualifier(q).context("Нет классификатора")?;
         if group.flag("QUALIFIER_SYSTEM") {
             let attribute = group
@@ -589,8 +600,14 @@ impl Project {
                 self.db.push("qualifiers",row!{"QUALIFIER_ID":table,"QUALIFIER_NAME":format!("TableQualifier_{attr}"),"QUALIFIER_SYSTEM":"TRUE","ATTRIBUTE_FOR_NAME":-1});
                 self.db
                     .associate(table, self.db.attr("TableElementIdAttribute"), true);
-                let name = self.name_attribute();
-                self.db.associate(table, name, false);
+                if let Some(fields) = table_columns {
+                    for &field in fields {
+                        self.db.associate(table, field, false);
+                    }
+                } else {
+                    let name = self.name_attribute();
+                    self.db.associate(table, name, false);
+                }
             }
             "Currency" => self
                 .db
