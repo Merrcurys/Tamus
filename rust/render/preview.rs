@@ -1,7 +1,7 @@
 //! Temporary raster cache for a gesture. Recompute the route geometry each
 //! frame and reuse tight crops of any primitives that are still identical.
 //! Cache keys include the actual SVG, not only object IDs.
-use super::{Model, Page, SheetStyle, compose, pixmap, tree};
+use super::{Model, Page, PixelWindow, SheetStyle, compose, rasterize, tree};
 use crate::layout::ArrowGeometry;
 use anyhow::{Context, Result, ensure};
 use resvg::tiny_skia::{Pixmap, Transform};
@@ -43,6 +43,7 @@ impl Stamp {
 struct Backdrop {
     header: String,
     scale: f32,
+    window: Option<PixelWindow>,
     scratch: Pixmap,
     image: Pixmap,
 }
@@ -64,23 +65,35 @@ impl LiveSheet {
         style: SheetStyle,
         scale: f32,
     ) -> Result<(Pixmap, Vec<ArrowGeometry>)> {
+        self.draw_window(model, sheet, style, scale, None)
+    }
+
+    pub fn draw_window(
+        &mut self,
+        model: &Model,
+        sheet: &Page,
+        style: SheetStyle,
+        scale: f32,
+        window: Option<PixelWindow>,
+    ) -> Result<(Pixmap, Vec<ArrowGeometry>)> {
         ensure!(scale.is_finite() && scale > 0., "Некорректный масштаб");
         let mut parts = Parts::default();
         let (svg, geometry) = compose(model, sheet, style, Some(&mut parts))?;
         let header = &svg[..parts.frame];
         if parts.breaks.len() > MAX_STAMPS + 1 || svg.len() > 8 * 1024 * 1024 {
             *self = Self::default();
-            return Ok((pixmap(&svg, scale)?, geometry));
+            return Ok((rasterize(&tree(&svg)?, scale, window)?, geometry));
         }
         if self
             .backdrop
             .as_ref()
-            .is_none_or(|b| b.scale != scale || b.header != header)
+            .is_none_or(|b| b.scale != scale || b.window != window || b.header != header)
         {
-            let image = pixmap(&format!("{header}</svg>"), scale)?;
+            let image = rasterize(&tree(&format!("{header}</svg>"))?, scale, window)?;
             self.backdrop = Some(Backdrop {
                 header: header.to_owned(),
                 scale,
+                window,
                 scratch: Pixmap::new(image.width(), image.height())
                     .context("Неверный размер листа")?,
                 image,
@@ -90,7 +103,10 @@ impl LiveSheet {
         let backdrop = self.backdrop.as_mut().unwrap();
         let mut image = backdrop.image.clone();
         let scratch = &mut backdrop.scratch;
-        let transform = Transform::from_scale(scale, scale);
+        let transform = window.map_or_else(
+            || Transform::from_scale(scale, scale),
+            |w| w.transform(scale),
+        );
         let mut xml = format!(
             "{}{}",
             &svg[..parts.header],
@@ -119,10 +135,11 @@ impl LiveSheet {
                 // Keep one extra pixel for antialiasing and rounding.
                 let lo = |v: f32| ((v * scale).floor() - 1.).max(0.) as i32;
                 let hi = |v: f32, limit: u32| ((v * scale).ceil() + 1.).min(limit as f32) as i32;
-                let x = lo(bounds.left());
-                let y = lo(bounds.top());
-                let w = hi(bounds.right(), image.width()).saturating_sub(x);
-                let h = hi(bounds.bottom(), image.height()).saturating_sub(y);
+                let x = lo(bounds.left() + transform.tx / scale);
+                let y = lo(bounds.top() + transform.ty / scale);
+                let w = hi(bounds.right() + transform.tx / scale, image.width()).saturating_sub(x);
+                let h =
+                    hi(bounds.bottom() + transform.ty / scale, image.height()).saturating_sub(y);
                 if w <= 0 || h <= 0 {
                     continue;
                 }

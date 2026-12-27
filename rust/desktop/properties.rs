@@ -606,6 +606,7 @@ impl Editor {
         let mut desc = m.description.clone();
         let mut prefix = m.letter.clone();
         let mut size = d.size.clone();
+        let mut panels = d.panels();
         let mut status = d.status;
         let mut custom = d.other_status.clone();
         let mut page_author = d.author.clone();
@@ -634,7 +635,7 @@ impl Editor {
         section(ui, "Лист");
         ui.horizontal(|ui| {
             ComboBox::from_id_salt("notation")
-                .width(85.)
+                .width(78.)
                 .selected_text(notation.title())
                 .show_ui(ui, |ui| {
                     for n in [Notation::Idef0, Notation::Dfd, Notation::Dfds] {
@@ -643,14 +644,37 @@ impl Editor {
                         }
                     }
                 });
+            let old = d.size.split_once('x').map_or(d.size.as_str(), |(s, _)| s);
+            let mut base = old;
             ComboBox::from_id_salt("size")
-                .width(85.)
-                .selected_text(&size)
+                .width(57.)
+                .selected_text(base)
+                .truncate()
                 .show_ui(ui, |ui| {
-                    for n in ["A4", "A4x2", "A4x3", "A3", "A3x2", "A3x3"] {
-                        ui.selectable_value(&mut size, n.into(), n);
+                    for n in ["A4", "A3"] {
+                        ui.selectable_value(&mut base, n, n);
                     }
-                });
+                })
+                .response
+                .on_hover_text("Формат листа");
+            ComboBox::from_id_salt("panels")
+                .width(64.)
+                .height(350.)
+                .selected_text(format!("× {panels}"))
+                .show_ui(ui, |ui| {
+                    for n in 1..=10 {
+                        ui.selectable_value(&mut panels, n, format!("× {n}"));
+                    }
+                })
+                .response
+                .on_hover_text("Количество листов по горизонтали");
+            if base != old || panels != d.panels() {
+                size = if panels == 1 {
+                    base.to_owned()
+                } else {
+                    format!("{base}x{panels}")
+                };
+            }
         });
         ui.label(subtle("Статус"));
         ComboBox::from_id_salt("status")
@@ -693,6 +717,8 @@ impl Editor {
             || page_author != d.author
             || notation != d.notation;
         if changed {
+            let resized = size != d.size;
+            let mut fitted = false;
             let r = self
                 .doc
                 .edit_group("Свойства модели", property_group(ui), |p| {
@@ -708,10 +734,16 @@ impl Editor {
                     d.author = page_author;
                     d.notation = notation;
                     if d.size != size {
-                        d.resize_sheet(&size);
+                        fitted = d.resize_paper(&size);
                     }
                     Ok(())
                 });
+            if resized && r.is_ok() {
+                self.canvas.fit();
+                if fitted {
+                    self.notify("Схема уменьшена, чтобы поместиться на листе. Ctrl+Z для отмены");
+                }
+            }
             self.result(r);
         }
         ui.add_space(9.);

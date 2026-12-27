@@ -457,13 +457,16 @@ impl Page {
             system_revised: String::new(),
         }
     }
-    pub fn area(&self) -> Rect {
-        let count = self
-            .size
+    /// Number of horizontal paper panels in Ramus (A4 .. A3x10).
+    pub fn panels(&self) -> u32 {
+        self.size
             .split_once('x')
             .and_then(|(_, n)| n.parse::<u32>().ok())
             .unwrap_or(1)
-            .clamp(1, 10);
+            .clamp(1, 10)
+    }
+    pub fn area(&self) -> Rect {
+        let count = self.panels();
         let scale = if self.size.starts_with("A3") { 2. } else { 1. };
         Rect::new(
             0.,
@@ -709,15 +712,78 @@ impl Page {
     /// Keep relative positions and sheet interfaces together when the user
     /// changes paper size. A manually routed line follows the same transform.
     pub fn resize_sheet(&mut self, size: &str) {
+        self.change_size(size, false);
+    }
+
+    /// Enlarge the paper to gain drawing space. When reducing it, compress
+    /// only an axis whose contents would otherwise be cut off. Returns true
+    /// if preserving the objects' coordinates was impossible.
+    pub fn resize_paper(&mut self, size: &str) -> bool {
+        self.change_size(size, true)
+    }
+
+    fn occupied(&self, area: Rect) -> Point {
+        let mut used = Point::default();
+        let mut include = |p: Point| {
+            used.x = used.x.max(p.x);
+            used.y = used.y.max(p.y);
+        };
+        for b in &self.blocks {
+            include(b.rect.max() + Point::new(12., 12.));
+        }
+        for n in &self.notes {
+            include(n.rect.max());
+        }
+        for line in &self.arrows {
+            if let Some(r) = line.label
+                && line.cached_label != Some(r)
+            {
+                include(r.max());
+            }
+            for end in line.ends() {
+                match end {
+                    End::Border(side, t) => {
+                        // Only the coordinate along the edge is fixed.
+                        let p = area.at_side(side, t);
+                        include(if side.vertical() {
+                            Point::new(p.x, 0.)
+                        } else {
+                            Point::new(0., p.y)
+                        });
+                    }
+                    End::Joint(_, p) | End::Free(p) => include(p),
+                    End::Block(..) => {}
+                }
+            }
+            for p in line
+                .points
+                .iter()
+                .skip(1)
+                .take(line.points.len().saturating_sub(2))
+            {
+                include(*p);
+            }
+        }
+        used
+    }
+
+    fn change_size(&mut self, size: &str, keep: bool) -> bool {
         let old = self.area();
         self.size = size.into();
         let area = self.area();
-        let map = |q: Point| Point::new(q.x * area.w / old.w, q.y * area.h / old.h);
-        let rect = |r: Rect| {
-            let a = map(r.min());
-            let b = map(r.max());
-            Rect::new(a.x, a.y, b.x - a.x, b.y - a.y)
+        let used = self.occupied(old);
+        let factor = |from: f64, to: f64, occupied: f64| {
+            if keep && (to >= from || occupied <= to) {
+                1.
+            } else {
+                to / from
+            }
         };
+        let sx = factor(old.w, area.w, used.x);
+        let sy = factor(old.h, area.h, used.y);
+        let rescaled = sx != 1. || sy != 1.;
+        let map = |q: Point| Point::new(q.x * sx, q.y * sy);
+        let rect = |r: Rect| Rect::new(r.x * sx, r.y * sy, r.w * sx, r.h * sy);
         for b in &mut self.blocks {
             b.rect = rect(b.rect);
         }
@@ -725,10 +791,22 @@ impl Page {
             n.rect = rect(n.rect);
         }
         for a in &mut self.arrows {
+            let mut changed = rescaled;
             for end in [&mut a.a, &mut a.b] {
-                if let End::Free(p) | End::Joint(_, p) = end {
-                    *p = map(*p);
+                match end {
+                    End::Free(p) | End::Joint(_, p) => *p = map(*p),
+                    End::Border(side, t) => {
+                        let p = old.at_side(*side, *t);
+                        if keep {
+                            *t = side.fraction(area, map(p));
+                        }
+                        changed |= p.distance(area.at_side(*side, *t)) > 1e-6;
+                    }
+                    End::Block(..) => {}
                 }
+            }
+            if !changed {
+                continue;
             }
             for pt in &mut a.points {
                 *pt = map(*pt);
@@ -746,5 +824,6 @@ impl Page {
                 *p = area.at_side(side, t) - side.normal() * PORT_INSET;
             }
         }
+        rescaled
     }
 }

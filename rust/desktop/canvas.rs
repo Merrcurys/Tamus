@@ -2,6 +2,7 @@ use super::*;
 mod activation;
 mod guides;
 mod leader;
+mod texture;
 mod through;
 use egui::{CursorIcon, Painter, PointerButton, Rect as Screen, Sense};
 use tamus::{layout::ArrowGeometry, routing::nearest_segment};
@@ -204,7 +205,7 @@ struct Raster {
     motion: Option<Motion>,
     page: Id,
     revision: u64,
-    scale: f32,
+    sampling: texture::Sampling,
     texture: egui::TextureHandle,
     geometry: Vec<ArrowGeometry>,
 }
@@ -390,44 +391,49 @@ impl Canvas {
         ctx: &Context,
         doc: &Session,
         t: Transform,
+        viewport: Screen,
         sheet: &Page,
         motion: Option<Motion>,
-    ) -> Result<egui::TextureId> {
+    ) -> Result<(egui::TextureId, Screen)> {
         let id = doc.page_id();
-        let limit = (ctx.input(|i| i.max_texture_side) as f32).min(6000.);
-        let w = t.sheet.width() / t.scale;
-        let h = t.sheet.height() / t.scale;
-        let scale = ((t.scale * ctx.pixels_per_point() * 1.25)
-            .ceil()
-            .clamp(1.5, 4.))
-        .min(limit / w.max(h))
-        .min((12_000_000. / (w * h)).sqrt());
-        // A temporary page is only visible during the drag. Cap its raster
-        // cost and restore the sharp full-resolution view on release.
-        let scale = if motion.is_some() {
-            scale.min(1.5).min(1600. / w.max(h))
-        } else {
-            scale
-        };
+        let area = sheet.area();
+        let size = vec2(area.w as f32, (area.h + model::TOP + model::BOTTOM) as f32);
+        let sampling = texture::Sampling::plan(
+            t,
+            viewport,
+            size,
+            ctx.pixels_per_point(),
+            ctx.input(|i| i.max_texture_side),
+            motion.is_some(),
+        );
         let style = sheet_style();
         if let Some(cache) = &self.raster
             && cache.style == style
             && cache.motion == motion
             && cache.page == id
             && cache.revision == doc.revision()
-            && cache.scale >= scale - 0.01
+            && cache.sampling.usable(t, viewport, sampling)
         {
-            return Ok(cache.texture.id());
+            return Ok((cache.texture.id(), cache.sampling.bounds(t)));
         }
         let model = doc.model().context("Нет модели")?;
         let (map, geometry) = if motion.is_some() {
-            self.live
-                .get_or_insert_default()
-                .draw(model, sheet, style, scale)?
+            self.live.get_or_insert_default().draw_window(
+                model,
+                sheet,
+                style,
+                sampling.scale,
+                sampling.window,
+            )?
         } else {
             self.live = None;
             let (scene, geometry) = render::display_sheet(model, sheet, style)?;
-            (render::pixmap(&scene, scale)?, geometry)
+            let map = if let Some(window) = sampling.window {
+                render::pixmap_window(&scene, sampling.scale, window)?
+            } else {
+                render::pixmap(&scene, sampling.scale)?
+            };
+            (map, geometry)
         };
         let image = egui::ColorImage::from_rgba_premultiplied(
             [map.width() as usize, map.height() as usize],
@@ -449,11 +455,11 @@ impl Canvas {
             motion,
             page: id,
             revision: doc.revision(),
-            scale,
+            sampling,
             texture,
             geometry,
         });
-        Ok(texture_id)
+        Ok((texture_id, sampling.bounds(t)))
     }
     pub fn hint(&self) -> &'static str {
         match self.tool {
@@ -891,7 +897,12 @@ impl Editor {
             if rect.is_positive()
                 && let Some(img) = self.canvas.raster.as_ref()
             {
-                let uv = |q: Pos2| ((q - t.sheet.min) / t.sheet.size()).to_pos2();
+                let bounds = img.sampling.bounds(t);
+                let rect = rect.intersect(bounds);
+                if !rect.is_positive() {
+                    return;
+                }
+                let uv = |q: Pos2| ((q - bounds.min) / bounds.size()).to_pos2();
                 p.image(
                     img.texture.id(),
                     rect,
@@ -1225,11 +1236,14 @@ impl Editor {
         let original = self.doc.page().unwrap();
         let preview = motion.as_ref().map(|m| m.apply(original));
         let sheet = preview.as_ref().unwrap_or(original);
-        match self.canvas.image(&ctx, &self.doc, t, sheet, motion) {
-            Ok(texture) => {
+        match self
+            .canvas
+            .image(&ctx, &self.doc, t, viewport, sheet, motion)
+        {
+            Ok((texture, bounds)) => {
                 p.image(
                     texture,
-                    t.sheet,
+                    bounds,
                     Screen::from_min_max(Pos2::ZERO, pos2(1., 1.)),
                     Color::WHITE,
                 );

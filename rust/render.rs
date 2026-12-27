@@ -829,18 +829,63 @@ pub fn pixmap(svg: &str, scale: f32) -> Result<resvg::tiny_skia::Pixmap> {
 pub fn pixmap_bounded(svg: &str, scale: f32, limit: u32) -> Result<resvg::tiny_skia::Pixmap> {
     let t = tree(svg)?;
     let scale = scale.min(limit as f32 / t.size().width().max(t.size().height()));
-    let w = (t.size().width() * scale).round() as u32;
-    let h = (t.size().height() * scale).round() as u32;
+    rasterize(&t, scale, None)
+}
+
+/// Region in pixels of the scaled SVG, measured from its top left corner.
+/// The region is rasterized directly, even for an enormous virtual canvas.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PixelWindow {
+    pub left: u32,
+    pub top: u32,
+    pub width: u32,
+    pub height: u32,
+}
+impl PixelWindow {
+    fn transform(self, scale: f32) -> resvg::tiny_skia::Transform {
+        resvg::tiny_skia::Transform::from_row(
+            scale,
+            0.,
+            0.,
+            scale,
+            -(self.left as f32),
+            -(self.top as f32),
+        )
+    }
+}
+pub fn pixmap_window(
+    svg: &str,
+    scale: f32,
+    window: PixelWindow,
+) -> Result<resvg::tiny_skia::Pixmap> {
+    rasterize(&tree(svg)?, scale, Some(window))
+}
+fn rasterize(
+    t: &usvg::Tree,
+    scale: f32,
+    region: Option<PixelWindow>,
+) -> Result<resvg::tiny_skia::Pixmap> {
+    ensure!(scale.is_finite() && scale > 0., "Некорректный масштаб");
+    let width = (t.size().width() * scale).round() as u32;
+    let height = (t.size().height() * scale).round() as u32;
+    let window = region.unwrap_or(PixelWindow {
+        left: 0,
+        top: 0,
+        width,
+        height,
+    });
+    let (w, h) = (window.width, window.height);
+    ensure!(
+        window.left.checked_add(w).is_some_and(|x| x <= width)
+            && window.top.checked_add(h).is_some_and(|y| y <= height),
+        "Область отрисовки выходит за границы листа"
+    );
     ensure!(
         w > 0 && h > 0 && u64::from(w) * u64::from(h) <= 50_000_000,
         "Недопустимый размер изображения {w}×{h}"
     );
     let mut map = resvg::tiny_skia::Pixmap::new(w, h).context("Не удалось создать изображение")?;
-    resvg::render(
-        &t,
-        resvg::tiny_skia::Transform::from_scale(scale, scale),
-        &mut map.as_mut(),
-    );
+    resvg::render(t, window.transform(scale), &mut map.as_mut());
     Ok(map)
 }
 

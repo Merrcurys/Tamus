@@ -362,3 +362,192 @@ fn short_last_legs_keep_the_ramus_arrowhead_without_a_reverse_stroke() {
     assert!(!s.contains("L20 135L13 135"));
     assert!(!s.contains("NaN"));
 }
+
+#[test]
+fn horizontal_panels_follow_ramus_sheet_sizes_and_survive_reopening() {
+    for (base, w) in [("A4", 800.), ("A3", 1600.)] {
+        for panels in 1..=10 {
+            let mut p = Project::demo();
+            let id = p.models[0].root;
+            let old = p.page(id).unwrap().blocks[0].rect;
+            let size = if panels == 1 {
+                base.to_owned()
+            } else {
+                format!("{base}x{panels}")
+            };
+            p.page_mut(id).unwrap().resize_sheet(&size);
+            let reopened = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+            let d = reopened.page(id).unwrap();
+            assert_eq!(d.size, size);
+            assert_eq!(d.panels(), panels);
+            assert_eq!(d.area().w, w * f64::from(panels));
+            assert!(
+                (d.blocks[0].rect.center().x / d.area().w - old.center().x / 800.).abs() < 0.00001
+            );
+        }
+    }
+}
+
+#[test]
+fn render_window_limits_and_crop_match_the_whole_drawing() {
+    use render::{PixelWindow, pixmap_window};
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16000" height="1110">
+        <rect width="16000" height="1110" fill="#ffffdd"/>
+        <rect x="15430" y="605" width="100" height="101" fill="#2346aa"/>
+        </svg>"##;
+    let clip = PixelWindow {
+        left: 61700,
+        top: 2410,
+        width: 700,
+        height: 560,
+    };
+    // A full 4x raster would be over 1 GB and is deliberately disallowed.
+    assert!(render::pixmap(svg, 4.).is_err());
+    let part = pixmap_window(svg, 4., clip).unwrap();
+    assert_eq!(part.pixel(60, 40).unwrap().red(), 0x23);
+    assert_eq!(part.pixel(419, 413).unwrap().red(), 0x23);
+    assert_eq!(part.pixel(420, 413).unwrap().red(), 0xff);
+    assert_eq!(part.pixel(419, 414).unwrap().red(), 0xff);
+    for invalid in [
+        PixelWindow { width: 0, ..clip },
+        PixelWindow {
+            left: u32::MAX,
+            ..clip
+        },
+        PixelWindow { top: 4000, ..clip },
+        PixelWindow {
+            width: 20000,
+            ..clip
+        },
+    ] {
+        assert!(pixmap_window(svg, 4., invalid).is_err());
+    }
+    let p = Project::demo();
+    let m = &p.models[0];
+    let child = m.pages[&m.root].blocks[0].id;
+    let (svg, _) =
+        render::display_sheet(m, &m.pages[&child], render::SheetStyle::Original).unwrap();
+    let all = render::pixmap(&svg, 2.).unwrap();
+    for (x, y) in [(0, 0), (419, 261), (900, 550)] {
+        let crop = pixmap_window(
+            &svg,
+            2.,
+            PixelWindow {
+                left: x,
+                top: y,
+                ..clip
+            },
+        )
+        .unwrap();
+        let delta: u64 = crop
+            .data()
+            .as_chunks::<{ 700 * 4 }>()
+            .0
+            .iter()
+            .enumerate()
+            .map(|(row, data)| {
+                let at = ((row + y as usize) * 1600 + x as usize) * 4;
+                data.iter()
+                    .zip(&all.data()[at..])
+                    .map(|(a, b)| u64::from(a.abs_diff(*b)))
+                    .sum::<u64>()
+            })
+            .sum();
+        assert!(delta < crop.data().len() as u64 / 20, "{x} {y} {delta}");
+    }
+}
+
+#[test]
+fn render_window_live_drag_keeps_full_geometry_and_discards_stale_crops() {
+    use render::{PixelWindow, SheetStyle};
+    let mut p = Project::demo();
+    let id = p.models[0].root;
+    p.page_mut(id).unwrap().resize_sheet("A3x10");
+    let mut live = render::LiveSheet::default();
+    let m = &p.models[0];
+    let mut page = m.pages[&id].clone();
+    let b = page.blocks[0].clone();
+    for (i, (x, y)) in [
+        (0, 0),
+        (11659, 517),
+        (11659, 517),
+        (23458, 850),
+        (10828, 439),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let style = if i < 3 {
+            SheetStyle::Original
+        } else {
+            SheetStyle::Dark
+        };
+        page.place(b.id, b.rect.moved(Point::new(0., 22. * i as f64)));
+        let clip = PixelWindow {
+            left: x,
+            top: y,
+            width: 542,
+            height: 440,
+        };
+        let (map, arrows) = live.draw_window(m, &page, style, 1.5, Some(clip)).unwrap();
+        let (svg, geometry) = render::display_sheet(m, &page, style).unwrap();
+        let reference = render::pixmap_window(&svg, 1.5, clip).unwrap();
+        assert_eq!(geometry.len(), arrows.len());
+        for (original, actual) in geometry.iter().zip(arrows) {
+            assert_eq!(original.points, actual.points);
+        }
+        let max = map
+            .data()
+            .iter()
+            .zip(reference.data())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(max <= 8, "window {i} delta={max}");
+    }
+}
+
+#[test]
+fn horizontal_panels_extend_paper_without_stretching_objects_or_losing_border_arrows() {
+    use tamus::{End, Side};
+    let mut p = Project::from_rsf(&Project::demo().rsf().unwrap()).unwrap();
+    let id = p.models[0].root;
+    let old = p.page(id).unwrap().clone();
+    assert!(!p.page_mut(id).unwrap().resize_paper("A3x10"));
+    let copy = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    for d in [p.page(id).unwrap(), copy.page(id).unwrap()] {
+        assert_eq!(d.size, "A3x10");
+        assert_eq!(d.blocks, old.blocks);
+        for line in &d.arrows {
+            let arrow = old.arrow(line.id).unwrap();
+            for (end, prev) in line.ends().into_iter().zip(arrow.ends()) {
+                let pos = d.pos(end);
+                let before = old.pos(prev);
+                match prev {
+                    End::Border(Side::Right, _) => {
+                        assert!((pos.x - before.x - 15200.).abs() < 0.01);
+                        assert!((pos.y - before.y).abs() < 0.01);
+                    }
+                    End::Border(Side::Bottom, _) => {
+                        assert!((pos.x - before.x).abs() < 0.01);
+                        assert!((pos.y - before.y - 555.).abs() < 0.01);
+                    }
+                    _ => assert!(pos.distance(before) < 0.01, "{pos:?} {before:?}"),
+                }
+            }
+        }
+    }
+    let page = p.page_mut(id).unwrap();
+    assert!(!page.resize_paper("A4"));
+    assert_eq!(page.blocks, old.blocks);
+    assert!(!page.resize_paper("A4x4"));
+    let added = p
+        .add_block(id, Point::new(2900., 163.), "Готово", 3)
+        .unwrap();
+    let page = p.page_mut(id).unwrap();
+    let height = page.block(added).unwrap().rect.h;
+    assert!(page.resize_paper("A4"));
+    let last = page.block(added).unwrap().rect;
+    assert!(page.area().contains(last.max()));
+    assert_eq!(last.h, height);
+}
