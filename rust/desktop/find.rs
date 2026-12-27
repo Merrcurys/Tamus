@@ -21,6 +21,7 @@ enum Action {
     Versions,
     Team,
     Catalogs,
+    Exchange(bool),
     Matrix,
     Reports,
     Console,
@@ -149,6 +150,22 @@ impl Command {
             Catalogs,
             "Открыть классификаторы",
             "таблицы данные справочник классификатор catalog",
+            "",
+            Glyph::Rows,
+        );
+        add(
+            true,
+            Exchange(true),
+            "Импорт классификаторов",
+            "из файла обмен данными справочник rsf import",
+            "",
+            Glyph::Rows,
+        );
+        add(
+            !doc.project().catalogs().is_empty(),
+            Exchange(false),
+            "Экспорт классификаторов",
+            "выбранные записи в файл rsf export",
             "",
             Glyph::Rows,
         );
@@ -999,6 +1016,12 @@ impl Editor {
                 Action::FoldAll(closed) => self.fold_models(closed),
                 Action::Locate => self.locate_in_tree(),
                 Action::Catalogs => self.switch(View::Catalog),
+                Action::Exchange(true) => {
+                    self.file_task(FileTask::ImportCatalogs);
+                }
+                Action::Exchange(false) => {
+                    self.begin_exchange(None);
+                }
                 Action::Navigator => self.switch(View::Navigator),
                 Action::Team => self.open_team(),
                 Action::Versions => self.open_versions(),

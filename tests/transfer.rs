@@ -419,3 +419,6 @@ fn incompatible_fields_report_conflicts_without_partial_writes() {
     );
     assert_eq!(target.rsf().unwrap(), before);
 }
+
+#[path = "transfer/catalog_exchange.rs"]
+mod catalog_exchange;

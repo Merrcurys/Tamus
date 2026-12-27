@@ -94,6 +94,9 @@ impl Editor {
         if menu(ui, view, "", true) {
             self.open_preview();
         }
+        if menu(ui, "Импорт классификаторов…", "", true) {
+            self.file_task(FileTask::ImportCatalogs);
+        }
         ui.menu_button("Экспорт", |ui| self.export_menu(ui));
         if self.view == View::Charts {
             if menu(ui, "Печать графика в PDF…", "Ctrl+P", self.charts.id > 0) {
@@ -121,6 +124,14 @@ impl Editor {
     }
     fn export_menu(&mut self, ui: &mut Ui) {
         ui.set_min_width(238.);
+        if menu(
+            ui,
+            "Классификаторы · RSF…",
+            "",
+            !self.project().catalogs().is_empty(),
+        ) {
+            self.begin_exchange(None);
+        }
         if menu(ui, "Копия для Java Ramus · RSF…", "", true) {
             self.open_ramus_copy();
         }

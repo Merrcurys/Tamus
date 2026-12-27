@@ -104,6 +104,19 @@ impl Export {
         file.project = project.map(Path::to_owned);
         file
     }
+    pub(in crate::desktop) fn classifier_file(data: Vec<u8>, project: Option<&Path>) -> Self {
+        let mut f = Self::new(
+            "Классификаторы",
+            "rsf",
+            data,
+            project.and_then(Path::parent),
+        );
+        f.project = project.map(Path::to_owned);
+        f
+    }
+    pub(in crate::desktop) fn into_bytes(self) -> Vec<u8> {
+        self.data
+    }
     fn check_destination(&self, path: &Path) -> Result<()> {
         let Some(source) = self.project.as_deref() else {
             return Ok(());

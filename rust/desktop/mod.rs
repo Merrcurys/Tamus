@@ -15,6 +15,7 @@ mod compatibility;
 mod console;
 mod dates;
 mod decompose;
+mod exchange;
 mod files;
 mod find;
 mod flow;
@@ -237,6 +238,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             }
                         }
                         "branch" => app.copy_dialog(app.doc.page_id()),
+                        view@("catalog-exchange"|"catalog-incoming"|"catalog-preview")=>app.test_exchange(view),
                         "paste" => {
                             app.import_dialog(app.file.clone().unwrap(), None);
                         }
@@ -1090,6 +1092,11 @@ impl eframe::App for Editor {
                     Ok("matrices" | "matrix-delete")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::MatrixManager(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("catalog-exchange" | "catalog-incoming" | "catalog-preview")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::Exchange(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("table-transfer") {
                     assert!(matches!(self.dialog, Some(Dialog::TableRows(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("matrix-labels") {

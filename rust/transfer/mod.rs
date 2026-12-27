@@ -1,6 +1,8 @@
 //! Copy diagrams between independent Ramus projects. Allocate fresh keys
 //! for every kind of object before writing links. A failed transfer never
 //! publishes a half-written page or replaces a user's existing data.
+mod catalogs;
+pub use catalogs::{CatalogBatch, CatalogChoice, CatalogResult, MatchMode};
 mod diagrams;
 mod plan;
 mod schema;
@@ -188,7 +190,7 @@ impl Project {
             copy.existing_groups.insert(model.qualifier);
         }
         copy.allocate_diagram(&model, root);
-        copy.schema(model.qualifier)?;
+        copy.schema(Some(model.qualifier))?;
         copy.catalog_elements()?;
         copy.diagrams(model, root, new_model)?;
         copy.dst.materialize()?;

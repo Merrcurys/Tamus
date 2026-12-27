@@ -2,12 +2,14 @@
 """Check all fixed ACTION_COMMAND_KEY values in the reference build."""
 import argparse
 from collections import Counter, defaultdict
+from copy import copy
 from pathlib import Path
 import re
 import subprocess
 
 from port_status import (
-    Evidence, FRAME, JAVA, RAMUS, ROOT, STATUS, VERSION, code, percent, read, require,
+    COMMANDS, Evidence, FRAME, JAVA, RAMUS, ROOT, STATUS, VERSION, code, commands as frame_commands,
+    percent, read, require,
 )
 
 DOC = ROOT / "ACTIONS.md"
@@ -90,7 +92,8 @@ ImportFromIDL|files|Диаграммы IDEF0|editable_idef0_across_encodings_and
 ExportToIDL|files|m.idl(encoding)|editable_idef0_across_encodings_and_archives|Вывод активной модели в IDL
 Action.ExportToExcel|catalog|fn export_workbook(|workbook_preserves_tree_codes_typed_dates_and_literal_formulas|Книга с выбранными классификаторами
 Action.ImportFromExcel|catalog/workbook/mod|fn open_workbook_import(|multi_sheet_import_preserves_nested_rows_and_rolls_back_the_whole_group_on_error|Импорт листов книги
-Action.ImportQualifiers Action.ExportQualifiers|transfer|fn accept_transfer(|~|Есть перенос с моделью. Нет независимого обмена только выбранными классификаторами через RSF
+Action.ImportQualifiers|exchange|fn commit_exchange(|catalog_import_matches_full_paths_and_updates_only_explicit_records_once|Добавить выбранные классификаторы из RSF. Создать отдельно, сохранить совпадения или обновить заполненные значения
+Action.ExportQualifiers|/transfer/catalogs|fn copy_catalogs(|classifier_only_rsf_has_selected_records_and_required_links_but_no_diagrams_or_unrelated_files|Выгрузить RSF без диаграмм. Переносятся выбранные записи с предками, ссылками и формулами, вложения по желанию
 Action.PreviewGridLayout|print/overview|fn overview(|printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview|Сетка выбранных физических страниц, включая части многолистовой диаграммы
 Action.PreviewColumnLayout|print/overview|fn new(|grid_and_column_preserve_sheet_parts_and_limit_rendering_to_visible_rows|Непрерывный вертикальный просмотр выбранных страниц в одну колонку
 Навигация по проекту
@@ -189,12 +192,111 @@ def rows(sites, evidence):
     return groups
 
 
+# Cross-window actions are counted once. Do not equate every shared test,
+# source file, spelling, or keyboard shortcut with a duplicate operation.
+OVERLAP = """NEW_PROJECT NewProject Создание проекта
+OPEN_PROJECT FileOpen Открытие проекта
+SAVE_PROJECT FileSave Сохранение
+SAVE_PROJECT_AS FileSaveAs Сохранение под другим именем
+EXIT Action.Exit Выход
+PAGE_SETUP Action.PageSetup Параметры страницы
+PRINT_PREVIEW Action.PrintPreview Просмотр перед печатью
+PRINT Action.Print Отправка на печать
+OPEN_WEB_SERVER open_web_server Локальная публикация проекта
+EXPORT_REPORT_TO_XML Action.ExportReportToXML Выгрузка шаблона XML
+IMPORT_REPORT_FROM_XML Action.ImportReportFromXML Загрузка шаблона XML
+EXPORT_REPORT_TO_HTML Action.ExportToHTML Вывод HTML
+ADD CreateElement Создание записи
+ADD_CHILD CreateChildElement Дочерняя запись
+REMOVE DeleteElement Удаление записи
+JOIN_ROWS Action.JoinElements Объединение записей
+MOVE_ROWS Action.SetElementQualifier Перенос записей между классификаторами
+IDEF0_UNDO Undo Отмена
+IDEF0_REDO Redo Повтор
+MODEL_PROPETIES ModelProperties Свойства модели
+PROJECT_OPTIONS ProjectPreferences Параметры проекта
+PROGRAM_OPTIONS ApplicationPreferences Настройки приложения
+LOAD_FROM_PARALEL loadModelsFromFile Перенос модели из файла
+GO_NEXT GoForward Следующая страница
+GO_BACK GoBack Предыдущая страница
+GO_HOME toStart Начальная страница
+SHOW_STREAMS streams Список потоков
+CONTEXT Help.Content Справка"""
+
+
+def across_windows(sites, groups, evidence):
+    # Recheck the frame in the same process, with the same passing test log.
+    main = copy(evidence)
+    main.used = set()
+    frame_report = "\n".join(frame_commands(main))
+    require(frame_report in read(ROOT / "PORTING.md"), "Обновите PORTING.md")
+    frame = {key: state for key, state, *_ in (r.split("|") for r in COMMANDS.splitlines())}
+    actions = {key: state for entries in groups.values() for key, state, *_ in entries}
+    lines = {}
+    pattern = r'^\s*(?:public|private|protected) static final String (\w+)\s*=\s*"([^"]+)"'
+    for i, line in enumerate(read(RAMUS / FRAME).splitlines(), 1):
+        m = re.match(pattern, line)
+        if m:
+            lines[m[1]] = (i, m[2])
+    require(lines.keys() == frame.keys(), "Перепроверьте строковые константы главного окна")
+    pairs = [row.split(" ", 2) for row in OVERLAP.splitlines()]
+    left = {key for key, _, _ in pairs}
+    right = {key for _, key, _ in pairs}
+    require(len(left) == len(right) == len(pairs) and left <= frame.keys() and right <= actions.keys(),
+            "Неизвестная или повторная пара команд")
+    same = {(key, word) for key, (_, word) in lines.items() if word in sites}
+    require(same <= {(a, b) for a, b, _ in pairs}, "Не разобраны совпадающие имена")
+    states = Counter(v for k, v in frame.items() if k not in left)
+    states.update(v for k, v in actions.items() if k not in right)
+    for a, b, _ in pairs:
+        states[frame[a] if frame[a] == actions[b] else "~"] += 1
+    n = sum(states.values())
+    require(n == len(frame) + len(actions) - len(pairs), "Ошибка при объединении перечней")
+    yield f"## Действия без повторов · {states['+']} из {n} · {percent(states['+'], n)}"
+    yield ""
+    yield ("**Это доля действий с проверяемым аналогом среди двух перечней команд Ramus.** "
+           "Она не измеряет долю переписанного кода, трудоёмкость остатка и готовность всего приложения. "
+           f"Осталось {n - states['+']}. Частичный аналог есть у {states['~']}, прямого аналога нет у {states['-']}.")
+    yield ""
+    yield "| Источник | Всего | Есть | Часть | Нет |"
+    yield "| --- | ---: | ---: | ---: | ---: |"
+    for title, subset in [("[Главное окно](PORTING.md)", frame.values()),
+                          ("Окна и плагины", actions.values())]:
+        counts = Counter(subset)
+        yield f"| {title} | {sum(counts.values())} | {counts['+']} | {counts['~']} | {counts['-']} |"
+    yield f"| **Без повторов** | **{n}** | **{states['+']}** | **{states['~']}** | **{states['-']}** |"
+    yield ""
+    yield (f"Из {len(frame)} констант главного окна и {len(actions)} фиксированных имён в окнах и плагинах "
+           f"получилось {len(frame)} + {len(actions)} − {len(pairs)} = {n} действий. "
+           f"Объединены {len(pairs)} пар по назначению. В {len(same)} из них совпадает и строковое значение. "
+           "Сами перечни извлечены из исходников. Соответствия и границы действий проверены вручную. "
+           "Каждое действие имеет один голос. Пара зачтена только при наличии аналога с тестом для каждого имени. "
+           f"На два перечня приходится {len(main.used | evidence.used)} разных проверок Rust.")
+    yield ""
+    yield ("Полные таблицы содержат ссылки на Java, Rust и тесты. Например, открытие страницы встроенного браузера "
+           "и локальная публикация проекта считаются разными действиями. Выгрузка отчёта и выгрузка страниц в HTML "
+           "объединены консервативно. Выбор записей в списке потоков и выбор несвязанных строк классификатора "
+           "различаются и по объекту, и по обработчику.")
+    yield ""
+    yield "<details><summary>Посмотреть все пары с переходом к исходникам Ramus</summary>"
+    yield ""
+    yield "| Действие | Главное окно | Окно или плагин |"
+    yield "| --- | --- | --- |"
+    for a, b, label in pairs:
+        origin = sorted(sites[b])[0].split("](", 1)[1][:-1]
+        yield f"| {label} | [{a}]({JAVA}{FRAME}#L{lines[a][0]}) | [{b}]({origin}) |"
+    yield ""
+    yield "</details>"
+    yield ""
+
+
 def report(sites, dynamic, groups, evidence):
     counts = Counter(state for group in groups.values() for _, state, *_ in group)
     covered, total = counts["+"], len(sites)
     fixed = sum(map(len, sites.values()))
     yield "# Команды окон и плагинов Ramus"
     yield ""
+    yield from across_windows(sites, groups, evidence)
     yield f"## Фиксированные имена команд · {covered} из {total} · {percent(covered, total)}"
     yield ""
     yield (f"Для {covered} имён найдено действие в Tamus и приведён проверяющий его пример на Rust. "
@@ -210,7 +312,7 @@ def report(sites, dynamic, groups, evidence):
            "Ссылки на все места регистрации сохранены. Повторные регистрации не добавляют баллов.")
     yield ""
     yield ("Этот срез включает пересечения с [командами главного окна](PORTING.md). "
-           "Итоги двух таблиц нельзя складывать. Здесь учитываются и действия, оставшиеся "
+           "Пересечения учтены в сводке в начале файла. Здесь учитываются и действия, оставшиеся "
            "в исходном коде, но недоступные в части сборок. Например, регистрация продукта. "
            "Прямые обработчики без такой регистрации, сторонние расширения, старые серверные "
            "протоколы и полная совместимость форматов этим показателем не измеряются.")
@@ -265,5 +367,6 @@ if __name__ == "__main__":
         DOC.write_text(result, encoding="utf-8")
     require(result == read(DOC), "Ссылки или статусы устарели. Проверьте ACTIONS.md")
     print(lines[2])
+    print(next(line for line in lines if line.startswith("## Фиксированные имена")))
     if args.log:
         print(f"Тестов из таблицы найдено в журнале · {len(evidence.used)}")

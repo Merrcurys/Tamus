@@ -1,7 +1,7 @@
 use super::*;
 
 impl Copy<'_> {
-    pub(super) fn schema(&mut self, model: Id) -> Result<()> {
+    pub(super) fn schema(&mut self, model: Option<Id>) -> Result<()> {
         let existing_links = self
             .dst
             .db
@@ -13,7 +13,7 @@ impl Copy<'_> {
         // Create all qualifier shells before resolving a reference. Catalogs
         // can refer to each other in both directions.
         for &q in &self.plan.groups {
-            if q == model {
+            if Some(q) == model {
                 continue;
             }
             let r = self
@@ -158,6 +158,9 @@ impl Copy<'_> {
         for attr in self.src.columns(q) {
             let a = attr.attr();
             let kind = self.src.kind(a);
+            if kind == "Table" && self.plan.omit_tables {
+                continue;
+            }
             let name = attr.get("ATTRIBUTE_NAME");
             let mut existing = self
                 .dst

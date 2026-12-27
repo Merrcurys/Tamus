@@ -27,11 +27,15 @@ pub(super) enum FileTask {
     Export(&'static str, bool),
     Idl(tamus::idl::Encoding),
     Import(Option<Id>),
+    ImportCatalogs,
     Branch(Id, tamus::transfer::Options),
 }
 impl FileTask {
     fn is_open(self) -> bool {
-        matches!(self, Self::Open | Self::Compare | Self::Import(_))
+        matches!(
+            self,
+            Self::Open | Self::Compare | Self::Import(_) | Self::ImportCatalogs
+        )
     }
     fn ext(self) -> &'static str {
         match self {
@@ -40,6 +44,7 @@ impl FileTask {
             | Self::RamusCopy
             | Self::Save
             | Self::Import(_)
+            | Self::ImportCatalogs
             | Self::Branch(..) => "rsf",
             Self::Print => "pdf",
             Self::Export(ext, _) => ext,
@@ -51,6 +56,7 @@ impl FileTask {
             Self::Open => "Открыть проект",
             Self::Compare => "Выберите предыдущую версию проекта",
             Self::Import(_) => "Вставить из файла",
+            Self::ImportCatalogs => "Классификаторы из другого проекта",
             Self::Branch(..) => "Копировать в файл",
             Self::Save => "Сохранить проект",
             Self::RamusCopy => "Сохранить новую копию для Java Ramus",
@@ -130,6 +136,7 @@ pub(super) enum Dialog {
     Chart(Box<charts::ChartAction>),
     Levels(hierarchy::Action),
     Transfer(Box<transfer::Form>),
+    Exchange(Box<exchange::Form>),
     TableRows(Box<catalog::TableTransfer>),
     Organize(organize::Form),
     Stream(Box<streams::Draft>),
@@ -655,6 +662,9 @@ impl Editor {
         if task == FileTask::Compare {
             return self.compare_file(path);
         }
+        if task == FileTask::ImportCatalogs {
+            return self.begin_exchange(Some(path));
+        }
         if let FileTask::Import(under) = task {
             return self.import_dialog(path, under);
         }
@@ -909,6 +919,7 @@ impl Editor {
                 Dialog::Chart(action)=>{keep=self.chart_dialog(ui,action);}
                 Dialog::Organize(action)=>{keep=self.organize_dialog(ui,action);}
                 Dialog::Transfer(form)=>{keep=self.transfer_dialog(ui,form);}
+                Dialog::Exchange(form)=>{keep=self.exchange_dialog(ui,form);}
                 Dialog::TableRows(form)=>{keep=self.table_rows_dialog(ui,form);}
                 Dialog::Levels(action)=>{keep=self.level_dialog(ui,action);}
                 Dialog::Data(form)=>{keep=self.data_form(ui,form);}

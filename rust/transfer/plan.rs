@@ -9,13 +9,36 @@ pub(super) struct Plan {
     pub catalog_nodes: BTreeMap<Id, Id>,
     pub nested: BTreeMap<Id, (Id, Id)>,
     pub blocks: BTreeSet<Id>,
+    pub omit_tables: bool,
 }
 
 impl Plan {
     /// Follow explicit model relations and foreign keys, including cycles,
     /// without pulling in unrelated catalogs, report forms or user settings.
     pub fn new(db: &Database, m: &Model, options: Options) -> Result<Self> {
-        let mut plan = Plan::default();
+        Self::collect(db, Some(m), options, Vec::new(), Vec::new(), false)
+    }
+    pub(super) fn catalogs(
+        db: &Database,
+        groups: Vec<Id>,
+        rows: Vec<Id>,
+        omit_tables: bool,
+    ) -> Result<Self> {
+        Self::collect(db, None, Options::default(), groups, rows, omit_tables)
+    }
+    fn collect(
+        db: &Database,
+        model: Option<&Model>,
+        options: Options,
+        mut groups: Vec<Id>,
+        mut queue: Vec<Id>,
+        omit_tables: bool,
+    ) -> Result<Self> {
+        let mut plan = Plan {
+            omit_tables,
+            ..Default::default()
+        };
+        let model_group = model.map(|m| m.qualifier);
         let base = db.attr("F_BASE_FUNCTION_QUALIFIER_ID");
         let models = db
             .rows("longs")
@@ -23,8 +46,7 @@ impl Plan {
             .filter(|r| base >= 0 && r.attr() == base)
             .map(|r| r.id("VALUE"))
             .collect::<BTreeSet<_>>();
-        let mut queue = vec![];
-        let mut groups = vec![m.qualifier];
+        groups.extend(model_group);
         let mut edges = BTreeMap::<Id, Vec<Id>>::new();
         let mut q_edges = BTreeMap::<Id, Vec<Id>>::new();
         let mut table_groups = BTreeMap::new();
@@ -52,7 +74,7 @@ impl Plan {
                 queue.extend(db.items(q.qualifier()).into_iter().map(Row::element));
             }
         }
-        for d in m.pages.values() {
+        for d in model.into_iter().flat_map(|m| m.pages.values()) {
             for b in &d.blocks {
                 plan.blocks.insert(b.id);
                 queue.extend([b.id, b.owner, b.link]);
@@ -101,7 +123,11 @@ impl Plan {
                 .push(r.id("OTHER_ELEMENT"));
         }
         let table = db.attr("TableElementIdAttribute");
-        for r in db.rows("longs").iter().filter(|r| r.attr() == table) {
+        for r in db
+            .rows("longs")
+            .iter()
+            .filter(|r| !omit_tables && r.attr() == table)
+        {
             if let Some(&attr) = by_id.get(&r.element()).and_then(|q| table_groups.get(q)) {
                 let parent = r.id("VALUE");
                 plan.nested.insert(r.element(), (parent, attr));
@@ -111,6 +137,9 @@ impl Plan {
         }
         let library = crate::script::Library::load(db);
         for (target, source, _) in db.stored_rules() {
+            if omit_tables && matches!(target, Target::Table { .. }) {
+                continue;
+            }
             let Ok(expr) = library.parse(source) else {
                 continue;
             };
@@ -131,7 +160,10 @@ impl Plan {
         let mut visited = BTreeSet::new();
         while !groups.is_empty() || !queue.is_empty() {
             while let Some(q) = groups.pop() {
-                if q < 0 || plan.groups.contains(&q) || (models.contains(&q) && q != m.qualifier) {
+                if q < 0
+                    || plan.groups.contains(&q)
+                    || (models.contains(&q) && Some(q) != model_group)
+                {
                     continue;
                 }
                 let Some(data) = db.qualifier(q) else {
@@ -149,7 +181,7 @@ impl Plan {
                 for column in db.columns(q) {
                     let a = column.attr();
                     match db.kind(a) {
-                        "Table" => groups.push(db.table_group(a)),
+                        "Table" if !omit_tables => groups.push(db.table_group(a)),
                         "OtherElement" => {
                             if let Some(r) = db
                                 .rows("other_element_properties")
@@ -207,7 +239,7 @@ impl Plan {
             }
             ensure!(
                 visited.len() <= 500_000,
-                "У ветки слишком много связанных элементов"
+                "Слишком много связанных элементов"
             );
         }
         plan.nested.retain(|id, _| plan.rows.contains(id));

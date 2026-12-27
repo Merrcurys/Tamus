@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(all(windows, feature = "windowed"), windows_subsystem = "windows")]
+mod catalog_cli;
 #[cfg(feature = "desktop")]
 mod desktop;
 mod print_cli;
@@ -150,6 +151,11 @@ impl TransferFlags {
 // even --version. Flattening keeps the public command line unchanged.
 #[derive(Subcommand)]
 enum Command {
+    /// Обмен выбранными классификаторами через RSF
+    Catalogs {
+        #[command(subcommand)]
+        action: catalog_cli::Task,
+    },
     /// Подготовить PDF для печати с выбором листов, бумаги и полей
     Print(print_cli::Print),
     /// Управление модулями формул Ramus
@@ -620,6 +626,7 @@ fn run() -> Result<()> {
     let mut output_stream = std::io::stdout();
     let cli = Cli::parse();
     match cli.cmd {
+        Some(Command::Catalogs { action }) => action.run(&mut output_stream),
         Some(Command::Print(job)) => job.run(&mut output_stream),
         Some(Command::Module { action }) => script_cli::run(action, &mut output_stream),
         Some(Command::Server { action }) => action.run(&mut output_stream),

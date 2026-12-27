@@ -154,7 +154,7 @@ impl Copy<'_> {
         Ok(())
     }
 
-    fn mapped_target(&self, target: Target) -> Option<Target> {
+    fn mapped_target(&self, target: Target, new: &BTreeSet<(Id, Id)>) -> Option<Target> {
         let attr = *self.attrs.get(&target.attribute())?;
         Some(match target {
             Target::Cell { element, .. } => {
@@ -167,7 +167,9 @@ impl Copy<'_> {
                 }
             }
             Target::Column { qualifier, .. } => {
-                if self.existing_groups.contains(&qualifier) {
+                if self.existing_groups.contains(&qualifier)
+                    && !new.contains(&(qualifier, target.attribute()))
+                {
                     return None;
                 }
                 Target::Column {
@@ -178,7 +180,7 @@ impl Copy<'_> {
             Target::Table {
                 qualifier, table, ..
             } => {
-                if self.existing_groups.contains(&qualifier) {
+                if self.existing_groups.contains(&qualifier) && !new.contains(&(qualifier, table)) {
                     return None;
                 }
                 Target::Table {
@@ -191,9 +193,12 @@ impl Copy<'_> {
     }
 
     pub(super) fn rules(&mut self) -> Result<()> {
+        self.rules_for(&BTreeSet::new())
+    }
+    pub(super) fn rules_for(&mut self, new: &BTreeSet<(Id, Id)>) -> Result<()> {
         let library = crate::script::Library::load(self.src);
         for (target, source, automatic) in self.src.stored_rules() {
-            let Some(dest) = self.mapped_target(target) else {
+            let Some(dest) = self.mapped_target(target, new) else {
                 continue;
             };
             let expr = library
