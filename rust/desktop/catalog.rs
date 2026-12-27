@@ -7,6 +7,8 @@ use tamus::tabular::Grid;
 mod combine;
 pub(super) use combine::Draft as Combine;
 mod pairing;
+mod relocate;
+pub(super) use relocate::Draft as Relocation;
 mod review;
 mod tree;
 
@@ -967,6 +969,14 @@ impl Editor {
                         .clicked()
                 {
                     self.start_combine(item);
+                }
+                if item >= 0
+                    && ui
+                        .button("Перенести…")
+                        .on_hover_text("Перенести записи вместе с потомками в другой классификатор")
+                        .clicked()
+                {
+                    self.start_relocate(item);
                 }
             }
             self.catalog.view_menu(ui, &self.doc.project().db, q);

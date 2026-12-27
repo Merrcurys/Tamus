@@ -116,7 +116,7 @@ pub(in crate::desktop) struct Draft {
     error: String,
 }
 
-fn exact_id(s: &str) -> Option<Id> {
+pub(super) fn exact_id(s: &str) -> Option<Id> {
     s.strip_prefix(['#', '№'])?
         .trim()
         .parse::<Id>()

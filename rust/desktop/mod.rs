@@ -183,6 +183,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
                         "combine" | "combine-preview" => app.test_combine(&view),
+                        "relocate" | "relocate-preview" | "relocate-shared" => app.test_relocate(&view),
                         _ => {}
                     }
                 }
@@ -431,6 +432,19 @@ impl Editor {
             if matches!(self.view, View::Catalog | View::Matrix) {
                 let r = self.doc.materialize();
                 self.result(r);
+            }
+            // Keep the selected record in sight when a move changes its
+            // classifier, including undo of creating the destination.
+            if self.view == View::Catalog && self.catalog.nested.is_none() {
+                let item = self.catalog.item;
+                if let Some(q) = self.project().db.element(item).map(|row| row.qualifier())
+                    && q != self.catalog.q
+                    && self.project().catalogs().iter().any(|r| r.qualifier() == q)
+                {
+                    self.select_data_source(q);
+                    self.catalog.item = item;
+                    self.catalog.reveal_item = true;
+                }
             }
             self.sync_catalog();
             self.notify(format!(
@@ -954,6 +968,11 @@ impl eframe::App for Editor {
                     Ok("combine" | "combine-preview")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::CombineItems(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("relocate" | "relocate-preview" | "relocate-shared")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::RelocateItems(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("chart-edit") {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Chart(_))),
