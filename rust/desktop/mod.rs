@@ -21,6 +21,7 @@ mod organize;
 mod owners;
 mod panels;
 mod print;
+mod processes;
 mod properties;
 mod readers;
 mod reports;
@@ -135,6 +136,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "owners" => app.open_owners(),
                         "readers" => app.test_readers(),
                         "decompose" => app.test_decompose(),
+                        "process-list" => app.open_processes("Код\tПроцесс\n1\tПринять заказ\n2\tПроверить наличие\n3\tСобрать заказ\n4\tВыдать заказ".into()),
                         "module" => app.open_module(None),
                         "jssp" => app.open_jssp(None, false),
                         "pair" => app.test_pair(),
@@ -223,7 +225,7 @@ struct Editor {
     tabs: tabs::Tabs,
     visited: navigation::History,
     map: navigator::State,
-    clip: Option<Fragment>,
+    clip: Option<(Fragment, String)>,
     pending_move: Option<PendingMove>,
     paste_offset: u32,
     prefs: Preferences,
@@ -585,9 +587,20 @@ impl Editor {
                     self.copy(ctx);
                 }
             }
-            if pressed(Key::V)
-                || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))))
-            {
+            if let Some(text) = ctx.input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    egui::Event::Paste(text) => Some(text.clone()),
+                    _ => None,
+                })
+            }) {
+                if self.pending_move.is_some()
+                    || self.clip.as_ref().is_some_and(|(_, label)| *label == text)
+                {
+                    self.paste();
+                } else if !text.trim().is_empty() {
+                    self.open_processes(text);
+                }
+            } else if pressed(Key::V) {
                 self.paste();
             }
             if pressed(Key::D) {
@@ -909,6 +922,8 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::Readers(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("decompose") {
                     assert!(matches!(self.dialog, Some(Dialog::Decompose(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("process-list") {
+                    assert!(matches!(self.dialog, Some(Dialog::Processes(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("chart-edit") {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Chart(_))),
@@ -1004,6 +1019,49 @@ mod tests {
     }
 
     #[test]
+    fn external_text_opens_a_list_preview_and_accepting_is_a_single_undo() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let page = app.doc.page().unwrap().blocks[0].id;
+        app.go(page, None);
+        let before = app.doc.page().unwrap().clone();
+        app.doc.select(Some(Selection::Block(before.blocks[0].id)));
+        app.copy(&ctx);
+        run(
+            &ctx,
+            &mut app,
+            vec![Event::Paste(
+                "Номер\tПроцесс\r\n1\tСтарт\r\n2\tФиниш".into(),
+            )],
+            Modifiers::NONE,
+        );
+        assert!(matches!(app.dialog, Some(Dialog::Processes(_))));
+        assert_eq!(app.doc.page(), Some(&before));
+        key(&ctx, &mut app, Key::Escape, Modifiers::NONE);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.doc.page(), Some(&before));
+        run(
+            &ctx,
+            &mut app,
+            vec![Event::Paste(
+                "Номер\tПроцесс\r\n1\tСтарт\r\n2\tФиниш".into(),
+            )],
+            Modifiers::NONE,
+        );
+        key(&ctx, &mut app, Key::Enter, Modifiers::COMMAND);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.doc.selection().len(), 2);
+        let page = app.doc.page().unwrap();
+        assert_eq!(page.blocks.len(), 5);
+        assert_eq!(page.blocks[3].name, "Старт");
+        assert_eq!(page.blocks[4].name, "Финиш");
+        assert!(app.doc.undo());
+        assert_eq!(app.doc.page(), Some(&before));
+    }
+
+    #[test]
     fn paste_without_system_text_works_and_a_real_paste_is_not_doubled_on_key_release() {
         let ctx = Context::default();
         theme::install(&ctx);
@@ -1026,7 +1084,7 @@ mod tests {
         run(
             &ctx,
             &mut app,
-            vec![Event::Paste("Текст".into())],
+            vec![Event::Paste("Принять заказ".into())],
             Modifiers::NONE,
         );
         run(&ctx, &mut app, vec![release], Modifiers::NONE);

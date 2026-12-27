@@ -176,3 +176,172 @@ fn nearest(wanted: Point, limits: &Limits, blocks: &[Rect]) -> Option<Point> {
     }
     best
 }
+
+/// Place new processes without moving the user's existing objects. The
+/// preview and commit both call this planner. Use the same obstacle search as
+/// normal paste, with a little room around captions and notes.
+impl Page {
+    pub fn plan_processes(
+        &self,
+        count: usize,
+        layout: crate::decomposition::Layout,
+        order: crate::decomposition::Order,
+    ) -> Result<Vec<Rect>> {
+        ensure!(
+            (1..=crate::decomposition::MAX).contains(&count),
+            "Нужно от 1 до {} названий",
+            crate::decomposition::MAX
+        );
+        let area = self.area();
+        let wanted = if count == 1 {
+            vec![Rect::at(area.center(), 144., 80.)]
+        } else {
+            layout.boxes_in(area, count, order)?
+        };
+        let mut existing = self
+            .blocks
+            .iter()
+            .map(|b| b.rect)
+            .chain(self.notes.iter().map(|n| n.rect))
+            .chain(
+                self.arrows
+                    .iter()
+                    .filter(|a| !a.hidden)
+                    .filter_map(|a| a.label),
+            )
+            .collect::<Vec<_>>();
+        let mut seen = BTreeSet::new();
+        for anchor in self.arrows.iter().flat_map(Arrow::ends) {
+            if let End::Joint(id, p) = anchor
+                && seen.insert(id)
+            {
+                existing.push(Rect::at(p, 2., 2.));
+            }
+        }
+        let bounds = self.block_area().expand(-5.);
+        // Keep saved routes if there is any room around them. Only let
+        // place_blocks reroute an obstructed path when the sheet is crowded.
+        let paths = self
+            .arrows
+            .iter()
+            .flat_map(|edge| edge.points.windows(2))
+            .map(|pair| {
+                let [a, b] = [pair[0], pair[1]];
+                Rect::new(
+                    a.x.min(b.x),
+                    a.y.min(b.y),
+                    (a.x - b.x).abs(),
+                    (a.y - b.y).abs(),
+                )
+                .expand(1.)
+            })
+            .collect::<Vec<_>>();
+        let fixed = existing.len();
+        // Keep the new blocks a uniform size even on a crowded sheet.
+        for (scale, gap, keep_paths) in [
+            (1., 12., true),
+            (1., 6., true),
+            (1., 14., false),
+            (1., 6., false),
+            (0.85, 9., false),
+            (0.70, 6., false),
+        ] {
+            if keep_paths && paths.is_empty() {
+                continue;
+            }
+            existing.truncate(fixed);
+            if keep_paths {
+                existing.extend_from_slice(&paths);
+            }
+            let reserved = existing.len();
+            for item in &wanted {
+                let w = (item.w * scale).max(72.).min(item.w);
+                let h = (item.h * scale).max(40.).min(item.h);
+                let half = Point::new(w / 2., h / 2.);
+                let limits = Limits {
+                    min: bounds.min() + half,
+                    max: bounds.max() - half,
+                };
+                if !limits.fits() {
+                    break;
+                }
+                let at = limits.clamp(item.center());
+                let obstacles = existing
+                    .iter()
+                    .map(|b| {
+                        let lo = b.min() - half;
+                        Rect::new(lo.x, lo.y, b.w + w, b.h + h).expand(gap)
+                    })
+                    .filter(|r| {
+                        r.x < limits.max.x
+                            && r.max().x > limits.min.x
+                            && r.y < limits.max.y
+                            && r.max().y > limits.min.y
+                    })
+                    .collect::<Vec<_>>();
+                let Some(center) = nearest(at, &limits, &obstacles) else {
+                    break;
+                };
+                existing.push(Rect::at(center, w, h));
+            }
+            if existing.len() == reserved + count {
+                // The original slot order is authoritative. A nearby
+                // obstacle may nudge one rectangle a few pixels to the left.
+                return Ok(existing.split_off(reserved));
+            }
+        }
+        anyhow::bail!("Недостаточно места. Уменьшите список или увеличьте формат листа.")
+    }
+
+    fn extend_processes<'a>(&mut self, items: impl Iterator<Item = (Id, &'a str, Rect)>) {
+        let mut moved = BTreeMap::new();
+        for (id, name, rect) in items {
+            let mut b = Block::new(id, name.trim(), rect.center());
+            b.rect = rect;
+            self.blocks.push(b);
+            moved.insert(id, rect);
+        }
+        self.place_blocks(moved, None);
+    }
+
+    /// Show new wire routes on the miniature without reserving any real IDs.
+    pub fn routes_with_processes(&self, positions: &[Rect]) -> Vec<Vec<Point>> {
+        let mut preview = self.clone();
+        preview.extend_processes(
+            positions
+                .iter()
+                .enumerate()
+                .map(|(i, &r)| (-1 - i as Id, "", r)),
+        );
+        preview.arrows.iter().map(|a| preview.route(a)).collect()
+    }
+}
+
+impl Project {
+    /// Validate the complete list before assigning IDs. Reroute once after
+    /// the last block so pinned paths stay put unless a new block covers one.
+    pub fn insert_processes(
+        &mut self,
+        page: Id,
+        names: &[String],
+        layout: crate::decomposition::Layout,
+        order: crate::decomposition::Order,
+    ) -> Result<Vec<Id>> {
+        ensure!(
+            names.iter().all(|n| !n.trim().is_empty()),
+            "Заполните названия новых блоков"
+        );
+        let positions =
+            self.page(page)
+                .context("Нет листа")?
+                .plan_processes(names.len(), layout, order)?;
+        let ids = names.iter().map(|_| self.allocate()).collect::<Vec<_>>();
+        self.page_mut(page).unwrap().extend_processes(
+            ids.iter()
+                .zip(names)
+                .zip(positions)
+                .map(|((&id, name), position)| (id, name.as_str(), position)),
+        );
+        Ok(ids)
+    }
+}

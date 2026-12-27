@@ -29,9 +29,10 @@ impl Editor {
 
     pub(super) fn copy(&mut self, ctx: &Context) {
         if let Some(f) = self.doc.copy() {
-            ctx.copy_text(self.selection_text());
+            let text = self.selection_text().replace("\r\n", "\n");
+            ctx.copy_text(text.clone());
             self.pending_move = None;
-            self.clip = Some(f);
+            self.clip = Some((f, text));
             self.paste_offset = 0;
             self.notify("Выделение скопировано");
         }
@@ -83,7 +84,7 @@ impl Editor {
             }
             return;
         }
-        if let Some(f) = &self.clip {
+        if let Some((f, _)) = &self.clip {
             self.paste_offset = self.paste_offset % 8 + 1;
             let delta = 20. * f64::from(self.paste_offset);
             let r = self.doc.paste_near(f, Point::new(delta, delta));

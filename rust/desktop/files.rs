@@ -62,6 +62,7 @@ pub(super) enum Dialog {
     DiscardCopy(autosave::Candidate),
     DeleteTree,
     Decompose(decompose::Form),
+    Processes(Box<processes::Form>),
     Readers(readers::Form),
     Owners(owners::Form),
     Version(versions::Action),
@@ -738,6 +739,7 @@ impl Editor {
                 Dialog::Owners(f)=>{keep=self.owners_dialog(ui,f);}
                 Dialog::Readers(f)=>{keep=self.reader_dialog(ui,f);}
                 Dialog::Script(d)=>{keep=self.script_dialog(ui,d);}
+                Dialog::Processes(f)=>{keep=self.process_dialog(ui,f);}
                 Dialog::Decompose(f)=>{keep=self.decomposition_dialog(ui,f);}
                 Dialog::Team=>{keep=self.team_dialog(ui);}
                 Dialog::Version(action)=>{keep=self.version_dialog(ui,*action);}

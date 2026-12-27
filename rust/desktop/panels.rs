@@ -152,6 +152,14 @@ impl Editor {
         ) {
             self.paste();
         }
+        if menu(
+            ui,
+            "Процессы из списка…",
+            "",
+            self.view == View::Diagram && self.doc.page().is_some(),
+        ) {
+            self.open_processes(String::new());
+        }
         if menu(ui, "Дублировать", "Ctrl+D", has) {
             self.duplicate();
         }

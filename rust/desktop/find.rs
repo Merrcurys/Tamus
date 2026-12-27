@@ -24,6 +24,7 @@ enum Action {
     Modules,
     Charts,
     Reflow,
+    Processes,
     Trace,
     Fit,
     Print,
@@ -167,6 +168,14 @@ impl Command {
             "масштаб вписать zoom fit",
             "Ctrl+0",
             Glyph::Fit,
+        );
+        add(
+            diagram,
+            Processes,
+            "Добавить процессы из списка",
+            "таблица вставить блоки Excel TSV буфер список",
+            "",
+            Glyph::Rows,
         );
         add(
             diagram,
@@ -883,6 +892,7 @@ impl Editor {
                     self.canvas.fit();
                 }
                 Action::Trace => self.trace_selected(),
+                Action::Processes => self.open_processes(String::new()),
                 Action::Reflow => {
                     self.switch(View::Diagram);
                     self.edit_page("Разместить подписи стрелок", Page::reflow_captions);

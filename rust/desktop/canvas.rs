@@ -1244,6 +1244,10 @@ impl Editor {
                     self.canvas.select_tool(Tool::Block(3));
                     ui.close();
                 }
+                if ui.button("Процессы из списка…").clicked() {
+                    self.open_processes(String::new());
+                    ui.close();
+                }
                 if ui.button("Вставить надпись").clicked() {
                     self.canvas.select_tool(Tool::Note);
                     ui.close();
