@@ -10,13 +10,17 @@ pub use attributes::{AttributeUse, MatrixInfo, NamePlan, NameRow};
 mod combine;
 pub mod currency;
 mod groups;
+mod join;
 mod links;
+pub use join::{ArrowJoin, JoinedMember};
 pub use links::MatrixCells;
 mod hierarchy;
 pub use groups::{CatalogDrop, CatalogEntry};
 pub use hierarchy::{GroupRow, Grouped, Hierarchies, Hierarchy};
 pub mod icons;
 pub(crate) mod numeric;
+mod position;
+pub use position::ItemPosition;
 mod prices;
 pub use prices::PriceHistory;
 mod reference;
@@ -885,9 +889,13 @@ impl Project {
         Ok(row)
     }
     pub fn materialize(&mut self) -> Result<()> {
+        self.materialize_keeping_streams(BTreeSet::new())
+    }
+
+    fn materialize_keeping_streams(&mut self, keep: BTreeSet<Id>) -> Result<()> {
         // Make newly drawn functions addressable as classifier elements.
         // Keep the allocator even when an ID was reserved and later deleted.
-        let db = self.to_database()?;
+        let db = self.database_keeping_streams(keep)?;
         self.next_id = self.next_id.max(db.next_element());
         self.db = db;
         self.original = std::sync::Arc::new(self.models.clone());

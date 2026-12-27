@@ -195,6 +195,13 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "search" => app.test_search(),
                         "tabs" => app.test_tabs(),
                         "trace" => app.test_trace(),
+                        "join-arrows" => {
+                            if let Some(page)=app.doc.page(){
+                                app.doc.select_many(page.arrows.iter().take(3).map(|a|Selection::Arrow(a.id)).collect());
+                                app.open_join();
+                            }
+                        }
+                        "wrap-sheet" => app.open_wrap(),
                         "stream-index" => app.open_register(),
                         "stream" => {
                             if let Some(id) = app.doc.page().and_then(|d| d.arrows.iter().find(|a| a.stream >= 0)).map(|a|a.id){
@@ -718,6 +725,10 @@ impl Editor {
             self.center_connections(None);
             return;
         }
+        if !mods.alt && !mods.shift && pressed(Key::F5) {
+            self.reload_sheet();
+            return;
+        }
         if !mods.alt && pressed(Key::F8) {
             self.step_issue(mods.shift);
             return;
@@ -822,6 +833,30 @@ impl Editor {
         } else {
             self.prefs.tree = show;
         }
+    }
+
+    /// Like IDEFPanel.RELOAD_SAVE, redraw the active function from the
+    /// working project. File saves are a separate operation. Re-reading
+    /// from disk here would silently drop edits and invalidate undo IDs.
+    fn reload_sheet(&mut self) {
+        if self.view != View::Diagram || self.doc.page().is_none() {
+            return;
+        }
+        let result = self.doc.materialize();
+        if self.result(result).is_none() {
+            return;
+        }
+        self.doc.select(None);
+        let camera = self.canvas.camera();
+        self.canvas = Canvas::default();
+        self.canvas.restore(camera);
+        self.focus_name = false;
+        self.flow = None;
+        let open = self.checks.open;
+        self.checks = Default::default();
+        self.checks.open = open;
+        self.checks.refresh(&self.doc);
+        self.notify("Лист обновлён из текущего проекта");
     }
 
     fn open_properties(&mut self) {
@@ -1053,6 +1088,13 @@ impl eframe::App for Editor {
                     Ok("style-role" | "style-arrow")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Appearance(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("wrap-sheet") {
+                    assert!(matches!(
+                        self.dialog,
+                        Some(Dialog::Levels(hierarchy::Action::Wrap { .. }))
+                    ));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("join-arrows") {
+                    assert!(matches!(self.dialog, Some(Dialog::JoinArrows(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("stream-index") {
                     assert!(matches!(self.dialog, Some(Dialog::StreamRegister(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("dates") {
@@ -1761,6 +1803,40 @@ mod tests {
         key(&ctx, &mut app, Key::Escape, mods);
         assert!(app.dialog.is_none());
         assert!(!app.doc.dirty());
+    }
+
+    #[test]
+    fn reload_active_sheet_uses_current_work_keeps_camera_revision_undo_and_redo() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        run(&ctx, &mut app, vec![], Modifiers::NONE);
+        let root = app.doc.page_id();
+        let id = app.doc.page().unwrap().blocks[0].id;
+        let original = app.doc.page().unwrap().blocks[0].name.clone();
+        app.doc.select(Some(Selection::Block(id)));
+        app.edit_page("Название", |d| {
+            d.blocks[0].name = "Текущая правка".into()
+        });
+        app.canvas.zoom(1.35);
+        app.checks.open = true;
+        let scale = app.canvas.scale;
+        let revision = app.doc.revision();
+        let rsf = app.project().rsf().unwrap();
+        key(&ctx, &mut app, Key::F5, Modifiers::NONE);
+        assert!(app.dialog.is_none() && app.doc.selected().is_none());
+        assert_eq!(app.canvas.scale, scale);
+        assert!(app.checks.open && app.doc.dirty());
+        assert_eq!(app.doc.page_id(), root);
+        assert_eq!(app.doc.revision(), revision);
+        assert_eq!(app.project().db.label(id), "Текущая правка");
+        assert_eq!(rsf, app.project().rsf().unwrap());
+        assert!(app.doc.undo() && !app.doc.dirty());
+        app.reload_sheet();
+        assert_eq!(app.doc.page().unwrap().blocks[0].name, original);
+        assert!(app.doc.redo());
+        assert_eq!(app.project().db.label(id), "Текущая правка");
     }
 
     #[test]

@@ -7,6 +7,11 @@ mod pairing;
 pub(super) enum Action {
     Pair(Box<pairing::Form>),
     Insert(Id),
+    Wrap {
+        sheet: Id,
+        revision: u64,
+        warnings: Vec<String>,
+    },
     Remove(Id),
     Through {
         port: Port,
@@ -191,11 +196,105 @@ impl Editor {
         }
     }
 
+    fn wrap_warnings(&self) -> Result<Vec<String>> {
+        let parent = self.doc.page_id();
+        let m = self.doc.model().context("Нет модели")?;
+        let key = |i: &tamus::validate::Issue| (i.object, i.rule, i.end);
+        let mut existing = m
+            .page_issues(parent)
+            .iter()
+            .map(key)
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut preview = self.project().clone();
+        let child = preview.wrap_sheet(parent)?;
+        let m = preview.model(parent).context("Нет модели")?;
+        let mut messages = vec![];
+        // Old objects are now on the lower sheet, so match their findings
+        // there first. Each earlier finding is consumed at most once.
+        for (page, label) in [(child, "На дочернем листе"), (parent, "На текущем листе")]
+        {
+            for issue in m.page_issues(page) {
+                if !existing.remove(&key(&issue)) {
+                    messages.push(format!("{label} · {}", issue.message));
+                }
+            }
+        }
+        Ok(messages)
+    }
+
+    pub(super) fn open_wrap(&mut self) {
+        if self.doc.page().is_some_and(Page::has_content) {
+            let Some(warnings) = self.result(self.wrap_warnings()) else {
+                return;
+            };
+            self.canvas.stop();
+            self.dialog = Some(Dialog::Levels(Action::Wrap {
+                sheet: self.doc.page_id(),
+                revision: self.doc.revision(),
+                warnings,
+            }));
+        }
+    }
+
     pub(super) fn level_dialog(&mut self, ui: &mut Ui, a: &mut Action) -> bool {
         let page = self.doc.page_id();
         let mut keep = true;
         match a {
             Action::Pair(form) => return self.pair_dialog(ui, form),
+            Action::Wrap {
+                sheet,
+                revision,
+                warnings,
+            } => {
+                let Some(d) = self
+                    .doc
+                    .page()
+                    .filter(|d| d.id == *sheet && self.doc.revision() == *revision)
+                else {
+                    return false;
+                };
+                ui.set_width((ui.ctx().screen_rect().width() - 90.).clamp(295., 475.));
+                ui.heading("Добавить уровень для всего листа?");
+                ui.label("На этом листе появится один процесс. Его декомпозиция будет содержать весь прежний рисунок, включая вложенные процессы.");
+                let counts = format!(
+                    "Блоков · {}      Стрелок · {}      Заметок · {}",
+                    d.blocks.len(),
+                    d.arrows.len(),
+                    d.notes.len()
+                );
+                ui.label(bold(&counts, 14.));
+                if !warnings.is_empty() {
+                    ui.colored_label(
+                        palette().amber,
+                        format!("Новые замечания после переноса · {}", warnings.len()),
+                    );
+                    egui::ScrollArea::vertical()
+                        .id_salt("wrap-warnings")
+                        .max_height(90.)
+                        .show(ui, |ui| {
+                            for message in warnings.iter() {
+                                ui.label(message);
+                            }
+                        });
+                }
+                ui.label(subtle("Изменятся коды в дереве. Название, даты и читатели останутся на этом листе. Действие можно отменить."));
+                ui.horizontal(|ui| {
+                    if ui.button("Отмена").clicked() {
+                        keep = false;
+                    }
+                    if primary(ui, "Добавить уровень").clicked() {
+                        if let Some(id) = self
+                            .edit("Добавление уровня для листа", |p| {
+                                p.wrap_sheet(page)
+                            })
+                        {
+                            self.go(page, Some(Selection::Block(id)));
+                            self.canvas.fit();
+                        }
+                        keep = false;
+                    }
+                });
+            }
             Action::Insert(id) | Action::Remove(id) => {
                 let id = *id;
                 let insert = matches!(a, Action::Insert(_));
@@ -511,6 +610,20 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wrapping_preview_warns_about_a_single_block_on_the_new_sheet_without_editing() {
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let before = app.doc.page().unwrap().clone();
+        app.open_wrap();
+        let Some(Dialog::Levels(Action::Wrap { warnings, .. })) = &app.dialog else {
+            panic!("Нет предупреждения о новом уровне");
+        };
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("3 до 6"));
+        assert_eq!(app.doc.page(), Some(&before));
+        assert!(!app.doc.dirty() && !app.doc.undo());
+    }
     #[test]
     fn separate_parallel_flows_is_one_undo_step_and_noop_is_clean() {
         let mut p = Project::new("Согласование", Notation::Dfd);

@@ -203,6 +203,9 @@ impl Editor {
         ) {
             self.open_processes(String::new());
         }
+        if menu(ui, "Объединить стрелки…", "", self.can_join()) {
+            self.open_join();
+        }
         if menu(ui, "Дублировать", "Ctrl+D", has) {
             self.duplicate();
         }
@@ -237,6 +240,9 @@ impl Editor {
                         }
                     }
                     ui.separator();
+                    if menu(ui,"Обновить лист","F5",self.view==View::Diagram && self.doc.page().is_some()){
+                        self.reload_sheet();
+                    }
                     let (mut tree, mut inspector) = self.visible_sides();
                     if ui.checkbox(&mut tree, "Дерево проекта").changed() {
                         self.set_side(false, tree)
@@ -317,6 +323,9 @@ impl Editor {
                             .is_some_and(|m| m.root != self.doc.page_id()),
                     ) {
                         self.up();
+                    }
+                    if menu(ui, "Добавить уровень для всего листа…", "", self.view==View::Diagram && self.doc.page().is_some_and(Page::has_content)) {
+                        self.open_wrap();
                     }
                     if menu(ui, "Потоки проекта…", "", true) {
                         self.open_register();

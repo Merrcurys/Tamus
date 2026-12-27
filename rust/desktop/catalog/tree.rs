@@ -395,6 +395,7 @@ impl Editor {
                     key:
                         key @ (Key::F2
                         | Key::F3
+                        | Key::Insert
                         | Key::Escape
                         | Key::PageUp
                         | Key::PageDown
@@ -423,6 +424,15 @@ impl Editor {
         let id = self.catalog.item;
         if self.catalog.card.is_some() || key == Key::F3 {
             self.card_key(key, &rows);
+            return;
+        }
+        if key == Key::Insert {
+            if rows.iter().any(|r| r.0 == id)
+                && self.project().catalogs().iter().any(|c| c.qualifier() == q)
+                && !db.is_catalog_group(q)
+            {
+                self.item_form(db.parent(id), Some(ItemPosition::Before(id)));
+            }
             return;
         }
         if matches!(key, Key::F2 | Key::Enter) {

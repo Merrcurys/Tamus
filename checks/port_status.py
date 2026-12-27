@@ -31,15 +31,15 @@ USER_TEMPLATES|~|panels|Request::Example(|Встроенные примеры б
 ADD|+|catalog|fn new_item(|Добавить запись
 EDIT|+|catalog|fn edit_cell(|Изменить значение записи
 BRAKE_DFDSROLE_CONNECTION|+|hierarchy|Отвязать роль от процесса|Снять связь с процессом, сохранить поток и статусы
-INSERT|~|catalog|fn new_item(|Запись можно добавить и переместить. Нет вставки строк в произвольное место одной командой
+INSERT|+|catalog|Вставить перед…|Вставить запись сразу перед или после выбранного соседа на том же уровне
 ADD_CHILD|+|catalog|+  Дочерний|Добавить дочернюю запись
-LEVEL_UP|+|catalog|Другой родитель|Поднять запись с выбором нового родителя
-LEVEL_DOWN|+|catalog|Другой родитель|Подчинить запись выбранному родителю
-CREATE_LEVEL|~|hierarchy|Добавить уровень…|Есть уровень под выбранным блоком. Нет обёртывания всего активного листа с его содержимым
+LEVEL_UP|+|catalog|На уровень выше|Поднять ветвь на уровень выше, поставить после родителя
+LEVEL_DOWN|+|catalog|Вложить в предыдущий|Подчинить ветвь предыдущей записи на том же уровне
+CREATE_LEVEL|+|hierarchy|fn open_wrap(|Перенести содержимое текущего листа под новый процесс и сохранить связи с другими листами
 VISUAL_OPTIONS|+|properties|fn properties(|Панель графических свойств
 REMOVE|+|catalog|Удалить выбранный элемент|Удаление записи
 JOIN_ROWS|+|catalog|Объединить…|Объединить записи с разрешением разногласий
-JOIN_ARROWS|-|||Объединить выбранные стрелки в один поток
+JOIN_ARROWS|+|streams/join|fn open_join(|Один маршрут для выбранных стрелок с объединением состава и выбором статусов. Защищены развилки и связи с другими листами
 CURSOR_TOOL|+|canvas|Tool::Select|Выбор и перемещение
 MOVE_UP|+|catalog|Выше|Сдвиг строки вверх
 MOVE_DOWN|+|catalog|Ниже|Сдвиг строки вниз
@@ -57,7 +57,7 @@ GO_TO_PARENT|+|mod|fn up(|Родительский лист
 GO_TO_CHILD|+|decompose|fn descend(|Дочерний лист
 PROJECT_OPTIONS|~|properties|Свойства модели|Есть свойства моделей, полного набора параметров проекта нет
 RUN_JS_SCRIPT|~|scripts|fn open_module(|Ограниченные функции формул и JSSP. Нет произвольного выполнения системного кода
-RELOAD_SAVE|~|versions|fn open_versions(|Есть сравнение и восстановление версий. Нет объединённой команды сохранения с перезагрузкой
+RELOAD_SAVE|+|mod|fn reload_sheet(|Обновить активный лист из текущей версии проекта с сохранением правок и масштаба
 CONTEXT|+|panels|Справка|Справка с поиском
 EXPORT_REPORT_TO_HTML|+|reports/mod|fn export_report(|Экспорт HTML
 PROGRAM_OPTIONS|~|files|struct Preferences|Есть настройки интерфейса и файлов, часть настроек Java не перенесена
@@ -69,7 +69,7 @@ MOVE_ROWS|+|catalog|Переместить элемент|Переместить
 IDEF0_UNDO|+|panels|self.doc.can_undo()|Отмена
 IDEF0_REDO|+|panels|self.doc.can_redo()|Повтор
 IDEF0_NET|+|panels|Показать сетку|Сетка
-RENAME|+|organize|Переименовать|Переименовать модель или папку
+RENAME|+|mod|if pressed(Key::F2)|Переименование выделенного объекта или модели с клавиатуры
 CENTER_ALL_SECTORS|+|panels|Центрировать все стрелки|Расставить порты на всём листе
 ADD_MODEL_TO_TEMPLATE|-|||Сохранить модель в личную библиотеку шаблонов
 SET_LOOK_FOR_CHILDRENS|+|hierarchy|Применить стиль к потомкам|Передать потомкам шрифт, фон и цвет текста
@@ -151,7 +151,81 @@ def percent(n, d):
     return f"{100 * n / d:.1f}".replace(".", ",") + "%"
 
 
-def commands():
+# Tests are behavioral examples of the mapped action, not complete
+# specifications of the corresponding Java class. Require exact test IDs.
+COMMAND_TESTS = """NEW_PROJECT OPEN_PROJECT SAVE_PROJECT SAVE_PROJECT_AS|new_project_save_as_open_and_save_preserve_all_three_notations
+PAGE_SETUP|marks_start_in_tree_order_and_invalid_margins_block_output
+PRINT_PREVIEW|printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview
+PRINT|sends_pdf_and_exact_options_to_a_local_test_double_without_submitting_real_jobs
+EXIT|native_caption_commands_are_independent_from_save_and_undo
+EXPORT_REPORT_TO_XML IMPORT_REPORT_FROM_XML GENARATE EXPORT_REPORT_TO_HTML|exchange_a_report_template_as_xml_then_generate_html_on_the_target
+ADD EDIT ADD_CHILD|catalog_tree_attributes_and_projections
+BRAKE_DFDSROLE_CONNECTION|dfds_role_detach_is_independent_of_stream_data_and_explicit_owner
+INSERT|insert_key_targets_the_selected_record_instead_of_the_filtered_index
+LEVEL_UP LEVEL_DOWN MOVE_UP MOVE_DOWN|insert_on_either_side_then_change_depth_without_splitting_a_branch
+CREATE_LEVEL|wrap_active_page_preserves_parent_name_and_all_previous_cross_sheet_connections
+VISUAL_OPTIONS FUNCTION_TYPE FUNCTION_TYPE_KOMPLEX FUNCTION_TYPE_PROCESS FUNCTION_TYPE_PROCESS_PART FUNCTION_TYPE_OPERATION FUNCTION_TYPE_ACTION|process_types_and_custom_colours_roundtrip_in_native_files
+REMOVE|deleting_a_record_may_remove_its_own_formula_but_never_a_foreign_reference_to_its_table
+JOIN_ROWS|consolidate_descendants_and_distinct_typed_values_without_reinterpreting_integer_ids
+JOIN_ARROWS|union_by_id_keeps_primary_route_order_distinct_namesakes_and_original_keyed_status
+CURSOR_TOOL|fast_shift_click_toggles_the_second_block_using_event_modifiers
+FUNCTION_TOOL|editor_keyboard_pointer_and_navigation
+EXTERNAL_REFERENCE_TOOL DATA_STORE_TOOL TEXT_TOOL SET_TRANSPARENT_ARROW_TEXT|toggling_the_label_background_never_removes_the_note_or_the_callout
+DFDS_ROLE_TOOL|role_picker_cancel_and_undo_preserve_link_and_stream_allocation
+DFDS_ROLE_COPY_VISUAL|shared_role_records_style_across_models_and_validate_size_before_editing
+ARROW_COPY_VISUAL|copy_arrow_appearance_preserves_alternative_text_positions_and_stream_rows
+ARROW_TOOL|a_suggested_control_or_output_reaches_the_frame_and_reverses_as_needed
+TILDA_TOOL SET_ARROW_TILDA|leader_click_sets_a_point_keeps_text_fixed_and_shift_removes_it
+GO_TO_PARENT|ramus_command_click_follows_a_process_and_empty_space_returns_to_parent
+GO_TO_CHILD|rapid_double_clicks_enter_two_levels_and_accept_a_relaxed_second_click
+RELOAD_SAVE|reload_active_sheet_uses_current_work_keeps_camera_revision_undo_and_redo
+CONTEXT|f1_guide_can_be_filtered_and_closed_without_touching_the_project
+SELECT_CLEAN|filtered_selection_rechecks_users_and_one_undo_restores_the_register
+CUT|relocate_an_entire_branch_retains_ids_descendants_and_streams_across_save_and_undo
+COPY PASTE|clipboard_remaps_edges_and_failed_edit_is_atomic
+MOVE_ROWS|move_overlapping_branches_in_source_order_and_keep_references
+IDEF0_UNDO IDEF0_REDO|a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event
+IDEF0_NET|ramus_keys_round_trip_without_replacing_shortcuts_or_touching_the_project
+RENAME|diagram_names_enter_accepts_a_selected_title_and_shift_enter_wraps_it
+CENTER_ALL_SECTORS|center_all_is_one_undo_retains_selection_and_skips_a_repeat
+SET_LOOK_FOR_CHILDRENS|style_propagation_and_invalid_removals_do_not_lose_content
+SET_LOOK_FOR_CHILDRENS_FONT SET_LOOK_FOR_CHILDRENS_BACKGROUND SET_LOOK_FOR_CHILDRENS_FOREGROUND|selective_process_style_skips_special_nodes_and_keeps_saved_undo_history
+TUNNEL_ARROW|explicit_and_missing_tunnels_and_linked_ports_with_different_names
+CENTER_ADDED_SECTORS|reconnect_and_center_without_scrambling_order
+FUNCTION_MOVE|pointer_motion_reroutes_all_four_sides_before_release_with_one_undo
+FUNCTION_ADD_LEVEL FUNCTION_REMOVE_LEVEL|insert_between_connected_sheets_and_collapse
+OPEN_TAB|opening_a_match_in_a_tab_records_exactly_one_location
+CREATE_PARALEL|branch_is_self_contained_and_keeps_only_reachable_data
+LOAD_FROM_PARALEL|imported_hierarchy_and_joint_ids_survive_undo
+SHOW_STREAMS|register_tracks_unsaved_names_links_and_roles_and_removes_only_unreferenced_rows
+MODEL_PROPETIES DIAGRAM_PROPETIES|round_trip_and_decompose"""
+
+
+class Evidence:
+    def __init__(self, log):
+        self.tests = {}
+        self.used = set()
+        pattern = r"^\s*#\[test\](?:\s*#\[[^\n]*\])*\s*fn (\w+)\(\)"
+        for folder in ("rust", "tests"):
+            for f in (ROOT / folder).rglob("*.rs"):
+                for test in re.findall(pattern, read(f), re.M):
+                    self.tests.setdefault(test, []).append(f.relative_to(ROOT).as_posix())
+        self.passed = None
+        if log is not None:
+            require(not re.search(r"^test result: FAILED|^test .* \.\.\. FAILED", log, re.M),
+                    "Есть неудачные тесты. Проверьте полный журнал.")
+            self.passed = set(re.findall(r"^test (?:\w+::)*(\w+) \.\.\. ok\s*$", log, re.M))
+
+    def link(self, test, title=None):
+        files = self.tests.get(test, [])
+        require(len(files) == 1, f"Проверьте имя теста {test}")
+        if self.passed is not None:
+            require(test in self.passed, f"В журнале нет результата {test}")
+        self.used.add(test)
+        return code(files[0], f"fn {test}(", title or Path(files[0]).name)
+
+
+def commands(evidence):
     main = read(RAMUS / FRAME)
     java = {}
     pattern = r"^\s*(?:public|private|protected) static final String (\w+)\s*="
@@ -162,7 +236,14 @@ def commands():
             java[m[1]] = i
     entries = [r.split("|") for r in COMMANDS.splitlines()]
     require(list(java) == [r[0] for r in entries], "Проверьте перечень команд MainFrame")
+    checks = {}
+    for pair in COMMAND_TESTS.splitlines():
+        keys, test = pair.split("|")
+        for key in keys.split():
+            require(key in java and key not in checks, f"Проверьте тест для {key}")
+            checks[key] = test
     counts = Counter(r[1] for r in entries)
+    mapped = {checks[key] for key, state, *_ in entries if state == "+" and key in checks}
     n = len(entries)
     yield f"## Команды главного окна · {counts['+']} из {n} · {percent(counts['+'], n)}"
     yield ""
@@ -176,18 +257,26 @@ def commands():
            "В перечне есть и старые команды встроенного браузера, и отдельные варианты типа блока. "
            "При добавлении новой функции Tamus знаменатель остаётся прежним.")
     yield ""
-    yield "| Команда Ramus | Статус | Действие или ограничение | Код Tamus |"
-    yield "| --- | --- | --- | --- |"
+    yield (f"Для всех зачтённых команд приведены примеры проверок на Rust. Всего разных тестов в этой таблице — {len(mapped)}. "
+           "Один тест может проверять несколько связанных действий. Часть тестов вызывает операции напрямую, "
+           "включая запись и чтение RSF. Диалоги ОС и печать на физическом принтере требуют отдельных испытаний.")
+    yield ""
+    yield "| Команда Ramus | Статус | Действие или ограничение | Код Tamus | Пример проверки |"
+    yield "| --- | --- | --- | --- | --- |"
     for key, state, path, text, label in entries:
         require((state == "-") == (not path and not text), f"Проверьте обоснование {key}")
         link = "—"
         if path:
             rel = (path[1:] if path.startswith("/") else "desktop/" + path) + ".rs"
             link = code(f"rust/{rel}", text, Path(rel).name)
-        yield f"| [{key}]({JAVA}{FRAME}#L{java[key]}) | {STATUS[state]} | {label} | {link} |"
+        proof = "—"
+        if state == "+":
+            require(key in checks, f"Нет теста для {key}")
+            proof = evidence.link(checks[key])
+        yield f"| [{key}]({JAVA}{FRAME}#L{java[key]}) | {STATUS[state]} | {label} | {link} | {proof} |"
 
 
-def signatures():
+def signatures(evidence):
     pdf = RAMUS / "dest/doc/ru/Технология JSSP.pdf"
     manual = subprocess.check_output(
         ["pdftotext", "-layout", "-enc", "UTF-8", str(pdf), "-"], encoding="utf-8"
@@ -212,7 +301,7 @@ def signatures():
     total = sum(map(len, methods.values()))
     require(total == 34 and all(methods.values()), "Обновите контрольный шаблон JSSP")
     test = "guide_contract_for_all_34_jssp_signatures"
-    test_link = code("tests/jssp.rs", "fn " + test + "(", "Контрольный шаблон")
+    test_link = evidence.link(test, "Контрольный шаблон")
     template = read(ROOT / "tests/jssp.rs").split("fn " + test + "(", 1)[1]
     yield f"## Методы JSSP из руководства · проверено сигнатур {total}"
     yield ""
@@ -236,17 +325,12 @@ def signatures():
         yield f"| {obj} | {len(names)} | {', '.join(names)} | {link} |"
 
 
-def modules(log):
+def modules(evidence):
     names = set(re.findall(r"^include ':(.*?)'", read(RAMUS / "settings.gradle"), re.M))
     runtime = sorted(m for m in names if any((RAMUS/m/"src/main/java").rglob("*.java")))
     entries = [line.split("|") for line in MODULES.splitlines()]
     require(names - set(runtime) == {"storage-test"}, "Изменился состав модулей")
     require(runtime == [m for m, *_ in entries], "Обновите связи между модулями")
-    tests = {}
-    for folder in ("rust", "tests"):
-        for f in (ROOT / folder).rglob("*.rs"):
-            for name in re.findall(r"^\s*fn (\w+)\(\)", read(f), re.M):
-                tests.setdefault(name, []).append(f.relative_to(ROOT).as_posix())
     n = sum(bool(t) for _, _, t, _ in entries)
     yield f"## Модули Gradle · в {n} из {len(entries)} находится хотя бы один проверяемый сценарий"
     yield ""
@@ -262,11 +346,7 @@ def modules(log):
         if path:
             require((ROOT / "rust" / (path + ".rs")).is_file(), path)
             link = f"[{Path(path).name}.rs](rust/{path}.rs)"
-            files = tests.get(test, [])
-            require(len(files) == 1, f"Проверьте имя теста {test}")
-            check = code(files[0], f"fn {test}(", Path(files[0]).name)
-            if log is not None:
-                require(f"{test} ... ok" in log, f"В журнале нет результата {test}")
+            check = evidence.link(test)
         yield f"| {name} | {scope} | {link} | {check} |"
     yield ""
     yield ("Для данных старого сервера нужен экспорт в RSF. Для установки вместо JNLP "
@@ -274,18 +354,18 @@ def modules(log):
            "Клиент и сервер Tamus используют собственный протокол.")
 
 
-def report(log):
+def report(evidence):
     yield "# Что перенесено из Ramus"
     yield ""
     yield ("Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/"
            f"{VERSION}). В таблицах три независимых показателя. Их нельзя складывать или усреднять. "
            "Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.")
     yield ""
-    yield from commands()
+    yield from commands(evidence)
     yield ""
-    yield from signatures()
+    yield from signatures(evidence)
     yield ""
-    yield from modules(log)
+    yield from modules(evidence)
     yield ""
     yield "## Как повторить"
     yield ""
@@ -294,8 +374,8 @@ def report(log):
            "ссылки и наличие реализаций. Сопоставление действий сделано вручную. После проверки новых "
            "возможностей обновите его и выполните `python3 checks/port_status.py --write`.")
     yield ""
-    yield ("Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки примеров из таблицы "
-           "модулей укажите `--log` с путём к текстовому журналу успешного запуска. "
+    yield ("Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из трёх "
+           "таблиц укажите `--log` с путём к текстовому журналу успешного запуска. "
            "Контрольный шаблон отдельно запускается командой "
            "`cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. "
            "Сценарии ручной проверки платформ и ограничения описаны в [STATUS.md](STATUS.md).")
@@ -308,7 +388,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     version = subprocess.check_output(["git", "-C", RAMUS, "rev-parse", "HEAD"], text=True).strip()
     require(version == VERSION, "Проверьте версию соседнего репозитория Ramus")
-    lines = list(report(read(args.log) if args.log else None))
+    evidence = Evidence(read(args.log) if args.log else None)
+    lines = list(report(evidence))
+    if args.log:
+        print(f"Тестов из таблиц найдено в журнале · {len(evidence.used)}")
     content = "\n".join(lines) + "\n"
     if args.write:
         DOC.write_text(content, encoding="utf-8")

@@ -125,6 +125,7 @@ pub(super) enum Dialog {
     Organize(organize::Form),
     Stream(Box<streams::Draft>),
     StreamRegister(Box<streams::Register>),
+    JoinArrows(Box<streams::Join>),
     Appearance(style_copy::Form),
 }
 
@@ -911,6 +912,7 @@ impl Editor {
                 Dialog::About=>{keep=about::show(ui);}
                 Dialog::Stream(d)=>{keep=self.stream_dialog(ui,d);}
                 Dialog::StreamRegister(d)=>{keep=self.register_dialog(ui,d);}
+                Dialog::JoinArrows(d)=>{keep=self.join_dialog(ui,d);}
                 Dialog::Appearance(d)=>{keep=self.appearance_dialog(ui,d);}
             }
         });

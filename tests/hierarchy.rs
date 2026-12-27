@@ -583,3 +583,109 @@ fn selective_process_style_skips_special_nodes_and_keeps_saved_undo_history() {
         );
     }
 }
+
+#[test]
+fn wrap_root_keeps_original_block_identity_subtrees_notes_and_reader_frame() {
+    use tamus::model::Reader;
+    let (mut p, root, child) = example();
+    let page = p.page_mut(root).unwrap();
+    page.author = "Автор".into();
+    page.readers.push(Reader {
+        name: "Читатель".into(),
+        date: "2026-03-19".into(),
+    });
+    page.notes.push(Note {
+        text: "Проверить".into(),
+        rect: tamus::Rect::new(415., 330., 108., 35.),
+        font: Default::default(),
+        color: 0x001122,
+    });
+    let old = page.clone();
+    let original_subtree = p.page(child).unwrap().clone();
+    let before = states(&p, root);
+    let mut doc = Session::new(p, true);
+    let id = doc.edit("Уровень листа", |p| p.wrap_sheet(root)).unwrap();
+    let p = doc.project();
+    let inner = p.page(id).unwrap();
+    assert_eq!(inner.blocks, old.blocks);
+    assert_eq!(inner.notes, old.notes);
+    assert_eq!(inner.arrows.len(), old.arrows.len());
+    assert_eq!(p.page(child), Some(&original_subtree));
+    assert_ne!(id, child);
+    for state in [p, &Project::from_rsf(&p.rsf().unwrap()).unwrap()] {
+        let outer = state.page(root).unwrap();
+        assert_eq!(outer.blocks.len(), 1);
+        assert_eq!(outer.blocks[0].id, id);
+        assert_eq!(outer.blocks[0].name, state.models[0].name);
+        assert!(outer.notes.is_empty());
+        assert_eq!(outer.readers, old.readers);
+        assert_eq!(outer.author, "Автор");
+        let inner = state.page(id).unwrap();
+        assert!(inner.readers.is_empty());
+        assert_eq!(inner.notes[0].text, "Проверить");
+        assert_eq!(inner.blocks[0].id, child);
+        assert_eq!(
+            states(state, root),
+            (before.0 + 2 * outer.arrows.len(), before.1, before.2)
+        );
+    }
+    assert!(doc.undo() && !doc.dirty());
+    assert_eq!(doc.page(), Some(&old));
+    assert!(doc.redo());
+    assert!(doc.project().page(id).is_some());
+}
+
+#[test]
+fn wrap_active_page_preserves_parent_name_and_all_previous_cross_sheet_connections() {
+    let (mut p, root, context) = example();
+    let outer = p.page(root).unwrap().clone();
+    let before = p.page(context).unwrap().clone();
+    let counts = states(&p, root);
+    let inner = p.wrap_sheet(context).unwrap();
+    assert_eq!(p.page(root), Some(&outer));
+    let bridge = p.page(context).unwrap();
+    assert_eq!(bridge.blocks[0].name, outer.blocks[0].name);
+    assert_eq!(bridge.blocks[0].id, inner);
+    assert_eq!(p.page(inner).unwrap().blocks, before.blocks);
+    assert_eq!(p.page(inner).unwrap().arrows.len(), before.arrows.len());
+    let expected = (counts.0 + 2 * bridge.arrows.len(), counts.1, counts.2);
+    assert_eq!(states(&p, root), expected);
+    let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    assert_eq!(states(&p, root), expected);
+    let mut empty = Project::new("Архив", Notation::Dfd);
+    let id = empty.models[0].root;
+    assert!(empty.wrap_sheet(id).is_err());
+    assert!(empty.wrap_sheet(-1).is_err());
+    assert_eq!(empty.models[0].pages.len(), 1);
+}
+
+#[test]
+#[ignore = "учебная модель Ramus"]
+fn wrap_original_page_keeps_paired_ports_and_existing_tunnels_after_reopening() {
+    let source = Project::open(std::path::Path::new(
+        "../ramus/dest/doc/ru/Model example.rsf",
+    ))
+    .unwrap();
+    let root = source.models[0].root;
+    let counts = states(&source, root);
+    for sheet in [root, source.page(root).unwrap().blocks[0].id] {
+        let mut p = source.clone();
+        let old = p.page(sheet).unwrap().clone();
+        let inner = p.wrap_sheet(sheet).unwrap();
+        let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+        let n = p.page(sheet).unwrap().arrows.len();
+        assert_eq!(states(&p, root), (counts.0 + 2 * n, counts.1, counts.2));
+        let copy = p.page(inner).unwrap();
+        assert_eq!(
+            copy.blocks.iter().map(|b| b.id).collect::<Vec<_>>(),
+            old.blocks.iter().map(|b| b.id).collect::<Vec<_>>()
+        );
+        let arrows = |p: &Page| {
+            p.arrows
+                .iter()
+                .map(|a| (a.id, a.stream))
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(arrows(copy), arrows(&old));
+    }
+}

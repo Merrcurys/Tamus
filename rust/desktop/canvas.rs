@@ -726,16 +726,19 @@ impl Editor {
         if response.secondary_clicked() {
             self.canvas.select_tool(Tool::Select);
             self.canvas.menu_point = Some(q);
-            self.doc.select(
-                hit(
-                    d,
-                    q,
-                    self.doc.selection(),
-                    threshold,
-                    self.canvas.geometry(&self.doc),
-                )
-                .selection(),
-            );
+            let target = hit(
+                d,
+                q,
+                self.doc.selection(),
+                threshold,
+                self.canvas.geometry(&self.doc),
+            )
+            .selection();
+            // The first selected arrow determines the default route in the
+            // join dialog. A secondary click anywhere on the group keeps it.
+            if !self.can_join() || !target.is_some_and(|s| self.doc.selection().contains(&s)) {
+                self.doc.select(target);
+            }
             return;
         }
         if tool == Tool::Arrow
@@ -1284,7 +1287,16 @@ impl Editor {
             guides::overlaps(&p, t, original, sheet);
         }
         response.context_menu(|ui| {
-            if self.doc.selected().is_some() {
+            if self.can_join() {
+                ui.label(subtle(format!(
+                    "Стрелок выбрано · {}",
+                    self.doc.selection().len()
+                )));
+                if ui.button("Объединить стрелки…").clicked() {
+                    self.open_join();
+                    ui.close();
+                }
+            } else if self.doc.selected().is_some() {
                 if ui.button("Связи объекта    F4").clicked() {
                     self.switch(View::Navigator);
                     ui.close();
@@ -1327,6 +1339,8 @@ impl Editor {
                     });
                     self.arrow_actions(ui, id);
                 }
+            }
+            if self.doc.selected().is_some() {
                 if ui.button("Перенести на другой лист    Ctrl+X").clicked() {
                     self.cut(ui.ctx());
                     ui.close();

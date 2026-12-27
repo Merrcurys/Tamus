@@ -55,6 +55,8 @@ impl ReflowMode {
 
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum LevelOperation {
+    /// Перенести содержимое выбранного листа под один новый процесс, включая лист A-0
+    Wrap,
     /// Вставить промежуточную диаграмму
     Insert,
     /// Удалить промежуточную диаграмму с одним процессом
@@ -369,7 +371,7 @@ enum StructureCmd {
         action: LevelOperation,
         input: PathBuf,
         output: PathBuf,
-        /// Код процесса, например A0 или A11
+        /// Код процесса, например A0 или A11. Для wrap также доступен корневой лист A-0
         #[arg(long)]
         node: String,
         #[arg(long, default_value_t = 1)]
@@ -1195,10 +1197,13 @@ fn run() -> Result<()> {
                 .context("Нет такой модели")?;
             let nodes = m.tree();
             let block = tamus::model::TreeNode::by_code(&nodes, &node)?
-                .filter(|n| n.parent >= 0)
+                .filter(|n| n.parent >= 0 || matches!(action, LevelOperation::Wrap))
                 .context("Укажите код процесса из дерева модели")?;
             let (page, id) = (block.parent, block.id);
             match action {
+                LevelOperation::Wrap => {
+                    p.wrap_sheet(id)?;
+                }
                 LevelOperation::Insert => {
                     p.insert_level(page, id)?;
                 }

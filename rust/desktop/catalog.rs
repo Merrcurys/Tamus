@@ -1,6 +1,6 @@
 use super::*;
 use egui::{ComboBox, ScrollArea, TextEdit};
-use tamus::catalog::KINDS;
+use tamus::catalog::{ItemPosition, KINDS};
 use tamus::tabular::Grid;
 
 mod attachment;
@@ -80,6 +80,7 @@ pub(super) enum Form {
     Item {
         q: Id,
         parent: Id,
+        position: Option<ItemPosition>,
         name: String,
     },
     Column {
@@ -302,9 +303,14 @@ impl Editor {
         }));
     }
     fn new_item(&mut self, parent: Id) {
+        self.item_form(parent, None);
+    }
+
+    fn item_form(&mut self, parent: Id, position: Option<ItemPosition>) {
         self.dialog = Some(Dialog::Data(Form::Item {
             q: self.catalog.q,
             parent,
+            position,
             name: String::new(),
         }));
     }
@@ -403,8 +409,22 @@ impl Editor {
                 });
                 input(ui, "Название", name).request_focus();
             }
-            Form::Item { name, parent, .. } => {
+            Form::Item {
+                name,
+                parent,
+                position,
+                ..
+            } => {
                 ui.heading("Новый элемент");
+                if let Some(pos) = *position {
+                    let (label, id) = match pos {
+                        ItemPosition::Before(i) => ("Перед", i),
+                        ItemPosition::After(i) => ("После", i),
+                    };
+                    let anchor = self.project().db.label(id);
+                    ui.add(egui::Label::new(format!("{label} · #{id}  {anchor}")).truncate())
+                        .on_hover_text(anchor);
+                }
                 if *parent >= 0 {
                     ui.label(subtle(format!(
                         "Вложен в «{}»",
@@ -752,9 +772,15 @@ impl Editor {
                     self.catalog.nested = None;
                 }
             }
-            Form::Item { q, parent, name } => {
-                if let Some(id) = self.edit("Новый элемент", |p| {
-                    p.add_item(*q, *parent, name)
+            Form::Item {
+                q,
+                parent,
+                position,
+                name,
+            } => {
+                if let Some(id) = self.edit("Новый элемент", |p| match position {
+                    Some(pos) => p.insert_item(*q, *parent, *pos, name),
+                    None => p.add_item(*q, *parent, name),
                 }) {
                     self.catalog.item = id;
                     self.catalog.filter.clear();
@@ -1137,13 +1163,65 @@ impl Editor {
                     if item >= 0 {
                         let parent = self.project().db.parent(item);
                         let children = self.project().db.children(q, parent);
-                        let pos = children.iter().position(|v| *v == item).unwrap_or_default();
-                        for (title, index) in [("Выше", pos.saturating_sub(1)), ("Ниже", pos + 1)]
-                        {
-                            if ui.button(title).clicked() {
-                                self.edit("Порядок", |p| {
-                                    p.db.move_item(item, parent, index)
-                                });
+                        let Some(pos) = children.iter().position(|v| *v == item) else {
+                            return;
+                        };
+                        ui.separator();
+                        for (label, place) in [
+                            ("Вставить перед…", ItemPosition::Before(item)),
+                            ("Вставить после…", ItemPosition::After(item)),
+                        ] {
+                            if ui
+                                .button(label)
+                                .on_hover_text(
+                                    "Добавить элемент рядом с выбранным на том же уровне",
+                                )
+                                .clicked()
+                            {
+                                self.item_form(parent, Some(place));
+                                ui.close();
+                            }
+                        }
+                        ui.separator();
+                        for (title, index, enabled) in [
+                            ("Выше", pos.saturating_sub(1), pos > 0),
+                            ("Ниже", pos + 1, pos + 1 < children.len()),
+                        ] {
+                            if ui.add_enabled(enabled, egui::Button::new(title)).clicked() {
+                                if self
+                                    .edit("Порядок", |p| p.db.move_item(item, parent, index))
+                                    .is_some()
+                                {
+                                    self.catalog.reveal_item = true;
+                                }
+                                ui.close();
+                            }
+                        }
+                        for (label, enabled, deeper) in [
+                            ("На уровень выше", parent >= 0, false),
+                            ("Вложить в предыдущий", pos > 0, true),
+                        ] {
+                            let mut response = ui.add_enabled(enabled, egui::Button::new(label));
+                            if enabled {
+                                let (text, id) = if deeper {
+                                    ("Вложить в", children[pos - 1])
+                                } else {
+                                    ("Поднять на один уровень и поставить после", parent)
+                                };
+                                response = response.on_hover_text(format!(
+                                    "{text} · #{id}  {}",
+                                    self.project().db.label(id)
+                                ));
+                            }
+                            if response.clicked() {
+                                if self
+                                    .edit("Изменить уровень", |p| {
+                                        p.db.change_item_depth(item, deeper)
+                                    })
+                                    .is_some()
+                                {
+                                    self.catalog.reveal_item = true;
+                                }
                                 ui.close();
                             }
                         }
@@ -1639,5 +1717,55 @@ mod tests {
         assert_eq!(app.doc.selected(), Some(Selection::Block(id)));
         let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
         assert_eq!(copy.db.cell(id, name), "Подготовить чертёж");
+    }
+}
+
+#[cfg(test)]
+mod position_tests {
+    use super::*;
+    #[test]
+    fn insert_key_targets_the_selected_record_instead_of_the_filtered_index() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut p = Project::new("Заказы", Notation::Idef0);
+        let q = p.add_catalog("Отделы").unwrap();
+        let parent = p.add_item(q, -1, "Регионы").unwrap();
+        let first = p.add_item(q, parent, "Север").unwrap();
+        let second = p.add_item(q, parent, "Юг").unwrap();
+        let mut app = Editor::new(Preferences::default());
+        app.doc = Session::new(p, true);
+        app.view = View::Catalog;
+        app.catalog.q = q;
+        app.catalog.item = second;
+        app.catalog.filter = "Юг".into();
+        let event = egui::Event::Key {
+            key: Key::Insert,
+            physical_key: Some(Key::Insert),
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![event],
+                ..Default::default()
+            },
+            |ctx| app.catalog_keys(ctx),
+        );
+        let Some(Dialog::Data(mut draft)) = app.dialog.take() else {
+            panic!("Нет окна добавления")
+        };
+        let Form::Item { name, position, .. } = &mut draft else {
+            panic!("Ожидался выбор элемента")
+        };
+        assert_eq!(*position, Some(ItemPosition::Before(second)));
+        *name = "Центр".into();
+        assert!(!app.doc.dirty());
+        app.apply_data(&draft);
+        let id = app.catalog.item;
+        assert!(app.catalog.filter.is_empty());
+        assert_eq!(app.project().db.children(q, parent), [first, id, second]);
+        assert!(app.doc.undo() && !app.doc.dirty());
+        assert_eq!(app.project().db.children(q, parent), [first, second]);
     }
 }

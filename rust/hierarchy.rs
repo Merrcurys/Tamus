@@ -4,6 +4,8 @@ use crate::{Arrow, Block, End, Id, Model, Page, Point, Project, Rect, Side};
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod wrap;
+
 /// The independent style fields shared by processes and DFDS roles.
 /// Geometry, identity and links are never part of a process style.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

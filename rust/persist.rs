@@ -76,6 +76,13 @@ fn only_block_names<'a>(old: &Model, new: &'a Model) -> Option<Vec<(Id, &'a str)
 
 impl Project {
     pub fn to_database(&self) -> Result<Database> {
+        self.database_keeping_streams(BTreeSet::new())
+    }
+
+    pub(crate) fn database_keeping_streams(
+        &self,
+        mut still_used: BTreeSet<Id>,
+    ) -> Result<Database> {
         let mut db = self.db.clone();
         let mut next_id = self.next_id;
         let changed: Vec<_> = self
@@ -103,7 +110,6 @@ impl Project {
         db.expand_schema()?;
         db.fill_model_tree(&self.models, &mut next_id)?;
         let mut retired = BTreeSet::new();
-        let mut still_used = BTreeSet::new();
         let mut seen = BTreeSet::new();
         let mut highest_cross = self.next_cross;
         for m in &self.models {
