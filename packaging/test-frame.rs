@@ -1,11 +1,19 @@
 //! Smoke test for the installed Windows editor on the disposable CI runner.
 //! Compile with rustc. Interact only with the test project window, never
-//! with the global cursor, foreground window or system input queue.
+//! switch foreground windows or send a global click. On an isolated runner
+//! we also align its cursor with the addressed button to avoid false drags.
 use std::{
     env, io,
     thread::sleep,
     time::{Duration, Instant},
 };
+
+#[repr(C)]
+#[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
+struct Point {
+    x: i32,
+    y: i32,
+}
 
 #[repr(C)]
 #[derive(Default)]
@@ -31,6 +39,10 @@ struct GuiThreadInfo {
 }
 #[link(name = "user32")]
 unsafe extern "system" {
+    fn ClientToScreen(window: isize, point: *mut Point) -> i32;
+    fn GetCursorPos(point: *mut Point) -> i32;
+    fn SetCursorPos(x: i32, y: i32) -> i32;
+    fn WindowFromPoint(point: Point) -> isize;
     fn SetProcessDpiAwarenessContext(context: isize) -> i32;
     fn SetWindowPos(
         hwnd: isize,
@@ -56,6 +68,7 @@ unsafe extern "system" {
 struct Frame {
     handle: isize,
     pid: u32,
+    isolated: bool,
 }
 impl Frame {
     fn verify(&self) {
@@ -123,13 +136,45 @@ impl Frame {
             sleep(Duration::from_millis(450));
         }
         let (w, h) = (938 * dpi / 96, 612 * dpi / 96);
-        const NO_MOVE_Z_ORDER_OR_ACTIVATION: u32 = 0x2 | 0x4 | 0x10;
+        // Keep all three captions on the primary monitor. A runner may start
+        // a new undecorated editor partially outside the desktop.
+        const KEEP_Z_ORDER_AND_ACTIVATION: u32 = 0x4 | 0x10;
         self.verify();
         assert_ne!(
-            unsafe { SetWindowPos(self.handle, 0, 0, 0, w, h, NO_MOVE_Z_ORDER_OR_ACTIVATION) },
+            unsafe { SetWindowPos(self.handle, 0, 8, 8, w, h, KEEP_Z_ORDER_AND_ACTIVATION) },
             0
         );
         self.wait(false, false);
+    }
+    fn align_pointer(&self, x: i32, y: i32) -> bool {
+        self.verify();
+        let mut target = Point { x, y };
+        // SAFETY: target is a valid mutable POINT, and the HWND has been checked.
+        assert_ne!(unsafe { ClientToScreen(self.handle, &mut target) }, 0);
+        let mut before = Point::default();
+        let have_position = unsafe { GetCursorPos(&mut before) } != 0;
+        let over_test = unsafe { WindowFromPoint(target) } == self.handle;
+        println!(
+            "Caption client=({x},{y}), screen={target:?}, visible={over_test}, cursor={:?}",
+            have_position.then_some(before)
+        );
+        // A hosted runner has no user. This opt-in belongs to the disposable
+        // test harness only. A session without an input desktop can still
+        // process the targeted window messages below. Never send a system
+        // click, switch focus or move a pointer over a different application.
+        if !self.isolated || !over_test || !have_position {
+            return false;
+        }
+        let moved = unsafe { SetCursorPos(target.x, target.y) };
+        if moved == 0 {
+            println!("No interactive cursor: {}", io::Error::last_os_error());
+            return false;
+        }
+        let mut after = Point::default();
+        sleep(Duration::from_millis(100));
+        let aligned = unsafe { GetCursorPos(&mut after) } != 0 && after == target;
+        println!("Reached caption centre: {aligned}");
+        aligned
     }
     fn wait_for_capture(&self) {
         let start = Instant::now();
@@ -147,7 +192,6 @@ impl Frame {
             let ok = unsafe { GetGUIThreadInfo(id, &mut info) };
             if ok != 0 && info.capture == self.handle {
                 // winit has processed the button press in this window.
-                sleep(Duration::from_millis(145));
                 return;
             }
             assert!(
@@ -175,7 +219,9 @@ impl Frame {
         // TrackMouseEvent posts WM_MOUSELEAVE while the real cursor is
         // outside, egui clears its pointer but winit retains last_position.
         // Use three distinct points inside the SAME button, one pixel
-        // apart (well below a drag). Never touch the global cursor.
+        // apart (well below a drag). SetCapture can otherwise generate a
+        // real cursor move midway through a press, cancelling the click.
+        let aligned = self.align_pointer(x, y);
         let post = |msg: u32, flags: usize, delta: isize| {
             assert_ne!(
                 unsafe { PostMessageW(self.handle, msg, flags, point + delta) },
@@ -191,6 +237,9 @@ impl Frame {
         post(WM_MOUSEMOVE, 0, 0);
         post(WM_LBUTTONDOWN, 1, 0);
         self.wait_for_capture();
+        if aligned {
+            sleep(Duration::from_millis(100));
+        }
         self.verify();
         post(WM_MOUSEMOVE, 1, 1);
         post(WM_LBUTTONUP, 0, 1);
@@ -201,6 +250,7 @@ fn main() {
     let frame = Frame {
         handle: args.next().unwrap().parse().unwrap(),
         pid: args.next().unwrap().parse().unwrap(),
+        isolated: args.next().as_deref() == Some("--isolated-desktop"),
     };
     assert!(frame.handle != 0 && frame.pid != 0);
     // WM_MOUSEMOVE uses physical pixels, so do not virtualize rectangles.

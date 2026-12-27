@@ -45,7 +45,9 @@ Write-Host "Opened '$($window.MainWindowTitle)' in $($timer.ElapsedMilliseconds)
 # The last simulated click is the editor's own close button. Confirm that
 # the installed process actually exits and the project stays unchanged.
 $handle = $window.MainWindowHandle.ToInt64()
-& $frameTest $handle $window.Id
+# This guard is deliberately paired with the ephemeral-runner check above.
+# Only the probe cursor can move. Every press targets the known test HWND.
+& $frameTest $handle $window.Id --isolated-desktop
 if ($LASTEXITCODE -ne 0) { throw 'Installed Tamus window controls failed' }
 if (-not $window.WaitForExit(30000)) {
     $window.Refresh()
