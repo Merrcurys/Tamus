@@ -122,6 +122,7 @@ impl Cursor {
             let title = format!(
                 "Выделено {rows} × {cols}   ·   Ctrl+C — копировать   ·   Пробел — заполнить   ·   Delete — снять связи   ·   Esc — отменить выделение"
             );
+            let title = guide::shortcut(&title);
             ui.add(egui::Label::new(subtle(&title)).truncate())
                 .on_hover_text(title);
         } else {
@@ -363,6 +364,54 @@ impl Editor {
                 break;
             }
         }
+    }
+}
+
+impl Editor {
+    pub(in crate::desktop) fn matrix_grid_mode(&self) -> bool {
+        self.view == View::Matrix && self.catalog.mode == ProjectionMode::Grid
+    }
+    pub(in crate::desktop) fn matrix_ready(&self) -> bool {
+        self.matrix_grid_mode()
+            && self.catalog.matrix.as_ref().is_some_and(|p| {
+                p.attribute == self.catalog.projection
+                    && p.revision == self.doc.revision()
+                    && !p.rows.is_empty()
+                    && !p.columns.is_empty()
+            })
+    }
+    pub(in crate::desktop) fn select_matrix(&mut self) {
+        if self.matrix_ready()
+            && let Some(view) = &self.catalog.matrix
+        {
+            self.catalog.grid.sync(view);
+            self.catalog.grid.select_all(view);
+        }
+    }
+    pub(in crate::desktop) fn remove_matrix_range(&mut self) {
+        if self.matrix_ready()
+            && let Some(p) = &self.catalog.matrix
+        {
+            let area = self.catalog.grid.area(p);
+            let origin = area.map(|r| r.origin(p)).or(self.catalog.grid.pair);
+            if let Some(start) = origin {
+                self.review_range(
+                    p.attribute,
+                    start,
+                    area.map_or((1, 1), |r| r.dimensions()),
+                    true,
+                );
+            }
+        }
+    }
+    pub(in crate::desktop) fn request_matrix_paste(&mut self, ctx: &Context) {
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        self.notify(guide::shortcut("Вставка диапазона · Ctrl+V"));
     }
 }
 

@@ -2,7 +2,12 @@ use super::*;
 use egui::{Align, Button, Frame, Layout, Margin, MenuBar, ScrollArea, SidePanel, TopBottomPanel};
 
 fn menu(ui: &mut Ui, name: &str, key: &str, enabled: bool) -> bool {
-    let response = ui.add_enabled(enabled, Button::new(name).shortcut_text(key).frame(false));
+    let response = ui.add_enabled(
+        enabled,
+        Button::new(name)
+            .shortcut_text(guide::shortcut(key))
+            .frame(false),
+    );
     if response.clicked() {
         ui.close();
         true
@@ -147,6 +152,32 @@ impl Editor {
             }
         }
         ui.separator();
+        if self.matrix_grid_mode() {
+            let enabled = self.matrix_ready();
+            if menu(ui, "Копировать", "Ctrl+C", enabled) {
+                self.copy_matrix(ui.ctx(), false);
+            }
+            if menu(ui, "Вставить диапазон…", "Ctrl+V", enabled) {
+                self.request_matrix_paste(ui.ctx());
+            }
+            if menu(ui, "Снять связи…", "Del", enabled) {
+                self.remove_matrix_range();
+            }
+            if menu(ui, "Выделить всё", "Ctrl+A", enabled) {
+                self.select_matrix();
+            }
+        } else {
+            self.diagram_edit_actions(ui, has);
+        }
+        ui.separator();
+        if menu(ui, "Быстрый переход…", "Ctrl+K", true) {
+            self.quick_open("");
+        }
+        if menu(ui, "Найти в проекте…", "Ctrl+F", true) {
+            self.open_search();
+        }
+    }
+    fn diagram_edit_actions(&mut self, ui: &mut Ui, has: bool) {
         if menu(ui, "Перенести на другой лист", "Ctrl+X", has) {
             self.cut(ui.ctx());
         }
@@ -179,13 +210,6 @@ impl Editor {
             && let Some(d) = self.doc.page()
         {
             self.doc.select_many(Selection::all(d));
-        }
-        ui.separator();
-        if menu(ui, "Быстрый переход…", "Ctrl+K", true) {
-            self.quick_open("");
-        }
-        if menu(ui, "Найти в проекте…", "Ctrl+F", true) {
-            self.open_search();
         }
     }
     pub(super) fn top(&mut self, ui: &mut Ui) {

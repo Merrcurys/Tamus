@@ -402,7 +402,7 @@ fn row(
             c.icon,
             c.label.to_string(),
             "Команда".to_string(),
-            c.key.to_string(),
+            guide::shortcut(c.key),
             "",
         ),
         ResultItem::Found(h) => {

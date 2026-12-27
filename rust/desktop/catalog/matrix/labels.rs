@@ -250,7 +250,7 @@ impl Editor {
             if ui.button("Отмена").clicked() {
                 keep = d.guard();
             }
-            ui.label(subtle("Ctrl+Enter"));
+            ui.label(subtle(guide::shortcut("Ctrl+Enter")));
         });
         keep
     }

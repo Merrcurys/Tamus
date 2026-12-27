@@ -199,7 +199,7 @@ impl Editor {
             self.place_paste(a, anchor, block, false);
         }
     }
-    pub(in crate::desktop::catalog) fn copy_matrix(&mut self, ctx: &Context, all: bool) {
+    pub(in crate::desktop) fn copy_matrix(&mut self, ctx: &Context, all: bool) {
         let a = self.catalog.projection;
         let db = &self.doc.project().db;
         let area = self
@@ -276,9 +276,7 @@ impl Editor {
                 ui.close();
             }
             if ui.button("Вставить диапазон…").clicked() {
-                ui.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
-                self.notify("Вставка диапазона · Ctrl+V или ⌘V");
+                self.request_matrix_paste(ui.ctx());
                 ui.close();
             }
         });
@@ -489,6 +487,100 @@ mod tests {
                 None
             }
         })
+    }
+    #[test]
+    fn paste_apply_save_and_history_in_one_slow_frame_reopen_exactly() {
+        let (ctx, mut ed, _) = editor();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Задачи.rsf");
+        ed.file = Some(path.clone());
+        ed.working = Some(tamus::working::WorkingCopy::save_as_rsf(&path, ed.project()).unwrap());
+        let saved_links = || {
+            tamus::working::WorkingCopy::open(&path)
+                .unwrap()
+                .0
+                .db
+                .matrix_info()[0]
+                .links
+        };
+        let command = |key| stroke(key, Modifiers::COMMAND);
+        let frame = |ed: &mut Editor, events| {
+            let mut input = egui::RawInput {
+                events,
+                focused: true,
+                ..Default::default()
+            };
+            eframe::App::raw_input_hook(ed, &ctx, &mut input);
+            let _ = ctx.run(input, |ctx| {
+                ed.keys(ctx);
+                ed.show_dialog(ctx);
+            });
+        };
+        frame(
+            &mut ed,
+            vec![
+                egui::Event::Paste("Матрица\tАкт\nЗаказчик\tR".into()),
+                command(Key::Enter),
+                command(Key::S),
+            ],
+        );
+        assert!(matches!(ed.dialog, Some(Dialog::MatrixPaste(_))));
+        assert_eq!(saved_links(), 1);
+        frame(
+            &mut ed,
+            vec![
+                command(Key::Z),
+                command(Key::S),
+                command(Key::Y),
+                command(Key::S),
+            ],
+        );
+        assert!(ed.dialog.is_none());
+        assert!(ed.doc.dirty());
+        assert_eq!(saved_links(), 1);
+        for links in [2, 1, 2] {
+            frame(&mut ed, vec![]);
+            assert_eq!(saved_links(), links);
+            assert!(!ed.doc.dirty());
+            if ed.ordered.has_pending() {
+                frame(&mut ed, vec![]);
+                assert!(ed.doc.dirty());
+                assert_eq!(saved_links(), links);
+            }
+        }
+        assert!(!ed.ordered.has_pending());
+    }
+    #[test]
+    fn menu_selects_and_reviews_without_touching_a_hidden_diagram_or_a_stale_pair() {
+        let (ctx, mut ed, _) = editor();
+        let before = ed.project().rsf().unwrap();
+        keys(&ctx, &mut ed, vec![]);
+        assert!(ed.matrix_ready());
+        ed.select_matrix();
+        assert!(
+            ed.catalog
+                .grid
+                .area(ed.catalog.matrix.as_ref().unwrap())
+                .unwrap()
+                .all
+        );
+        ed.remove_matrix_range();
+        let Some(Dialog::MatrixPaste(d)) = ed.dialog.take() else {
+            panic!()
+        };
+        assert_eq!(d.plan.unwrap().removed, 1);
+        assert_eq!(ed.doc.project().rsf().unwrap(), before);
+        ed.catalog.mode = ProjectionMode::Pair;
+        assert!(!ed.matrix_ready());
+        ed.remove_matrix_range();
+        assert!(ed.dialog.is_none());
+        ed.catalog.mode = ProjectionMode::Grid;
+        ed.doc
+            .edit("Изменить", |p| p.add_catalog("Реестр"))
+            .unwrap();
+        assert!(!ed.matrix_ready());
+        ed.remove_matrix_range();
+        assert!(ed.dialog.is_none());
     }
     #[test]
     fn fast_select_all_copy_uses_headers_but_subranges_only_copy_their_cells() {

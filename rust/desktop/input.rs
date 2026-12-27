@@ -52,6 +52,25 @@ fn changes_focus_or_submits(event: &Event) -> bool {
         _ => false,
     }
 }
+// Shortcuts are dispatched before dialogs and the active view. Two actions
+// collected while drawing can target different states (Paste, Apply, Save,
+// Undo…). Keep ranges of arrow keys and normal typing in the same frame.
+fn command_boundary(event: &Event) -> bool {
+    match event {
+        Event::Key {
+            pressed: true,
+            key,
+            modifiers,
+            ..
+        } => {
+            changes_focus_or_submits(event)
+                || matches!(key, Key::F2 | Key::F3)
+                || (modifiers.command && matches!(key, Key::Z | Key::Y | Key::D))
+        }
+        Event::Paste(_) | Event::Cut => true,
+        _ => false,
+    }
+}
 impl OrderedInput {
     pub fn prepare(&mut self, ctx: &Context, input: &mut RawInput) {
         if !self.pending.is_empty() {
@@ -63,9 +82,18 @@ impl OrderedInput {
         // Leave the entire press/drag/release in order, even on a slow frame.
         let writing = ctx.wants_keyboard_input();
         let mut edited = false;
+        let mut previous_action = false;
+        let mut dispatched = false;
         let mut released = None;
         for (index, event) in input.events.iter().enumerate() {
-            if (edited && changes_focus_or_submits(event))
+            let action = matches!(
+                event,
+                Event::Key { pressed: true, .. } | Event::Copy | Event::Cut | Event::Paste(_)
+            );
+            let command = command_boundary(event);
+            if (action && previous_action && (command || dispatched))
+                || (dispatched && matches!(event, Event::PointerButton { pressed: true, .. }))
+                || (edited && changes_focus_or_submits(event))
                 || released.is_some_and(|end| match event {
                     Event::PointerMoved(pos) => *pos != end,
                     Event::PointerButton { pressed: true, .. }
@@ -86,6 +114,8 @@ impl OrderedInput {
                 released = Some(*pos);
             }
             edited |= writing && changes_text(event);
+            previous_action |= action;
+            dispatched |= command;
         }
     }
 

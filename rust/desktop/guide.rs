@@ -161,6 +161,9 @@ fn initial(view: View) -> &'static str {
     }
 }
 
+pub(super) fn shortcut(key: &str) -> String {
+    present(key, cfg!(target_os = "macos"))
+}
 pub(super) fn present(text: &str, mac: bool) -> String {
     if mac {
         text.replace("Ctrl+", "Cmd+").replace("Alt+", "Option+")

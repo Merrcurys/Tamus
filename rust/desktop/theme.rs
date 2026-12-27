@@ -583,7 +583,16 @@ pub fn nav_item(ui: &mut Ui, icon: Glyph, name: &str, active: bool) -> egui::Res
     );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
-pub fn label_at(ui: &Ui, anchor: Pos2, right: f32, text: &str, size: f32, heavy: bool, col: Color) {
+/// Возвращает true, если текст пришлось сократить до ширины строки.
+pub fn label_at(
+    ui: &Ui,
+    anchor: Pos2,
+    right: f32,
+    text: &str,
+    size: f32,
+    heavy: bool,
+    col: Color,
+) -> bool {
     let p = ui
         .painter()
         .with_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(
@@ -599,7 +608,9 @@ pub fn label_at(ui: &Ui, anchor: Pos2, right: f32, text: &str, size: f32, heavy:
     let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, col, width);
     job.wrap = egui::text::TextWrapping::truncate_at_width(width);
     let galley = p.layout_job(job);
+    let truncated = galley.elided;
     p.galley(anchor - vec2(0., galley.size().y * 0.5), galley, col);
+    truncated
 }
 
 impl super::Editor {

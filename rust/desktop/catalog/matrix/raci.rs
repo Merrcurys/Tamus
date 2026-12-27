@@ -279,7 +279,7 @@ impl Editor {
                         .size()
                         .x
                         .min(r.width() * 0.55);
-                    label_at(
+                    let name_cut = label_at(
                         ui,
                         r.min + vec2(7., 13.),
                         r.right() - w - 16.,
@@ -288,7 +288,7 @@ impl Editor {
                         true,
                         palette().ink,
                     );
-                    label_at(
+                    let issue_cut = label_at(
                         ui,
                         pos2(r.right() - w - 8., r.top() + 13.),
                         r.right() - 5.,
@@ -297,7 +297,7 @@ impl Editor {
                         false,
                         color,
                     );
-                    label_at(
+                    let roles_cut = label_at(
                         ui,
                         r.min + vec2(7., 35.),
                         r.right() - 8.,
@@ -309,8 +309,10 @@ impl Editor {
                     if s.clicked() {
                         selected = Some(line.pair);
                     }
-                    s.on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(format!("{}\n{}\n{issue}", line.label, line.roles));
+                    let response = s.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if name_cut || issue_cut || roles_cut {
+                        response.on_hover_text(format!("{}\n{}\n{issue}", line.label, line.roles));
+                    }
                 }
             });
         if let Some(pair) = selected {
