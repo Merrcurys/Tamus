@@ -3,6 +3,7 @@
 use crate::Id;
 use anyhow::{Context, Result, bail, ensure};
 use roxmltree::{Document, Node, ParsingOptions};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::io::{Cursor, Read, Write};
@@ -257,8 +258,16 @@ impl Table {
             .filter_map(|(name, ty)| (ty == "TIMESTAMP").then_some(name))
     }
 
-    pub(crate) fn same_schema(&self, other: &Self) -> bool {
-        self.path == other.path && self.fields == other.fields && self.types == other.types
+    // The complete XML may carry extra attributes or children that do not
+    // survive projection onto Row. Use the same bytes as the RSF writer.
+    pub(crate) fn snapshot<'a>(&self, db: &'a Database) -> Result<Cow<'a, [u8]>> {
+        if !self.dirty
+            && let Some(data) = db.file(&self.path)
+        {
+            return Ok(Cow::Borrowed(data));
+        }
+        let mut budget = MAX_NODES;
+        Ok(Cow::Owned(self.xml(&mut budget)?))
     }
 
     pub fn rows(&self) -> &[Row] {

@@ -352,3 +352,34 @@ fn report_overview_exports_a_whole_workbook_and_preserves_a_nested_catalog() {
     assert_eq!(app.project().rsf().unwrap(), initial);
     assert!(!app.doc.dirty() && !app.file.as_ref().unwrap().exists());
 }
+
+#[test]
+fn comparing_two_versions_shows_extension_evidence_without_the_confidential_cells() {
+    mod review {
+        include!("../../../tests/support/review.rs");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let before = review::plugin(&Project::demo(), "VARCHAR", "Сумма по заявке");
+    let current = review::plugin(&before, "VARCHAR", "Сумма по договору");
+    let source = before.rsf().unwrap();
+    let path = dir.path().join("Основание.rsf");
+    fs::write(&path, &source).unwrap();
+    let bytes = current.rsf().unwrap();
+    let (mut app, mut w) = diagram(dir.path(), current);
+    w.click(&mut app, "Файл");
+    w.manual(&mut app, "Сравнить с файлом…");
+    let Some(Dialog::Path { text, .. }) = &mut app.dialog else {
+        panic!()
+    };
+    *text = path.display().to_string();
+    w.redraw(&mut app);
+    w.click(&mut app, "Выберите предыдущую версию проекта");
+    assert_eq!(app.view, View::Versions);
+    assert!(w.shows("Данные модуля") && w.shows("review_log"));
+    assert!(w.shows("XML целиком") && w.shows("SHA-256"));
+    assert!(!w.shows("Сумма по заявке") && !w.shows("Сумма по договору"));
+    assert_eq!(app.project().rsf().unwrap(), bytes);
+    assert_eq!(fs::read(path).unwrap(), source);
+    assert!(!app.doc.dirty() && w.copied.is_empty());
+}

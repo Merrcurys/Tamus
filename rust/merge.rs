@@ -4,6 +4,7 @@
 //! Preflight can separate new objects whose IDs overlap. It never interprets
 //! an opaque plugin field, nor does it renumber a previously shared object.
 mod captions;
+mod extensions;
 mod icons;
 mod order;
 #[cfg(test)]
@@ -484,6 +485,13 @@ fn combine(
         if table == "streams" || table == "attached_files" {
             continue;
         } // kept in sync with individual files below
+        if !crate::storage::BASE.tables.contains_key(table) {
+            let side = extensions::pick(table, [base, local, remote])?;
+            if side == Pick::Local {
+                replace_table(&mut out, local, table);
+            }
+            continue;
+        }
         let (b, l, s) = (
             base.tables.get(table),
             local.tables.get(table),

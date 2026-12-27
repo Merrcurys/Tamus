@@ -1,6 +1,7 @@
 //! Human-readable differences between two revisions of the same model.
 //! Match by persistent ID. Names and sheet numbers can change independently.
 //! Binary files are summarized, never executed, rendered or dumped as text.
+mod extensions;
 use crate::{Database, End, Id, Point, Project, Rect, Side, model::Font, search::Target};
 use anyhow::Result;
 use serde::Serialize;
@@ -24,6 +25,7 @@ pub enum Kind {
     Report,
     Chart,
     File,
+    Extension,
 }
 impl Kind {
     pub fn title(self) -> &'static str {
@@ -42,6 +44,7 @@ impl Kind {
             Self::Report => "Отчёт",
             Self::Chart => "График",
             Self::File => "Вложение",
+            Self::Extension => "Данные модуля",
         }
     }
 }
@@ -285,6 +288,7 @@ impl Records {
         result.classifiers(&p, &icons);
         result.values(&p.db);
         result.outputs(&p.db, &icons);
+        result.extensions(&p.db)?;
         Ok(result)
     }
     fn models(&mut self, p: &Project) {

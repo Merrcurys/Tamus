@@ -1,6 +1,7 @@
 //! Re-open a real in-memory RSF. The result is deliberately limited to
 //! counts and fixed states. Do not copy source names or errors into it.
 use super::{Database, Project, Result, Serialize};
+use crate::build_info::{self, Build};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -45,6 +46,7 @@ impl Portable {
 #[derive(Clone, Debug, Serialize)]
 pub struct Trial {
     pub version: &'static str,
+    pub build: Option<Build<'static>>,
     pub system: &'static str,
     pub architecture: &'static str,
     pub tables: MatchCount,
@@ -71,7 +73,13 @@ impl Trial {
         let platform = self.system;
         let cpu = self.architecture;
         let count = |c: MatchCount| format!("{} из {}", c.matched, c.total);
-        let same = |ok| if ok { "совпали" } else { "есть отличия" };
+        let same = |ok| {
+            if ok {
+                "совпали"
+            } else {
+                "есть отличия"
+            }
+        };
         let status = if self.intact() {
             "проверенные данные совпали"
         } else {
@@ -79,6 +87,7 @@ impl Trial {
         };
         [
             format!("Tamus {version} · {platform} · {cpu}"),
+            build_info::label(self.build),
             format!("Пробное сохранение RSF · {status}"),
             format!("Схемы таблиц · {}", count(self.tables)),
             format!("Записи на своих местах · {}", count(self.rows)),
@@ -99,7 +108,7 @@ fn check_rows(left: &Database, right: &Database) -> Trial {
     for key in names.collect::<BTreeSet<_>>() {
         let a = left.tables.get(key);
         let b = right.tables.get(key);
-        tables.check(a.zip(b).is_some_and(|(x, y)| x.same_schema(y)));
+        tables.check(a.zip(b).is_some_and(|(x, y)| x.same_layout(y)));
         let old = left.rows(key);
         let new = right.rows(key);
         rows.total += old.len().max(new.len());
@@ -125,6 +134,7 @@ fn check_rows(left: &Database, right: &Database) -> Trial {
     }
     Trial {
         version: env!("CARGO_PKG_VERSION"),
+        build: build_info::current(),
         system: std::env::consts::OS,
         architecture: std::env::consts::ARCH,
         tables,

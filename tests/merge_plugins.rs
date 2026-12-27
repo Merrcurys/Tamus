@@ -83,3 +83,101 @@ fn adjacent_swaps_and_a_shared_name_conflict_are_independent_of_plugin_data() {
     let unchanged = [&base, &mine, &other, &other_extra].map(|p| p.rsf().unwrap());
     assert_eq!(unchanged, original);
 }
+
+fn marked(p: &Project, marker: &str) -> Project {
+    let xml = format!(
+        r#"<table name="review_log"><fields>
+        <field id="0" name="STAGE" type="VARCHAR"/>
+        </fields><data><row private="{marker}">
+        <f id="0">Закрытая заявка</f></row></data></table>"#
+    );
+    review::with_xml(p, &xml)
+}
+
+#[test]
+fn version_comparison_detects_private_xml_markup_and_never_displays_the_payload() {
+    use tamus::compare::{Kind, State};
+    let project = Project::demo();
+    let a = marked(&project, "Отдел 1");
+    let b = marked(&a, "Отдел 2");
+    assert_eq!(a.db.rows("review_log"), b.db.rows("review_log"));
+    let old = a.db.file(review::NAME).unwrap();
+    let new = b.db.file(review::NAME).unwrap();
+    assert_eq!(old.len(), new.len());
+    assert_ne!(old, new);
+    for (before, after, state) in [
+        (&project, &a, State::Added),
+        (&a, &b, State::Edited),
+        (&b, &project, State::Removed),
+    ] {
+        let diff = before.compare(after).unwrap();
+        assert_eq!(diff.changes.len(), 1);
+        let change = &diff.changes[0];
+        assert_eq!(change.kind, Kind::Extension);
+        assert_eq!(change.state, state);
+        assert_eq!(change.id, "review_log");
+        let text = serde_json::to_string(&diff).unwrap();
+        assert!(text.contains("SHA-256") && text.contains(review::NAME));
+        assert!(!text.contains("Отдел") && !text.contains("Закрытая заявка"));
+        assert!(change.before.is_none() && change.after.is_none());
+    }
+    let report = a.check_copy().unwrap();
+    assert!(report.intact());
+    let saved = Project::from_rsf(&a.rsf().unwrap()).unwrap();
+    assert_eq!(saved.db.file(review::NAME), Some(old));
+    assert!(a.compare(&saved).unwrap().changes.is_empty());
+}
+
+#[test]
+fn merging_unrecognized_row_annotations_is_lossless_or_explicitly_blocked() {
+    let base = marked(&Project::demo(), "Секрет 0");
+    let first = marked(&base, "Секрет 1");
+    let second = marked(&base, "Секрет 2");
+    let start = [&base, &first, &second].map(|p| p.rsf().unwrap());
+    blocked(&base, &first, &second);
+    let Err(error) = prepare(&base, &first, &second, &Choices::new()) else {
+        panic!()
+    };
+    let message = error.to_string();
+    for label in ["Исходная", "У меня", "На сервере", "SHA-256"] {
+        assert!(message.contains(label));
+    }
+    assert!(!message.contains("Секрет") && !message.contains("Закрытая заявка"));
+
+    let root = base.models[0].root;
+    for copy in [&base, &first] {
+        let mut named = copy.clone();
+        named.page_mut(root).unwrap().blocks[0].name = "Уточнить статус".into();
+        for (a, b) in [(&first, &named), (&named, &first)] {
+            let plan = prepare(&base, a, b, &Choices::new()).unwrap();
+            let Outcome::Ready(combined) = plan.outcome else {
+                panic!()
+            };
+            let saved = Project::from_rsf(&combined.rsf().unwrap()).unwrap();
+            let label = &saved.page(root).unwrap().blocks[0].name;
+            assert_eq!(label, "Уточнить статус");
+            assert_eq!(saved.db.file(review::NAME), first.db.file(review::NAME));
+        }
+    }
+    let end = [&base, &first, &second].map(|p| p.rsf().unwrap());
+    assert_eq!(end, start);
+}
+
+#[test]
+fn a_table_and_a_file_must_not_silently_replace_each_other_at_one_path() {
+    let base = marked(&Project::demo(), "План");
+    let mut named = base.clone();
+    let root = base.models[0].root;
+    named.page_mut(root).unwrap().blocks[0].name = "Подтвердить".into();
+    let file = review::with_xml(&base, "<document>Черновик</document>");
+    assert!(file.db.rows("review_log").is_empty());
+    blocked(&base, &file, &named);
+
+    let after = review::with_xml(&file, "<document>Обновлено</document>");
+    let diff = file.compare(&after).unwrap();
+    assert_eq!(diff.changes.len(), 1);
+    assert_eq!(diff.changes[0].id, review::NAME);
+    let text = serde_json::to_string(&diff).unwrap();
+    assert!(!text.contains("Обновлено") && !text.contains("Черновик"));
+    assert!(after.check_copy().unwrap().intact());
+}

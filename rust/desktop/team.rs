@@ -1733,6 +1733,9 @@ mod tests {
             wait_for_reply(w, app);
             let error = app.team.error.as_deref().unwrap();
             assert!(error.contains("review_log"), "{error}");
+            assert!(error.contains("Исходная") && error.contains("SHA-256"));
+            assert!(error.contains("На сервере") && error.contains("У меня"));
+            assert!(!error.contains("Отдел продаж") && !error.contains("Юристы"));
             assert!(app.team.proposal.is_none());
             assert_eq!(app.project().rsf().unwrap(), before);
             assert_eq!(app.team.live.as_ref().unwrap().base.number, 2);

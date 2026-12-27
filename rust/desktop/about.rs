@@ -1,28 +1,8 @@
 //! Support information is safe to paste without exposing paths, host names,
 //! server addresses, access tokens or data from the open model.
 use super::*;
+use tamus::build_info::{self, Build};
 
-struct Build<'a> {
-    number: &'a str,
-    revision: &'a str,
-}
-
-fn build<'a>(number: Option<&'a str>, revision: Option<&'a str>) -> Option<Build<'a>> {
-    let number = number?;
-    let revision = revision?;
-    if number.is_empty()
-        || number.len() > 16
-        || !number.bytes().all(|v| v.is_ascii_digit())
-        || !matches!(revision.len(), 40 | 64)
-        || !revision.bytes().all(|v| v.is_ascii_hexdigit())
-    {
-        return None;
-    }
-    Some(Build {
-        number,
-        revision: &revision[..8],
-    })
-}
 fn platform(os: &str, cpu: &str) -> String {
     let os = match os {
         "macos" => "macOS",
@@ -41,10 +21,7 @@ fn platform(os: &str, cpu: &str) -> String {
 fn details(build: Option<Build<'_>>, target: &str, scale: f32, dark: bool) -> [String; 4] {
     [
         format!("Tamus {}", env!("CARGO_PKG_VERSION")),
-        build.map_or_else(
-            || "Сборка без номера".to_owned(),
-            |b| format!("Сборка №{} · {}", b.number, b.revision),
-        ),
+        build_info::label(build),
         target.to_owned(),
         format!(
             "Масштаб интерфейса {:.0}% · {} тема",
@@ -59,7 +36,7 @@ fn details(build: Option<Build<'_>>, target: &str, scale: f32, dark: bool) -> [S
 }
 pub(super) fn show(ui: &mut Ui) -> bool {
     let info = details(
-        build(option_env!("GITHUB_RUN_NUMBER"), option_env!("GITHUB_SHA")),
+        build_info::current(),
         &platform(std::env::consts::OS, std::env::consts::ARCH),
         ui.ctx().pixels_per_point(),
         ui.visuals().dark_mode,
@@ -107,6 +84,7 @@ pub(super) fn show(ui: &mut Ui) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tamus::build_info::from_parts as build;
     #[test]
     fn only_a_build_number_and_abbreviated_revision_are_shown() {
         let sha = "abcdef0100000000000000000000000000000000";

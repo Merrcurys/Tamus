@@ -7,6 +7,7 @@ separately, then require the prepared copy to survive another save.
 """
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -106,6 +107,11 @@ def test_one(binary, name):
                 "Проверка оставила файлы или изменила оригинал")
         report = json.loads(reply)
         data = report["details"]
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            require(data["build"] == {
+                "number": os.environ["GITHUB_RUN_NUMBER"],
+                "revision": os.environ["GITHUB_SHA"][:8],
+            }, "Другая сборка в сводке пробной копии")
         require(report["intact"] and data["metadata"] and data["sequences"]
                 and data["changes"] == 0, "После чтения модели есть отличия")
         require(data["portable"] == "verified", "Копия для Java не проверена")
