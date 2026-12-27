@@ -353,13 +353,13 @@ def java_cp():
     ])
 
 
-def field_contract():
+def project_contract(test, variable):
     """Run the JDK on a fresh Rust fixture only. No user files are input."""
     import os
     subprocess.run(
-        ["cargo", "test", "--locked", "--test", "field_contract", "--", "--nocapture"],
+        ["cargo", "test", "--locked", "--test", test, "--", "--nocapture"],
         cwd=ROOT, check=True,
-        env={**os.environ, "TAMUS_TEST_JAVA_FIELDS": "1", "CLASSPATH": java_cp()},
+        env={**os.environ, variable: "1", "CLASSPATH": java_cp()},
     )
 
 
@@ -407,6 +407,36 @@ def fields(evidence):
         yield f"| `{name}` | {check_java} | {handler} |"
     yield ""
     yield "Системные типы, которые в этот показатель не входят — " + ", ".join(f"`{n}`" for n in system) + "."
+
+
+def locale_examples(evidence):
+    source = "checks/LocaleContract.java"
+    rows = re.findall(r'new Sample\("([^"]+)", ([\d.]+), ([\d.]+), "([^"]+)", "([^"]+)"\)', read(ROOT / source))
+    require(len(rows) == len({row[0] for row in rows}) == 8, "Изменился перечень локалей")
+    test = evidence.link("java_locale_roundtrip_preserves_formulas_values_and_date", "Проверка проекта")
+    export = code("rust/formula/parser.rs", "fn protect_decimals(", "Запись дробей в копии")
+    yield f"## Формулы и даты · {len(rows)} региональных настроек Java"
+    yield ""
+    yield (f"{test} · {export} · [Чтение RSF в Java]({source})")
+    yield ""
+    yield ("В таблице приведены ожидаемые результаты оригинального Ramus на JDK 21 в UTC. "
+           "При запуске с параметром `--java-locales` проверяются оба исходных способа записи числа, "
+           "формат даты и группировка разрядов. В копии заказа с явным разделителем Java "
+           "считает сумму `3.75` и итог `9.375` во всех восьми случаях. "
+           "Подпись с подстановкой получает разделитель выбранного языка. "
+           "После сохранения Ramus проверяется повторное открытие и пересчёт в Tamus.")
+    yield ""
+    yield "| Язык | Число `1.25` | Число `1,25` | Строка `S(1234567/100)` | Дата 29 февраля 2024 года |"
+    yield "| --- | ---: | ---: | ---: | --- |"
+    for tag, dot, comma, group, date in rows:
+        group = group.replace(r"\u202f", "\u202f").replace(r"\u00a0", "\u00a0")
+        yield f"| {tag} | {dot} | {comma} | `{group}` | `{date}` |"
+    yield ""
+    yield ("Меняется запись числовых констант в выбранной копии. "
+           "Обычные текстовые строки и скрипты остаются как есть. "
+           "Формат показа даты в самом Tamus независим от региональных настроек Java. "
+           "Отдельно проверены даты до и после полуночи в шести часовых поясах. "
+           "Другие версии JDK и сторонние функции в выборку не входят.")
 
 
 def eval_contract(check_java=False):
@@ -509,7 +539,7 @@ def report(evidence):
     yield "# Что перенесено из Ramus"
     yield ""
     yield ("Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/"
-           f"{VERSION}). В таблицах пять независимых показателей. Их нельзя складывать или усреднять. "
+           f"{VERSION}). В таблицах шесть независимых показателей. Их нельзя складывать или усреднять. "
            "Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.")
     yield ""
     yield ("[Сводка без повторов и команды окон и плагинов Ramus](ACTIONS.md) проверяются по регистрациям Java. "
@@ -521,6 +551,8 @@ def report(evidence):
     yield from signatures(evidence)
     yield ""
     yield from formula_functions(evidence)
+    yield ""
+    yield from locale_examples(evidence)
     yield ""
     yield from fields(evidence)
     yield ""
@@ -541,7 +573,11 @@ def report(evidence):
            "`python3 checks/port_status.py --java-fields`. Тест создаёт образец во временной папке. "
            "Для проверки в Rust без Java достаточно `cargo test --locked --test field_contract`.")
     yield ""
-    yield ("Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из пяти "
+    yield ("Для сверки дробей и дат на одной версии JDK 21 выполните "
+           "`python3 checks/port_status.py --java-locales` после подготовки эталона. "
+           "Для проверки в Rust без Java достаточно `cargo test --locked --test decimal_copy`.")
+    yield ""
+    yield ("Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из шести "
            "таблиц укажите `--log` с путём к текстовому журналу успешного запуска. "
            "Контрольный шаблон отдельно запускается командой "
            "`cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. "
@@ -554,11 +590,14 @@ if __name__ == "__main__":
     parser.add_argument("--log", type=Path, help="текстовый журнал cargo test")
     parser.add_argument("--java-eval", action="store_true", help="сверить выражения с Eval на JDK 21")
     parser.add_argument("--java-fields", action="store_true", help="сверить значения полей с Ramus на JDK 21")
+    parser.add_argument("--java-locales", action="store_true", help="сверить дробные числа и дату в Ramus на JDK 21")
     args = parser.parse_args()
     version = subprocess.check_output(["git", "-C", RAMUS, "rev-parse", "HEAD"], text=True).strip()
     require(version == VERSION, "Проверьте версию соседнего репозитория Ramus")
     if args.java_fields:
-        field_contract()
+        project_contract("field_contract", "TAMUS_TEST_JAVA_FIELDS")
+    if args.java_locales:
+        project_contract("decimal_copy", "TAMUS_TEST_JAVA_LOCALES")
     if args.java_eval:
         print(f"Выражений сверено с Eval Ramus · {len(eval_contract(True))}")
     evidence = Evidence(read(args.log) if args.log else None)

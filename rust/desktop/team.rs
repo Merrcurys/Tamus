@@ -1519,6 +1519,159 @@ mod tests {
     fn editor() -> Editor {
         Editor::new(Preferences::default())
     }
+    use crate::desktop::test_window::Window;
+
+    fn settle(w: &mut Window, app: &mut Editor) {
+        let start = Instant::now();
+        while app.team.task.is_some() {
+            assert!(
+                start.elapsed() < Duration::from_secs(60),
+                "сервер не ответил"
+            );
+            w.redraw(app);
+        }
+        w.redraw(app);
+        assert!(app.team.error.is_none(), "{:?}", app.team.error);
+    }
+
+    fn session(
+        role: Role,
+        size: Vec2,
+        run: impl FnOnce(&mut Editor, &mut Window, &Repository, &AccessKey),
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let demo = Project::demo();
+        let repo =
+            Repository::init(&dir.path().join("repo"), "Заказ", &demo.rsf().unwrap()).unwrap();
+        let handle = Server::bind(repo.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+        let (_, key) = repo.grant("Анна", role).unwrap();
+        let path = dir.path().join("Анна.tamus-key");
+        key.save(&path).unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().into()));
+        app.open_team();
+        app.team.address = format!("http://{}", handle.address());
+        app.team.key_file = path.display().to_string();
+        let mut w = Window::new(&mut app, size);
+        assert!(w.shows("Открыть общий проект"));
+        w.click(&mut app, "Подключиться");
+        settle(&mut w, &mut app);
+        assert_eq!(app.team.title().as_deref(), Some("Заказ"));
+        assert!(app.team.key_file.is_empty() && app.dialog.is_none());
+        assert!(!app.doc.dirty() && app.working.is_none());
+        run(&mut app, &mut w, &repo, &key);
+    }
+
+    fn press(w: &mut Window, app: &mut Editor, button: &str) {
+        w.click(app, button);
+        settle(w, app);
+    }
+
+    #[test]
+    fn team_window_joins_checks_branches_and_requires_a_message_before_publication() {
+        session(Role::Editor, vec2(1100., 780.), |app, w, repo, key| {
+            app.open_team();
+            w.redraw(app);
+            assert!(w.shows("Вы открыли последнюю версию"));
+            press(w, app, "Ветки…");
+            assert!(w.shows("Ветки проекта") && w.shows("Всего · 1"));
+            w.click(app, "Новая ветка…");
+            assert!(w.shows("Новая дочерняя ветка"));
+            w.click(app, "Назад");
+            w.click(app, "Назад");
+            assert_eq!(repo.branches(key).unwrap().len(), 1);
+            w.click(app, "Закрыть");
+            app.edit_page("Исправить", |p| {
+                p.blocks[0].name = "Согласовать заявку".into()
+            });
+            app.open_team();
+            w.redraw(app);
+            press(w, app, "Проверить и опубликовать…");
+            assert!(w.shows("Публикация изменений") && w.shows("Согласовать заявку"));
+            w.click(app, "Опубликовать");
+            assert!(!app.team.writing() && app.doc.dirty());
+            assert_eq!(repo.info(key).unwrap().head.number, 1);
+            w.click(app, "Что изменилось и зачем");
+            w.text(app, "Исправили название");
+            assert_eq!(app.team.message, "Исправили название");
+            w.click(app, "Назад");
+            assert!(w.shows("У вас есть правки"));
+            press(w, app, "Проверить и опубликовать…");
+            assert!(w.shows("Исправили название"));
+            press(w, app, "Опубликовать");
+            assert!(app.dialog.is_none() && !app.doc.dirty() && app.team.message.is_empty());
+            let head = repo.info(key).unwrap().head;
+            assert_eq!(head.number, 2);
+            assert_eq!(head.message, "Исправили название");
+        });
+    }
+
+    #[test]
+    fn team_window_resolves_one_field_without_overwriting_the_shared_version() {
+        session(Role::Editor, vec2(900., 620.), |app, w, repo, key| {
+            let (_, other) = repo.grant("Нина", Role::Editor).unwrap();
+            let mut remote = app.project().clone();
+            remote.page_mut(app.doc.page_id()).unwrap().blocks[0].name = "Уточнить заказ".into();
+            remote.models[0].author = "Нина".into();
+            repo.publish(&other, 1, "Проверка", &remote.rsf().unwrap())
+                .unwrap();
+            app.edit_page("Изменить", |p| {
+                p.blocks[0].name = "Проверить товар".into()
+            });
+            let before = app.project().rsf().unwrap();
+            app.open_team();
+            w.redraw(app);
+            press(w, app, "Обновить журнал");
+            assert!(w.shows("Есть версия №2") && w.shows("Объединить…"));
+            press(w, app, "Объединить…");
+            assert!(
+                w.shows("Выбрано 0 из 1")
+                    && w.shows("Проверить товар")
+                    && w.shows("Уточнить заказ")
+            );
+            w.click(app, "Проверить результат");
+            assert!(app.team.task.is_none() && w.shows("Выбрано 0 из 1"));
+            w.click(app, "На сервере");
+            assert!(w.shows("Выбрано 1 из 1"));
+            w.click(app, "У меня");
+            press(w, app, "Проверить результат");
+            assert!(w.shows("Что изменится у вас") && w.shows("Ваши правки относительно сервера"));
+            assert_eq!(app.project().rsf().unwrap(), before);
+            w.click(app, "Применить в редакторе");
+            assert!(app.dialog.is_none() && app.doc.dirty());
+            assert_eq!(app.doc.page().unwrap().blocks[0].name, "Проверить товар");
+            assert_eq!(app.project().models[0].author, "Нина");
+            assert_eq!(repo.info(key).unwrap().head.number, 2);
+            app.history(false);
+            assert_eq!(app.project().rsf().unwrap(), before);
+            assert_eq!(app.team.live.as_ref().unwrap().base.number, 2);
+        });
+    }
+
+    #[test]
+    fn team_window_allows_a_reader_to_disconnect_with_the_draft_intact() {
+        session(Role::Viewer, vec2(856., 610.), |app, w, repo, key| {
+            app.edit_page("Поправка", |p| p.blocks[0].name = "Черновик".into());
+            let before = app.project().rsf().unwrap();
+            app.open_team();
+            w.redraw(app);
+            assert!(w.shows("сохранить личную копию") && !w.shows("Проверить и опубликовать"));
+            press(w, app, "Ветки…");
+            assert!(!w.shows("Новая ветка…"));
+            w.click(app, "Назад");
+            w.click(app, "Другой проект");
+            assert!(w.shows("Открыть общий проект"));
+            w.click(app, "Отмена");
+            w.click(app, "Отключиться");
+            w.click(app, "Назад");
+            assert!(app.team.live.is_some());
+            w.click(app, "Отключиться");
+            w.click(app, "Отключиться");
+            assert!(app.team.live.is_none() && app.dialog.is_none() && app.doc.dirty());
+            assert_eq!(app.project().rsf().unwrap(), before);
+            assert_eq!(repo.info(key).unwrap().head.number, 1);
+        });
+    }
+
     #[test]
     fn catalog_only_editor_can_publish_values_and_review_restricted_edits_before_upload() {
         let dir = tempfile::tempdir().unwrap();

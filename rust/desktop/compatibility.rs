@@ -19,7 +19,10 @@ impl Editor {
             "RSF с текущими правками  ·  Исходный файл останется на месте",
         ));
         let mut keep = true;
-        egui::ScrollArea::vertical().id_salt("compatibility").max_height((available.y-228.).clamp(96.,340.)).show(ui,|ui|{
+        let explicit = review.can_export()
+            && review.decimals.literals > 0
+            && review.decimals.unchecked_rules == 0;
+        egui::ScrollArea::vertical().id_salt("compatibility").max_height((available.y-if explicit {305.}else{228.}).clamp(82.,340.)).show(ui,|ui|{
             ui.set_min_width(ui.available_width());
             egui::Grid::new("compat-counts").num_columns(4).spacing(vec2(22.,6.)).show(ui,|ui| {
                 for (left,l,right,r) in [
@@ -36,7 +39,7 @@ impl Editor {
                 ui.colored_label(palette().amber,"В проекте указан пустой модуль Doc.Way");
                 ui.label("В копии уберём требование этого модуля из списка загрузки. Обе таблицы и их описания сохранятся.");
             }
-            if review.can_export() {
+            if review.missing.is_empty() {
                 ui.colored_label(palette().ocean,"Модули для копии проверены");
                 ui.label("Перед записью Tamus заново откроет копию в памяти, сверит объекты и вложения. Проверьте отчёты и печать в своей версии Ramus.");
             } else {
@@ -44,6 +47,21 @@ impl Editor {
                 ui.label("В проверенной версии нет следующих модулей. Для защиты данных подготовка копии остановлена.");
                 for name in &review.missing {ui.monospace(name);}
                 ui.label("Обычное сохранение RSF оставит требования модулей на месте.");
+            }
+            let dates=review.timestamps.explanation();
+            if !dates.is_empty() {
+                ui.separator();
+                ui.colored_label(if review.timestamps.blocked==0 {palette().amber}else{palette().danger}, "Даты и время");
+                ui.label(dates);
+            }
+            let warning = review.decimals.explanation();
+            if !warning.is_empty() {
+                ui.separator();
+                ui.colored_label(palette().amber, "Дроби в формулах Eval");
+                ui.label(warning);
+                if explicit {
+                    ui.label("В отдельной копии можно заменить 1.25 на N('1.25';'.') и так же указать разделитель для остальных дробей. Текст в кавычках и скрипты сохранятся.");
+                }
             }
             if review.manual_owners>0 {
                 ui.separator();
@@ -55,8 +73,26 @@ impl Editor {
             }
         });
         ui.separator();
+        // Keep both export choices together even when warnings exceed the window.
+        if explicit {
+            ui.horizontal_wrapped(|ui| {
+                if primary(ui, "Копия с явным разделителем…").clicked() {
+                    self.file_task(FileTask::RamusDecimalCopy);
+                    keep = false;
+                }
+                if ui.button("Копия с исходными формулами…").clicked() {
+                    self.file_task(FileTask::RamusCopy);
+                    keep = false;
+                }
+            });
+        }
         ui.horizontal_wrapped(|ui| {
-            if review.can_export() && primary(ui, "Сохранить копию…").clicked() {
+            let label = if review.decimals.literals > 0 || review.decimals.unchecked_rules > 0 {
+                "Копия с исходными формулами…"
+            } else {
+                "Сохранить копию…"
+            };
+            if !explicit && review.can_export() && primary(ui, label).clicked() {
                 self.file_task(FileTask::RamusCopy);
                 keep = false;
             }

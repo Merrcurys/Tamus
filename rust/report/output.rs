@@ -273,38 +273,7 @@ impl Document {
             "html" | "htm" => Ok(self.html().into_bytes()),
             "docx" => self.docx(),
             "csv" | "tsv" => self.grid()?.bytes(ext),
-            "xlsx" => {
-                if let Some(flat) = self.rectangular()? {
-                    return flat.export(ext);
-                }
-                let mut ranges = Vec::new();
-                let mut offset = 0;
-                for block in &self.blocks {
-                    match block {
-                        Block::Line(_) => offset += 1,
-                        Block::Table(t) => {
-                            for m in &t.merged {
-                                ensure!(
-                                    m.rows > 0
-                                        && m.columns > 0
-                                        && m.row.saturating_add(m.rows)
-                                            <= t.rows.len() + usize::from(t.header_rows > 0)
-                                        && m.column.saturating_add(m.columns) <= t.columns.len(),
-                                    "Некорректная область объединения"
-                                );
-                                ranges.push([
-                                    offset + m.row,
-                                    m.column,
-                                    offset + m.row + m.rows - 1,
-                                    m.column + m.columns - 1,
-                                ]);
-                            }
-                            offset += t.records().count();
-                        }
-                    }
-                }
-                self.grid()?.report_xlsx(&ranges)
-            }
+            "xlsx" => self.xlsx(),
             "pdf" => self.pdf(),
             _ => bail!("Выберите .html, .pdf, .docx, .xlsx, .csv или .tsv"),
         }

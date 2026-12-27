@@ -1,0 +1,1273 @@
+{
+  "revision": "729552ec620619d4a4a4947d7b19a00a03ccbd30",
+  "system": "Linux",
+  "arch": "x86_64",
+  "tests": 951,
+  "compiler": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "files": {
+    "rust/appearance.rs": {
+      "covered": 92,
+      "total": 94
+    },
+    "rust/appearance/brush.rs": {
+      "covered": 94,
+      "total": 103
+    },
+    "rust/catalog.rs": {
+      "covered": 700,
+      "total": 726
+    },
+    "rust/catalog/attachments.rs": {
+      "covered": 65,
+      "total": 68
+    },
+    "rust/catalog/attributes.rs": {
+      "covered": 217,
+      "total": 223
+    },
+    "rust/catalog/attributes/matrices.rs": {
+      "covered": 166,
+      "total": 173
+    },
+    "rust/catalog/attributes/names.rs": {
+      "covered": 220,
+      "total": 235
+    },
+    "rust/catalog/attributes/remove.rs": {
+      "covered": 281,
+      "total": 303
+    },
+    "rust/catalog/combine/apply.rs": {
+      "covered": 252,
+      "total": 262
+    },
+    "rust/catalog/combine/collect.rs": {
+      "covered": 240,
+      "total": 260
+    },
+    "rust/catalog/combine/mod.rs": {
+      "covered": 90,
+      "total": 93
+    },
+    "rust/catalog/currency.rs": {
+      "covered": 74,
+      "total": 78
+    },
+    "rust/catalog/groups.rs": {
+      "covered": 145,
+      "total": 166
+    },
+    "rust/catalog/hierarchy/build.rs": {
+      "covered": 179,
+      "total": 200
+    },
+    "rust/catalog/hierarchy/mod.rs": {
+      "covered": 124,
+      "total": 129
+    },
+    "rust/catalog/history.rs": {
+      "covered": 287,
+      "total": 305
+    },
+    "rust/catalog/icons.rs": {
+      "covered": 200,
+      "total": 215
+    },
+    "rust/catalog/join.rs": {
+      "covered": 172,
+      "total": 180
+    },
+    "rust/catalog/links.rs": {
+      "covered": 73,
+      "total": 74
+    },
+    "rust/catalog/list_fields.rs": {
+      "covered": 132,
+      "total": 138
+    },
+    "rust/catalog/numeric.rs": {
+      "covered": 43,
+      "total": 44
+    },
+    "rust/catalog/position.rs": {
+      "covered": 54,
+      "total": 55
+    },
+    "rust/catalog/prices.rs": {
+      "covered": 209,
+      "total": 212
+    },
+    "rust/catalog/reference.rs": {
+      "covered": 66,
+      "total": 71
+    },
+    "rust/catalog/register.rs": {
+      "covered": 137,
+      "total": 147
+    },
+    "rust/catalog/relocate/apply.rs": {
+      "covered": 154,
+      "total": 164
+    },
+    "rust/catalog/relocate/fields.rs": {
+      "covered": 163,
+      "total": 171
+    },
+    "rust/catalog/relocate/mod.rs": {
+      "covered": 121,
+      "total": 130
+    },
+    "rust/catalog/removal.rs": {
+      "covered": 372,
+      "total": 411
+    },
+    "rust/catalog/streams.rs": {
+      "covered": 169,
+      "total": 182
+    },
+    "rust/catalog/table_rows.rs": {
+      "covered": 167,
+      "total": 178
+    },
+    "rust/catalog/tables.rs": {
+      "covered": 29,
+      "total": 29
+    },
+    "rust/catalog/transform.rs": {
+      "covered": 418,
+      "total": 435
+    },
+    "rust/catalog/usage.rs": {
+      "covered": 292,
+      "total": 306
+    },
+    "rust/catalog/variants.rs": {
+      "covered": 117,
+      "total": 124
+    },
+    "rust/catalog_cli.rs": {
+      "covered": 52,
+      "total": 67
+    },
+    "rust/chart/draw.rs": {
+      "covered": 362,
+      "total": 382
+    },
+    "rust/chart/fields.rs": {
+      "covered": 130,
+      "total": 139
+    },
+    "rust/chart/mod.rs": {
+      "covered": 279,
+      "total": 292
+    },
+    "rust/chart/source.rs": {
+      "covered": 210,
+      "total": 225
+    },
+    "rust/compare.rs": {
+      "covered": 678,
+      "total": 739
+    },
+    "rust/compatibility.rs": {
+      "covered": 239,
+      "total": 251
+    },
+    "rust/dates.rs": {
+      "covered": 83,
+      "total": 83
+    },
+    "rust/decomposition.rs": {
+      "covered": 107,
+      "total": 110
+    },
+    "rust/description/mod.rs": {
+      "covered": 134,
+      "total": 139
+    },
+    "rust/description/parse.rs": {
+      "covered": 169,
+      "total": 178
+    },
+    "rust/description/word.rs": {
+      "covered": 182,
+      "total": 189
+    },
+    "rust/desktop/about.rs": {
+      "covered": 36,
+      "total": 83
+    },
+    "rust/desktop/admin/form.rs": {
+      "covered": 149,
+      "total": 337
+    },
+    "rust/desktop/admin/mod.rs": {
+      "covered": 101,
+      "total": 384
+    },
+    "rust/desktop/appearance.rs": {
+      "covered": 4,
+      "total": 46
+    },
+    "rust/desktop/autosave.rs": {
+      "covered": 162,
+      "total": 180
+    },
+    "rust/desktop/browser/article.rs": {
+      "covered": 230,
+      "total": 250
+    },
+    "rust/desktop/browser/controls.rs": {
+      "covered": 189,
+      "total": 255
+    },
+    "rust/desktop/browser/mod.rs": {
+      "covered": 130,
+      "total": 137
+    },
+    "rust/desktop/browser/picture.rs": {
+      "covered": 54,
+      "total": 146
+    },
+    "rust/desktop/browser/remote.rs": {
+      "covered": 130,
+      "total": 143
+    },
+    "rust/desktop/browser/trail.rs": {
+      "covered": 106,
+      "total": 109
+    },
+    "rust/desktop/calendar.rs": {
+      "covered": 219,
+      "total": 228
+    },
+    "rust/desktop/canvas.rs": {
+      "covered": 823,
+      "total": 1163
+    },
+    "rust/desktop/canvas/activation.rs": {
+      "covered": 47,
+      "total": 47
+    },
+    "rust/desktop/canvas/arrow_menu.rs": {
+      "covered": 33,
+      "total": 97
+    },
+    "rust/desktop/canvas/brush.rs": {
+      "covered": 74,
+      "total": 80
+    },
+    "rust/desktop/canvas/guides.rs": {
+      "covered": 96,
+      "total": 180
+    },
+    "rust/desktop/canvas/leader.rs": {
+      "covered": 86,
+      "total": 96
+    },
+    "rust/desktop/canvas/texture.rs": {
+      "covered": 76,
+      "total": 76
+    },
+    "rust/desktop/canvas/through.rs": {
+      "covered": 128,
+      "total": 156
+    },
+    "rust/desktop/catalog.rs": {
+      "covered": 746,
+      "total": 1376
+    },
+    "rust/desktop/catalog/attachment.rs": {
+      "covered": 220,
+      "total": 316
+    },
+    "rust/desktop/catalog/chart_cell.rs": {
+      "covered": 119,
+      "total": 157
+    },
+    "rust/desktop/catalog/combine.rs": {
+      "covered": 134,
+      "total": 452
+    },
+    "rust/desktop/catalog/currency.rs": {
+      "covered": 49,
+      "total": 128
+    },
+    "rust/desktop/catalog/description/exchange.rs": {
+      "covered": 51,
+      "total": 135
+    },
+    "rust/desktop/catalog/description/external.rs": {
+      "covered": 124,
+      "total": 273
+    },
+    "rust/desktop/catalog/description/field.rs": {
+      "covered": 237,
+      "total": 247
+    },
+    "rust/desktop/catalog/description/mod.rs": {
+      "covered": 237,
+      "total": 293
+    },
+    "rust/desktop/catalog/grouping/dialog.rs": {
+      "covered": 100,
+      "total": 392
+    },
+    "rust/desktop/catalog/grouping/mod.rs": {
+      "covered": 145,
+      "total": 149
+    },
+    "rust/desktop/catalog/grouping/render.rs": {
+      "covered": 17,
+      "total": 143
+    },
+    "rust/desktop/catalog/groups/dialog.rs": {
+      "covered": 59,
+      "total": 169
+    },
+    "rust/desktop/catalog/groups/mod.rs": {
+      "covered": 180,
+      "total": 267
+    },
+    "rust/desktop/catalog/groups/sidebar.rs": {
+      "covered": 160,
+      "total": 203
+    },
+    "rust/desktop/catalog/history.rs": {
+      "covered": 142,
+      "total": 329
+    },
+    "rust/desktop/catalog/icons/mod.rs": {
+      "covered": 195,
+      "total": 447
+    },
+    "rust/desktop/catalog/icons/presets.rs": {
+      "covered": 9,
+      "total": 9
+    },
+    "rust/desktop/catalog/library/mod.rs": {
+      "covered": 207,
+      "total": 235
+    },
+    "rust/desktop/catalog/library/view.rs": {
+      "covered": 7,
+      "total": 599
+    },
+    "rust/desktop/catalog/matrix.rs": {
+      "covered": 168,
+      "total": 332
+    },
+    "rust/desktop/catalog/matrix/axes.rs": {
+      "covered": 13,
+      "total": 13
+    },
+    "rust/desktop/catalog/matrix/labels.rs": {
+      "covered": 78,
+      "total": 219
+    },
+    "rust/desktop/catalog/matrix/manage.rs": {
+      "covered": 59,
+      "total": 286
+    },
+    "rust/desktop/catalog/matrix/paste.rs": {
+      "covered": 260,
+      "total": 348
+    },
+    "rust/desktop/catalog/matrix/raci.rs": {
+      "covered": 127,
+      "total": 260
+    },
+    "rust/desktop/catalog/matrix/selection.rs": {
+      "covered": 99,
+      "total": 152
+    },
+    "rust/desktop/catalog/names.rs": {
+      "covered": 75,
+      "total": 262
+    },
+    "rust/desktop/catalog/options/list.rs": {
+      "covered": 64,
+      "total": 164
+    },
+    "rust/desktop/catalog/options/mod.rs": {
+      "covered": 79,
+      "total": 268
+    },
+    "rust/desktop/catalog/pairing.rs": {
+      "covered": 83,
+      "total": 297
+    },
+    "rust/desktop/catalog/prices/history.rs": {
+      "covered": 144,
+      "total": 269
+    },
+    "rust/desktop/catalog/prices/list.rs": {
+      "covered": 93,
+      "total": 245
+    },
+    "rust/desktop/catalog/prices/mod.rs": {
+      "covered": 213,
+      "total": 268
+    },
+    "rust/desktop/catalog/record/mod.rs": {
+      "covered": 232,
+      "total": 261
+    },
+    "rust/desktop/catalog/record/view.rs": {
+      "covered": 260,
+      "total": 367
+    },
+    "rust/desktop/catalog/reference.rs": {
+      "covered": 114,
+      "total": 317
+    },
+    "rust/desktop/catalog/relocate.rs": {
+      "covered": 120,
+      "total": 470
+    },
+    "rust/desktop/catalog/removal.rs": {
+      "covered": 104,
+      "total": 368
+    },
+    "rust/desktop/catalog/review.rs": {
+      "covered": 87,
+      "total": 172
+    },
+    "rust/desktop/catalog/table_rows.rs": {
+      "covered": 85,
+      "total": 236
+    },
+    "rust/desktop/catalog/tables.rs": {
+      "covered": 118,
+      "total": 271
+    },
+    "rust/desktop/catalog/transform.rs": {
+      "covered": 70,
+      "total": 241
+    },
+    "rust/desktop/catalog/tree.rs": {
+      "covered": 290,
+      "total": 382
+    },
+    "rust/desktop/catalog/unlinked.rs": {
+      "covered": 58,
+      "total": 184
+    },
+    "rust/desktop/catalog/variants.rs": {
+      "covered": 71,
+      "total": 190
+    },
+    "rust/desktop/catalog/workbook/form.rs": {
+      "covered": 260,
+      "total": 382
+    },
+    "rust/desktop/catalog/workbook/mod.rs": {
+      "covered": 241,
+      "total": 277
+    },
+    "rust/desktop/charts.rs": {
+      "covered": 399,
+      "total": 707
+    },
+    "rust/desktop/checks.rs": {
+      "covered": 254,
+      "total": 295
+    },
+    "rust/desktop/checks/project.rs": {
+      "covered": 175,
+      "total": 195
+    },
+    "rust/desktop/clipboard.rs": {
+      "covered": 55,
+      "total": 78
+    },
+    "rust/desktop/companion.rs": {
+      "covered": 113,
+      "total": 323
+    },
+    "rust/desktop/compatibility.rs": {
+      "covered": 5,
+      "total": 62
+    },
+    "rust/desktop/console.rs": {
+      "covered": 102,
+      "total": 368
+    },
+    "rust/desktop/console/debugger.rs": {
+      "covered": 75,
+      "total": 355
+    },
+    "rust/desktop/dates.rs": {
+      "covered": 170,
+      "total": 189
+    },
+    "rust/desktop/decompose.rs": {
+      "covered": 231,
+      "total": 267
+    },
+    "rust/desktop/decompose/list.rs": {
+      "covered": 57,
+      "total": 64
+    },
+    "rust/desktop/exchange.rs": {
+      "covered": 150,
+      "total": 434
+    },
+    "rust/desktop/files.rs": {
+      "covered": 454,
+      "total": 753
+    },
+    "rust/desktop/files/export.rs": {
+      "covered": 140,
+      "total": 231
+    },
+    "rust/desktop/find.rs": {
+      "covered": 782,
+      "total": 875
+    },
+    "rust/desktop/flow.rs": {
+      "covered": 304,
+      "total": 329
+    },
+    "rust/desktop/formulas.rs": {
+      "covered": 104,
+      "total": 237
+    },
+    "rust/desktop/formulas/library.rs": {
+      "covered": 38,
+      "total": 146
+    },
+    "rust/desktop/guide.rs": {
+      "covered": 314,
+      "total": 336
+    },
+    "rust/desktop/h2.rs": {
+      "covered": 56,
+      "total": 249
+    },
+    "rust/desktop/hierarchy.rs": {
+      "covered": 101,
+      "total": 482
+    },
+    "rust/desktop/hierarchy/pairing.rs": {
+      "covered": 88,
+      "total": 308
+    },
+    "rust/desktop/images.rs": {
+      "covered": 87,
+      "total": 290
+    },
+    "rust/desktop/input.rs": {
+      "covered": 72,
+      "total": 74
+    },
+    "rust/desktop/mod.rs": {
+      "covered": 513,
+      "total": 658
+    },
+    "rust/desktop/navigation.rs": {
+      "covered": 121,
+      "total": 154
+    },
+    "rust/desktop/navigator.rs": {
+      "covered": 368,
+      "total": 824
+    },
+    "rust/desktop/organize.rs": {
+      "covered": 50,
+      "total": 265
+    },
+    "rust/desktop/owners.rs": {
+      "covered": 113,
+      "total": 155
+    },
+    "rust/desktop/panels.rs": {
+      "covered": 454,
+      "total": 1037
+    },
+    "rust/desktop/panels/docking.rs": {
+      "covered": 194,
+      "total": 286
+    },
+    "rust/desktop/preview.rs": {
+      "covered": 56,
+      "total": 160
+    },
+    "rust/desktop/print.rs": {
+      "covered": 371,
+      "total": 529
+    },
+    "rust/desktop/print/overview.rs": {
+      "covered": 59,
+      "total": 133
+    },
+    "rust/desktop/processes.rs": {
+      "covered": 319,
+      "total": 409
+    },
+    "rust/desktop/project_options.rs": {
+      "covered": 108,
+      "total": 340
+    },
+    "rust/desktop/properties.rs": {
+      "covered": 527,
+      "total": 831
+    },
+    "rust/desktop/properties/dfds.rs": {
+      "covered": 19,
+      "total": 88
+    },
+    "rust/desktop/readers.rs": {
+      "covered": 188,
+      "total": 222
+    },
+    "rust/desktop/reports/compatibility.rs": {
+      "covered": 114,
+      "total": 141
+    },
+    "rust/desktop/reports/form.rs": {
+      "covered": 217,
+      "total": 334
+    },
+    "rust/desktop/reports/links.rs": {
+      "covered": 89,
+      "total": 103
+    },
+    "rust/desktop/reports/mod.rs": {
+      "covered": 265,
+      "total": 505
+    },
+    "rust/desktop/reports/picker.rs": {
+      "covered": 248,
+      "total": 328
+    },
+    "rust/desktop/reports/source.rs": {
+      "covered": 176,
+      "total": 196
+    },
+    "rust/desktop/reports/tree.rs": {
+      "covered": 246,
+      "total": 394
+    },
+    "rust/desktop/scripts.rs": {
+      "covered": 382,
+      "total": 593
+    },
+    "rust/desktop/settings/defaults.rs": {
+      "covered": 126,
+      "total": 137
+    },
+    "rust/desktop/settings/mod.rs": {
+      "covered": 179,
+      "total": 244
+    },
+    "rust/desktop/settings/samples.rs": {
+      "covered": 203,
+      "total": 205
+    },
+    "rust/desktop/sheets.rs": {
+      "covered": 81,
+      "total": 129
+    },
+    "rust/desktop/spool.rs": {
+      "covered": 40,
+      "total": 80
+    },
+    "rust/desktop/start.rs": {
+      "covered": 484,
+      "total": 725
+    },
+    "rust/desktop/streams/form.rs": {
+      "covered": 358,
+      "total": 439
+    },
+    "rust/desktop/streams/join.rs": {
+      "covered": 58,
+      "total": 204
+    },
+    "rust/desktop/streams/mod.rs": {
+      "covered": 327,
+      "total": 354
+    },
+    "rust/desktop/streams/register.rs": {
+      "covered": 84,
+      "total": 270
+    },
+    "rust/desktop/style_copy.rs": {
+      "covered": 61,
+      "total": 92
+    },
+    "rust/desktop/table.rs": {
+      "covered": 156,
+      "total": 160
+    },
+    "rust/desktop/tabs.rs": {
+      "covered": 367,
+      "total": 412
+    },
+    "rust/desktop/team.rs": {
+      "covered": 426,
+      "total": 1150
+    },
+    "rust/desktop/team/branches.rs": {
+      "covered": 79,
+      "total": 271
+    },
+    "rust/desktop/team/personal.rs": {
+      "covered": 26,
+      "total": 110
+    },
+    "rust/desktop/team/refresh.rs": {
+      "covered": 65,
+      "total": 74
+    },
+    "rust/desktop/templates.rs": {
+      "covered": 149,
+      "total": 326
+    },
+    "rust/desktop/theme.rs": {
+      "covered": 459,
+      "total": 499
+    },
+    "rust/desktop/transfer.rs": {
+      "covered": 58,
+      "total": 173
+    },
+    "rust/desktop/trees.rs": {
+      "covered": 43,
+      "total": 51
+    },
+    "rust/desktop/versions.rs": {
+      "covered": 565,
+      "total": 703
+    },
+    "rust/desktop/window.rs": {
+      "covered": 217,
+      "total": 237
+    },
+    "rust/dfds.rs": {
+      "covered": 228,
+      "total": 237
+    },
+    "rust/directory/codec.rs": {
+      "covered": 205,
+      "total": 215
+    },
+    "rust/directory/ids.rs": {
+      "covered": 65,
+      "total": 68
+    },
+    "rust/directory/read.rs": {
+      "covered": 212,
+      "total": 228
+    },
+    "rust/directory/update.rs": {
+      "covered": 204,
+      "total": 221
+    },
+    "rust/directory/write.rs": {
+      "covered": 255,
+      "total": 264
+    },
+    "rust/directory/yaml.rs": {
+      "covered": 152,
+      "total": 158
+    },
+    "rust/editing.rs": {
+      "covered": 319,
+      "total": 343
+    },
+    "rust/editing/clipboard.rs": {
+      "covered": 236,
+      "total": 260
+    },
+    "rust/editing/clipboard/placement.rs": {
+      "covered": 257,
+      "total": 273
+    },
+    "rust/editing/clipboard/relocation.rs": {
+      "covered": 267,
+      "total": 284
+    },
+    "rust/exchange.rs": {
+      "covered": 147,
+      "total": 171
+    },
+    "rust/formula/calc.rs": {
+      "covered": 322,
+      "total": 334
+    },
+    "rust/formula/mod.rs": {
+      "covered": 29,
+      "total": 31
+    },
+    "rust/formula/parser.rs": {
+      "covered": 278,
+      "total": 284
+    },
+    "rust/formula/portable.rs": {
+      "covered": 54,
+      "total": 56
+    },
+    "rust/formula/references.rs": {
+      "covered": 193,
+      "total": 232
+    },
+    "rust/formula/value.rs": {
+      "covered": 221,
+      "total": 252
+    },
+    "rust/h2/access.rs": {
+      "covered": 161,
+      "total": 165
+    },
+    "rust/h2/mod.rs": {
+      "covered": 316,
+      "total": 358
+    },
+    "rust/h2/sql.rs": {
+      "covered": 303,
+      "total": 327
+    },
+    "rust/hierarchy.rs": {
+      "covered": 419,
+      "total": 444
+    },
+    "rust/hierarchy/through.rs": {
+      "covered": 119,
+      "total": 126
+    },
+    "rust/hierarchy/wrap.rs": {
+      "covered": 91,
+      "total": 92
+    },
+    "rust/idl/mod.rs": {
+      "covered": 44,
+      "total": 58
+    },
+    "rust/idl/parse.rs": {
+      "covered": 314,
+      "total": 339
+    },
+    "rust/idl/read.rs": {
+      "covered": 290,
+      "total": 313
+    },
+    "rust/idl/write.rs": {
+      "covered": 276,
+      "total": 290
+    },
+    "rust/import.rs": {
+      "covered": 343,
+      "total": 366
+    },
+    "rust/layout.rs": {
+      "covered": 724,
+      "total": 735
+    },
+    "rust/legacy.rs": {
+      "covered": 168,
+      "total": 175
+    },
+    "rust/line.rs": {
+      "covered": 116,
+      "total": 128
+    },
+    "rust/main.rs": {
+      "covered": 483,
+      "total": 723
+    },
+    "rust/merge.rs": {
+      "covered": 558,
+      "total": 587
+    },
+    "rust/merge/captions.rs": {
+      "covered": 105,
+      "total": 109
+    },
+    "rust/merge/icons.rs": {
+      "covered": 107,
+      "total": 112
+    },
+    "rust/merge/order.rs": {
+      "covered": 213,
+      "total": 221
+    },
+    "rust/merge/order/streams.rs": {
+      "covered": 122,
+      "total": 129
+    },
+    "rust/merge/prices.rs": {
+      "covered": 112,
+      "total": 120
+    },
+    "rust/merge/promoted.rs": {
+      "covered": 41,
+      "total": 42
+    },
+    "rust/merge/renumber.rs": {
+      "covered": 308,
+      "total": 330
+    },
+    "rust/merge/reports.rs": {
+      "covered": 205,
+      "total": 217
+    },
+    "rust/model.rs": {
+      "covered": 514,
+      "total": 526
+    },
+    "rust/navigator.rs": {
+      "covered": 343,
+      "total": 401
+    },
+    "rust/organize.rs": {
+      "covered": 271,
+      "total": 291
+    },
+    "rust/paper.rs": {
+      "covered": 51,
+      "total": 53
+    },
+    "rust/persist.rs": {
+      "covered": 532,
+      "total": 539
+    },
+    "rust/print_cli.rs": {
+      "covered": 32,
+      "total": 34
+    },
+    "rust/printing.rs": {
+      "covered": 147,
+      "total": 157
+    },
+    "rust/printing/output.rs": {
+      "covered": 112,
+      "total": 117
+    },
+    "rust/project.rs": {
+      "covered": 340,
+      "total": 346
+    },
+    "rust/render.rs": {
+      "covered": 812,
+      "total": 822
+    },
+    "rust/render/batch.rs": {
+      "covered": 178,
+      "total": 189
+    },
+    "rust/render/dfds.rs": {
+      "covered": 66,
+      "total": 79
+    },
+    "rust/render/emf.rs": {
+      "covered": 157,
+      "total": 170
+    },
+    "rust/render/pdf.rs": {
+      "covered": 115,
+      "total": 118
+    },
+    "rust/render/preview.rs": {
+      "covered": 112,
+      "total": 119
+    },
+    "rust/report/compatibility.rs": {
+      "covered": 112,
+      "total": 116
+    },
+    "rust/report/docx/mod.rs": {
+      "covered": 144,
+      "total": 151
+    },
+    "rust/report/docx/table.rs": {
+      "covered": 139,
+      "total": 149
+    },
+    "rust/report/format.rs": {
+      "covered": 103,
+      "total": 113
+    },
+    "rust/report/graph.rs": {
+      "covered": 349,
+      "total": 383
+    },
+    "rust/report/inline.rs": {
+      "covered": 142,
+      "total": 154
+    },
+    "rust/report/jssp.rs": {
+      "covered": 410,
+      "total": 464
+    },
+    "rust/report/jssp/console.rs": {
+      "covered": 114,
+      "total": 121
+    },
+    "rust/report/jssp/docbook.rs": {
+      "covered": 88,
+      "total": 95
+    },
+    "rust/report/jssp/include.rs": {
+      "covered": 64,
+      "total": 68
+    },
+    "rust/report/jssp/table.rs": {
+      "covered": 143,
+      "total": 166
+    },
+    "rust/report/links.rs": {
+      "covered": 144,
+      "total": 148
+    },
+    "rust/report/markup.rs": {
+      "covered": 282,
+      "total": 296
+    },
+    "rust/report/markup/table.rs": {
+      "covered": 168,
+      "total": 182
+    },
+    "rust/report/mod.rs": {
+      "covered": 193,
+      "total": 197
+    },
+    "rust/report/nested.rs": {
+      "covered": 202,
+      "total": 207
+    },
+    "rust/report/output.rs": {
+      "covered": 200,
+      "total": 205
+    },
+    "rust/report/print.rs": {
+      "covered": 260,
+      "total": 268
+    },
+    "rust/report/print/spans.rs": {
+      "covered": 150,
+      "total": 156
+    },
+    "rust/report/query.rs": {
+      "covered": 459,
+      "total": 481
+    },
+    "rust/report/route.rs": {
+      "covered": 195,
+      "total": 220
+    },
+    "rust/report/template.rs": {
+      "covered": 172,
+      "total": 178
+    },
+    "rust/report/tree.rs": {
+      "covered": 89,
+      "total": 90
+    },
+    "rust/responsibility.rs": {
+      "covered": 158,
+      "total": 163
+    },
+    "rust/routing.rs": {
+      "covered": 272,
+      "total": 296
+    },
+    "rust/routing/displace.rs": {
+      "covered": 171,
+      "total": 174
+    },
+    "rust/routing/lanes.rs": {
+      "covered": 329,
+      "total": 341
+    },
+    "rust/routing/lanes/parallel.rs": {
+      "covered": 110,
+      "total": 116
+    },
+    "rust/script/debug.rs": {
+      "covered": 87,
+      "total": 95
+    },
+    "rust/script/lexer.rs": {
+      "covered": 107,
+      "total": 121
+    },
+    "rust/script/markup.rs": {
+      "covered": 127,
+      "total": 130
+    },
+    "rust/script/methods.rs": {
+      "covered": 120,
+      "total": 271
+    },
+    "rust/script/mod.rs": {
+      "covered": 249,
+      "total": 260
+    },
+    "rust/script/references.rs": {
+      "covered": 45,
+      "total": 47
+    },
+    "rust/script/runtime.rs": {
+      "covered": 213,
+      "total": 271
+    },
+    "rust/script/syntax.rs": {
+      "covered": 500,
+      "total": 519
+    },
+    "rust/script_cli.rs": {
+      "covered": 44,
+      "total": 55
+    },
+    "rust/search.rs": {
+      "covered": 507,
+      "total": 537
+    },
+    "rust/storage.rs": {
+      "covered": 761,
+      "total": 790
+    },
+    "rust/tabular.rs": {
+      "covered": 456,
+      "total": 478
+    },
+    "rust/tabular/matrix.rs": {
+      "covered": 370,
+      "total": 377
+    },
+    "rust/tabular/prices.rs": {
+      "covered": 100,
+      "total": 104
+    },
+    "rust/tabular/source.rs": {
+      "covered": 169,
+      "total": 189
+    },
+    "rust/team/access.rs": {
+      "covered": 162,
+      "total": 169
+    },
+    "rust/team/access/cells.rs": {
+      "covered": 133,
+      "total": 140
+    },
+    "rust/team/branches.rs": {
+      "covered": 16,
+      "total": 16
+    },
+    "rust/team/client.rs": {
+      "covered": 250,
+      "total": 275
+    },
+    "rust/team/http.rs": {
+      "covered": 195,
+      "total": 216
+    },
+    "rust/team/mod.rs": {
+      "covered": 107,
+      "total": 113
+    },
+    "rust/team/store.rs": {
+      "covered": 555,
+      "total": 568
+    },
+    "rust/team/store/admin.rs": {
+      "covered": 99,
+      "total": 101
+    },
+    "rust/team/store/compact.rs": {
+      "covered": 148,
+      "total": 154
+    },
+    "rust/team/store/groups.rs": {
+      "covered": 184,
+      "total": 185
+    },
+    "rust/team/store/tracks.rs": {
+      "covered": 164,
+      "total": 165
+    },
+    "rust/team_cli.rs": {
+      "covered": 135,
+      "total": 330
+    },
+    "rust/templates.rs": {
+      "covered": 226,
+      "total": 227
+    },
+    "rust/templates/library.rs": {
+      "covered": 111,
+      "total": 116
+    },
+    "rust/templates/sheet.rs": {
+      "covered": 154,
+      "total": 169
+    },
+    "rust/trace.rs": {
+      "covered": 228,
+      "total": 282
+    },
+    "rust/transfer/catalogs.rs": {
+      "covered": 252,
+      "total": 267
+    },
+    "rust/transfer/diagrams.rs": {
+      "covered": 215,
+      "total": 229
+    },
+    "rust/transfer/mod.rs": {
+      "covered": 126,
+      "total": 135
+    },
+    "rust/transfer/plan.rs": {
+      "covered": 176,
+      "total": 188
+    },
+    "rust/transfer/schema.rs": {
+      "covered": 350,
+      "total": 384
+    },
+    "rust/transfer/values.rs": {
+      "covered": 161,
+      "total": 192
+    },
+    "rust/validate.rs": {
+      "covered": 129,
+      "total": 169
+    },
+    "rust/validate/help.rs": {
+      "covered": 91,
+      "total": 110
+    },
+    "rust/versions.rs": {
+      "covered": 117,
+      "total": 127
+    },
+    "rust/web/data.rs": {
+      "covered": 335,
+      "total": 365
+    },
+    "rust/web/diagrams.rs": {
+      "covered": 236,
+      "total": 253
+    },
+    "rust/web/mod.rs": {
+      "covered": 235,
+      "total": 257
+    },
+    "rust/web/preview.rs": {
+      "covered": 129,
+      "total": 138
+    },
+    "rust/web/results.rs": {
+      "covered": 84,
+      "total": 96
+    },
+    "rust/working.rs": {
+      "covered": 78,
+      "total": 79
+    }
+  }
+}

@@ -52,7 +52,12 @@ impl Value {
         {
             return Ok(Self::Date(date.and_hms_opt(0, 0, 0).unwrap().and_utc()));
         }
-        Ok(Self::Date(DateTime::parse_from_rfc3339(text)?.to_utc()))
+        ensure!(
+            crate::dates::exact_millis(text),
+            "Формула даты требует точности до миллисекунд"
+        );
+        let stamp = crate::dates::instant(text).context("Не удалось прочитать дату в формуле")?;
+        Ok(Self::Date(stamp.to_utc()))
     }
     pub(crate) fn number(n: f64) -> Result<Self> {
         ensure!(

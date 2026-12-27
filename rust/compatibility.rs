@@ -1,14 +1,19 @@
 //! Read-only compatibility check against the reference Ramus FileDatabaseFactory.
 //! A normal save never changes the required modules. An explicit copy may
 //! remove one legacy requirement, only after proving both tables are empty.
+mod timestamps;
 use crate::{
     Database, Project,
+    catalog::check_branch,
+    formula::Expression,
+    script::Library,
     storage::{properties, write_new},
 };
 use anyhow::{Context, Result, ensure};
 use roxmltree::{Document, ParsingOptions};
 use serde::Serialize;
 use std::{collections::BTreeSet, path::Path};
+pub use timestamps::Timestamps;
 
 const MANIFEST: &str = "data/application_metadata.xml";
 const WAY: &str = "Attribute.Doc.Way";
@@ -57,6 +62,73 @@ const REGISTERED: &[&str] = &[
     "ReportCorePlugin",
 ];
 
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct Decimals {
+    pub rules: usize,
+    pub literals: usize,
+    pub unchecked_rules: usize,
+}
+
+impl Decimals {
+    pub fn explanation(&self) -> String {
+        let mut lines = Vec::new();
+        if self.literals != 0 {
+            lines.push(format!("Дробных констант — {}, формул с ними — {}. В зависимости от языка системы Ramus может прочитать 1.25 как 1 или 125.", self.literals, self.rules));
+        }
+        if self.unchecked_rules != 0 {
+            lines.push(format!("Формул с точкой или запятой, которые не удалось проверить, — {}. Копия с заменой дробей недоступна.", self.unchecked_rules));
+        }
+        lines.join("\n")
+    }
+}
+
+// Use the original rows for parsing and a separate, disposable snapshot for
+// changes. Never calculate an expression or run a module as part of export.
+fn scan_decimals(db: &Database, mut destination: Option<&mut Database>) -> Result<Decimals> {
+    let mut counts = Decimals::default();
+    let mut library = None;
+    for (table, field) in [("functions", "FUNCTION"), ("formulas", "FORMULA")] {
+        for (index, row) in db
+            .rows(table)
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.live())
+        {
+            let code = row.get(field);
+            if !code.contains(['.', ',']) {
+                continue;
+            }
+            let lib = library.get_or_insert_with(|| Library::load(db));
+            let replacement = Expression::protect_decimals(code, lib).and_then(|result| {
+                if result.is_some() {
+                    check_branch(row, table)?;
+                }
+                Ok(result)
+            });
+            match replacement {
+                Ok(None) => {}
+                Ok(Some((value, count))) => {
+                    counts.rules += 1;
+                    counts.literals += count;
+                    if let Some(copy) = &mut destination {
+                        copy.edit(table)[index].set(field, value);
+                    }
+                }
+                Err(_) if destination.is_none() => counts.unchecked_rules += 1,
+                Err(err) => {
+                    return Err(err).with_context(|| {
+                        format!(
+                            "Не удалось проверить формулу в {table}, строка {}",
+                            index + 1
+                        )
+                    });
+                }
+            }
+        }
+    }
+    Ok(counts)
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Review {
     pub models: usize,
@@ -68,10 +140,12 @@ pub struct Review {
     pub required: usize,
     pub missing: Vec<String>,
     pub unused_doc_way: bool,
+    pub decimals: Decimals,
+    pub timestamps: Timestamps,
 }
 impl Review {
     pub fn can_export(&self) -> bool {
-        self.missing.is_empty()
+        self.missing.is_empty() && self.timestamps.blocked == 0
     }
     pub fn summary(&self) -> String {
         let mut lines = vec![
@@ -91,6 +165,14 @@ impl Review {
             lines.push("Список модулей для копии проверен. Проверьте результат и отчёты в своей версии Ramus.".into());
         } else {
             lines.push(format!("В проверенной версии Java Ramus отсутствуют модули {}. Копия заблокирована, чтобы сохранить их данные.", self.missing.join(", ")));
+        }
+        let dates = self.timestamps.explanation();
+        if !dates.is_empty() {
+            lines.push(dates);
+        }
+        let decimals = self.decimals.explanation();
+        if !decimals.is_empty() {
+            lines.push(decimals);
         }
         if self.manual_owners != 0 {
             lines.push(format!("Проверьте ответственных в XML-отчётах. Ручных назначений, отличающихся от механизмов, — {}.", self.manual_owners));
@@ -308,6 +390,10 @@ impl Project {
     /// Summarise the current in-memory project. No script is executed and
     /// no connection is made to an external application or network.
     pub fn ramus_review(&self) -> Result<Review> {
+        self.prepare_ramus_copy().map(|(_, review)| review)
+    }
+
+    fn prepare_ramus_copy(&self) -> Result<(Database, Review)> {
         let names = requirements(&self.db)?;
         let unused_doc_way = names.contains(&WAY) && unused_doc_way(&self.db);
         let missing = names
@@ -317,6 +403,7 @@ impl Project {
             .map(str::to_owned)
             .collect();
         let owners = self.responsibilities()?;
+        let mut db = self.to_database()?;
         let mut review = Review {
             models: self.models.len(),
             sheets: 0,
@@ -327,6 +414,8 @@ impl Project {
             required: names.len(),
             missing,
             unused_doc_way,
+            decimals: scan_decimals(&self.db, None)?,
+            timestamps: timestamps::prepare(&mut db),
         };
         for page in self.models.iter().flat_map(|m| m.pages.values()) {
             review.sheets += 1;
@@ -338,7 +427,15 @@ impl Project {
                 .filter(|b| owners.review_manual_owner(self, b))
                 .count();
         }
-        Ok(review)
+        Ok((db, review))
+    }
+
+    /// Write portable Eval numeric constants only on explicit request. This
+    /// leaves the editor, saved cell values and their dependencies untouched.
+    pub fn write_ramus_decimal_copy(&self, path: &Path) -> Result<()> {
+        let mut project = self.clone();
+        scan_decimals(&self.db, Some(&mut project.db))?;
+        project.write_ramus_copy(path)
     }
 
     /// Build in memory, reopen and compare the logical records before the
@@ -353,13 +450,17 @@ impl Project {
             !path.exists(),
             "Выберите новое имя. Копия не заменяет существующий файл."
         );
-        let review = self.ramus_review()?;
+        let (mut db, review) = self.prepare_ramus_copy()?;
         ensure!(
-            review.can_export(),
+            review.missing.is_empty(),
             "В Java Ramus отсутствуют модули {}. Данные не изменены.",
             review.missing.join(", ")
         );
-        let mut db = self.to_database()?;
+        ensure!(
+            review.timestamps.blocked == 0,
+            "{}",
+            review.timestamps.explanation()
+        );
         if review.unused_doc_way {
             ensure!(unused_doc_way(&db), "Модуль Doc.Way содержит данные");
             remove_requirement(&mut db)?;
@@ -372,9 +473,10 @@ impl Project {
             "Копия отличается от модели. {}",
             changed.summary()
         );
+        let verified = reopened.ramus_review()?;
         ensure!(
-            reopened.ramus_review()?.can_export(),
-            "Не удалось подтвердить перечень модулей копии"
+            verified.can_export() && verified.timestamps.converted == 0,
+            "Не удалось подтвердить перечень модулей и формат дат копии"
         );
         for (name, data) in db.files() {
             ensure!(
@@ -391,6 +493,91 @@ mod tests {
     use super::*;
     use crate::{Notation, storage::properties_xml};
     use std::fs;
+
+    #[test]
+    fn decimal_copy_targets_only_atoms_and_respects_the_parser_limits() {
+        let lib = Library::default();
+        let protect = |text: &str| Expression::protect_decimals(text, &lib);
+        for (src, expected, count) in [
+            (
+                " \t= - .25 ^ 2 + 3.  ",
+                " \t= - N('.25';'.') ^ 2 + N('3.';'.')  ",
+                2,
+            ),
+            (
+                "=A1 + E2A3 * .002 + A4A5 - 1,20",
+                "=A1 + E2A3 * N('.002';'.') + A4A5 - N('1.20';'.')",
+                2,
+            ),
+            (
+                r#""🍋 4.2 \#{8.25} / #{ .03 + '1,2' }""#,
+                r#""🍋 4.2 \#{8.25} / #{ N('.03';'.') + '1,2' }""#,
+                1,
+            ),
+            ("0.1+N('0.2';'.')", "N('0.1';'.')+N('0.2';'.')", 1),
+        ] {
+            let (result, n) = protect(src).unwrap().unwrap();
+            assert_eq!(result, expected);
+            assert_eq!(n, count);
+            assert!(protect(&result).unwrap().is_none());
+        }
+        for text in [
+            "'#{3.5}'",
+            "'Цена 1,28'",
+            "N('1.25';'.')",
+            "A12+E1A3",
+            r#""Уже #{N('2.25';'.')}""#,
+        ] {
+            assert!(protect(text).unwrap().is_none());
+        }
+        let large = format!("'{}'+1.5", "x".repeat(16 * 1024 - 7));
+        assert!(Expression::parse(&large).is_ok());
+        assert!(protect(&large).is_err());
+        let points = (0..172).map(|_| "#{1.25}").collect::<String>();
+        let too_many = format!("\"{points}\"");
+        assert!(Expression::parse(&too_many).is_ok());
+        assert!(protect(&too_many).is_err());
+    }
+
+    #[test]
+    fn decimal_copy_refuses_branch_history_and_unsupported_or_malformed_rules_atomically() {
+        use crate::formula::Target;
+        let mut p = Project::empty();
+        let q = p.add_catalog("Заказы").unwrap();
+        let a = p.add_column(q, "Стоимость", "Double", -1).unwrap();
+        for title in ["Первая", "Вторая"] {
+            let element = p.add_item(q, -1, title).unwrap();
+            p.set_formula(
+                Target::Cell {
+                    element,
+                    attribute: a,
+                },
+                "1.25",
+                true,
+            )
+            .unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        for (key, bad) in [
+            ("VALUE_BRANCH_ID", "7"),
+            ("FORMULA", "Неизвестная(4.5)"),
+            ("FORMULA", "1.2.3"),
+        ] {
+            let mut damaged = p.clone();
+            damaged.db.edit("formulas")[1].set(key, bad);
+            let report = damaged.ramus_review().unwrap();
+            assert_eq!(
+                (report.decimals.rules, report.decimals.unchecked_rules),
+                (1, 1)
+            );
+            assert!(report.summary().contains("недоступна"));
+            let out = dir.path().join("Запрещено.rsf");
+            assert!(damaged.write_ramus_decimal_copy(&out).is_err());
+            assert!(!out.exists());
+            assert_eq!(damaged.db.rows("formulas")[0].get("FORMULA"), "1.25");
+            assert_eq!(damaged.db.rows("formulas")[1].get(key), bad);
+        }
+    }
 
     fn legacy() -> Project {
         let p = Project::new("Секретное название", Notation::Idef0);

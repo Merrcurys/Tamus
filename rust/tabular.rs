@@ -26,6 +26,18 @@ pub fn extension(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
+pub(crate) fn sheet_name(title: &str) -> String {
+    let title = title
+        .trim()
+        .replace(['[', ']', '/', '\\', '?', ':', '*', '\''], " ");
+    let title = title.trim();
+    if title.is_empty() {
+        "Данные".into()
+    } else {
+        title.chars().take(31).collect()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Grid {
     pub title: String,
@@ -200,20 +212,10 @@ impl Grid {
     }
 
     pub fn xlsx(tables: &[Self]) -> Result<Vec<u8>> {
-        Self::workbook(tables, &[], &[])
+        Self::workbook(tables, &[])
     }
 
-    /// The report title occupies the first spreadsheet row. Range offsets
-    /// start at the first data row in the exported grid.
-    pub(crate) fn report_xlsx(&self, spans: &[[usize; 4]]) -> Result<Vec<u8>> {
-        Self::workbook(std::slice::from_ref(self), spans, &[])
-    }
-
-    fn workbook(
-        tables: &[Self],
-        spans: &[[usize; 4]],
-        currencies: &[CurrencyColumns],
-    ) -> Result<Vec<u8>> {
+    fn workbook(tables: &[Self], currencies: &[CurrencyColumns]) -> Result<Vec<u8>> {
         ensure!(!tables.is_empty(), "Нет таблиц для экспорта");
         let mut wb = Workbook::new();
         let header = Format::new()
@@ -252,16 +254,8 @@ impl Grid {
             };
             ensure!(!table.headers.is_empty(), "Нет столбцов");
             let sheet = wb.add_worksheet();
-            let title = table
-                .title
-                .trim()
-                .replace(['[', ']', '/', '\\', '?', ':', '*', '\''], " ");
-            let base = if title.trim().is_empty() {
-                "Данные"
-            } else {
-                title.trim()
-            };
-            let mut name = base.chars().take(31).collect::<String>();
+            let base = sheet_name(&table.title);
+            let mut name = base.clone();
             for id in 2.. {
                 if names.insert(name.to_lowercase()) {
                     break;
@@ -387,11 +381,10 @@ impl Grid {
                         Some("Boolean") if matches!(value.as_str(), "Да" | "Нет") => {
                             sheet.write_boolean(r, col, value == "Да")?;
                         }
-                        _ if spans.is_empty()
-                            && (value.contains('\n')
-                                || widths
-                                    .get(i)
-                                    .is_some_and(|w| value.chars().count() + 2 > *w)) =>
+                        _ if value.contains('\n')
+                            || widths
+                                .get(i)
+                                .is_some_and(|w| value.chars().count() + 2 > *w) =>
                         {
                             sheet.write_string_with_format(r, col, value, &wrapped)?;
                         }
@@ -401,37 +394,12 @@ impl Grid {
                     }
                 }
             }
-            if spans.is_empty() {
-                sheet.autofilter(
-                    0,
-                    0,
-                    table.rows.len().try_into()?,
-                    (table.headers.len() - 1).try_into()?,
-                )?;
-            } else {
-                // A filter can hide some rows of a vertical merge.
-                let format = Format::new()
-                    .set_text_wrap()
-                    .set_align(rust_xlsxwriter::FormatAlign::Top);
-                for &[r, c, end, last] in spans {
-                    ensure!(
-                        r <= end
-                            && c <= last
-                            && end < table.rows.len()
-                            && last < table.headers.len(),
-                        "Некорректная область объединения"
-                    );
-                    let text = table.rows[r].get(c).context("Не хватает столбцов")?;
-                    sheet.merge_range(
-                        (r + 1).try_into()?,
-                        c.try_into()?,
-                        (end + 1).try_into()?,
-                        last.try_into()?,
-                        text,
-                        &format,
-                    )?;
-                }
-            }
+            sheet.autofilter(
+                0,
+                0,
+                table.rows.len().try_into()?,
+                (table.headers.len() - 1).try_into()?,
+            )?;
         }
         Ok(wb.save_to_buffer()?)
     }
@@ -444,7 +412,7 @@ impl Grid {
     pub fn export_catalog(db: &Database, q: Id, ext: &str) -> Result<(String, Vec<u8>)> {
         let (grid, columns) = Self::catalog_values(db, q)?;
         let bytes = if ext == "xlsx" {
-            Self::workbook(std::slice::from_ref(&grid), &[], &[columns])?
+            Self::workbook(std::slice::from_ref(&grid), &[columns])?
         } else {
             grid.bytes(ext)?
         };
@@ -544,7 +512,7 @@ impl Project {
     pub fn export_catalogs(&self, root: Option<Id>, ext: &str) -> Result<Vec<u8>> {
         if ext == "xlsx" {
             let (tables, units) = self.catalog_values(root)?;
-            return Grid::workbook(&tables, &[], &units);
+            return Grid::workbook(&tables, &units);
         }
         let q = root.context("Укажите --catalog или книгу .xlsx для всех классификаторов")?;
         ensure!(

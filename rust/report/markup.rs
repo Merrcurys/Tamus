@@ -1,12 +1,18 @@
 //! Interpret the report's presentation, never its active HTML. The tokenizer
 //! decodes character references. Imported tags and attributes are not copied.
-use super::{Block, Document, Line, Properties};
+use super::{
+    Block, Document, Line, Properties,
+    inline::{self, Marks, Tags},
+};
 use anyhow::{Result, ensure};
 use html5gum::{Token, Tokenizer};
 
 #[derive(Default)]
 struct Sheet {
     text: String,
+    marks: Marks,
+    active: Tags,
+    flags: u8,
     props: Properties,
     blocks: Vec<Block>,
     parts: Vec<Block>,
@@ -22,6 +28,26 @@ struct Sheet {
 mod table;
 use table::PendingTable;
 impl Sheet {
+    fn clear_text(&mut self) {
+        self.text.clear();
+        self.marks = Marks::default();
+    }
+    fn clear_styles(&mut self) {
+        self.active = Tags::default();
+        self.flags = 0;
+    }
+    // Marks are byte offsets in the normalized string. Remove the same
+    // whitespace from the marks, then make room for an optional list label.
+    fn trimmed_marks(&self, prefix: usize) -> Marks {
+        let text = self.text.trim_start();
+        let start = self.text.len() - text.len();
+        let mut out = Marks::default();
+        out.add_slice(
+            prefix,
+            inline::slice(self.marks.as_slice(), start, text.trim_end().len()),
+        );
+        out
+    }
     fn flush(&mut self) {
         if self.table.is_some() {
             return;
@@ -36,18 +62,19 @@ impl Sheet {
                 self.props.set("ListDepth", self.lists.len());
             }
             self.blocks.push(Block::Line(Line {
-                marks: Default::default(),
+                marks: self.trimmed_marks(label.len() - text.len()),
                 text: label,
                 props: std::mem::take(&mut self.props),
             }));
         }
-        self.text.clear();
+        self.clear_text();
         self.props = Properties::default();
     }
     fn text(&mut self, s: &str) -> Result<()> {
         if self.table.is_some() && !self.in_cell && !self.in_caption {
             return Ok(());
         }
+        let offset = self.text.len();
         if self.pre {
             self.text.push_str(s);
         } else {
@@ -61,6 +88,7 @@ impl Sheet {
                 }
             }
         }
+        self.marks.add(offset, self.text.len() - offset, self.flags);
         ensure!(
             self.text.len() <= 256 * 1024,
             "Один абзац отчёта превышает 256 КиБ"
@@ -73,10 +101,10 @@ impl Sheet {
             self.parts.push(Block::Line(Line {
                 text: text.to_owned(),
                 props: Properties::default(),
-                marks: Default::default(),
+                marks: self.trimmed_marks(0),
             }));
         }
-        self.text.clear();
+        self.clear_text();
     }
     fn add_blocks(&mut self, blocks: Vec<Block>) -> Result<()> {
         ensure!(
@@ -95,13 +123,16 @@ impl Sheet {
         if !self.parts.is_empty() {
             self.part();
         }
-        if self.in_cell
-            && let Some(t) = &mut self.table
-        {
-            t.push(&self.text, std::mem::take(&mut self.parts))?;
+        if self.in_cell {
+            let marks = self.trimmed_marks(0);
+            if let Some(t) = &mut self.table {
+                t.push(&self.text, marks, std::mem::take(&mut self.parts))?;
+            }
+            // An unclosed tag inside one cell must not style its neighbours.
+            self.clear_styles();
         }
         self.in_cell = false;
-        self.text.clear();
+        self.clear_text();
         Ok(())
     }
     fn end_row(&mut self) -> Result<()> {
@@ -123,6 +154,13 @@ impl Sheet {
         Ok(())
     }
     fn tag(&mut self, tag: &str, opening: bool, number: Option<u32>) -> Result<()> {
+        let name = if tag == "emphasis" { "b" } else { tag };
+        if (self.table.is_none() || self.in_cell || self.in_caption)
+            && let Some(flags) = self.active.change(name, opening)
+        {
+            self.flags = flags;
+            return Ok(());
+        }
         if matches!(tag, "ol" | "ul" | "orderedlist" | "itemizedlist") {
             self.flush();
             if opening {
@@ -179,16 +217,19 @@ impl Sheet {
                 }
                 ("caption" | "title", start) if !self.in_cell => {
                     if start {
-                        self.text.clear();
+                        self.clear_text();
                     } else if self.in_caption && !self.text.trim().is_empty() {
                         let mut props = Properties::default();
                         props.set("FontType", 1);
                         self.blocks.push(Block::Line(Line {
-                            marks: Default::default(),
+                            marks: self.trimmed_marks(0),
                             text: self.text.trim().to_owned(),
                             props,
                         }));
-                        self.text.clear();
+                    }
+                    if !start {
+                        self.clear_text();
+                        self.clear_styles();
                     }
                     self.in_caption = start;
                 }
@@ -223,10 +264,6 @@ impl Sheet {
             "p" | "div" | "para" | "simpara" | "section" | "chapter" | "blockquote" | "article"
             | "address" | "body" | "hr" => self.flush(),
             "br" if opening => self.text.push('\n'),
-            "b" | "strong" | "emphasis" if opening && self.text.trim().is_empty() => {
-                self.props.set("FontType", 1)
-            }
-            "em" | "i" if opening && self.text.trim().is_empty() => self.props.set("FontType", 2),
             _ => {}
         }
         Ok(())

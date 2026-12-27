@@ -92,6 +92,14 @@ impl Expression {
         resolve: impl Fn(&str) -> Result<Reference>,
         library: &Library,
     ) -> Result<Self> {
+        Self::compile_tracking(source, resolve, library, None)
+    }
+    fn compile_tracking(
+        source: &str,
+        resolve: impl Fn(&str) -> Result<Reference>,
+        library: &Library,
+        decimal_spans: Option<&mut Vec<Range<usize>>>,
+    ) -> Result<Self> {
         ensure!(source.len() <= 16 * 1024, "Длина формулы превышает 16 КиБ");
         let source = source.trim();
         let mut p = Parser {
@@ -103,6 +111,7 @@ impl Expression {
             paths: Default::default(),
             resolve: &resolve,
             remaining: MAX_NODES,
+            decimal_spans,
         };
         let root = p
             .expr(0, 0)
@@ -115,6 +124,49 @@ impl Expression {
             refs: p.refs,
             paths: p.paths,
         })
+    }
+    /// Only numeric atoms in expressions (including interpolation). Offsets
+    /// into the input, rather than the canonical spelling used by the editor,
+    /// keep references, strings, whitespace and unary operators intact.
+    pub(crate) fn protect_decimals(
+        source: &str,
+        library: &Library,
+    ) -> Result<Option<(String, usize)>> {
+        let mut spans = Vec::new();
+        let original = Self::compile_tracking(
+            source,
+            |name| bail!("Неизвестная ссылка {name}"),
+            library,
+            Some(&mut spans),
+        )?;
+        if spans.is_empty() {
+            return Ok(None);
+        }
+        ensure!(
+            library.lookup("N")?.is_none(),
+            "Имя N занято функцией проекта"
+        );
+        let offset = source.len() - source.trim_start().len();
+        let mut result = String::with_capacity(source.len() + spans.len() * 9);
+        let mut at = 0;
+        for span in &spans {
+            let start = span.start + offset;
+            let end = span.end + offset;
+            result.push_str(&source[at..start]);
+            // Eval NUMBER(text, separator) uses Double.parseDouble and
+            // bypasses the JVM's grouping and decimal separator settings.
+            result.push_str("N('");
+            result.push_str(&source[start..end].replace(',', "."));
+            result.push_str("';'.')");
+            at = end;
+        }
+        result.push_str(&source[at..]);
+        let checked = library.parse(&result)?;
+        ensure!(
+            original.references().eq(checked.references()) && original.paths == checked.paths,
+            "При записи дробей изменились ссылки формулы"
+        );
+        Ok(Some((result, spans.len())))
     }
     pub fn evaluate(&self, lookup: impl Fn(Reference) -> Result<Value>) -> Result<Value> {
         self.limited(lookup, &Cell::new(TOTAL))
@@ -152,6 +204,7 @@ struct Parser<'a> {
     paths: std::collections::BTreeSet<String>,
     resolve: &'a dyn Fn(&str) -> Result<Reference>,
     remaining: usize,
+    decimal_spans: Option<&'a mut Vec<Range<usize>>>,
     library: &'a Library,
 }
 
@@ -263,6 +316,9 @@ impl Parser<'_> {
                     _ => break,
                 }
                 self.take()?;
+            }
+            if separator && let Some(spans) = self.decimal_spans.as_deref_mut() {
+                spans.push(self.source.len() - start.len()..self.source.len() - self.rest.len());
             }
             let literal = start[..start.len() - self.rest.len()].replace(',', ".");
             let number = literal.parse::<f64>().context("Неверное число")?;

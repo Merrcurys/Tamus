@@ -378,6 +378,11 @@ impl Database {
                 } else {
                     let date = DateTime::parse_from_rfc3339(v)
                         .context("Введите дату в формате ГГГГ-ММ-ДД")?;
+                    ensure!(
+                        crate::dates::exact_millis(v)
+                            && date.timestamp_subsec_nanos() < 1_000_000_000,
+                        "Ramus поддерживает точность до миллисекунд. Укажите не более трёх значащих разрядов после секунд."
+                    );
                     row! {"VALUE":date.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis,true)}
                 }
             }

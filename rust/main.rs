@@ -229,6 +229,9 @@ enum ProjectFilesCmd {
         /// Новый файл. Без этого параметра только проверка, без записи
         #[arg(long)]
         output: Option<PathBuf>,
+        /// Сохранить дробные константы Eval с явным разделителем для разных языков Ramus
+        #[arg(long, requires = "output")]
+        safe_decimals: bool,
         /// Машиночитаемая сводка без имён объектов и путей
         #[arg(long)]
         json: bool,
@@ -750,18 +753,30 @@ fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
         Some(Command::ProjectFiles(ProjectFilesCmd::RamusCopy {
             input,
             output,
+            safe_decimals,
             json,
         })) => {
             let p = load(&input)?;
             let review = p.ramus_review()?;
             if let Some(path) = &output {
-                p.write_ramus_copy(path)?;
+                if safe_decimals {
+                    p.write_ramus_decimal_copy(path)?;
+                } else {
+                    p.write_ramus_copy(path)?;
+                }
             }
             if json {
                 writeln!(output_stream, "{}", serde_json::to_string_pretty(&review)?)?;
             } else {
                 writeln!(output_stream, "{}", review.summary())?;
                 if let Some(path) = output {
+                    if safe_decimals {
+                        writeln!(
+                            output_stream,
+                            "В копии задан разделитель для дробных констант Eval · {}",
+                            review.decimals.literals
+                        )?;
+                    }
                     writeln!(output_stream, "Копия сохранена · {}", path.display())?;
                 } else {
                     writeln!(

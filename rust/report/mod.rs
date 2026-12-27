@@ -22,6 +22,7 @@ pub(crate) use query::rename_qualifier;
 pub use route::{QueryHints, QueryStep};
 mod template;
 mod tree;
+mod xlsx;
 use crate::{Database, Id, Project, Row};
 use anyhow::{Context, Result, ensure};
 pub use output::{Block, Document, Line, MergedCell, Table};

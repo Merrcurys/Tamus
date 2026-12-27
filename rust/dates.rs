@@ -17,6 +17,18 @@ pub fn day(value: &str) -> Option<NaiveDate> {
     date.ok().filter(|d| d.year() > 0)
 }
 
+/// The original Java TIMESTAMP reader has millisecond resolution. Check
+/// the text before chrono can truncate a fraction longer than nine digits.
+pub(crate) fn exact_millis(value: &str) -> bool {
+    let fraction = value.trim().get(19..).and_then(|s| s.strip_prefix('.'));
+    !fraction.is_some_and(|s| {
+        s.bytes()
+            .take_while(u8::is_ascii_digit)
+            .skip(3)
+            .any(|b| b != b'0')
+    })
+}
+
 /// Timestamp for chronological sorting, including older Ramus spellings.
 pub fn instant(value: &str) -> Option<DateTime<FixedOffset>> {
     let v = value.trim();

@@ -135,3 +135,83 @@ fn controls_reject_conflicts_and_protect_values() {
     assert!(d.apply(&mut e.doc).is_err());
     assert_eq!(before, e.project().rsf().unwrap());
 }
+
+fn window_library(e: &mut Editor, size: Vec2, id: Id) -> crate::desktop::test_window::Window {
+    e.open_attribute_library();
+    let mut w = crate::desktop::test_window::Window::new(e, size);
+    assert!(w.shows("Набор атрибутов"));
+    w.key(e, Key::F, egui::Modifiers::COMMAND);
+    w.text(e, &format!("#{id}"));
+    assert!(
+        matches!(e.dialog.as_ref(),Some(Dialog::Attributes(f)) if f.focus==id && f.form.is_none())
+    );
+    w
+}
+
+#[test]
+fn field_library_window_shares_an_existing_definition_and_undo_restores_both_tables() {
+    let (mut e, a, b, [code, note, _]) = sample();
+    let bytes = e.project().rsf().unwrap();
+    let mut w = window_library(&mut e, vec2(1150., 790.), note);
+    assert!(w.shows("Поле свободно"));
+    w.click(&mut e, "Добавить в таблицы…");
+    assert!(w.shows("Куда добавить") && w.shows("Выбрано полей 1"));
+    w.click(&mut e, "Реестр");
+    w.click(&mut e, "Склады");
+    assert!(
+        matches!(e.dialog.as_ref(),Some(Dialog::Attributes(f)) if f.selected==[note] && f.targets==BTreeSet::from([a,b])&&f.preview==Ok(2))
+    );
+    assert_eq!(e.project().rsf().unwrap(), bytes);
+    w.key(&mut e, Key::Enter, egui::Modifiers::COMMAND);
+    assert!(w.shows("Добавлено столбцов · 2"));
+    w.click(&mut e, "Закрыть");
+    assert!(e.dialog.is_none());
+    let saved = Project::from_rsf(&e.project().rsf().unwrap()).unwrap();
+    for q in [a, b] {
+        assert_eq!(saved.db.columns(q).last().unwrap().attr(), note);
+    }
+    assert!(saved.db.columns(a).iter().any(|r| r.attr() == code));
+    assert!(e.doc.undo());
+    assert_eq!(e.project().rsf().unwrap(), bytes);
+}
+
+#[test]
+fn field_library_window_keeps_guarded_actions_and_selection_separate() {
+    let (mut e, _, _, [_, note, _]) = sample();
+    let bytes = e.project().rsf().unwrap();
+    let mut w = window_library(&mut e, vec2(930., 680.), note);
+    w.click(&mut e, "Удалить из проекта…");
+    assert!(w.shows("Удалить свободное поле?"));
+    w.click(&mut e, "Отмена");
+    assert_eq!(e.project().rsf().unwrap(), bytes);
+    w.click(&mut e, "А → Я");
+    assert!(w.shows("По номеру"));
+    w.click(&mut e, "Добавить в таблицы…");
+    w.click(&mut e, "К списку");
+    assert!(w.shows("Поле свободно"));
+    w.click(&mut e, "Удалить из проекта…");
+    w.click(&mut e, "Удалить");
+    assert!(w.shows("Свободный атрибут удалён"));
+    w.click(&mut e, "Закрыть");
+    assert!(e.dialog.is_none());
+    assert!(e.doc.undo());
+    assert_eq!(e.project().rsf().unwrap(), bytes);
+}
+
+#[test]
+fn field_library_window_never_detaches_used_data_or_edits_the_previous_search_hit() {
+    let (mut e, _, _, [code, _, _]) = sample();
+    let bytes = e.project().rsf().unwrap();
+    let mut w = window_library(&mut e, vec2(840., 590.), code);
+    assert!(w.shows("Записей 1"));
+    assert!(!w.shows("Отсоединить…") && !w.shows("Удалить из проекта…"));
+    w.text(&mut e, " нет такого значения");
+    w.key(&mut e, Key::F2, egui::Modifiers::NONE);
+    assert!(
+        matches!(e.dialog.as_ref(),Some(Dialog::Attributes(f)) if f.focus==-1 && f.form.is_none())
+    );
+    assert!(w.shows("Выберите поле слева"));
+    w.click(&mut e, "Закрыть");
+    assert!(e.dialog.is_none());
+    assert_eq!(e.project().rsf().unwrap(), bytes);
+}

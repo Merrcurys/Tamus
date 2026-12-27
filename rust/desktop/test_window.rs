@@ -19,7 +19,9 @@ fn text_positions(shape: &Shape, clip: Rect, labels: &mut Vec<(String, Rect)>) {
             }
         }
         Shape::Text(text) => {
-            let rect = Rect::from_min_size(text.pos, text.galley.size()).intersect(clip);
+            // The position may be a right or centre anchor. Hit the painted
+            // letters, including rotated text, not the box after the anchor.
+            let rect = text.visual_bounding_rect().intersect(clip);
             if rect.is_positive() {
                 labels.push((text.galley.text().to_owned(), rect));
             }

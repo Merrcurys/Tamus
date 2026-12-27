@@ -22,6 +22,7 @@ pub(super) enum FileTask {
     Open,
     Compare,
     RamusCopy,
+    RamusDecimalCopy,
     Save,
     Print,
     Export(&'static str, bool),
@@ -31,6 +32,9 @@ pub(super) enum FileTask {
     Branch(Id, tamus::transfer::Options),
 }
 impl FileTask {
+    fn is_ramus_copy(self) -> bool {
+        matches!(self, Self::RamusCopy | Self::RamusDecimalCopy)
+    }
     fn is_open(self) -> bool {
         matches!(
             self,
@@ -42,6 +46,7 @@ impl FileTask {
             Self::Open
             | Self::Compare
             | Self::RamusCopy
+            | Self::RamusDecimalCopy
             | Self::Save
             | Self::Import(_)
             | Self::ImportCatalogs
@@ -60,6 +65,7 @@ impl FileTask {
             Self::Branch(..) => "Копировать в файл",
             Self::Save => "Сохранить проект",
             Self::RamusCopy => "Сохранить новую копию для Java Ramus",
+            Self::RamusDecimalCopy => "Сохранить копию с явным разделителем дробей",
             Self::Print => "Сохранить выбранные листы в PDF",
             Self::Export(_, _) | Self::Idl(_) => "Экспортировать",
         }
@@ -598,7 +604,7 @@ impl Editor {
         if stem.trim().is_empty() {
             stem = "Проект".into();
         }
-        if task == FileTask::RamusCopy {
+        if task.is_ramus_copy() {
             stem.push_str(" — для Ramus");
         }
         if matches!(task, FileTask::Branch(..)) {
@@ -640,7 +646,7 @@ impl Editor {
                 )));
                 return false;
             }
-            if task == FileTask::RamusCopy
+            if task.is_ramus_copy()
                 && (path.exists()
                     || self
                         .working
@@ -666,8 +672,12 @@ impl Editor {
             self.request(Request::Open(path));
             return true;
         }
-        if task == FileTask::RamusCopy {
-            let result = self.project().write_ramus_copy(&path);
+        if task.is_ramus_copy() {
+            let result = if task == FileTask::RamusDecimalCopy {
+                self.project().write_ramus_decimal_copy(&path)
+            } else {
+                self.project().write_ramus_copy(&path)
+            };
             if self.result(result).is_none() {
                 return false;
             }
@@ -1153,6 +1163,52 @@ mod tests {
         assert!(!prefs.opened.contains_key(&canonical));
         assert!(!prefs.home_files().contains(&canonical));
         assert_eq!(fs::read(&file).unwrap(), b"project");
+    }
+
+    #[test]
+    fn decimal_copy_includes_live_edits_and_preserves_the_original_session() {
+        use tamus::formula::Target;
+        let dir = tempfile::tempdir().unwrap();
+        let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
+        editor.request(Request::Demo);
+        let source = dir.path().join("Модель.rsf");
+        assert!(editor.choose_path(FileTask::Save, source.clone(), false));
+        let before = fs::read(&source).unwrap();
+        let target = editor
+            .doc
+            .edit("Дробь", |p| {
+                let q = p.add_catalog("Продажи")?;
+                let attribute = p.add_column(q, "Итого", "Double", -1)?;
+                let element = p.add_item(q, -1, "Чай")?;
+                let target = Target::Cell { element, attribute };
+                p.set_formula(target, "1.25", true)?;
+                Ok(target)
+            })
+            .unwrap();
+        editor.open_ramus_copy();
+        let screen = test_window::Window::new(&mut editor, vec2(996., 742.));
+        assert!(screen.shows("Дроби в формулах Eval"));
+        assert!(screen.shows("Копия с явным разделителем"));
+        assert!(screen.shows("Копия с исходными формулами"));
+        let small = test_window::Window::new(&mut editor, vec2(706., 505.));
+        assert!(small.shows("Копия с явным разделителем"));
+        assert!(small.shows("Копия с исходными формулами"));
+        assert!(small.shows("Закрыть"));
+        editor.dialog = None;
+        let task = FileTask::RamusDecimalCopy;
+        assert!(!editor.choose_path(task, source.clone(), true));
+        editor.dialog = None;
+        let output = dir.path().join(editor.default_name(task));
+        assert!(editor.choose_path(task, output.clone(), false));
+        let copy = Project::open(&output).unwrap();
+        assert_eq!(copy.db.formula(target).unwrap().source, "N('1.25';'.')");
+        assert_eq!(editor.project().db.formula(target).unwrap().source, "1.25");
+        assert!(!editor.choose_path(task, output, false));
+        assert_eq!(fs::read(&source).unwrap(), before);
+        assert_eq!(editor.file, Some(source));
+        assert!(editor.doc.dirty() && editor.doc.can_undo().is_some());
+        editor.history(false);
+        assert!(!editor.doc.dirty());
     }
 
     #[test]

@@ -27,30 +27,31 @@ impl Tags {
         let end = raw.starts_with('/');
         let tag = match raw.strip_prefix('/').unwrap_or(&raw) {
             "br" | "br/" | "br /" if !end => Tag::Break,
-            name => {
-                let i = match name {
-                    "strong" | "b" => 0,
-                    "em" | "i" => 1,
-                    "u" => 2,
-                    "s" | "strike" | "del" => 3,
-                    _ => return None,
-                };
-                if end {
-                    self.depth[i] = self.depth[i].checked_sub(1)?;
-                } else {
-                    self.depth[i] += 1;
-                }
-                let mut flags = 0;
-                for (i, n) in self.depth.iter().enumerate() {
-                    if *n > 0 {
-                        flags |= 1 << i;
-                    }
-                }
-                Tag::Set(flags)
-            }
+            name => Tag::Set(self.change(name, !end)?),
         };
         *input = rest[n + 1..].chars();
         Some(tag)
+    }
+    pub(super) fn change(&mut self, name: &str, opening: bool) -> Option<u8> {
+        let i = match name {
+            "strong" | "b" => 0,
+            "em" | "i" => 1,
+            "u" => 2,
+            "s" | "strike" | "del" => 3,
+            _ => return None,
+        };
+        if opening {
+            self.depth[i] += 1;
+        } else {
+            self.depth[i] = self.depth[i].checked_sub(1)?;
+        }
+        let mut flags = 0;
+        for (i, n) in self.depth.iter().enumerate() {
+            if *n > 0 {
+                flags |= 1 << i;
+            }
+        }
+        Some(flags)
     }
 }
 

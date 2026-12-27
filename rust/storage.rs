@@ -157,6 +157,7 @@ pub struct Table {
     header_nodes: u32,
     source_nodes: u32,
     pub fields: Arc<Vec<String>>,
+    pub(crate) timestamps: Arc<Vec<String>>,
     rows: Arc<Vec<Row>>,
     index: OnceLock<Arc<Positions>>,
     dirty: bool,
@@ -182,6 +183,7 @@ impl Table {
         let fields_node = child(root, "fields")?;
         let data = child(root, "data")?;
         let mut columns = BTreeMap::new();
+        let mut timestamps = Vec::new();
         for field in fields_node.children().filter(|n| n.has_tag_name("field")) {
             let id: usize = field
                 .attribute("id")
@@ -191,6 +193,12 @@ impl Table {
                 .attribute("name")
                 .context("Нет имени столбца")?
                 .to_ascii_uppercase();
+            if field
+                .attribute("type")
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("TIMESTAMP"))
+            {
+                timestamps.push(key.clone());
+            }
             ensure!(
                 columns.insert(id, key).is_none(),
                 "Повторяется номер столбца {id}"
@@ -234,6 +242,7 @@ impl Table {
             header_nodes: doc.descendants().take_while(|node| *node != data).count() as u32,
             source_nodes,
             fields: Arc::new(fields),
+            timestamps: Arc::new(timestamps),
             rows: Arc::new(rows),
             index: OnceLock::new(),
             dirty: false,
@@ -848,6 +857,7 @@ impl Database {
                     "Для таблицы {name} нужен неизвестный модуль Ramus"
                 );
                 old.fields = template.fields.clone();
+                old.timestamps = template.timestamps.clone();
                 old.header = template.header.clone();
                 old.header_nodes = template.header_nodes;
                 let fields = old.fields.clone();

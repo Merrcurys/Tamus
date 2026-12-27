@@ -1,6 +1,6 @@
 # Что перенесено из Ramus
 
-Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/209dd812c4de75e429e65058ff3479a5eef48c1e). В таблицах пять независимых показателей. Их нельзя складывать или усреднять. Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.
+Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/209dd812c4de75e429e65058ff3479a5eef48c1e). В таблицах шесть независимых показателей. Их нельзя складывать или усреднять. Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.
 
 [Сводка без повторов и команды окон и плагинов Ramus](ACTIONS.md) проверяются по регистрациям Java. Этот список пересекается с командами главного окна и охватывает дополнительные действия, например, операции с матрицами и вложенными таблицами.
 
@@ -16,10 +16,10 @@
 
 | Команда Ramus | Статус | Действие или ограничение | Код Tamus | Пример проверки |
 | --- | --- | --- | --- | --- |
-| [NEW_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L80) | Есть | Создать модель с выбором нотации | [files.rs](rust/desktop/files.rs#L420) | [port_commands.rs](tests/port_commands.rs#L12) |
-| [OPEN_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L82) | Есть | Открыть файл или каталог | [files.rs](rust/desktop/files.rs#L394) | [port_commands.rs](tests/port_commands.rs#L12) |
-| [SAVE_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L84) | Есть | Сохранить с проверкой на внешние изменения | [files.rs](rust/desktop/files.rs#L516) | [port_commands.rs](tests/port_commands.rs#L12) |
-| [SAVE_PROJECT_AS](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L86) | Есть | Записать проект под новым именем | [files.rs](rust/desktop/files.rs#L725) | [port_commands.rs](tests/port_commands.rs#L12) |
+| [NEW_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L80) | Есть | Создать модель с выбором нотации | [files.rs](rust/desktop/files.rs#L426) | [port_commands.rs](tests/port_commands.rs#L12) |
+| [OPEN_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L82) | Есть | Открыть файл или каталог | [files.rs](rust/desktop/files.rs#L400) | [port_commands.rs](tests/port_commands.rs#L12) |
+| [SAVE_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L84) | Есть | Сохранить с проверкой на внешние изменения | [files.rs](rust/desktop/files.rs#L522) | [port_commands.rs](tests/port_commands.rs#L12) |
+| [SAVE_PROJECT_AS](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L86) | Есть | Записать проект под новым именем | [files.rs](rust/desktop/files.rs#L735) | [port_commands.rs](tests/port_commands.rs#L12) |
 | [PAGE_SETUP](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L88) | Есть | Выбрать бумагу, масштаб, ориентацию и поля | [print.rs](rust/desktop/print.rs#L323) | [print.rs](rust/desktop/print.rs#L741) |
 | [PRINT_PREVIEW](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L90) | Есть | Предпросмотр страниц | [print.rs](rust/desktop/print.rs#L441) | [print.rs](rust/desktop/print.rs#L696) |
 | [PRINT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L92) | Есть | Отправка задания Windows или CUPS | [print.rs](rust/desktop/print.rs#L205) | [spool.rs](rust/desktop/spool.rs#L150) |
@@ -118,7 +118,7 @@
 
 [FunctionFactory](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/core/src/main/java/com/ramussoft/eval/FunctionFactory.java) регистрирует функции из [StandardFunctions](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/core/src/main/java/com/ramussoft/eval/StandardFunctions.java) и подходящие методы Math. При совпадении имени приоритет имеет StandardFunctions. [Стенд на JDK 21](checks/EvalContract.java) повторяет отбор и вычисляет [контрольные выражения](checks/ramus_eval.tsv) через Eval самого Ramus.
 
-[Вычисление в Rust](rust/formula/value.rs#L214) · [Тест вычислений](tests/eval_contract.rs#L7) · [Тест выбора функций](rust/desktop/formulas/library.rs#L360)
+[Вычисление в Rust](rust/formula/value.rs#L219) · [Тест вычислений](tests/eval_contract.rs#L7) · [Тест выбора функций](rust/desktop/formulas/library.rs#L360)
 
 Результаты сравниваются до вывода в ячейку. Для части математических операций допустима разница до четырёх единиц последнего двоичного разряда. Для NOW проверяется интервал времени вызова, для RANDOM — диапазон от нуля включительно до единицы без неё. Проверка не охватывает все аргументы, региональные настройки вывода чисел, внешние модули и функции отдельных проектов.
 
@@ -126,6 +126,25 @@
 | --- | ---: | ---: | --- |
 | StandardFunctions | 9 | 17 | `LENGTH`, `MAX`, `MIN`, `N`, `NOW`, `NUMBER`, `S`, `STRING`, `SUBSTRING` |
 | Math | 37 | 43 | `ABS`, `ACOS`, `ASIN`, `ATAN`, `ATAN2`, `CBRT`, `CEIL`, `CLAMP`, `COPYSIGN`, `COS`, `COSH`, `EXP`, `EXPM1`, `FLOOR`, `FMA`, `GETEXPONENT`, `HYPOT`, `IEEEREMAINDER`, `LOG`, `LOG10`, `LOG1P`, `NEXTAFTER`, `NEXTDOWN`, `NEXTUP`, `POW`, `RANDOM`, `RINT`, `ROUND`, `SIGNUM`, `SIN`, `SINH`, `SQRT`, `TAN`, `TANH`, `TODEGREES`, `TORADIANS`, `ULP` |
+
+## Формулы и даты · 8 региональных настроек Java
+
+[Проверка проекта](tests/decimal_copy.rs#L126) · [Запись дробей в копии](rust/formula/parser.rs#L131) · [Чтение RSF в Java](checks/LocaleContract.java)
+
+В таблице приведены ожидаемые результаты оригинального Ramus на JDK 21 в UTC. При запуске с параметром `--java-locales` проверяются оба исходных способа записи числа, формат даты и группировка разрядов. В копии заказа с явным разделителем Java считает сумму `3.75` и итог `9.375` во всех восьми случаях. Подпись с подстановкой получает разделитель выбранного языка. После сохранения Ramus проверяется повторное открытие и пересчёт в Tamus.
+
+| Язык | Число `1.25` | Число `1,25` | Строка `S(1234567/100)` | Дата 29 февраля 2024 года |
+| --- | ---: | ---: | ---: | --- |
+| ru | 1 | 1.25 | `12 345,67` | `29.02.2024` |
+| ru-RU | 1 | 1.25 | `12 345,67` | `29.02.2024` |
+| uk-UA | 1 | 1.25 | `12 345,67` | `29.02.24` |
+| en-US | 1.25 | 125 | `12,345.67` | `2/29/24` |
+| de-DE | 125 | 1.25 | `12.345,67` | `29.02.24` |
+| fr-FR | 1 | 1.25 | `12 345,67` | `29/02/2024` |
+| pl-PL | 1 | 1.25 | `12 345,67` | `29.02.2024` |
+| en-GB | 1.25 | 125 | `12,345.67` | `29/02/2024` |
+
+Меняется запись числовых констант в выбранной копии. Обычные текстовые строки и скрипты остаются как есть. Формат показа даты в самом Tamus независим от региональных настроек Java. Отдельно проверены даты до и после полуночи в шести часовых поясах. Другие версии JDK и сторонние функции в выборку не входят.
 
 ## Поля · 15 пользовательских типов с проверкой · 19 системных отдельно
 
@@ -146,7 +165,7 @@
 | `Core.Long` | [FieldContract](checks/FieldContract.java#L68) | [set_cell_raw](rust/catalog.rs#L310) |
 | `Core.OtherElement` | [FieldContract](checks/FieldContract.java#L74) | [set_cell_raw](rust/catalog.rs#L310) |
 | `Core.Price` | [FieldContract](checks/FieldContract.java#L85) | [set_price](rust/catalog/prices.rs#L232) |
-| `Core.Table` | [FieldContract](checks/FieldContract.java#L93) | [add_table_row](rust/catalog.rs#L910) |
+| `Core.Table` | [FieldContract](checks/FieldContract.java#L93) | [add_table_row](rust/catalog.rs#L915) |
 | `Core.Text` | [FieldContract](checks/FieldContract.java#L67) | [set_cell_raw](rust/catalog.rs#L310) |
 | `Core.Variant` | [FieldContract](checks/FieldContract.java#L75) | [set_cell_raw](rust/catalog.rs#L310) |
 | `IDEF0.DFDSName` | [FieldContract](checks/FieldContract.java#L101) | [put_long_name](rust/dfds.rs#L43) |
@@ -162,7 +181,7 @@
 | chart-common | Источники и связи графиков | [source.rs](rust/chart/source.rs) | [charts.rs](tests/charts.rs#L137) |
 | chart-core | Хранение настроек и восстановление графиков | [mod.rs](rust/chart/mod.rs) | [charts.rs](tests/charts.rs#L52) |
 | chart-gui | Редактор графиков и обновление данных | [charts.rs](rust/desktop/charts.rs) | [charts.rs](rust/desktop/charts.rs#L894) |
-| client | Клиент Tamus, прямого подключения к серверу Ramus нет | [team.rs](rust/desktop/team.rs) | [team.rs](rust/desktop/team.rs#L1735) |
+| client | Клиент Tamus, прямого подключения к серверу Ramus нет | [team.rs](rust/desktop/team.rs) | [team.rs](rust/desktop/team.rs#L1888) |
 | common | Типы и модель проекта, без Java API для подключаемых модулей | [model.rs](rust/model.rs) | [project.rs](tests/project.rs#L4) |
 | core | Запись изменений RSF с сохранением посторонних данных | [persist.rs](rust/persist.rs) | [project.rs](tests/project.rs#L97) |
 | core-simple-attributes | Типизированные значения и связи | [catalog.rs](rust/catalog.rs) | [catalog.rs](tests/catalog.rs#L4) |
@@ -176,7 +195,7 @@
 | idef0-core | Листы, декомпозиция, туннели, связь уровней | [hierarchy.rs](rust/hierarchy.rs) | [hierarchy.rs](tests/hierarchy.rs#L79) |
 | idef0-report-core | Запросы к потокам, работам и ответственным | [graph.rs](rust/report/graph.rs) | [reports.rs](tests/reports.rs#L74) |
 | light-server | Нет службы запуска через JNLP | — | — |
-| local-client | Рабочая копия, локальный запуск и восстановление | [files.rs](rust/desktop/files.rs) | [files.rs](rust/desktop/files.rs#L1248) |
+| local-client | Рабочая копия, локальный запуск и восстановление | [files.rs](rust/desktop/files.rs) | [files.rs](rust/desktop/files.rs#L1304) |
 | net-common | Собственный HTTP-протокол Tamus без совместимости с вызовами Java | [http.rs](rust/team/http.rs) | [team.rs](tests/team.rs#L77) |
 | print-to-pdf | Порядок листов и векторный вывод PDF | [output.rs](rust/printing/output.rs) | [printing.rs](tests/printing.rs#L90) |
 | project-navigator | Поиск связей с переходом к объектам | [navigator.rs](rust/navigator.rs) | [navigator.rs](tests/navigator.rs#L107) |
@@ -197,4 +216,6 @@
 
 Для сверки полей в обеих программах после той же подготовки выполните `python3 checks/port_status.py --java-fields`. Тест создаёт образец во временной папке. Для проверки в Rust без Java достаточно `cargo test --locked --test field_contract`.
 
-Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из пяти таблиц укажите `--log` с путём к текстовому журналу успешного запуска. Контрольный шаблон отдельно запускается командой `cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. Сценарии ручной проверки платформ и ограничения описаны в [STATUS.md](STATUS.md).
+Для сверки дробей и дат на одной версии JDK 21 выполните `python3 checks/port_status.py --java-locales` после подготовки эталона. Для проверки в Rust без Java достаточно `cargo test --locked --test decimal_copy`.
+
+Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из шести таблиц укажите `--log` с путём к текстовому журналу успешного запуска. Контрольный шаблон отдельно запускается командой `cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. Сценарии ручной проверки платформ и ограничения описаны в [STATUS.md](STATUS.md).
