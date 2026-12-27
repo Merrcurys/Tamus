@@ -2,29 +2,12 @@
 //! report name come from different authors. Never execute templates here.
 use super::{Context, Database, Id, Map, Result, bail, ensure};
 use crate::{
-    catalog::check_branch,
-    report::{self, Report},
+    report::{
+        self, Report, ReportIndex as Index, check_report_stream as editable,
+        report_number as numeric,
+    },
     script::references,
 };
-
-fn editable(db: &Database, id: Id, path: &str) -> Result<()> {
-    check_branch(db.element(id).context("Нет отчёта")?, "elements")?;
-    let mut streams = db
-        .rows("streams")
-        .iter()
-        .filter(|r| r.get("STREAM_ID").trim_start_matches('/') == path);
-    let r = streams.next().context("Нет записи файла шаблона")?;
-    check_branch(r, "streams")?;
-    ensure!(
-        streams.next().is_none(),
-        "Неоднозначная запись шаблона «{path}»"
-    );
-    Ok(())
-}
-
-fn numeric(name: &str) -> Option<Id> {
-    name.strip_prefix('#')?.parse().ok()
-}
 
 // Run before the hierarchy rows are relabelled. Map only known streams.
 // The general file pass will still reject any supplementary plugin data.
@@ -112,29 +95,6 @@ pub(super) fn separate(
         paths.insert(path, target);
     }
     Ok(paths)
-}
-
-#[derive(PartialEq)]
-struct Index {
-    names: Map<Id, String>,
-    unique: Map<String, Option<Id>>,
-}
-impl Index {
-    fn new(db: &Database) -> Self {
-        let mut names = Map::new();
-        let mut unique = Map::new();
-        for r in db.reports() {
-            unique
-                .entry(r.name.clone())
-                .and_modify(|v| *v = None)
-                .or_insert(Some(r.id));
-            names.insert(r.id, r.name);
-        }
-        Self { names, unique }
-    }
-    fn find(&self, key: &str) -> Option<Id> {
-        self.unique.get(key).copied().flatten()
-    }
 }
 
 // Read the *chosen* file against the report names from its own source.

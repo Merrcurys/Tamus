@@ -393,6 +393,13 @@ enum ReportsCmd {
         #[arg(long, conflicts_with = "matrix")]
         prices_on: Option<String>,
     },
+    /// Проверить ссылки между отчётами для Ramus, при желании записать копию со ссылками по имени
+    ReportLinks {
+        input: PathBuf,
+        /// Новый RSF или каталог .ramus. Без этого параметра проект не меняется
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Сформировать отчёт в HTML, PDF, Word, Excel или выгрузить его шаблон XML или JSSP
     Report {
         input: PathBuf,
@@ -733,6 +740,29 @@ fn run() -> Result<()> {
                 .collect::<Result<Vec<_>>>()?;
             p.add_chart_set(&name, &tamus::chart::layout(&ids))?;
             save(&p, &output)
+        }
+        Some(Command::Reports(ReportsCmd::ReportLinks { input, output })) => {
+            let mut p = load(&input)?;
+            let review = p.db.review_report_links()?;
+            println!(
+                "По имени {}   ·   Можно заменить {}   ·   Проверьте вручную {}",
+                review.named, review.replacements, review.warnings
+            );
+            for item in &review.items {
+                println!(
+                    "{} (#{})   ·   {}   ×{}",
+                    p.db.label(item.caller),
+                    item.caller,
+                    item.detail(&p.db),
+                    item.count
+                );
+            }
+            if let Some(path) = output {
+                let count = p.use_report_names()?;
+                save_transfer(&p, &path)?;
+                println!("Заменено ссылок в копии {count}");
+            }
+            Ok(())
         }
         Some(Command::Reports(ReportsCmd::Report {
             input,

@@ -105,6 +105,7 @@ pub(super) enum Dialog {
     Formula(formulas::FormulaEditor),
     Script(Box<scripts::Draft>),
     Report(Box<reports::ReportDialog>),
+    ReportLinks(Box<reports::LinkDialog>),
     Chart(Box<charts::ChartAction>),
     Levels(hierarchy::Action),
     Transfer(Box<transfer::Form>),
@@ -825,6 +826,7 @@ impl Editor {
                     });
                 }
                 Dialog::Report(action)=>{keep=self.report_dialog(ui,action);}
+                Dialog::ReportLinks(d)=>{keep=self.report_links_dialog(ui,d);}
                 Dialog::Chart(action)=>{keep=self.chart_dialog(ui,action);}
                 Dialog::Organize(action)=>{keep=self.organize_dialog(ui,action);}
                 Dialog::Transfer(form)=>{keep=self.transfer_dialog(ui,form);}

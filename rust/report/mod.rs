@@ -1,5 +1,6 @@
 //! Ramus standard reports. Templates and bindings are project data. The
 //! reader deliberately never instantiates the JVM or executes embedded code.
+mod compatibility;
 mod docx;
 mod format;
 mod graph;
@@ -10,8 +11,10 @@ mod markup;
 mod output;
 mod print;
 mod query;
-pub(crate) use links::rewrite_calls;
+pub(crate) use compatibility::Index as ReportIndex;
+pub use compatibility::{LinkReview, LinkState, TemplateLink};
 pub use links::{Caller, ReportUsage};
+pub(crate) use links::{editable as check_report_stream, number as report_number, rewrite_calls};
 pub use query::escape_name;
 pub(crate) use query::rename_qualifier;
 mod template;

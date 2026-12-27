@@ -141,3 +141,93 @@ fn oversized_second_caller_rolls_back_first_caller_and_title() {
     assert!(format!("{err:#}").contains("Второй"));
     assert_eq!(p.rsf().unwrap(), original);
 }
+
+#[test]
+fn convert_only_static_numeric_calls_preserving_markup_and_references_on_undo() {
+    let mut p = Project::demo();
+    let a = p
+        .add_jssp(-1, "Бланк отдела 'А'", "<p>Итоги марта</p>", None, false)
+        .unwrap();
+    let b = p
+        .add_jssp(-1, "Раздел", "<p>Документы</p>", None, false)
+        .unwrap();
+    let source = format!(
+        r##"<p>Пример data.getReport("#{a}")</p>
+<%=data.getReport('#{a}')%><%=data.getReport("#{b}")%><%=data.getReport('#{a}')%>
+<%-- data.getReport("#{b}") --%><%=data.getReport("Раздел")%>"##
+    );
+    let id = p.add_jssp(-1, "Договор", &source, None, false).unwrap();
+    let review = p.db.review_report_links().unwrap();
+    assert_eq!(
+        (
+            review.replacements,
+            review.named,
+            review.warnings,
+            review.items.len()
+        ),
+        (3, 1, 0, 2)
+    );
+    let before = p.rsf().unwrap();
+    let html = p.generate_report(id, &[]).unwrap().html();
+    let mut s = Session::new(p, true);
+    assert_eq!(s.edit("Ссылки", Project::use_report_names).unwrap(), 3);
+    let saved = s.project();
+    let code = saved.db.jssp(id).unwrap();
+    assert!(code.contains(&format!(r##"<p>Пример data.getReport("#{a}")</p>"##)));
+    assert!(code.contains(&format!(r##"<%-- data.getReport("#{b}") --%>"##)));
+    assert_eq!(code.matches(r"Бланк отдела \'А\'").count(), 2);
+    let mut copy = Project::from_rsf(&saved.rsf().unwrap()).unwrap();
+    assert_eq!(copy.generate_report(id, &[]).unwrap().html(), html);
+    assert_eq!(copy.use_report_names().unwrap(), 0);
+    assert_eq!(copy.db.review_report_links().unwrap().named, 4);
+    assert!(s.undo());
+    assert_eq!(s.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn report_link_check_shows_unresolved_dynamic_ambiguous_and_unknown_templates() {
+    use tamus::report::LinkState::*;
+    let mut p = Project::empty();
+    let one = p.add_jssp(-1, "Дубли", "<p>A</p>", None, false).unwrap();
+    p.add_jssp(-1, "Дубли", "<p>B</p>", None, false).unwrap();
+    let literal = p.add_jssp(-1, "#303", "<p>Х</p>", None, false).unwrap();
+    let good = p.add_jssp(-1, "Лист", "<p>C</p>", None, false).unwrap();
+    let source = format!(
+        r##"<%var ref="Лист";doc.print(data.getReport(ref));%><%= data.getReport("#{one}") %><%=data.getReport("#99999")%><%=data.getReport("#{literal}")%><%=data.getReport("Дубли")%><%=data.getReport("Пропуск")%><%=data.getReport("#{good}")%>"##
+    );
+    let id = p.add_jssp(-1, "Контроль", &source, None, true).unwrap();
+    let broken = p
+        .add_jssp(-1, "Нечитаемый", "<p>?</p>", None, false)
+        .unwrap();
+    let path = p
+        .db
+        .files()
+        .find(|(k, _)| k.starts_with(&format!("elements/{broken}/")) && k.ends_with("report.jssp"))
+        .unwrap()
+        .0
+        .to_owned();
+    p.db.put_file(&path, b"<% unsupported @ %>".to_vec())
+        .unwrap();
+    let review = p.db.review_report_links().unwrap();
+    assert_eq!(
+        (review.replacements, review.named, review.warnings),
+        (1, 0, 7)
+    );
+    for state in [
+        Missing,
+        Duplicate,
+        Expression,
+        NumericName,
+        Unreadable,
+        Ready,
+    ] {
+        assert!(review.items.iter().any(|r| r.state == state));
+    }
+    assert_eq!(p.use_report_names().unwrap(), 1);
+    assert_eq!(
+        p.db.jssp(id).unwrap(),
+        source.replace(&format!("#{good}"), "Лист")
+    );
+    assert_eq!(p.db.jssp(broken).unwrap(), "<% unsupported @ %>");
+    assert_eq!(p.db.review_report_links().unwrap().warnings, 7);
+}

@@ -1,5 +1,7 @@
 //! Native report browser and form editor. The preview and exported PDF
 //! use exactly the same paginated drawing commands.
+mod compatibility;
+pub(in crate::desktop) use compatibility::LinkDialog;
 mod form;
 mod links;
 pub(in crate::desktop) use links::ReportDialog;

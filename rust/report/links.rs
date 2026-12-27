@@ -43,7 +43,7 @@ impl ReportUsage {
     }
 }
 
-fn number(selector: &str) -> Option<Id> {
+pub(crate) fn number(selector: &str) -> Option<Id> {
     selector.strip_prefix('#')?.parse().ok()
 }
 
@@ -186,16 +186,8 @@ impl Database {
         }
         check_branch(self.element(id).context("Нет отчёта")?, "elements")?;
         for (report, ranges) in changes {
-            let caller = self.element(report).context("Нет вызывающего отчёта")?;
-            check_branch(caller, "elements")?;
             let path = self.jssp_path(report);
-            if let Some(stream) = self
-                .rows("streams")
-                .iter()
-                .find(|r| r.get("STREAM_ID").trim_start_matches('/') == path)
-            {
-                check_branch(stream, "streams")?;
-            }
+            editable(self, report, &path)?;
             let updated = rewrite_calls(self.jssp(report)?, ranges.iter().map(|r| (r, name)))
                 .with_context(|| {
                     format!(
@@ -208,4 +200,19 @@ impl Database {
         self.rename_element(id, name);
         Ok(())
     }
+}
+
+pub(crate) fn editable(db: &Database, id: Id, path: &str) -> Result<()> {
+    check_branch(db.element(id).context("Нет отчёта")?, "elements")?;
+    let mut streams = db
+        .rows("streams")
+        .iter()
+        .filter(|r| r.get("STREAM_ID").trim_start_matches('/') == path);
+    let r = streams.next().context("Нет записи файла шаблона")?;
+    check_branch(r, "streams")?;
+    ensure!(
+        streams.next().is_none(),
+        "Неоднозначная запись шаблона «{path}»"
+    );
+    Ok(())
 }

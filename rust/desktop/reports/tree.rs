@@ -142,6 +142,7 @@ enum Action {
     Delete(Id),
     Move(Id, ReportDrop),
     Sort,
+    Links,
 }
 fn menu(ui: &mut Ui, row: &Report, action: &mut Option<Action>) {
     let id = row.id;
@@ -238,6 +239,7 @@ impl Editor {
                     self.report.select(id, Tab::Form);
                 }
             }
+            Action::Links => self.check_report_links(),
             Action::Sort => {
                 if !self.project().db.reports_need_sort() {
                     self.notify("Отчёты уже упорядочены по имени");
@@ -299,6 +301,10 @@ impl Editor {
                 }
                 if ui.button("Значки…").clicked() {
                     action = Some(Action::Icons(self.report.id));
+                    ui.close();
+                }
+                if ui.button("Ссылки для Ramus…").clicked() {
+                    action = Some(Action::Links);
                     ui.close();
                 }
                 if ui.button("Показать выбранный").clicked() {
