@@ -477,3 +477,49 @@ fn boolean_accessors_keep_true_false_and_missing_distinct_in_a_reopened_project(
         assert_eq!(lines, ["Первый да", "Второй нет", "Третий пусто"]);
     }
 }
+
+#[test]
+fn guide_contract_for_all_34_jssp_signatures() {
+    let mut p = Project::demo();
+    let model = p.models[0].name.clone();
+    let sales = p.add_catalog("Продажи").unwrap();
+    let docs = p.add_catalog("Акты").unwrap();
+    let value = p.add_column(sales, "Штук", "Long", -1).unwrap();
+    let link = p.add_column(sales, "Выпуск", "ElementList", docs).unwrap();
+    let item = p.add_item(sales, -1, "Отдел").unwrap();
+    let _child = p.add_item(sales, item, "Секция").unwrap();
+    let d = p.add_item(docs, -1, "Заявка").unwrap();
+    p.db.set_cell(item, value, "8").unwrap();
+    p.db.link(link, item, d, Some("R")).unwrap();
+    p.add_jssp(-1, "Шапка", "<p>Вложенный отчёт</p>", Some(sales), false)
+        .unwrap();
+    let template=r#"
+    <%=data.getReport("Шапка")%>
+    <% data.setModelName("MODEL");
+       var rs=data.getRows("Продажи");
+       var items=data.getRowsByQuery("Продажи.Выпуск");
+       var r=rs.getRow("Отдел");
+       var child=r.getChildAt(0);
+       var names=r.getAttributeNames();
+       var t=items.toTable();
+    %>
+    <p>row <%=r.getAttribute("Штук")%> / <%=r.getChildCount()%> / <%=r.getCode()%> / <%=r.getConnection("Выпуск").size()%> / <%=child.getLevel()%> / <%=r.getName()%> / <%=child.getParent()%> / <%=r.getRowsByQuery("Выпуск").getRow(0)%> / <%=child.isLeaf()%> / <%=r.toString()%></p>
+    <p>rows <%=rs.get(0)%> / <%=items.getParent().size()%> / <%=rs.getRow(0)%> / <%=rs.size()%> / <%=rs.getRowCount()%> / <%=items.getUniqueRows().size()%></p>
+    <% t.sort(0); t.sort(0,"Штук"); t.removeDublicates(); %>
+    <p>table <%=t.getCell(0,1)%> / <%=t.getColumnCount()%> / <%=t.getRowCount()%></p>
+    <p>list <%=names.get(names.indexOf("Штук"))%> / <%=names.isEmpty()%> / <%=names.size()%></p>
+    "#.replace("MODEL",&model);
+    let doc = p
+        .preview_jssp("Контракт", &template, Some(sales), &[])
+        .unwrap();
+    assert_eq!(
+        lines(&doc),
+        [
+            "Вложенный отчёт",
+            "row 8 / 1 / 1 / 1 / 2 / Отдел / Отдел / Заявка / true / Отдел",
+            "rows Отдел / 2 / Отдел / 2 / 2 / 1",
+            "table Заявка / 2 / 1",
+            "list Штук / false / 3",
+        ]
+    );
+}
