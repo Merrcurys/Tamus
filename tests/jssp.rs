@@ -523,3 +523,93 @@ fn guide_contract_for_all_34_jssp_signatures() {
         ]
     );
 }
+
+#[test]
+fn export_docbook_writes_evaluated_xml_for_selected_rows_and_keeps_source() {
+    let (mut p, q, a, b) = source();
+    let part = r#"<section xml:id="end"><title>Конец</title><para><%= 7+3 %></para></section>"#;
+    p.add_jssp(-1, "Примечание", part, None, true).unwrap();
+    let body = r#"<?xml version="1.0" encoding="UTF-8"?>
+<article xmlns="http://docbook.org/ns/docbook" version="5.0"><title>Заказы</title>
+<% var rows=data.getBaseRows(); for(var i=0;i<rows.size();i++){ %>
+<para><%= rows.getRow(i).getName() %></para>
+<% } %><%=data.getReport("Примечание")%></article>"#;
+    let id = p.add_jssp(-1, "Книга", body, Some(q), true).unwrap();
+    let other = p
+        .add_report(-1, "Справка", &p.standard_report(q).unwrap())
+        .unwrap();
+    let before = p.rsf().unwrap();
+    let actual = String::from_utf8(p.report_xml_output(id, &[a]).unwrap()).unwrap();
+    assert!(actual.contains("Сплав &lt;A&gt; &amp; B"));
+    assert!(!actual.contains("Поставка") && !actual.contains("<%"));
+    let doc = roxmltree::Document::parse(&actual).unwrap();
+    assert_eq!(
+        doc.root_element().tag_name().namespace(),
+        Some("http://docbook.org/ns/docbook")
+    );
+    let values = doc
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "para")
+        .map(|n| n.text().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(values, ["Сплав <A> & B", "10"]);
+    assert_eq!(p.db.jssp(id).unwrap(), body);
+    assert_eq!(
+        p.report_xml_output(other, &[]).unwrap(),
+        p.db.report_xml(other).unwrap()
+    );
+    assert_eq!(p.rsf().unwrap(), before);
+    assert!(p.report_xml_output(id, &[9999999]).is_err());
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("Заказы.rsf");
+    std::fs::write(&src, &before).unwrap();
+    let out = dir.path().join("Книга.xml");
+    let run = || {
+        std::process::Command::new(env!("CARGO_BIN_EXE_tamus"))
+            .arg("report")
+            .arg(&src)
+            .arg(&out)
+            .args(["--name", "Книга", "--elements", &b.to_string()])
+            .output()
+            .unwrap()
+    };
+    let result = run();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let bytes = std::fs::read_to_string(&out).unwrap();
+    assert!(bytes.contains("<para>Поставка</para>") && !bytes.contains("Сплав"));
+    assert!(!run().status.success());
+    assert_eq!(std::fs::read_to_string(out).unwrap(), bytes);
+    assert_eq!(std::fs::read(src).unwrap(), before);
+}
+
+#[test]
+fn docbook_rejects_malformed_results_and_never_resolves_external_entities() {
+    let (mut p, _, _, _) = source();
+    for (i, s) in [
+        "<book><title>Пример</title>",
+        "<book/><book/>",
+        r#"<!DOCTYPE book [<!ENTITY file SYSTEM "file:///missing.txt">]><book>&file;</book>"#,
+        r#"<?xml-stylesheet type="text/xsl" href="https://invalid.example/"?><book/>"#,
+        r#"<book><xi:include xmlns:xi="http://www.w3.org/2001/XInclude" href="readme"/></book>"#,
+        r#"<article><script>1</script></article>"#,
+        r#"<article><link href="jAvA&#9;Script:bad">Ссылка</link></article>"#,
+        "<article><%doc.print('x&y');%></article>",
+        "<html><body>Не DocBook</body></html>",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = p
+            .add_jssp(-1, &format!("Неверная книга {i}"), s, None, true)
+            .unwrap();
+        assert!(p.report_xml_output(id, &[]).is_err(), "{s}");
+    }
+    let id = p
+        .add_jssp(-1, "Только HTML", "<article/>", None, false)
+        .unwrap();
+    assert!(p.report_xml_output(id, &[]).is_err());
+}

@@ -10,6 +10,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 mod console;
+mod docbook;
 mod include;
 mod table;
 
@@ -59,7 +60,7 @@ struct View<'a> {
     tables: Vec<table::Table>,
     known: BTreeMap<Row, usize>,
     output: String,
-    reports: &'a BTreeMap<Id, include::Fragment>,
+    reports: &'a BTreeMap<Id, usize>,
     requested: Option<Id>,
     inserts: Vec<(usize, Id)>,
     inserted_bytes: usize,
@@ -83,7 +84,7 @@ impl<'a> View<'a> {
         db: &'a Database,
         base: Option<Id>,
         filter: &[Id],
-        reports: &'a BTreeMap<Id, include::Fragment>,
+        reports: &'a BTreeMap<Id, usize>,
         limits: (usize, usize),
     ) -> Result<Self> {
         let graph = Graph::new(project, db, "")?;
@@ -500,7 +501,7 @@ impl Host for View<'_> {
                 if let Some(Val::Host(k)) = args.first()
                     && let Object::Report(id) = self.object(*k)?
                 {
-                    self.inserted_bytes += self.reports[&id].bytes;
+                    self.inserted_bytes += self.reports[&id];
                     ensure!(
                         self.output.len() + self.inserted_bytes <= PAGE_LIMIT
                             && self.inserts.len() < 4096,

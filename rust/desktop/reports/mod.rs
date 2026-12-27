@@ -310,7 +310,9 @@ impl Editor {
         let name = db.label(id).to_owned();
         let data = match ext {
             "jssp" => db.jssp(id).map(|s| s.as_bytes().to_vec()),
-            "xml" => db.report_xml(id).map(<[u8]>::to_vec),
+            "xml" => self
+                .project()
+                .report_xml_output(id, &self.report.selection()),
             _ => self
                 .project()
                 .generate_report(id, &self.report.selection())
@@ -450,6 +452,17 @@ impl Editor {
             ui.menu_button(
                 RichText::new("Экспорт").color(palette().accent),
                 |ui| {
+                    if self.project().db.report_type(current) == "DOC_BOOK"
+                        && ui
+                            .button("Результат DocBook · XML")
+                            .on_hover_text(
+                                "Выполнить шаблон с текущим отбором и сохранить готовый XML",
+                            )
+                            .clicked()
+                    {
+                        ui.close();
+                        self.export_report("xml", ui.input(|i| i.modifiers.shift));
+                    }
                     for (ext, label) in [
                         ("pdf", "Печать в PDF"),
                         ("html", "Страница HTML"),

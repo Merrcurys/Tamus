@@ -2,6 +2,8 @@
 //! A module is one UTF-8 stream under script/js/eval/. Parsing a stream
 //! never invokes its functions. Unsupported files stay intact in a project.
 mod lexer;
+mod markup;
+pub use markup::format_template;
 mod methods;
 pub(crate) mod references;
 mod runtime;

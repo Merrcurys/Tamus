@@ -466,7 +466,7 @@ enum ReportsCmd {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Сформировать отчёт в HTML, PDF, Word, Excel или выгрузить его шаблон XML или JSSP
+    /// Сформировать HTML, PDF, Word, Excel, XML DocBook или выгрузить шаблон XML или JSSP
     Report {
         input: PathBuf,
         output: PathBuf,
@@ -869,7 +869,7 @@ fn run() -> Result<()> {
             let id = p.db.report_id(&name)?;
             let ext = extension(&output);
             let bytes = if ext == "xml" {
-                p.db.report_xml(id)?.to_vec()
+                p.report_xml_output(id, &elements)?
             } else if ext == "jssp" {
                 p.db.jssp(id)?.as_bytes().to_vec()
             } else {

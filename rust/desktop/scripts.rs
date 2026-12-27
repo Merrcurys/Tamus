@@ -36,6 +36,7 @@ pub(super) struct Draft {
     new: bool,
     dirty: bool,
     confirm: Confirm,
+    before_format: Option<(String, bool)>,
     expr: String,
     message: String,
     problem: bool,
@@ -198,7 +199,32 @@ impl Draft {
             self.feedback(result);
         }
     }
+    fn format_markup(&mut self) {
+        if !self.report || self.confirm != Confirm::None {
+            return;
+        }
+        match script::format_template(&self.body) {
+            Ok(body) if body != self.body => {
+                let before = (std::mem::replace(&mut self.body, body), self.dirty);
+                self.changed();
+                self.before_format = Some(before);
+                self.feedback(Ok(
+                    "Отступы обновлены в черновике. Проверьте шаблон перед применением.".into(),
+                ));
+            }
+            Ok(_) => self.feedback(Ok("Разметка уже отформатирована".into())),
+            Err(error) => self.feedback(Err(error)),
+        }
+    }
+    fn undo_format(&mut self) {
+        if let Some((source, dirty)) = self.before_format.take() {
+            self.body = source;
+            self.changed();
+            self.dirty = dirty;
+        }
+    }
     fn changed(&mut self) {
+        self.before_format = None;
         self.dirty = true;
         self.message.clear();
         self.problem = false;
@@ -557,6 +583,14 @@ impl Editor {
         ui.set_width(width);
         let mut check = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Enter));
         d.toolbar(ui, self.project());
+        if d.report
+            && d.confirm == Confirm::None
+            && ui.input_mut(|i| {
+                i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::F)
+            })
+        {
+            d.format_markup();
+        }
         ui.separator();
         d.editor(ui, (size.y - 325.).clamp(150., 408.));
         ui.horizontal(|ui| {
@@ -573,7 +607,22 @@ impl Editor {
                 }
                 check |= input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             } else {
-                ui.label(subtle("Проверка по текущим данным проекта"));
+                ui.add_enabled_ui(d.confirm == Confirm::None, |ui| {
+                    if ui
+                        .button("Форматировать")
+                        .on_hover_text("Расставить отступы в разметке · Ctrl+Shift+F")
+                        .clicked()
+                    {
+                        d.format_markup();
+                    }
+                    if d.before_format.is_some() {
+                        if ui.button("Отменить форматирование").clicked() {
+                            d.undo_format();
+                        }
+                    } else {
+                        ui.label(subtle("Проверка по текущим данным проекта"));
+                    }
+                });
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 check |= ui
@@ -820,6 +869,45 @@ mod tests {
         assert_eq!(editor.project().db.parent(child), id);
         assert!(editor.doc.undo());
         assert_eq!(editor.project().db.reports().len(), 1);
+    }
+    #[test]
+    fn formatting_a_template_can_be_undone_without_changing_the_project_or_formulas() {
+        let mut p = Project::demo();
+        let body = "<table><tr><td>Пример <%= 3 + 5 %></td><td>8</td></tr></table>";
+        let id = p.add_jssp(-1, "Шаблон", body, None, false).unwrap();
+        let before = p.rsf().unwrap();
+        let mut draft = Draft::report(&p, Some(id), false).unwrap();
+        let result = draft.check(&p).unwrap();
+        draft.format_markup();
+        assert!(
+            draft.dirty
+                && draft
+                    .body
+                    .contains("\n  <tr>\n    <td>Пример <%= 3 + 5 %></td>")
+        );
+        assert_eq!(draft.check(&p).unwrap(), result);
+        assert_eq!(p.rsf().unwrap(), before);
+        draft.undo_format();
+        assert_eq!(draft.body, body);
+        assert!(!draft.dirty);
+        draft.body.push_str("<div>");
+        draft.changed();
+        let bad = draft.body.clone();
+        draft.format_markup();
+        assert_eq!(draft.body, bad);
+        assert!(draft.dirty && draft.problem && draft.before_format.is_none());
+        draft.body = body.into();
+        draft.changed();
+        draft.format_markup();
+        draft.undo_format();
+        assert!(draft.dirty);
+        draft.format_markup();
+        draft.body.push_str("Новая строка");
+        draft.changed();
+        draft.undo_format();
+        assert!(draft.body.ends_with("Новая строка"));
+        draft.apply(&mut p).unwrap();
+        assert_eq!(p.db.jssp(id).unwrap(), draft.body);
     }
     #[test]
     fn verify_shortcut_inside_the_code_does_not_insert_a_newline_or_commit() {

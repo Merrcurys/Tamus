@@ -59,10 +59,10 @@ Action.OpenReport|reports/mod|fn reports(|report_browser_draws_all_tabs_and_refr
 Action.SaveScript|scripts|fn apply(|module_and_report_drafts_only_touch_the_document_on_apply|Записать скрипт в проект
 Action.ExportReportToJSSP|reports/mod|db.jssp(id)|report_source_exchange_preserves_unicode_and_escaped_values|Экспорт текста JSSP
 Action.ImportReportFromJSSP|scripts|fn import(|report_source_exchange_preserves_unicode_and_escaped_values|Загрузка JSSP для проверки и применения
-Action.ExportReportToXML|reports/mod|db.report_xml(id)|exchange_a_report_template_as_xml_then_generate_html_on_the_target|Экспорт шаблона XML
+Action.ExportReportToXML|reports/mod|.report_xml_output(id, &self.report.selection())|exchange_a_report_template_as_xml_then_generate_html_on_the_target|Экспорт шаблона XML
 Action.ImportReportFromXML|reports/mod|fn import_report(|exchange_a_report_template_as_xml_then_generate_html_on_the_target|Импорт шаблона XML
-Action.ExportReportToFile|scripts|"DocBook"|~|Сохранение исходника DocBook. В Java команда сохраняет результат выполнения в XML
-Format.HTML|reports/source|fn layout(|~|Можно показать отформатированный HTML. Команда изменения исходника JSSP отсутствует
+Action.ExportReportToFile|/report/jssp/docbook|pub fn report_xml_output(|export_docbook_writes_evaluated_xml_for_selected_rows_and_keeps_source|Выполнить DocBook с отбором и сохранить готовый XML. Вложение стандартного табличного шаблона требует адаптации
+Format.HTML|scripts|fn format_markup(|formatting_a_template_can_be_undone_without_changing_the_project_or_formulas|Расставить отступы в черновике JSSP и вернуть исходник, показать форматированный HTML
 JavaScriptConsole|console|fn open_console(|~|Доступны сценарии на подмножестве JavaScript. Нет отладчика Rhino и вызова Java
 HTMLEditor.OpenInEditor HTMLEditor.Options|||-|Нет настройки и запуска внешнего редактора HTML
 Файлы, настройка и основные команды

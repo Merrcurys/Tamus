@@ -5,44 +5,71 @@ use super::*;
 use crate::report::Block;
 use std::cell::Cell;
 
-pub(super) struct Fragment {
-    doc: Document,
-    pub(super) bytes: usize,
+/// Children stay in their native representation until they are inserted.
+/// The interpreter knows only the size of each one.
+pub(super) trait Target: Sized {
+    fn assemble(
+        name: &str,
+        output: &str,
+        inserts: &[(usize, Id)],
+        reports: &BTreeMap<Id, Self>,
+    ) -> Result<Self>;
+    fn standard(project: &Project, db: &Database, id: Id) -> Result<Self>;
+    fn weight(&self) -> usize;
 }
 
-fn weight(doc: &Document) -> usize {
-    let mut bytes = 128 + doc.title.len();
-    for block in &doc.blocks {
-        bytes += 128;
-        match block {
-            Block::Line(line) => bytes += line.text.len() + line.props.weight(),
-            Block::Table(table) => {
-                bytes += table.props.weight() + 32 * table.merged.len();
-                for col in &table.columns {
-                    bytes += col.title.weight() + col.body.weight();
-                }
-                for row in std::iter::once(&table.headers).chain(&table.rows) {
-                    bytes += 24 + row.iter().map(|value| 32 + value.len()).sum::<usize>();
+impl Target for Document {
+    fn assemble(
+        name: &str,
+        output: &str,
+        inserts: &[(usize, Id)],
+        reports: &BTreeMap<Id, Self>,
+    ) -> Result<Self> {
+        markup::document(
+            name,
+            output,
+            inserts.iter().map(|&(at, id)| (at, &reports[&id])),
+        )
+    }
+    fn standard(project: &Project, db: &Database, id: Id) -> Result<Self> {
+        query::generate(project, db, db.label(id), &db.report_template(id)?, &[])
+    }
+    fn weight(&self) -> usize {
+        let doc = self;
+        let mut bytes = 128 + doc.title.len();
+        for block in &doc.blocks {
+            bytes += 128;
+            match block {
+                Block::Line(line) => bytes += line.text.len() + line.props.weight(),
+                Block::Table(table) => {
+                    bytes += table.props.weight() + 32 * table.merged.len();
+                    for col in &table.columns {
+                        bytes += col.title.weight() + col.body.weight();
+                    }
+                    for row in std::iter::once(&table.headers).chain(&table.rows) {
+                        bytes += 24 + row.iter().map(|value| 32 + value.len()).sum::<usize>();
+                    }
                 }
             }
         }
+        bytes
     }
-    bytes
 }
 
 /// The interpreter has no side effects on the project. Restart a caller
 /// after producing a missing child. All passes share the same operation
 /// budget. A reference in an untaken branch does not execute its target.
-pub(super) fn render(
+pub(super) fn render<T: Target>(
     project: &Project,
     db: &Database,
     title: &str,
     source: &str,
     base: Option<Id>,
     selection: &[Id],
-) -> Result<Document> {
+) -> Result<T> {
     let mut stack = Vec::<Id>::new();
-    let mut reports = BTreeMap::<Id, Fragment>::new();
+    let mut reports = BTreeMap::<Id, T>::new();
+    let mut sizes = BTreeMap::new();
     let mut bytes = 0;
     let mut work = 2_000_000;
     let mut reads = 120_000;
@@ -53,7 +80,7 @@ pub(super) fn render(
         } else {
             (title, source, base, selection)
         };
-        let mut view = View::for_source(project, db, base, filter, &reports, (work, reads))?;
+        let mut view = View::for_source(project, db, base, filter, &sizes, (work, reads))?;
         let result = script::run_template(code, &mut view, &budget);
         work = view.work;
         reads = view.reads;
@@ -72,10 +99,7 @@ pub(super) fn render(
                     stack.push(id);
                     continue;
                 }
-                "XML" => (
-                    id,
-                    query::generate(project, db, db.label(id), &db.report_template(id)?, &[])?,
-                ),
+                "XML" => (id, T::standard(project, db, id)?),
                 other => bail!("Неподдерживаемый тип вложенного отчёта «{other}»"),
             }
         } else {
@@ -84,22 +108,19 @@ pub(super) fn render(
             } else if let Err(error) = result {
                 bail!("Вложенный отчёт «{name}». {error:#}");
             }
-            let doc = markup::document(
-                name,
-                &view.output,
-                view.inserts.iter().map(|&(at, id)| (at, &reports[&id].doc)),
-            )?;
+            let doc = T::assemble(name, &view.output, &view.inserts, &reports)?;
             let Some(id) = stack.pop() else {
                 return Ok(doc);
             };
             (id, doc)
         };
-        let size = weight(&doc);
+        let size = doc.weight();
         bytes += size;
         ensure!(
             bytes <= PAGE_LIMIT,
             "Общий размер вложенных отчётов превышает 8 МиБ"
         );
-        reports.insert(id, Fragment { doc, bytes: size });
+        sizes.insert(id, size);
+        reports.insert(id, doc);
     }
 }

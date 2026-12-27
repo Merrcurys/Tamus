@@ -25,8 +25,8 @@
 | [PRINT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L92) | Есть | Отправка задания Windows или CUPS | [print.rs](rust/desktop/print.rs#L205) | [spool.rs](rust/desktop/spool.rs#L150) |
 | [EXIT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L94) | Есть | Выход с проверкой несохранённых правок | [panels.rs](rust/desktop/panels.rs#L122) | [window.rs](rust/desktop/window.rs#L359) |
 | [OPEN_WEB_SERVER](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L96) | Есть | Запустить временный сервер проекта на этом компьютере, открыть системный браузер и вручную обновить копию без вложений | [preview.rs](rust/desktop/preview.rs#L137) | [local_preview.rs](tests/local_preview.rs#L45) |
-| [EXPORT_REPORT_TO_XML](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L98) | Есть | Сохранить XML шаблона | [mod.rs](rust/desktop/reports/mod.rs#L313) | [port_commands.rs](tests/port_commands.rs#L121) |
-| [IMPORT_REPORT_FROM_XML](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L100) | Есть | Открыть XML шаблона | [mod.rs](rust/desktop/reports/mod.rs#L323) | [port_commands.rs](tests/port_commands.rs#L121) |
+| [EXPORT_REPORT_TO_XML](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L98) | Есть | Сохранить XML шаблона | [mod.rs](rust/desktop/reports/mod.rs#L531) | [port_commands.rs](tests/port_commands.rs#L121) |
+| [IMPORT_REPORT_FROM_XML](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L100) | Есть | Открыть XML шаблона | [mod.rs](rust/desktop/reports/mod.rs#L325) | [port_commands.rs](tests/port_commands.rs#L121) |
 | [USER_TEMPLATES](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L102) | Есть | Личная библиотека, поиск, переименование, удаление и вставка при декомпозиции. Без чтения двоичных настроек Java | [templates.rs](rust/desktop/templates.rs#L271) | [personal_templates.rs](tests/personal_templates.rs#L101) |
 | [ADD](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L104) | Есть | Добавить запись | [catalog.rs](rust/desktop/catalog.rs#L326) | [catalog.rs](tests/catalog.rs#L4) |
 | [EDIT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L106) | Есть | Изменить значение записи | [catalog.rs](rust/desktop/catalog.rs#L374) | [catalog.rs](tests/catalog.rs#L4) |
@@ -108,9 +108,9 @@
 
 | Класс | Сигнатур | Проверяемые вызовы | Реализация |
 | --- | ---: | --- | --- |
-| Data | 4 | `getReport(String)`, `getRows(String)`, `getRowsByQuery(String)`, `setModelName(String)` | [jssp.rs](rust/report/jssp.rs#L296) |
-| Row | 12 | `getAttribute(String)`, `getAttributeNames()`, `getChildAt(Integer)`, `getChildCount()`, `getCode()`, `getConnection(String)`, `getLevel()`, `getName()`, `getParent()`, `getRowsByQuery(String)`, `isLeaf()`, `toString()` | [jssp.rs](rust/report/jssp.rs#L352) |
-| Rows | 8 | `get(Integer)`, `getParent()`, `getRow(Integer)`, `getRow(String)`, `size()`, `getRowCount()`, `getUniqueRows()`, `toTable()` | [jssp.rs](rust/report/jssp.rs#L405) |
+| Data | 4 | `getReport(String)`, `getRows(String)`, `getRowsByQuery(String)`, `setModelName(String)` | [jssp.rs](rust/report/jssp.rs#L297) |
+| Row | 12 | `getAttribute(String)`, `getAttributeNames()`, `getChildAt(Integer)`, `getChildCount()`, `getCode()`, `getConnection(String)`, `getLevel()`, `getName()`, `getParent()`, `getRowsByQuery(String)`, `isLeaf()`, `toString()` | [jssp.rs](rust/report/jssp.rs#L353) |
+| Rows | 8 | `get(Integer)`, `getParent()`, `getRow(Integer)`, `getRow(String)`, `size()`, `getRowCount()`, `getUniqueRows()`, `toTable()` | [jssp.rs](rust/report/jssp.rs#L406) |
 | Table | 6 | `getCell(Integer, Integer)`, `getColumnCount()`, `getRowCount()`, `sort(Integer)`, `sort(Integer, String)`, `removeDublicates()` | [table.rs](rust/report/jssp/table.rs#L154) |
 | List | 4 | `get(Integer)`, `indexOf(Object)`, `isEmpty()`, `size()` | [methods.rs](rust/script/methods.rs#L141) |
 
@@ -142,7 +142,7 @@
 | print-to-pdf | Порядок листов и векторный вывод PDF | [output.rs](rust/printing/output.rs) | [printing.rs](tests/printing.rs#L90) |
 | project-navigator | Поиск связей с переходом к объектам | [navigator.rs](rust/navigator.rs) | [navigator.rs](tests/navigator.rs#L107) |
 | ramus-core-demo | Обмен с каталогом проекта версии 4 | [read.rs](rust/directory/read.rs) | [directory.rs](tests/directory.rs#L24) |
-| report-common | Просмотр и редактирование шаблонов отчётов | [mod.rs](rust/desktop/reports/mod.rs) | [mod.rs](rust/desktop/reports/mod.rs#L686) |
+| report-common | Просмотр и редактирование шаблонов отчётов | [mod.rs](rust/desktop/reports/mod.rs) | [mod.rs](rust/desktop/reports/mod.rs#L699) |
 | report-core | Данные отчётов, импорт шаблонов и сортировка | [mod.rs](rust/report/mod.rs) | [reports.rs](tests/reports.rs#L31) |
 | script-framework | Ограниченный движок выражений. Нет консоли Ruby и среды Java | [runtime.rs](rust/script/runtime.rs) | [script.rs](tests/script.rs#L16) |
 | server | Сервер Tamus, свои права и история. Миграция через RSF | [store.rs](rust/team/store.rs) | [team.rs](tests/team.rs#L25) |
