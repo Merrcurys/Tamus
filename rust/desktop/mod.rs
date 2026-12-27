@@ -251,6 +251,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "matrix" => app.switch(View::Matrix),
                         "table-transfer"=>app.test_table_transfer(),
                         "catalog" => app.switch(View::Catalog),
+                        "unlinked"=>app.test_unlinked(),
                         "catalog-names"=>app.test_names(),
                         view@("split-catalog"|"keep-catalog"|"join-catalog")=>app.test_catalog_transform(view=="keep-catalog"),
                         view@("empty-tables"|"empty-confirm")=>app.test_catalog_removal(view=="empty-confirm"),
@@ -1099,6 +1100,8 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::Exchange(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("table-transfer") {
                     assert!(matches!(self.dialog, Some(Dialog::TableRows(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("unlinked") {
+                    assert!(matches!(self.dialog, Some(Dialog::Unlinked(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("matrix-labels") {
                     assert!(matches!(self.dialog, Some(Dialog::MatrixLabels(_))));
                 } else if matches!(

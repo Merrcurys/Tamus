@@ -95,7 +95,8 @@ impl Review {
     }
 }
 impl CatalogUi {
-    pub(super) fn review_menu(&mut self, ui: &mut Ui) {
+    pub(super) fn review_menu(&mut self, ui: &mut Ui) -> bool {
+        let mut pick = false;
         let mode = self.review.mode;
         let label = if self.review.enabled() {
             mode.title()
@@ -111,9 +112,19 @@ impl CatalogUi {
                     ui.close();
                 }
             }
+            ui.separator();
+            if ui
+                .button("Выделить без связей…")
+                .on_hover_text("Выбрать несвязанные строки среди видимых записей")
+                .clicked()
+            {
+                pick = true;
+                ui.close();
+            }
         })
         .response
         .on_hover_text("Найти одинаковые названия и записи без явных связей");
+        pick
     }
     pub(super) fn review_header(&mut self, ui: &mut Ui) {
         if !self.review.enabled() {

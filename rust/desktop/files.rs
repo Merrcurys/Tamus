@@ -116,6 +116,7 @@ pub(super) enum Dialog {
     Attributes(Box<catalog::AttributeLibrary>),
     Names(Box<catalog::NameDraft>),
     RemoveCatalogs(Box<catalog::RemovalDraft>),
+    Unlinked(Box<catalog::Unlinked>),
     TransformCatalog(Box<catalog::CatalogTransformDraft>),
     MatrixManager(Box<catalog::matrix::Manager>),
     MatrixLabels(Box<catalog::matrix::Labels>),
@@ -931,6 +932,7 @@ impl Editor {
                 Dialog::Attributes(form)=>{keep=self.library_dialog(ui,form);}
                 Dialog::Names(form)=>{keep=self.catalog_names_dialog(ui,form);}
                 Dialog::RemoveCatalogs(form)=>{keep=self.catalog_removal_dialog(ui,form);}
+                Dialog::Unlinked(form)=>{keep=self.unlinked_dialog(ui,form);}
                 Dialog::TransformCatalog(form)=>{keep=self.catalog_transform_dialog(ui,form);}
                 Dialog::MatrixManager(form)=>{keep=self.matrices_dialog(ui,form);}
                 Dialog::MatrixLabels(form)=>{keep=self.matrix_labels_dialog(ui,form);}

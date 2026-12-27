@@ -145,6 +145,29 @@ impl Tree {
     }
 }
 
+impl Editor {
+    /// A column order belongs to the table. Shared attribute definitions and
+    /// the visibility preferences for other tables remain untouched.
+    pub(super) fn sort_fields(&mut self, q: Id) {
+        let db = &self.project().db;
+        let name = db.qualifier(q).map_or(-1, |r| r.id("ATTRIBUTE_FOR_NAME"));
+        let mut cols = db.columns(q);
+        let before = cols.iter().map(|r| r.attr()).collect::<Vec<_>>();
+        cols.sort_by_cached_key(|r| {
+            (
+                r.attr() != name,
+                tamus::catalog::name_key(r.get("ATTRIBUTE_NAME")),
+            )
+        });
+        let order = cols.iter().map(|r| r.attr()).collect::<Vec<_>>();
+        if order != before {
+            self.edit("Столбцы по алфавиту", |p| {
+                p.db.set_column_order(q, &order)
+            });
+        }
+    }
+}
+
 impl CatalogUi {
     pub(super) fn active_item(&self, db: &Database) -> Id {
         // Preserve the selection when searching but never act on an invisible row.
@@ -165,8 +188,9 @@ impl CatalogUi {
         }
     }
 
-    pub(super) fn view_menu(&mut self, ui: &mut Ui, db: &Database, q: Id) -> bool {
+    pub(super) fn view_menu(&mut self, ui: &mut Ui, db: &Database, q: Id) -> (bool, bool) {
         let mut open = false;
+        let mut sort = false;
         let columns = db.columns(q);
         let mut reset = false;
         ui.menu_button("Вид таблицы", |ui| {
@@ -211,6 +235,12 @@ impl CatalogUi {
                 }
                 ui.separator();
             }
+            if ui.add_enabled(columns.len()>1,egui::Button::new("Столбцы по алфавиту"))
+                .on_hover_text("Сохранить порядок всех полей в проекте. Поле названия останется первым. Изменение можно отменить.")
+                .clicked(){
+                sort=true;
+                ui.close();
+            }
             ui.label(subtle("Видимые столбцы"));
             let hidden = self.tree.columns.entry(q).or_default();
             ScrollArea::vertical().max_height(280.).show(ui, |ui| {
@@ -246,7 +276,7 @@ impl CatalogUi {
         if reset {
             self.rows = None;
         }
-        open
+        (open, sort)
     }
 
     pub(super) fn filtered(
@@ -462,6 +492,53 @@ mod tests {
     use super::*;
     use egui::{Event, Modifiers, RawInput};
     use tamus::editing::Session;
+    #[test]
+    fn sorting_fields_keeps_titles_first_and_does_not_change_other_tables() {
+        let mut p = Project::demo();
+        let q = p.add_catalog("Каталог").unwrap();
+        let q2 = p.add_catalog("Другой").unwrap();
+        let name = p.db.qualifier(q).unwrap().id("ATTRIBUTE_FOR_NAME");
+        let fields = [
+            "Январь",
+            "ёлка",
+            "Слово",
+            "Еда",
+            "10 записей",
+            "2 записи",
+            "999999999999999999999999 раз",
+            "Автомобиль",
+        ];
+        let ids = fields.map(|s| p.add_column(q, s, "Text", -1).unwrap());
+        for a in ids[..3].iter().copied() {
+            p.db.attach_column(q2, a).unwrap();
+        }
+        let order = |p: &Project, q| {
+            p.db.columns(q)
+                .into_iter()
+                .map(|r| r.attr())
+                .collect::<Vec<_>>()
+        };
+        let other = order(&p, q2);
+        let before = p.rsf().unwrap();
+        let mut app = Editor::new(Preferences::default());
+        app.doc = Session::new(p, true);
+        app.catalog.tree.columns.insert(q, BTreeSet::from([ids[3]]));
+        app.sort_fields(q);
+        let expected = [
+            name, ids[5], ids[4], ids[6], ids[7], ids[3], ids[1], ids[2], ids[0],
+        ];
+        assert_eq!(order(app.project(), q), expected);
+        assert!(app.catalog.tree.columns[&q].contains(&ids[3]));
+        let loaded = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+        assert_eq!(order(&loaded, q), expected);
+        assert_eq!(order(&loaded, q2), other);
+        let revision = app.doc.revision();
+        app.sort_fields(q);
+        assert_eq!(app.doc.revision(), revision);
+        assert!(app.doc.undo());
+        assert_eq!(app.project().rsf().unwrap(), before);
+        assert!(!app.doc.dirty());
+    }
     #[test]
     fn folds_are_individual_across_classifiers_and_reveal_only_the_required_path() {
         let a = Arc::new(vec![(1, 0), (2, 1), (3, 2), (4, 1), (5, 0), (6, 1)]);

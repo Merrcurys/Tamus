@@ -114,17 +114,17 @@ Action.OpenQualifier|catalog|fn catalogue(|keyboard_explores_catalog_tree_and_op
 QualifierPreferencies|catalog|fn catalogue(|~|Доступны название, имена записей и набор атрибутов. Не все параметры классификатора
 TableViewPreferencies|catalog/tree|Видимые столбцы|saved_view_undo_redo_and_reordering_after_an_edit|Колонки и иерархии представления
 Action.QualifiersQualifierAttributes|||-|Нет отдельной настройки полей системного списка классификаторов
-Action.CheckAll Action.UncheckAll|catalog/pairing|fn actions(|~|Групповая установка и снятие связей. Нет общего выбора во всех диалогах
+Action.CheckAll Action.UncheckAll|exchange|fn mark_all(|bulk_checks_include_filtered_out_records_and_preserve_other_lists|Отметить все записи выбранного списка, включая скрытые фильтром, или снять отметки. При создании таблицы можно выбрать сразу все поля
 Action.ConvertQualifierToElements|catalog/transform|fn open_catalog_transform(|nested_tables_become_a_single_hierarchy_with_the_union_of_fields|Собрать группу в таблицу
 Action.ElementsToQualifier|catalog/transform|fn open_catalog_transform(|promotion_reuses_shortcuts_keeps_stream_status_and_combines_back_to_the_same_content|Разделить записи первого уровня на классификаторы
 Action.CopyTableElementToOtherElement|catalog/table_rows|fn table_rows_dialog(|copying_selected_table_rows_preserves_attachments_and_uses_the_new_rate|Копирование строк к другому владельцу с отдельными файлами
 Action.MoveTableElementToOtherElement|/catalog/table_rows|fn transfer_table_rows(|moving_table_rows_keeps_their_ids_and_recomputes_dependent_cells_in_one_step|Перенос выбранных строк без замены номера с пересчётом автоматических формул
 Action.JoinElements|catalog/combine|fn start_combine(|consolidate_descendants_and_distinct_typed_values_without_reinterpreting_integer_ids|Объединить записи с разрешением конфликтов
 Action.Recalculate|catalog|Project::recalculate|formulas_persist_and_follow_ids|Пересчёт формул
-Action.SelectUnconnected|catalog/review|Self::Unlinked|~|Можно отфильтровать строки без связей. Нет группового выделения результата
+Action.SelectUnconnected|catalog/unlinked|fn select_unlinked(|select_unconnected_marks_only_visible_unlinked_leaves_and_rechecks_before_removing|Выбрать несвязанные листовые строки из текущего показа, скопировать список или удалить одним шагом с подтверждением
 Action.SetElementQualifier|catalog/relocate|fn start_relocate(|move_overlapping_branches_in_source_order_and_keep_references|Изменить классификатор элемента
 Action.SetFormula|formulas|fn start_formula(|nested_and_cross_catalog|Формула для ячейки или столбца
-Action.SortByName|catalog|"Сортировка"|~|Сортировка записей. Сортировка набора полей не во всех контекстах
+Action.SortByName|catalog/tree|fn sort_fields(|sorting_fields_keeps_titles_first_and_does_not_change_other_tables|Упорядочить записи по уровням или столбцы по названию с учётом начального числа. Отличия возможны в системной сортировке Java
 AttributePreferencies|catalog|Настройка атрибута|free_definition_can_be_created_edited_shared_detached_and_restored|Параметры поля
 CollapseAll ExpandAll|organize|fn fold_models(|folding_all_models_includes_nested_folders_and_locating_only_reopens_the_active_path|Свернуть и развернуть все папки и листы в дереве моделей или записи в классификаторе
 CreateAttribute|catalog|fn new_column(|independent_definitions_are_shared_by_number_and_keep_selection_order|Создание поля
@@ -271,7 +271,7 @@ def across_windows(sites, groups, evidence):
            f"Объединены {len(pairs)} пар по назначению. В {len(same)} из них совпадает и строковое значение. "
            "Сами перечни извлечены из исходников. Соответствия и границы действий проверены вручную. "
            "Каждое действие имеет один голос. Пара зачтена только при наличии аналога с тестом для каждого имени. "
-           f"На два перечня приходится {len(main.used | evidence.used)} разных проверок Rust.")
+           f"Число разных тестов Rust для двух перечней — {len(main.used | evidence.used)}.")
     yield ""
     yield ("Полные таблицы содержат ссылки на Java, Rust и тесты. Например, открытие страницы встроенного браузера "
            "и локальная публикация проекта считаются разными действиями. Выгрузка отчёта и выгрузка страниц в HTML "
@@ -301,7 +301,7 @@ def report(sites, dynamic, groups, evidence):
     yield ""
     yield (f"Для {covered} имён найдено действие в Tamus и приведён проверяющий его пример на Rust. "
            f"Частично перенесены {counts['~']}, без прямого аналога остались {counts['-']}. "
-           f"В таблице {len(evidence.used)} разных тестов. Несколько команд могут проверяться одним сценарием. "
+           f"Разных тестов в таблице — {len(evidence.used)}. Несколько команд могут проверяться одним сценарием. "
            "За неполный перенос балл не начисляется.")
     yield ""
     yield (f"В [Ramus {VERSION[:7]}](https://github.com/Vitaliy-Yakovchuk/ramus/tree/{VERSION}) "

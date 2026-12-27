@@ -4,6 +4,22 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Deterministic ordering for Russian names. Ramus puts a leading number
+/// before a larger number, regardless of its digit count. Avoid integer
+/// conversion so even imported identifiers longer than 64 bits sort safely.
+pub fn name_key(name: &str) -> impl Ord + use<> {
+    let text = name.trim().to_lowercase().replace("е\u{308}", "ё");
+    let size = text.bytes().take_while(u8::is_ascii_digit).count();
+    let number = text[..size].trim_start_matches('0');
+    (
+        size == 0,
+        number.len(),
+        number.to_owned(),
+        text.replace('ё', "е"),
+        text,
+    )
+}
+
 mod attachments;
 mod attributes;
 pub use attributes::{AttributeUse, MatrixInfo, NamePlan, NameRow};
@@ -754,7 +770,7 @@ impl Database {
             groups.entry(self.parent(i)).or_default().push(i);
         }
         for (parent, mut children) in groups {
-            children.sort_by_cached_key(|id| self.label(*id).to_lowercase());
+            children.sort_by_cached_key(|id| name_key(self.label(*id)));
             self.reorder(parent, &children);
         }
     }

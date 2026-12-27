@@ -181,3 +181,42 @@ fn deleting_a_record_may_remove_its_own_formula_but_never_a_foreign_reference_to
     p.delete_item(a).unwrap();
     assert!(p.db.element(row).is_none());
 }
+
+#[test]
+fn removing_unlinked_records_rechecks_the_whole_selection_and_keeps_sibling_order() {
+    let mut p = Project::demo();
+    let q = p.add_catalog("Категории").unwrap();
+    let root = p.add_item(q, -1, "Основные").unwrap();
+    let a = p.add_item(q, root, "А").unwrap();
+    let b = p.add_item(q, root, "Б").unwrap();
+    let c = p.add_item(q, root, "В").unwrap();
+    let d = p.add_item(q, -1, "Дополнительные").unwrap();
+    let e = p.add_item(q, -1, "Другие").unwrap();
+    let file = p.add_column(q, "Документ", "File", -1).unwrap();
+    p.db.attach_file(c, file, "список.txt", vec![1, 2, 3])
+        .unwrap();
+    let other = p.add_catalog("Должности").unwrap();
+    let foreign = p.add_item(other, -1, "Гость").unwrap();
+    let link = p.add_column(other, "Категория", "OtherElement", q).unwrap();
+    p.db.set_cell(foreign, link, "А").unwrap();
+    let before = p.rsf().unwrap();
+    for invalid in [
+        vec![],
+        vec![b, b],
+        vec![b, c],
+        vec![b, a],
+        vec![b, root],
+        vec![d, foreign],
+        vec![b, 99999],
+    ] {
+        assert!(p.delete_unlinked(q, &invalid).is_err());
+        assert_eq!(p.rsf().unwrap(), before);
+    }
+    assert_eq!(p.delete_unlinked(q, &[d, b]).unwrap(), 2);
+    let restored = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    assert_eq!(restored.db.children(q, -1), [root, e]);
+    assert_eq!(restored.db.children(q, root), [a, c]);
+    assert!(restored.db.element(b).is_none());
+    assert_eq!(restored.db.cell(foreign, link), "А");
+    assert_eq!(restored.db.attachment(c, file).unwrap(), [1, 2, 3]);
+}

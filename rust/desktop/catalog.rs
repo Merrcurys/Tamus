@@ -33,7 +33,9 @@ pub(super) use relocate::Draft as Relocation;
 mod removal;
 pub(super) use removal::Draft as RemovalDraft;
 mod review;
+mod unlinked;
 pub(super) use review::TableFilter;
+pub(super) use unlinked::Draft as Unlinked;
 mod table_rows;
 pub(super) use table_rows::Draft as TableTransfer;
 mod tables;
@@ -1128,6 +1130,7 @@ impl Editor {
             self.catalog.review = Default::default();
         }
         let item = self.catalog.active_item(&self.project().db);
+        let mut pick_unlinked = false;
         ui.horizontal_wrapped(|ui| {
             if let Some((id, a)) = nested {
                 if ui.button("+  Строка").clicked()
@@ -1295,11 +1298,15 @@ impl Editor {
                     self.start_icons(q, item);
                 }
             }
-            if self.catalog.view_menu(ui, &self.doc.project().db, q) {
+            let (group, sort) = self.catalog.view_menu(ui, &self.doc.project().db, q);
+            if group {
                 self.open_grouping(q);
             }
+            if sort {
+                self.sort_fields(q);
+            }
             if nested.is_none() && !model {
-                self.catalog.review_menu(ui);
+                pick_unlinked = self.catalog.review_menu(ui);
             }
             let filtering = !self.catalog.filter.is_empty();
             if ui
@@ -1324,6 +1331,11 @@ impl Editor {
         let all_columns = db.columns(q);
         let columns = self.catalog.tree.columns(q, &all_columns);
         let rows = self.catalog.filtered(db, self.doc.revision(), q, &columns);
+        if pick_unlinked {
+            self.dialog = Some(Dialog::Unlinked(Box::new(Unlinked::select_unlinked(
+                &self.doc, q, &rows,
+            ))));
+        }
         let item = self.catalog.item;
         let grouped = self.catalog.grouping.display(q, &rows);
         let setup =

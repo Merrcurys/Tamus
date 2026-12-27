@@ -318,3 +318,94 @@ impl Project {
         Ok(())
     }
 }
+
+/// Bulk cleanup is intentionally stricter than deleting one reviewed record.
+/// Only leaf records of one user classifier can participate. Values in a
+/// regular text/number field do not by themselves make the record linked.
+impl Project {
+    pub fn delete_unlinked(&mut self, q: Id, ids: &[Id]) -> Result<usize> {
+        ensure!(
+            self.catalogs().iter().any(|r| r.qualifier() == q),
+            "Выберите пользовательский классификатор"
+        );
+        let keys = ids.iter().copied().collect::<BTreeSet<_>>();
+        ensure!(
+            !keys.is_empty() && keys.len() == ids.len(),
+            "Выберите разные записи"
+        );
+        let usage = CatalogUsage::new(self);
+        ensure!(
+            usage.unread == 0,
+            "В проекте есть непроверенные формулы или графики. Проверьте записи по отдельности"
+        );
+        let mut found = BTreeSet::new();
+        for r in self
+            .db
+            .rows("elements")
+            .iter()
+            .filter(|r| keys.contains(&r.element()))
+        {
+            check_branch(r, "elements")?;
+            ensure!(
+                r.qualifier() == q && found.insert(r.element()),
+                "Выбор содержит запись из другого классификатора или ветки"
+            );
+            ensure!(
+                usage.get(r.element()).unlinked(),
+                "У записи №{} есть связи, файлы или дочерние элементы",
+                r.element()
+            );
+        }
+        ensure!(found == keys, "Не все выбранные записи найдены");
+        for table in [
+            "texts",
+            "dfds_names",
+            "doubles",
+            "longs",
+            "dates",
+            "booleans",
+            "currencies",
+            "prices",
+            "variants",
+            "hierarchicals",
+        ] {
+            for r in self
+                .db
+                .rows(table)
+                .iter()
+                .filter(|r| keys.contains(&r.element()))
+            {
+                check_branch(r, table)?;
+            }
+        }
+        for (path, _) in self.db.files() {
+            if let Some((id, _)) = path
+                .strip_prefix("elements/")
+                .and_then(|s| s.split_once('/'))
+                && let Ok(id) = id.parse::<Id>()
+                && keys.contains(&id)
+            {
+                ensure!(
+                    path.ends_with("/Core/index.html"),
+                    "У записи №{id} есть встроенные файлы. Проверьте её отдельно"
+                );
+            }
+        }
+        let mut orders = Vec::new();
+        for (parent, rows) in self.db.levels(q) {
+            if rows.iter().any(|(id, _)| keys.contains(id)) {
+                let mut ordered = crate::project::sibling_order(rows);
+                ordered.retain(|id| !keys.contains(id));
+                orders.push((parent, ordered));
+            }
+        }
+        let mut next = self.clone();
+        let count = keys.len();
+        next.remove_rows(keys)?;
+        for (parent, ordered) in orders {
+            next.db.reorder(parent, &ordered);
+        }
+        *self = next;
+        Ok(count)
+    }
+}

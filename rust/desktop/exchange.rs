@@ -255,6 +255,14 @@ impl Form {
             self.focus(q);
         }
     }
+    // The filter changes the rows on screen, not the scope of "Все".
+    fn mark_all(&mut self, on: bool) {
+        if on {
+            self.batch.selected.insert(self.current, None);
+        } else {
+            self.batch.selected.remove(&self.current);
+        }
+    }
     fn records(&mut self, ui: &mut Ui, height: f32) {
         let q = self.current;
         let found = self
@@ -267,11 +275,19 @@ impl Form {
                 format!("Записи  ·  {found} из {}", self.rows.len()),
                 14.,
             ));
-            if ui.button("Все").clicked() {
-                self.batch.selected.insert(q, None);
+            if ui
+                .button("Все")
+                .on_hover_text("Все записи этого классификатора, включая скрытые фильтром")
+                .clicked()
+            {
+                self.mark_all(true);
             }
-            if ui.button("Снять").clicked() {
-                self.batch.selected.remove(&q);
+            if ui
+                .button("Снять")
+                .on_hover_text("Снять все отметки только в этом классификаторе")
+                .clicked()
+            {
+                self.mark_all(false);
             }
         });
         ui.add(
@@ -582,6 +598,34 @@ mod tests {
         assert!(f.batch.selected[&q].is_none());
         assert_eq!(doc.project().rsf().unwrap(), before);
         assert!(!doc.dirty() && doc.can_undo().is_none());
+    }
+    #[test]
+    fn bulk_checks_include_filtered_out_records_and_preserve_other_lists() {
+        let (mut p, q, a, b) = source();
+        let other = p.add_catalog("Этапы").unwrap();
+        let c = p.add_item(other, -1, "Получение").unwrap();
+        let doc = Session::new(p, true);
+        let mut f = Form::new(&doc, None, q).unwrap();
+        f.mark(b, false);
+        f.focus(other);
+        f.mark_all(true);
+        assert!(f.checked(c));
+        assert_eq!(f.batch.selected[&q], Some(BTreeSet::from([a])));
+        f.focus(q);
+        f.query = "Согласующий".into();
+        f.mark_all(true);
+        assert!(f.checked(a) && f.checked(b));
+        assert!(f.batch.selected[&q].is_none());
+        f.mark_all(false);
+        assert!(!f.checked(a) && !f.checked(b));
+        assert!(!f.batch.selected.contains_key(&q));
+        f.focus(other);
+        assert!(f.checked(c));
+        assert_eq!(
+            calculate(f.src, None, f.batch).unwrap().stats.stats.items,
+            1
+        );
+        assert!(doc.can_undo().is_none() && !doc.dirty());
     }
     #[test]
     fn import_applies_the_checked_copy_even_if_source_file_changes_and_is_undone_in_one_step() {

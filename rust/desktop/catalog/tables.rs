@@ -118,6 +118,28 @@ impl Draft {
         Some(keep)
     }
 
+    fn mark_all(&mut self, on: bool) {
+        if on {
+            let present = self.selected.iter().copied().collect::<BTreeSet<_>>();
+            self.selected.extend(
+                self.available
+                    .iter()
+                    .copied()
+                    .filter(|id| !present.contains(id)),
+            );
+        } else {
+            self.selected.clear();
+        }
+        self.error.clear();
+    }
+    fn sort_columns(&mut self) {
+        self.selected.sort_by_cached_key(|id| {
+            (
+                self.initial.first() != Some(id),
+                tamus::catalog::name_key(&self.columns[id].name),
+            )
+        });
+    }
     fn list(&self) -> Vec<Id> {
         if self.only_selected {
             return self.selected.clone();
@@ -155,7 +177,7 @@ impl Draft {
             ui.label("Сначала будет создано поле «Название». Остальные столбцы можно добавить внутри таблицы.");
             return true;
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(bold("Столбцы таблицы", 14.));
             ui.selectable_value(&mut self.only_selected, false, "Все");
             ui.selectable_value(
@@ -163,6 +185,24 @@ impl Draft {
                 true,
                 format!("Выбранные · {}", self.selected.len()),
             );
+            if self.only_selected {
+                if ui
+                    .small_button("По названию")
+                    .on_hover_text("Упорядочить отмеченные столбцы по алфавиту")
+                    .clicked()
+                {
+                    self.sort_columns();
+                }
+            } else if ui
+                .small_button("Выбрать все")
+                .on_hover_text("Добавить все доступные поля, в том числе скрытые фильтром")
+                .clicked()
+            {
+                self.mark_all(true);
+            }
+            if ui.small_button("Снять все").clicked() {
+                self.mark_all(false);
+            }
         });
         if self.only_selected {
             ui.label(subtle(
@@ -304,8 +344,20 @@ mod tests {
         assert_eq!(draft.list(), [other]);
         draft.search = format!("цена #{rate}");
         assert_eq!(draft.list(), [rate]);
-        draft.selected.clear();
-        assert!(draft.validate().is_some());
+        draft.mark_all(false);
+        assert!(draft.selected.is_empty() && draft.validate().is_some());
+        draft.selected = vec![rate, amount];
+        draft.mark_all(true);
+        draft.mark_all(true);
+        assert_eq!(draft.selected.len(), draft.available.len());
+        assert_eq!(&draft.selected[..2], &[rate, amount]);
+        assert!(draft.validate().unwrap().contains("Количество"));
+        draft.sort_columns();
+        assert_eq!(draft.selected.first(), draft.initial.first());
+        assert!(
+            draft.selected.iter().position(|v| *v == amount)
+                < draft.selected.iter().position(|v| *v == rate)
+        );
         draft.selected = vec![other, rate, amount];
         assert!(draft.validate().unwrap().contains("Количество"));
         draft.selected.remove(0);
