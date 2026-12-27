@@ -193,6 +193,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         view@("matrices"|"matrix-delete")=>app.test_matrices(view=="matrix-delete"),
                         "matrix-labels"=>{app.switch(View::Matrix);app.open_matrix_labels(app.catalog.projection);}
                         view@("matrix-paste"|"matrix-headers")=>app.test_matrix_paste(view=="matrix-headers"),
+                        "raci"=>{app.switch(View::Matrix);app.open_raci(app.catalog.projection);}
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
                         "catalog-names"=>app.test_names(),
@@ -999,6 +1000,8 @@ impl eframe::App for Editor {
                     Ok("matrix-paste" | "matrix-headers")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::MatrixPaste(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("raci") {
+                    assert!(matches!(self.dialog, Some(Dialog::Raci(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("pair") {
                     assert!(matches!(
                         self.dialog,

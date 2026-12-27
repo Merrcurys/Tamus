@@ -195,7 +195,9 @@ fn team() -> Result<Project> {
     p.models[0].description="В матрице RACI назначьте исполнителя (R) и ответственного за результат (A). Отметьте, с кем свериться (C) и кому сообщить об итоге (I).".into();
     let q = p.models[0].qualifier;
     let roles = p.add_catalog("Роли")?;
-    let attr = p.add_column(q, "Распределение ролей · RACI", "ElementList", roles)?;
+    let title = "Распределение ролей · RACI";
+    let attr = p.add_column(q, title, "ElementList", roles)?;
+    p.db.configure_matrix(attr, title, &["R", "A", "C", "I"].map(str::to_owned))?;
     let mut ids = Vec::new();
     for role in ["Руководитель", "Аналитик", "Тестировщик", "Инженер"]
     {

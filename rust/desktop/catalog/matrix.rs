@@ -6,8 +6,10 @@ use table::Projection;
 
 mod manage;
 mod paste;
+mod raci;
 mod selection;
 pub(in crate::desktop) use paste::Draft as Paste;
+pub(in crate::desktop) use raci::Review as Raci;
 mod labels;
 pub(in crate::desktop) use labels::Draft as Labels;
 pub(super) use labels::picker;

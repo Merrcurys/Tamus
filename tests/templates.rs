@@ -50,6 +50,8 @@ fn matrix_links_actual_model_processes() {
             .find(|r| p.db.kind(r.attr()) == "ElementList")
             .unwrap()
             .attr();
+    let reopened = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    assert_eq!(reopened.db.matrix_labels(matrix), ["R", "A", "C", "I"]);
     for b in p.models[0].pages.values().flat_map(|d| &d.blocks) {
         let roles = p.db.connected(matrix, b.id);
         assert!(roles.contains(&b.owner));

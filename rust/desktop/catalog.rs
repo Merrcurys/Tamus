@@ -1400,7 +1400,11 @@ impl Editor {
         let groups = groups(self.project());
         let options = self.projections();
         ui.horizontal_wrapped(|ui| {
-            ui.heading("Матричные проекции");
+            ui.heading(if compact {
+                "Матрицы"
+            } else {
+                "Матричные проекции"
+            });
             if groups.is_empty() {
                 if ui.button("Добавить классификатор").clicked() {
                     self.switch(View::Catalog);
@@ -1431,6 +1435,9 @@ impl Editor {
             }
             if !options.is_empty() && self.catalog.mode == ProjectionMode::Grid {
                 self.exchange(ui);
+            }
+            if !options.is_empty() {
+                self.raci_button(ui, self.catalog.projection, compact);
             }
             if compact && !options.is_empty() && ui.button("Excel…").clicked() {
                 self.export_grid(ui, self.catalog.projection, true, "xlsx");

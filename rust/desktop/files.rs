@@ -99,6 +99,7 @@ pub(super) enum Dialog {
     MatrixManager(Box<catalog::matrix::Manager>),
     MatrixLabels(Box<catalog::matrix::Labels>),
     MatrixPaste(Box<catalog::matrix::Paste>),
+    Raci(Box<catalog::matrix::Raci>),
     ImportWorkbook(Box<catalog::WorkbookDraft>),
     Description(Box<catalog::DescriptionDraft>),
     Attachment(Box<catalog::Attachment>),
@@ -849,6 +850,7 @@ impl Editor {
                 Dialog::MatrixManager(form)=>{keep=self.matrices_dialog(ui,form);}
                 Dialog::MatrixLabels(form)=>{keep=self.matrix_labels_dialog(ui,form);}
                 Dialog::MatrixPaste(form)=>{keep=self.matrix_paste_dialog(ui,form);}
+                Dialog::Raci(form)=>{keep=self.raci_dialog(ui,form);}
                 Dialog::ImportWorkbook(form)=>{keep=self.workbook_dialog(ui,form);}
                 Dialog::Attachment(form)=>{keep=self.attachment_dialog(ui,form);}
                 Dialog::Reference(form)=>{keep=form.dialog(ui,&mut self.doc);}
