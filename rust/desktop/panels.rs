@@ -1,4 +1,6 @@
 use super::*;
+mod docking;
+pub(super) use docking::LayoutState;
 use egui::{Align, Button, Frame, Layout, Margin, MenuBar, ScrollArea, SidePanel, TopBottomPanel};
 
 fn menu(ui: &mut Ui, name: &str, key: &str, enabled: bool) -> bool {
@@ -49,6 +51,10 @@ impl Editor {
         });
         if menu(ui, "Открыть…", "Ctrl+O", true) {
             self.file_task(FileTask::Open);
+        }
+        if self.view != View::Home && menu(ui, "Данные в новом окне", "Ctrl+Shift+N", true)
+        {
+            self.open_table_window();
         }
         if menu(ui, "Открыть по пути…", "Ctrl+L", true) {
             self.path_dialog(FileTask::Open);
@@ -284,6 +290,7 @@ impl Editor {
                     {
                         self.set_side(true, inspector)
                     }
+                    self.window_modes(ui);
                     if menu(ui,"Настройки Tamus…","Ctrl+,",true){self.open_settings();}
                     ui.menu_button("Тема", |ui| self.theme_menu(ui));
                     let mut keys=self.prefs.ramus_keys;
@@ -593,7 +600,7 @@ impl Editor {
     }
 
     // Keep the side list in the same context as the active workspace.
-    fn data_tree(&mut self, ui: &mut Ui, filter: &str) {
+    pub(super) fn data_tree(&mut self, ui: &mut Ui, filter: &str) {
         let (selected, rows): (Id, Vec<(Id, String, usize)>) = match self.view {
             View::Catalog => return self.catalog_sidebar(ui, filter),
             View::Matrix => (
@@ -1122,40 +1129,8 @@ impl Editor {
         if self.view == View::Diagram && self.doc.page().is_some() && self.checks.open {
             self.sheet_issues(ctx);
         }
-        let (tree, inspector) = self.visible_sides();
-        if tree {
-            SidePanel::left(if self.compact {
-                "small navigator"
-            } else {
-                "navigator"
-            })
-            .resizable(true)
-            .default_width(if self.compact { 198. } else { 238. })
-            .width_range(162. ..=if self.compact { 270. } else { 360. })
-            .frame(panel(palette().paper, 10, 10))
-            .show(ctx, |ui| self.tree(ui));
-        }
-        if inspector {
-            SidePanel::right(if self.compact {
-                "small properties"
-            } else {
-                "properties"
-            })
-            .resizable(true)
-            .default_width(if self.compact { 238. } else { 265. })
-            .width_range(214. ..=if self.compact { 300. } else { 400. })
-            .frame(panel(palette().paper, 13, 11))
-            .show(ctx, |ui| {
-                if self.flow.is_some() {
-                    self.flow_panel(ui);
-                    return;
-                }
-                ScrollArea::vertical()
-                    .id_salt("properties")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| self.properties(ui));
-            });
-        }
+        let room = ctx.available_rect();
+        self.docked_panes(ctx);
         let margin = if self.view == View::Diagram { 0 } else { 18 };
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(palette().base).inner_margin(margin))
@@ -1174,5 +1149,6 @@ impl Editor {
                 View::Charts => self.chart_view(ui),
                 View::Home => {}
             });
+        self.free_panes(ctx, room);
     }
 }

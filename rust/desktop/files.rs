@@ -112,11 +112,13 @@ pub(super) enum Dialog {
     RelocateItems(Box<catalog::Relocation>),
     CatalogIcons(Box<catalog::IconDraft>),
     CatalogGroup(Box<catalog::GroupDraft>),
+    CatalogOptions(Box<catalog::CatalogOptions>),
     Grouping(Box<catalog::HierarchyDraft>),
     Attributes(Box<catalog::AttributeLibrary>),
     Names(Box<catalog::NameDraft>),
     RemoveCatalogs(Box<catalog::RemovalDraft>),
     Unlinked(Box<catalog::Unlinked>),
+    CellHistory(Box<catalog::CellHistory>),
     TransformCatalog(Box<catalog::CatalogTransformDraft>),
     MatrixManager(Box<catalog::matrix::Manager>),
     MatrixLabels(Box<catalog::matrix::Labels>),
@@ -159,6 +161,7 @@ impl Dialog {
             Dialog::Images(f) => f.busy(),
             Dialog::Stream(d) => d.guard(),
             Dialog::Grouping(d) => d.guard(),
+            Dialog::CatalogOptions(d) => d.guard(),
             Dialog::Attributes(d) => d.guard(),
             Dialog::RemoveCatalogs(d) => d.guard(),
             Dialog::Readers(f) => f.guard(),
@@ -186,6 +189,7 @@ impl Dialog {
 pub(super) struct Preferences {
     pub dark: bool,
     pub options: settings::Options,
+    pub panels: panels::LayoutState,
     // Settings saved before this choice existed retain their explicit mode.
     #[serde(default)]
     pub follow_system: bool,
@@ -200,6 +204,7 @@ pub(super) struct Preferences {
     pub opened: std::collections::BTreeMap<PathBuf, i64>,
     pub author: String,
     pub keep_versions: bool,
+    pub html_editor: Option<PathBuf>,
     #[serde(skip)]
     pub dir: Option<PathBuf>,
     #[serde(skip)]
@@ -215,6 +220,7 @@ impl Default for Preferences {
         Self {
             dark: false,
             options: Default::default(),
+            panels: Default::default(),
             follow_system: true,
             tree: true,
             inspector: true,
@@ -227,6 +233,7 @@ impl Default for Preferences {
             opened: Default::default(),
             author: String::new(),
             keep_versions: true,
+            html_editor: None,
             dir: None,
             recovery: vec![],
             recovery_id: nonce(),
@@ -422,6 +429,7 @@ impl Editor {
                 self.clear_backup();
                 self.prefs.refresh_copies();
                 self.stop_preview();
+                self.windows.clear();
                 self.doc = Session::new(Project::empty(), true);
                 self.file = None;
                 self.working = None;
@@ -446,6 +454,7 @@ impl Editor {
             self.team = Default::default();
         }
         self.stop_preview();
+        self.windows.clear();
         self.doc = Session::new(project, clean);
         if shared {
             self.team.record_version(self.doc.revision());
@@ -928,10 +937,12 @@ impl Editor {
                 Dialog::RelocateItems(form)=>{keep=self.relocate_dialog(ui,form);}
                 Dialog::CatalogIcons(form)=>{keep=self.icons_dialog(ui,form);}
                 Dialog::CatalogGroup(form)=>{keep=self.catalog_group_dialog(ui,form);}
+                Dialog::CatalogOptions(form)=>{keep=self.catalog_options_dialog(ui,form);}
                 Dialog::Grouping(form)=>{keep=self.grouping_dialog(ui,form);}
                 Dialog::Attributes(form)=>{keep=self.library_dialog(ui,form);}
                 Dialog::Names(form)=>{keep=self.catalog_names_dialog(ui,form);}
                 Dialog::RemoveCatalogs(form)=>{keep=self.catalog_removal_dialog(ui,form);}
+                Dialog::CellHistory(form)=>{keep=self.cell_history_dialog(ui,form);}
                 Dialog::Unlinked(form)=>{keep=self.unlinked_dialog(ui,form);}
                 Dialog::TransformCatalog(form)=>{keep=self.catalog_transform_dialog(ui,form);}
                 Dialog::MatrixManager(form)=>{keep=self.matrices_dialog(ui,form);}
@@ -991,6 +1002,9 @@ impl Editor {
             && !self.doc.dirty()
         {
             self.accept(request);
+        }
+        if self.windows.nested {
+            return;
         }
         self.clean_team_dialog();
         if !matches!(self.dialog, Some(Dialog::Print)) {

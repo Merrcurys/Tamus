@@ -14,6 +14,7 @@ pub struct ItemUsage {
     pub charts: usize,
     pub rows: usize,
     pub files: usize,
+    pub history: usize,
 }
 impl ItemUsage {
     /// A leaf with no known links, files or embedded records. Plain values
@@ -22,7 +23,7 @@ impl ItemUsage {
         self == Self::default()
     }
 
-    pub fn counts(&self) -> [(&'static str, usize); 9] {
+    pub fn counts(&self) -> [(&'static str, usize); 10] {
         [
             ("Дочерние элементы", self.children),
             ("Блоки", self.blocks),
@@ -33,6 +34,7 @@ impl ItemUsage {
             ("Графики", self.charts),
             ("Вложенные строки", self.rows),
             ("Файлы", self.files),
+            ("Записи истории", self.history),
         ]
     }
 }
@@ -139,6 +141,9 @@ impl CatalogUsage {
         let mut map = BTreeMap::<Id, ItemUsage>::new();
         let db = &project.db;
         let links = Links::new(db);
+        for (_, owner) in db.history_owners() {
+            map.entry(owner).or_default().history += 1;
+        }
         for (src, _) in links.charts {
             map.entry(src).or_default().charts += 1;
         }

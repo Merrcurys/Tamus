@@ -21,6 +21,8 @@ pub(super) use library::Draft as AttributeLibrary;
 mod names;
 pub(super) use names::Draft as NameDraft;
 pub(super) mod matrix;
+mod options;
+pub(super) use options::Draft as CatalogOptions;
 mod pairing;
 mod prices;
 pub(super) use prices::{Draft as PriceDraft, List as PriceList};
@@ -32,8 +34,10 @@ mod relocate;
 pub(super) use relocate::Draft as Relocation;
 mod removal;
 pub(super) use removal::Draft as RemovalDraft;
+mod history;
 mod review;
 mod unlinked;
+pub(super) use history::Draft as CellHistory;
 pub(super) use review::TableFilter;
 pub(super) use unlinked::Draft as Unlinked;
 mod table_rows;
@@ -616,6 +620,24 @@ impl Editor {
                 ui.label(subtle("Пустая метка сохраняет связь."));
             }
             Form::Cell { id, a, text } => {
+                let db = &self.project().db;
+                if let Some(q) = db.element(*id).map(|r| r.qualifier())
+                    && self.project().catalogs().iter().any(|r| r.qualifier() == q)
+                    && ui
+                        .add_enabled(
+                            if db.kind(*a) == "Date" {
+                                *text == tamus::dates::display(&db.cell(*id, *a))
+                            } else {
+                                *text == db.cell(*id, *a)
+                            },
+                            egui::Button::new("История ячейки…"),
+                        )
+                        .on_disabled_hover_text("Сначала примените или отмените правку")
+                        .clicked()
+                {
+                    self.open_cell_history(q, *id, Some(*a));
+                    return false;
+                }
                 self.formula_button(
                     ui,
                     tamus::formula::Target::Cell {
@@ -987,6 +1009,16 @@ impl Editor {
                     }
                 }
             }
+            if self.catalog.nested.is_none() && self.catalog.q>=0
+                && !self.project().models.iter().any(|m|m.qualifier==self.catalog.q)
+                && ui.button("История…")
+                .on_hover_text("Значения выбранной записи и настройка учёта. Alt + щелчок по ячейке сразу открывает её историю.")
+                .clicked(){
+                let rows=self.record_items();
+                let id=rows.iter().find(|r|r.0==self.catalog.item).or_else(||rows.first()).map_or(-1,|r|r.0);
+                self.catalog.item=id;
+                self.open_cell_history(self.catalog.q,id,None);
+            }
             let title = if ui.max_rect().width() < 700. {
                 "Поля…"
             } else {
@@ -1067,6 +1099,10 @@ impl Editor {
                         q: Some(self.catalog.q),
                         name,
                     }));
+                }
+                if !self.project().models.iter().any(|m|m.qualifier==self.catalog.q)
+                    && ui.button("Свойства…").on_hover_text("Поля, порядок, формулы, значки и история  ·  Ctrl+Shift+P").clicked(){
+                    self.open_catalog_options(false);
                 }
                 let entries = self.catalog_entries();
                 let group = entries
@@ -1526,7 +1562,11 @@ impl Editor {
         }
         if let Some((id, a)) = select {
             self.catalog.item = id;
-            self.edit_cell(id, a);
+            if ui.input(|i| i.modifiers.alt) && nested.is_none() {
+                self.open_cell_history(q, id, Some(a));
+            } else {
+                self.edit_cell(id, a);
+            }
         }
         if let Some(form) = settings {
             self.dialog = Some(Dialog::Data(form));

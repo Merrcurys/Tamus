@@ -224,6 +224,11 @@ pub(super) fn verify(
     if let Some((&last, _)) = added.last_key_value() {
         trusted.next_id = last.checked_add(1).ok_or(Problem::Scope)?;
     }
+    if !catalogs.is_empty() {
+        trusted
+            .record_edits_from(base, Some(&incoming.db))
+            .map_err(|_| Problem::Scope)?;
+    }
     // Do not trust table names or a client-supplied list of changed IDs.
     // Re-serialize against the original base, including unrecognized files.
     let replay = trusted.to_database().map_err(|_| Problem::Scope)?;

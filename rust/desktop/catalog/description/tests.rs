@@ -1,7 +1,7 @@
 use super::*;
 const COMPLEX: &str = r#"<html><body onload="forbidden()"><p>Срок <i>три дня</i>.</p><a href="example">Адрес</a><script>hidden</script></body></html>"#;
 
-fn setup(text: &str) -> (Editor, Draft) {
+pub(super) fn setup(text: &str) -> (Editor, Draft) {
     let mut p = Project::demo();
     let q = p.add_catalog("Каталог услуг").unwrap();
     let id = p.add_item(q, -1, "Экспресс-доставка").unwrap();

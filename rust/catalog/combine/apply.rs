@@ -22,6 +22,7 @@ impl ItemMerge {
         self.rewrite_charts(&mut p.db)?;
         self.rewrite_formulas(p)?;
         self.reparent(&mut p.db)?;
+        p.db.merge_cell_history(self.keep, &self.retired)?;
         p.db.remove_elements(&self.retired);
         for b in p
             .models

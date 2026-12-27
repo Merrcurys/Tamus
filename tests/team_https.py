@@ -61,6 +61,8 @@ def run_test(binary: Path, folder: Path) -> None:
     cli("organize", "folder", "edited.rsf", "local.rsf", "--name", "Отдел")
     cli("server", "init", repo, "base.rsf", "--name", "Команда", "--compact")
     cli("server", "grant", repo, "--name", "Лидия", "--role", "editor", "--key", key)
+    second_key = "second.tamus-key"
+    cli("server", "grant", repo, "--name", "Денис", "--role", "editor", "--key", second_key)
     backend = subprocess.Popen(
         [str(binary), "server", "serve", repo, "--listen", "127.0.0.1:0"],
         cwd=folder, stdout=subprocess.PIPE, text=True,
@@ -114,6 +116,11 @@ def run_test(binary: Path, folder: Path) -> None:
                     command(*team, address, *certs, "status", expect_failure=True)
                 assert not paths, "An unsuccessful TLS check must stop before HTTP"
                 team.extend([url, "--ca", "Internal.pem"])
+                second = [str(binary), "team", "--key", second_key, "--json",
+                          "--server", url, "--ca", "Internal.pem"]
+                other = json.loads(command(*second, "status"))
+                assert other["member"]["name"] == "Денис"
+                assert other["head"]["number"] == 1
                 info = json.loads(command(*team, "status"))
                 assert info["member"]["name"] == "Лидия"
                 assert info["head"]["number"] == 1
@@ -136,13 +143,17 @@ def run_test(binary: Path, folder: Path) -> None:
                 assert info["groups"][0]["catalogs"] == [int(catalog)]
                 assert not info["groups"][0]["models"]
                 command(*team, "publish", "edited.rsf", "--base", "1", "-m", "Часы")
-                command(*team, "download", "catalog.rsf")
+                # The other participant receives the table update. His old
+                # base must not be able to replace it, regardless of role.
+                command(*second, "publish", "local.rsf", "--base", "1",
+                        "-m", "Устаревшая версия", expect_failure=True)
+                command(*second, "download", "catalog.rsf")
                 assert (folder / "catalog.rsf").read_bytes() == (folder / "edited.rsf").read_bytes()
                 command(*team, "publish", "local.rsf", "--base", "2", "-m", "Новый отдел",
                         expect_failure=True)
                 assert json.loads(command(*team, "status"))["head"]["number"] == 2
                 cli("server", "assign", repo, "1", "--all-models")
-                command(*team, "publish", "local.rsf", "--base", "2", "-m", "Новый отдел")
+                command(*second, "publish", "local.rsf", "--base", "2", "-m", "Новый отдел")
                 command(*team, "download", "copy.rsf")
                 assert (folder / "copy.rsf").read_bytes() == (folder / "local.rsf").read_bytes()
                 assert json.loads(command(*team, "log"))[0]["number"] == 3
@@ -160,7 +171,8 @@ def run_test(binary: Path, folder: Path) -> None:
                 assert len(list((folder / "compact" / "revisions").glob("*.tmd"))) == 2
                 cli("server", "revoke", repo, "1")
                 command(*team, "status", expect_failure=True)
-                print("HTTPS publish, model and catalog groups, download, compact and full backup, host, trust and revocation checks passed")
+                assert json.loads(command(*second, "status"))["head"]["number"] == 3
+                print("HTTPS two clients, stale publication, model and catalog groups, download, compact and full backup, host, trust and revocation checks passed")
             finally:
                 proxy.shutdown()
                 server.join(timeout=5)

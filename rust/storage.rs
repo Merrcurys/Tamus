@@ -1013,6 +1013,13 @@ impl Database {
         if ids.is_empty() {
             return;
         }
+        let mut expanded = None;
+        for (event, owner) in self.history_owners() {
+            if ids.contains(&owner) {
+                expanded.get_or_insert_with(|| ids.clone()).insert(event);
+            }
+        }
+        let ids = expanded.as_ref().unwrap_or(ids);
         for (key, t) in &mut self.tables {
             let own = t.fields.iter().any(|f| f == "ELEMENT_ID");
             let refs: &[&str] = match key.as_str() {

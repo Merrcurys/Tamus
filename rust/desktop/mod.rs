@@ -11,6 +11,7 @@ mod catalog;
 mod charts;
 mod checks;
 mod clipboard;
+mod companion;
 mod compatibility;
 mod console;
 mod dates;
@@ -213,6 +214,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             }
                         }
                         "wrap-sheet" => app.open_wrap(),
+                        "dock-tab"|"dock-float"|"dock-swapped"=>app.test_panel_mode(&view),
                         "project" | "paper" | "project-readers" => app.test_project_options(&view),
                         "settings" | "settings-block" | "settings-tables" | "settings-screen" | "settings-start" =>app.test_settings(&view),
                         "browser" | "browser-sheet" | "browser-index" =>app.test_browser(&view),
@@ -252,18 +254,22 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "table-transfer"=>app.test_table_transfer(),
                         "catalog" => app.switch(View::Catalog),
                         "unlinked"=>app.test_unlinked(),
+                        "cell-history"=>app.test_cell_history(false),
+                        "cell-restore"=>app.test_cell_history(true),
                         "brush"=>{
                             let first=app.doc.page().and_then(|d|d.blocks.first()).map(|b|Selection::Block(b.id));
                             app.doc.select(first);
                             app.toggle_brush();
                         },
                         "catalog-names"=>app.test_names(),
+                        "catalog-options"=>app.test_catalog_options(false),
+                        "catalog-list"=>app.test_catalog_options(true),
                         view@("split-catalog"|"keep-catalog"|"join-catalog")=>app.test_catalog_transform(view=="keep-catalog"),
                         view@("empty-tables"|"empty-confirm")=>app.test_catalog_removal(view=="empty-confirm"),
                         view@("attributes"|"attribute-sharing")=>app.test_attribute_library(view),
                         view@("grouping"|"grouping-settings") => app.test_grouping(view),
                         view@("record"|"record-empty")=>app.test_record(view),
-                        view@("description"|"description-source"|"description-preview")=>app.test_description(view),
+                        view@("description"|"description-source"|"description-preview"|"description-editor"|"description-compare")=>app.test_description(view),
                         "prices" => app.test_prices(),
                         "price-list" => app.test_price_list(false),
                         "price-periods" => app.test_price_list(true),
@@ -309,6 +315,7 @@ enum Tool {
 
 struct Editor {
     doc: Session,
+    windows: companion::Windows,
     file: Option<PathBuf>,
     working: Option<tamus::working::WorkingCopy>,
     versions: versions::Browser,
@@ -354,6 +361,7 @@ impl Editor {
     fn new(prefs: Preferences) -> Self {
         Self {
             doc: Session::new(Project::empty(), true),
+            windows: Default::default(),
             file: None,
             working: None,
             versions: Default::default(),
@@ -608,7 +616,11 @@ impl Editor {
                 return;
             }
             if pressed(Key::N) {
-                self.dialog = Some(Dialog::model(true));
+                if mods.shift && self.view != View::Home {
+                    self.open_table_window();
+                } else {
+                    self.dialog = Some(Dialog::model(true));
+                }
                 return;
             }
             if pressed(Key::L) {
@@ -655,6 +667,18 @@ impl Editor {
                 return;
             }
             if pressed(Key::P) {
+                if mods.shift
+                    && self.view == View::Catalog
+                    && self.catalog.nested.is_none()
+                    && self
+                        .project()
+                        .catalogs()
+                        .iter()
+                        .any(|r| r.qualifier() == self.catalog.q)
+                {
+                    self.open_catalog_options(false);
+                    return;
+                }
                 if self.view == View::Charts {
                     if self.charts.id > 0 {
                         self.export_chart("pdf", mods.shift);
@@ -866,6 +890,9 @@ impl Editor {
     }
 
     fn set_side(&mut self, properties: bool, show: bool) {
+        if show {
+            self.prefs.panels.bring_to_front(properties);
+        }
         if self.view == View::Versions {
             if !properties {
                 self.versions.hidden = !show;
@@ -932,7 +959,11 @@ impl Editor {
             self.cancel_move();
         }
         let close = ctx.input(|i| i.viewport().close_requested()) && !self.quitting;
-        if close
+        let editing_elsewhere = self.windows.busy();
+        if close && let Some(id) = editing_elsewhere {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+        } else if close
             && (self.team.writing()
                 || self.printing.busy()
                 || self.dialog.as_mut().is_some_and(Dialog::guard_draft))
@@ -947,6 +978,7 @@ impl Editor {
             return;
         }
         if self.dialog.is_none()
+            && editing_elsewhere.is_none()
             && let Some(file) =
                 ctx.input(|i| i.raw.dropped_files.iter().find_map(|f| f.path.clone()))
         {
@@ -971,7 +1003,9 @@ impl Editor {
         }) {
             self.doc.end_group();
         }
-        self.keys(ctx);
+        if editing_elsewhere.is_none() {
+            self.keys(ctx);
+        }
         self.refresh_flow();
         let title = if self.view == View::Home {
             "Tamus".to_owned()
@@ -994,10 +1028,15 @@ impl Editor {
         } else {
             self.workspace(ctx);
         }
-        self.show_dialog(ctx);
+        if let Some(owner) = editing_elsewhere {
+            self.window_notice(ctx, owner);
+        } else {
+            self.show_dialog(ctx);
+        }
         if self.custom_frame {
             self.window_edges(ctx);
         }
+        self.other_windows(ctx);
         self.autosave(ctx);
         if self.view != View::Home && ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let p = ctx.layer_painter(egui::LayerId::new(
@@ -1118,6 +1157,11 @@ impl eframe::App for Editor {
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("brush") {
                     assert_eq!(self.canvas.tool, Tool::Brush);
                     assert!(self.doc.selected().is_some() && self.dialog.is_none());
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("cell-history" | "cell-restore")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::CellHistory(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("unlinked") {
                     assert!(matches!(self.dialog, Some(Dialog::Unlinked(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("matrix-labels") {
@@ -1216,7 +1260,11 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::ImportWorkbook(_))));
                 } else if matches!(
                     std::env::var("TAMUS_TEST_VIEW").as_deref(),
-                    Ok("description" | "description-source" | "description-preview")
+                    Ok("description"
+                        | "description-source"
+                        | "description-preview"
+                        | "description-editor"
+                        | "description-compare")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Description(_))));
                 } else if matches!(
@@ -1246,6 +1294,11 @@ impl eframe::App for Editor {
                     Ok("split-catalog" | "keep-catalog" | "join-catalog")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::TransformCatalog(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("catalog-options" | "catalog-list")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::CatalogOptions(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("catalog-names") {
                     assert!(matches!(self.dialog, Some(Dialog::Names(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("grouping-settings") {

@@ -124,6 +124,17 @@ impl Editor {
         match action {
             Action::Minimize => ctx.send_viewport_cmd(Cmd::Minimized(true)),
             Action::Toggle => ctx.send_viewport_cmd(Cmd::Maximized(!maximized(ctx))),
+            Action::Close if self.windows.nested => {
+                if !self.dialog.as_mut().is_some_and(Dialog::guard_draft) {
+                    self.windows.closing = true;
+                }
+                ctx.request_repaint();
+            }
+            Action::Close if self.windows.busy().is_some() => {
+                if let Some(id) = self.windows.busy() {
+                    ctx.send_viewport_cmd_to(id, Cmd::Focus);
+                }
+            }
             Action::Close
                 if self.team.writing()
                     || self.printing.busy()
@@ -209,7 +220,9 @@ impl Editor {
                     strip.max.y -= 7.;
                 }
                 let mut child = ui.new_child(UiBuilder::new().max_rect(strip));
-                if home {
+                if self.windows.nested {
+                    self.caption(&mut child, &self.title.clone());
+                } else if home {
                     self.banner(&mut child);
                 } else {
                     self.top(&mut child);

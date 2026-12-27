@@ -535,6 +535,7 @@ impl Project {
                 copy.remove_file(&hierarchy::path(q))?;
             }
         }
+        copy.clear_history_settings(ids)?;
         copy.edit("qualifiers_attributes")
             .retain(|r| !ids.contains(&r.qualifier()));
         copy.edit("qualifiers")

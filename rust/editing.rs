@@ -274,6 +274,7 @@ impl Session {
     ) -> Result<T> {
         let mut next = self.state.project.clone();
         let value = f(&mut next)?;
+        next.record_edits_from(&self.state.project, None)?;
         self.commit_edit(label, group, next);
         Ok(value)
     }
@@ -288,6 +289,7 @@ impl Session {
         let mut next = self.state.project.clone();
         let count = f(&mut next)?;
         if count > 0 {
+            next.record_edits_from(&self.state.project, None)?;
             self.commit_edit(label, None, next);
         }
         Ok(count)

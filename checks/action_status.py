@@ -33,14 +33,14 @@ DYNAMIC = {
 MAPPING = """Окно и справка
 About|about|fn show(|only_a_build_number_and_abbreviated_revision_are_shown|Версия, платформа, лицензия и сборка
 Help.Content|guide|fn show(|every_view_resolves_to_existing_content_and_the_manual_contains_no_empty_topics|Справка по разделам редактора и командам
-WindowsControl.simple WindowsControl.classic|||-|Нет переключения диспетчера окон Swing
+WindowsControl.simple WindowsControl.classic|panels/docking|fn window_modes(|simple_and_classic_modes_preserve_the_chosen_layout_without_changing_the_project|Простое или классическое управление панелями, вкладки, перемещение и плавающие панели
 RegisterApplication|||-|Коммерческая регистрация старого продукта отсутствует
-OpenInNewWindows|||-|Нет второго окна для работы с той же живой моделью
+OpenInNewWindows|companion|fn open_table_window(|second_table_window_shares_live_data_and_undo_but_keeps_its_own_selection|Новое окно классификаторов и матриц с общим документом и отменой
 Совместная работа и версии
 Action.ChangePassword|||-|Нет смены пароля старого клиента. Tamus использует ключи участников
 Action.EditUsers|/team/store|fn grant_in(|~|Управление ролями, группами и доступом через терминал. Нет диалога администрирования из старого клиента
 Action.AddBranchChild Action.ActivateBranch Action.EditBranchComment|||-|Нет веток старой серверной базы. История локальных копий не засчитана
-Action.ShowHistory|versions|fn open_versions(|~|Можно сравнить сохранения. Нет журнала выбранной ячейки
+Action.ShowHistory|catalog/history|fn cell_history_dialog(|history_picker_finds_earlier_values_and_restores_as_a_new_undoable_change|Посмотреть журнал ячейки из RSF. Включить запись простых полей и восстановить сохранённое значение. В части старых событий нет значений
 Refresh|team|fn open_team(|~|Получение версии и обновление отчёта. Нет сеанса сервера Java
 Графики
 Action.CreateChart|charts|fn new_chart(|chart_set_and_files_roundtrip|Новый график по данным
@@ -64,7 +64,8 @@ Action.ImportReportFromXML|reports/mod|fn import_report(|exchange_a_report_templ
 Action.ExportReportToFile|/report/jssp/docbook|pub fn report_xml_output(|export_docbook_writes_evaluated_xml_for_selected_rows_and_keeps_source|Выполнить DocBook с отбором и сохранить готовый XML. Вложение стандартного табличного шаблона требует адаптации
 Format.HTML|scripts|fn format_markup(|formatting_a_template_can_be_undone_without_changing_the_project_or_formulas|Расставить отступы в черновике JSSP и вернуть исходник, показать форматированный HTML
 JavaScriptConsole|console|fn open_console(|~|Доступны сценарии на подмножестве JavaScript. Нет отладчика Rhino и вызова Java
-HTMLEditor.OpenInEditor HTMLEditor.Options|||-|Нет настройки и запуска внешнего редактора HTML
+HTMLEditor.OpenInEditor|catalog/description/external|fn start(|copy_does_not_replace_a_draft_until_review_and_an_explicit_save|Открыть копию исходного текста в выбранном редакторе и проверить изменения до сохранения
+HTMLEditor.Options|catalog/description/external|fn remember(|external_editor_is_an_explicit_local_option_with_a_single_literal_path|Выбрать или забыть внешнюю программу. Имя хранится только в настройках пользователя
 Файлы, настройка и основные команды
 NewProject|files|Request::New(|new_project_save_as_open_and_save_preserve_all_three_notations|Создать модель с выбором нотации
 FileOpen|files|WorkingCopy::open|new_project_save_as_open_and_save_preserve_all_three_notations|Открыть файл или каталог
@@ -111,9 +112,9 @@ Action.DeleteElementList|catalog/matrix/manage|fn open_matrices(|deletion_is_one
 Action.ElementList.Revert|catalog/matrix/axes|fn flip(|swapping_axes_preserves_the_selection_and_writes_only_the_displayed_link|Поменять оси в таблице и двух списках без изменения направления связей
 Классификаторы, атрибуты и записи
 Action.OpenQualifier|catalog|fn catalogue(|keyboard_explores_catalog_tree_and_opens_the_visible_name_without_an_edit|Открыть таблицу классификатора
-QualifierPreferencies|catalog|fn catalogue(|~|Доступны название, имена записей и набор атрибутов. Не все параметры классификатора
+QualifierPreferencies|catalog/options/mod|fn open_catalog_options(|catalog_preferences_share_the_field_order_naming_icons_formula_and_history_editors|Свойства классификатора, набор и порядок полей, имя, значки, формулы и запись истории
 TableViewPreferencies|catalog/tree|Видимые столбцы|saved_view_undo_redo_and_reordering_after_an_edit|Колонки и иерархии представления
-Action.QualifiersQualifierAttributes|||-|Нет отдельной настройки полей системного списка классификаторов
+Action.QualifiersQualifierAttributes|catalog/options/list|fn show(|the_catalog_list_owns_distinct_fields_on_its_nodes_with_undo_and_roundtrip|Настройка столбцов списка классификаторов и отдельных значений его записей
 Action.CheckAll Action.UncheckAll|exchange|fn mark_all(|bulk_checks_include_filtered_out_records_and_preserve_other_lists|Отметить все записи выбранного списка, включая скрытые фильтром, или снять отметки. При создании таблицы можно выбрать сразу все поля
 Action.ConvertQualifierToElements|catalog/transform|fn open_catalog_transform(|nested_tables_become_a_single_hierarchy_with_the_union_of_fields|Собрать группу в таблицу
 Action.ElementsToQualifier|catalog/transform|fn open_catalog_transform(|promotion_reuses_shortcuts_keeps_stream_status_and_combines_back_to_the_same_content|Разделить записи первого уровня на классификаторы

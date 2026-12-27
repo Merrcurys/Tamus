@@ -157,6 +157,7 @@ impl Database {
             cols.iter().filter(|r| r.attr() == a).count() == 1,
             "Нет однозначной связи с таблицей"
         );
+        self.check_field_history(q, a)?;
         self.check_field_references(Some(q), a, name)?;
         ensure!(
             cols.len() > 1,

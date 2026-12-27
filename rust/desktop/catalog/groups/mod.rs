@@ -205,6 +205,12 @@ impl Editor {
         }
         let mut action = None;
         ui.menu_button("Группы", |ui| {
+            if entries.iter().any(|e| e.qualifier == self.catalog.q)
+                && ui.button("Поля списка классификаторов…").clicked()
+            {
+                self.open_catalog_options(true);
+                ui.close();
+            }
             if let Some(at) = entries.iter().position(|e| e.qualifier == self.catalog.q) {
                 actions(ui, &entries, at, &mut action);
                 ui.separator();

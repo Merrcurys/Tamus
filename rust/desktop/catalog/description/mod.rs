@@ -6,6 +6,7 @@ use tamus::description::{self as html, BOLD, Description, ITALIC, STRIKE, UNDERL
 mod field;
 use field::Field;
 mod exchange;
+mod external;
 #[cfg(test)]
 mod tests;
 
@@ -36,6 +37,7 @@ pub(in crate::desktop) struct Draft {
     code_focus: bool,
     converted: bool,
     confirm: Option<Confirm>,
+    external: external::External,
     export: Option<files::Export>,
     import: Option<(String, bool)>,
     error: String,
@@ -79,6 +81,7 @@ impl Draft {
             code_focus: false,
             converted: false,
             confirm: None,
+            external: external::External::default(),
             export: None,
             import: None,
             error: String::new(),
@@ -161,6 +164,9 @@ impl Draft {
         })
     }
     pub(in crate::desktop) fn guard(&mut self) -> bool {
+        if self.external.guard() {
+            return true;
+        }
         if self.export.take().is_some()
             || self.import.take().is_some()
             || self.confirm.take().is_some()
@@ -288,6 +294,10 @@ impl Editor {
         if let Some(action) = f.confirm {
             return f.confirm(ui, action);
         }
+        if f.external.active {
+            f.external_dialog(ui, &mut self.prefs);
+            return true;
+        }
         if f.exchange_dialog(ui) {
             return true;
         }
@@ -314,6 +324,13 @@ impl Editor {
             }
             ui.separator();
             f.exchange_buttons(ui);
+            if ui
+                .button("Внешний редактор…")
+                .on_hover_text("Настроить программу и открыть копию HTML")
+                .clicked()
+            {
+                f.external_options(&self.prefs);
+            }
         });
         let height =
             (size.y - 252.).clamp(132., 445.) + if f.mode == Mode::Edit { 0. } else { 34. };
@@ -390,10 +407,16 @@ impl Editor {
         self.select_data_source(q);
         self.catalog.item = id;
         self.edit_cell(id, a);
-        if let Some(Dialog::Description(f)) = &mut self.dialog
-            && view == "description-source"
-        {
-            f.change_mode(Mode::Source).unwrap();
+        if let Some(Dialog::Description(f)) = &mut self.dialog {
+            if view == "description-source" {
+                f.change_mode(Mode::Source).unwrap();
+            }
+            if view == "description-editor" || view == "description-compare" {
+                f.external_options(&self.prefs);
+                if view == "description-compare" {
+                    f.test_comparison();
+                }
+            }
         }
     }
 }
