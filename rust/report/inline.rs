@@ -1,7 +1,7 @@
 //! Inline emphasis is recognized only in literal text of the report
 //! template. A substituted catalog value is never parsed as a tag. Byte
 //! offsets allow us to split variable-width UTF-8 fields after sorting.
-use super::format::{Decoration, Format};
+use super::format::Format;
 use crate::storage::escape;
 use std::fmt::Write as _;
 
@@ -144,10 +144,11 @@ impl Wrapped {
             let style = style | i32::from(extra);
             let weight = if style & 1 != 0 { "bold" } else { "normal" };
             let slant = if style & 2 != 0 { "italic" } else { "normal" };
-            let decoration = match decoration(extra, Decoration::None) {
-                Decoration::Underline => " text-decoration=\"underline\"",
-                Decoration::Strike => " text-decoration=\"line-through\"",
-                Decoration::None => "",
+            let decoration = match (extra & UNDERLINE != 0, extra & STRIKE != 0) {
+                (true, true) => " text-decoration=\"underline line-through\"",
+                (true, false) => " text-decoration=\"underline\"",
+                (false, true) => " text-decoration=\"line-through\"",
+                (false, false) => "",
             };
             write!(
                 out,
@@ -156,16 +157,6 @@ impl Wrapped {
             )
             .unwrap();
         }
-    }
-}
-
-pub(super) fn decoration(flags: u8, default: Decoration) -> Decoration {
-    if flags & UNDERLINE != 0 {
-        Decoration::Underline
-    } else if flags & STRIKE != 0 {
-        Decoration::Strike
-    } else {
-        default
     }
 }
 

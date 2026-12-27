@@ -116,15 +116,14 @@ fn runs(out: &mut impl Write, text: &str, marks: &[u8], format: Format, ink: u32
         if style & 2 != 0 {
             out.write_all(b"<w:i/>")?;
         }
-        let decoration = inline::decoration(flags, format.decoration);
-        if decoration == Decoration::Strike {
+        if flags & inline::STRIKE != 0 || format.decoration == Decoration::Strike {
             out.write_all(b"<w:strike/>")?;
         }
         write!(
             out,
             r#"<w:color w:val="{color:06X}"/><w:sz w:val="{half}"/><w:szCs w:val="{half}"/>"#
         )?;
-        if decoration == Decoration::Underline {
+        if flags & inline::UNDERLINE != 0 || format.decoration == Decoration::Underline {
             out.write_all(br#"<w:u w:val="single"/>"#)?;
         }
         out.write_all(b"</w:rPr>")?;

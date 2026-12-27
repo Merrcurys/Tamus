@@ -5,6 +5,7 @@ use anyhow::{Result, ensure};
 use std::ops::Range;
 
 mod parse;
+mod word;
 pub use inline::{BOLD, ITALIC, STRIKE, UNDERLINE};
 
 const ALL: u8 = BOLD | ITALIC | STRIKE | UNDERLINE;

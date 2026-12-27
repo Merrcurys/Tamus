@@ -256,3 +256,30 @@ fn a_toolbar_button_styles_pasted_text_and_returns_focus_to_the_editor() {
     assert_eq!(page(&e).common_style(0..3), BOLD);
     assert!(!e.doc.dirty());
 }
+
+#[test]
+fn importing_a_word_document_replaces_the_draft_only_after_parsing_and_can_be_undone() {
+    let (mut e, mut f) = setup(COMPLEX);
+    let old = e.project().rsf().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Условия.DOCX");
+    let page = Description::parse("<p>Заявки <b>до 14:00</b></p><p>Копия</p>").unwrap();
+    let bytes = tamus::report::Document::from_description("Приём", &page)
+        .docx()
+        .unwrap();
+    std::fs::write(&file, b"broken").unwrap();
+    assert!(exchange::read(&file).and_then(|s| f.load(s)).is_err());
+    assert_eq!(f.value(), COMPLEX);
+    std::fs::write(&file, &bytes).unwrap();
+    f.load(exchange::read(&file).unwrap()).unwrap();
+    assert!(f.dirty());
+    assert_eq!(f.field.page().as_ref(), &page);
+    assert_eq!(e.project().rsf().unwrap(), old);
+    f.apply(&mut e.doc).unwrap();
+    assert_eq!(
+        Description::parse(&e.project().db.cell(f.id, f.attr)).unwrap(),
+        page
+    );
+    assert!(e.doc.undo());
+    assert_eq!(e.project().rsf().unwrap(), old);
+}

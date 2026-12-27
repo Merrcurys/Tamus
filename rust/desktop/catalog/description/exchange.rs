@@ -13,8 +13,8 @@ pub(super) fn read(path: &Path) -> Result<String> {
         .unwrap_or_default()
         .to_ascii_lowercase();
     ensure!(
-        matches!(ext.as_str(), "htm" | "html" | "txt"),
-        "Выберите файл HTML, HTM или TXT"
+        matches!(ext.as_str(), "htm" | "html" | "txt" | "docx"),
+        "Выберите файл DOCX, HTML, HTM или TXT"
     );
     let file = std::fs::File::open(path)
         .with_context(|| format!("Не удалось открыть {}", path.display()))?;
@@ -22,6 +22,9 @@ pub(super) fn read(path: &Path) -> Result<String> {
     let mut bytes = Vec::new();
     file.take(LIMIT + 1).read_to_end(&mut bytes)?;
     ensure!(bytes.len() as u64 <= LIMIT, "Файл описания больше 8 МиБ");
+    if ext == "docx" {
+        return Ok(Description::from_docx(&bytes)?.html());
+    }
     let s = html::decode(&bytes)?;
     ensure!(!s.contains('\0'), "Файл содержит двоичные данные");
     if ext == "txt" {
@@ -113,7 +116,9 @@ impl Draft {
         ui.heading("Прочитать описание из файла");
         ui.label("Текст заменит содержимое редактора. Чтобы записать его в проект, нажмите «Сохранить» после проверки.");
         ui.add_space(6.);
-        ui.label(subtle("Путь к файлу HTML, HTM или TXT до 8 МиБ"));
+        ui.label(subtle("Из Word читаются основной текст и базовые выделения. Таблицы станут текстом. Рисунки, поля страницы и вложения не переносятся."));
+        ui.add_space(6.);
+        ui.label(subtle("Путь к файлу DOCX, HTML, HTM или TXT до 8 МиБ"));
         let mut closed = false;
         let mut load = false;
         ui.horizontal(|ui| {
@@ -130,7 +135,7 @@ impl Draft {
                 && ui.button("Обзор…").clicked()
                 && let Some(picked) = rfd::FileDialog::new()
                     .set_title("Выберите описание")
-                    .add_filter("Описание", &["html", "htm", "txt"])
+                    .add_filter("Описание", &["docx", "html", "htm", "txt"])
                     .pick_file()
             {
                 path = picked.to_string_lossy().into_owned();
