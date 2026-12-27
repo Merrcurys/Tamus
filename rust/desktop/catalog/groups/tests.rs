@@ -69,3 +69,26 @@ fn moving_an_entire_branch_reveals_its_destination_and_is_reversible() {
     assert_eq!(e.project().rsf().unwrap(), saved);
     assert_eq!(e.catalog_entries()[3].parent, b);
 }
+
+#[test]
+fn dragging_a_catalog_folder_in_the_window_moves_its_children_and_one_undo_brings_them_back() {
+    let (mut e, a, b, c, d) = setup();
+    let before = e.project().rsf().unwrap();
+    let mut window = crate::desktop::test_window::Window::new(&mut e, vec2(1190., 770.));
+    window.drag_branch(&mut e, "Регионы", "Склады");
+    assert_eq!(
+        e.project().rsf().unwrap(),
+        before,
+        "нельзя переместить папку в её потомка"
+    );
+    window.drag_branch(&mut e, "Города", "Персонал");
+    let list = e.catalog_entries();
+    assert_eq!(
+        list.iter().map(|r| r.qualifier).collect::<Vec<_>>(),
+        [a, d, b, c]
+    );
+    assert_eq!(list[2].parent, d);
+    assert_eq!(list[3].parent, b);
+    e.history(false);
+    assert_eq!(e.project().rsf().unwrap(), before);
+}

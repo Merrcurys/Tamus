@@ -144,3 +144,32 @@ fn independent_palettes_preserve_readability_and_never_tint_exported_paper() {
     assert_eq!(o.rows(), o.tables[0]);
     theme::activate(&ctx, false);
 }
+
+#[test]
+fn settings_window_previews_shapes_and_both_table_palettes_without_writing_the_document() {
+    let mut app = Editor::new(Preferences::default());
+    app.request(Request::Demo);
+    let before = app.project().rsf().unwrap();
+    let current = app.prefs.options.clone();
+    app.open_settings();
+    let mut ui = crate::desktop::test_window::Window::new(&mut app, vec2(1110., 760.));
+    ui.click(&mut app, "Новые объекты");
+    for (index, title) in defaults::NAMES.iter().enumerate() {
+        ui.click(&mut app, title);
+        let Some(Dialog::Settings(f)) = &app.dialog else {
+            panic!()
+        };
+        assert!(f.tab == Tab::Objects && f.brush == index);
+        assert!(f.sample.as_ref().is_some_and(Result::is_ok));
+    }
+    ui.click(&mut app, "Экран");
+    ui.click(&mut app, "Тёмная");
+    assert!(matches!(&app.dialog,Some(Dialog::Settings(f)) if f.tab==Tab::Screen&&f.dark));
+    ui.click(&mut app, "Таблицы и матрицы");
+    ui.click(&mut app, "Светлая");
+    assert!(matches!(&app.dialog,Some(Dialog::Settings(f)) if f.tab==Tab::Tables&&!f.dark));
+    ui.click(&mut app, "Отмена");
+    assert!(app.dialog.is_none());
+    assert!(app.prefs.options == current);
+    assert_eq!(app.project().rsf().unwrap(), before);
+}

@@ -50,6 +50,8 @@ mod table;
 mod tabs;
 mod team;
 mod templates;
+#[cfg(test)]
+mod test_window;
 mod theme;
 mod transfer;
 mod trees;

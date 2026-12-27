@@ -299,3 +299,44 @@ fn browser_refresh_replaces_the_page_without_extending_navigation_history() {
     f.back();
     assert!(Arc::ptr_eq(&new, &f.trail.current().unwrap().document));
 }
+
+#[test]
+fn browser_window_address_search_history_and_close_keep_the_file_unchanged() {
+    let mut app = Editor::new(Preferences::default());
+    app.request(Request::Demo);
+    let bytes = app.project().rsf().unwrap();
+    app.open_browser();
+    let mut window = crate::desktop::test_window::Window::new(&mut app, vec2(1160., 780.));
+    let wait = |app: &mut Editor, window: &mut crate::desktop::test_window::Window| {
+        let Some(Dialog::Browser(form)) = app.dialog.as_mut() else {
+            panic!("Ожидается просмотр страниц")
+        };
+        form.wait().unwrap();
+        assert!(form.error.is_empty(), "{}", form.error);
+        window.redraw(app);
+    };
+    wait(&mut app, &mut window);
+    assert!(window.shows("Только чтение"));
+    window.key(&mut app, Key::L, egui::Modifiers::COMMAND);
+    window.text(&mut app, "#index");
+    window.click(&mut app, "Перейти");
+    wait(&mut app, &mut window);
+    window.key(&mut app, Key::F, egui::Modifiers::COMMAND);
+    window.text(&mut app, "заказ");
+    let Some(Dialog::Browser(form)) = &app.dialog else {
+        panic!()
+    };
+    assert_eq!(form.trail.current().unwrap().filter, "заказ");
+    assert_eq!(form.address, "tamus://project/#index");
+    window.click(&mut app, "Проект");
+    wait(&mut app, &mut window);
+    window.key(&mut app, Key::ArrowLeft, egui::Modifiers::ALT);
+    let Some(Dialog::Browser(form)) = &app.dialog else {
+        panic!()
+    };
+    assert_eq!(form.trail.current().unwrap().filter, "заказ");
+    assert_eq!(form.address, "tamus://project/#index");
+    window.click(&mut app, "Закрыть");
+    assert!(app.dialog.is_none());
+    assert_eq!(app.project().rsf().unwrap(), bytes);
+}

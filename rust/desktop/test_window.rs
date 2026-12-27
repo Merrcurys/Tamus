@@ -1,0 +1,156 @@
+//! Drive egui using the labels rendered in the actual frame. Use the clipped
+//! text rectangles so a hidden or off-screen button cannot pass the test.
+use super::{Editor, theme};
+use eframe::egui::{
+    Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, Vec2,
+};
+
+pub(super) struct Window {
+    ctx: Context,
+    size: Vec2,
+    visible: Vec<(String, Rect)>,
+}
+
+fn text_positions(shape: &Shape, clip: Rect, labels: &mut Vec<(String, Rect)>) {
+    match shape {
+        Shape::Vec(group) => {
+            for s in group {
+                text_positions(s, clip, labels);
+            }
+        }
+        Shape::Text(text) => {
+            let rect = Rect::from_min_size(text.pos, text.galley.size()).intersect(clip);
+            if rect.is_positive() {
+                labels.push((text.galley.text().to_owned(), rect));
+            }
+        }
+        _ => {}
+    }
+}
+
+impl Window {
+    pub(super) fn new(app: &mut Editor, size: Vec2) -> Self {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        ctx.style_mut(|v| v.animation_time = 0.);
+        let mut window = Self {
+            ctx,
+            size,
+            visible: vec![],
+        };
+        window.redraw(app);
+        window
+    }
+    fn input(&mut self, app: &mut Editor, events: Vec<Event>, modifiers: Modifiers) {
+        let screen = Rect::from_min_size(Pos2::ZERO, self.size);
+        let mut input = RawInput {
+            screen_rect: Some(screen),
+            focused: true,
+            predicted_dt: 0.1,
+            events,
+            modifiers,
+            ..Default::default()
+        };
+        eframe::App::raw_input_hook(app, &self.ctx, &mut input);
+        let frame = self.ctx.run(input, |ctx| app.frame(ctx));
+        self.visible.clear();
+        for clipped in frame.shapes {
+            text_positions(
+                &clipped.shape,
+                clipped.clip_rect.intersect(screen),
+                &mut self.visible,
+            );
+        }
+    }
+    pub(super) fn redraw(&mut self, app: &mut Editor) {
+        for _ in 0..3 {
+            self.input(app, vec![], Modifiers::NONE);
+        }
+    }
+    pub(super) fn shows(&self, label: &str) -> bool {
+        self.visible.iter().any(|(s, _)| s.contains(label))
+    }
+    pub(super) fn click(&mut self, app: &mut Editor, label: &str) {
+        let pos = self
+            .visible
+            .iter()
+            .rev()
+            .find(|(t, _)| t.trim() == label)
+            .unwrap_or_else(|| {
+                panic!(
+                    "Не видно кнопки «{label}» · {:?}",
+                    self.visible.iter().map(|(s, _)| s).collect::<Vec<_>>()
+                )
+            })
+            .1
+            .center();
+        self.input(app, vec![Event::PointerMoved(pos)], Modifiers::NONE);
+        for pressed in [true, false] {
+            self.input(
+                app,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+                Modifiers::NONE,
+            );
+        }
+        self.redraw(app);
+    }
+    pub(super) fn text(&mut self, app: &mut Editor, value: &str) {
+        self.input(app, vec![Event::Text(value.into())], Modifiers::NONE);
+        self.redraw(app);
+    }
+    pub(super) fn key(&mut self, app: &mut Editor, key: Key, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            self.input(
+                app,
+                vec![Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                }],
+                modifiers,
+            );
+        }
+        self.redraw(app);
+    }
+
+    /// The project tree is the leftmost occurrence of a name which may also
+    /// be the title of the active view. Keep the pointer down while crossing
+    /// the row between the source and destination.
+    pub(super) fn drag_branch(&mut self, app: &mut Editor, from: &str, to: &str) {
+        let find = |key: &str| {
+            self.visible
+                .iter()
+                .filter(|(s, _)| s == key)
+                .min_by(|a, b| a.1.left().total_cmp(&b.1.left()))
+                .unwrap_or_else(|| panic!("Нет записи в дереве · {key}"))
+                .1
+                .center()
+        };
+        let start = find(from);
+        let end = find(to);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        self.input(app, vec![Event::PointerMoved(start)], Modifiers::NONE);
+        self.input(app, vec![button(start, true)], Modifiers::NONE);
+        for at in [0.25, 0.5, 0.75, 1., 1.] {
+            self.input(
+                app,
+                vec![Event::PointerMoved(start.lerp(end, at))],
+                Modifiers::NONE,
+            );
+        }
+        self.input(app, vec![button(end, false)], Modifiers::NONE);
+        self.redraw(app);
+    }
+}

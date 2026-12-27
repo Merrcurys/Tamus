@@ -163,3 +163,80 @@ fn old_matrix_preview_cannot_redirect_a_sheet() {
     assert!(e.preview_matrix_sheet(&mut d, 500).is_err());
     assert!(d.selection.unwrap().grids.contains_key(&0));
 }
+
+fn complete_worker(e: &mut Editor, ui: &mut crate::desktop::test_window::Window) {
+    let stop = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while matches!(e.dialog.as_ref(),Some(Dialog::ImportWorkbook(d)) if d.busy.is_some()) {
+        assert!(
+            std::time::Instant::now() < stop,
+            "Время чтения тестовой книги истекло"
+        );
+        std::thread::yield_now();
+        ui.redraw(e);
+    }
+    ui.redraw(e);
+}
+
+#[test]
+fn workbook_form_opens_a_real_xlsx_selects_both_tabs_and_undoes_in_one_step() {
+    let (mut e, _dir, path) = setup();
+    let before = e.project().rsf().unwrap();
+    e.open_workbook_import();
+    let mut ui = crate::desktop::test_window::Window::new(&mut e, vec2(1190., 770.));
+    ui.text(&mut e, &format!("\"{}\"", path.display()));
+    ui.key(&mut e, Key::Enter, egui::Modifiers::NONE);
+    complete_worker(&mut e, &mut ui);
+    assert!(ui.shows("Регионы (2)") && ui.shows("Склады"));
+    ui.click(&mut e, "Все видимые");
+    complete_worker(&mut e, &mut ui);
+    assert!(ui.shows("Выбрано листов · 2 из 2"));
+    assert_eq!(e.project().rsf().unwrap(), before);
+    ui.click(&mut e, "Импортировать");
+    complete_worker(&mut e, &mut ui);
+    assert!(e.dialog.is_none());
+    let saved = Project::from_rsf(&e.project().rsf().unwrap()).unwrap();
+    for (name, row, value) in [("Регионы (2)", "Урал", "001"), ("Склады", "Пермь", "700")]
+    {
+        let q = saved
+            .catalogs()
+            .into_iter()
+            .find(|c| c.get("QUALIFIER_NAME") == name)
+            .unwrap()
+            .qualifier();
+        let data = Grid::catalog(&saved.db, q).unwrap();
+        assert_eq!(data.rows[0], [row, value]);
+    }
+    assert!(e.doc.undo());
+    assert_eq!(e.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn workbook_form_on_a_small_screen_leaves_failed_and_cancelled_imports_unchanged() {
+    let (mut e, dir, path) = setup();
+    let before = e.project().rsf().unwrap();
+    e.open_workbook_import();
+    let mut ui = crate::desktop::test_window::Window::new(&mut e, vec2(840., 590.));
+    ui.text(&mut e, &dir.path().join("Нет.xlsx").display().to_string());
+    ui.click(&mut e, "Открыть");
+    complete_worker(&mut e, &mut ui);
+    assert!(
+        matches!(e.dialog.as_ref(),Some(Dialog::ImportWorkbook(d)) if d.selection.is_none()&&!d.error.is_empty())
+    );
+    ui.click(&mut e, "Отмена");
+    assert!(e.dialog.is_none());
+    e.open_workbook_import();
+    ui.redraw(&mut e);
+    ui.text(&mut e, path.to_str().unwrap());
+    ui.click(&mut e, "Открыть");
+    complete_worker(&mut e, &mut ui);
+    ui.click(&mut e, "Снять выбор");
+    complete_worker(&mut e, &mut ui);
+    assert!(
+        matches!(e.dialog.as_ref(),Some(Dialog::ImportWorkbook(d)) if d.selection.as_ref().is_some_and(|s|s.grids.is_empty()))
+    );
+    ui.key(&mut e, Key::Enter, egui::Modifiers::COMMAND);
+    assert!(e.dialog.is_some());
+    ui.key(&mut e, Key::Escape, egui::Modifiers::NONE);
+    assert!(e.dialog.is_none());
+    assert_eq!(e.project().rsf().unwrap(), before);
+}

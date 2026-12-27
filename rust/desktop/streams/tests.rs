@@ -198,3 +198,79 @@ fn role_picker_cancel_and_undo_preserve_link_and_stream_allocation() {
     assert_eq!(doc.page().unwrap().block(role).unwrap().link, -1);
     assert!(doc.project().db.element(link).is_none());
 }
+
+fn stream_window(size: Vec2) -> (Editor, crate::desktop::test_window::Window, Id) {
+    let (doc, sector, _, _, _) = sample();
+    let mut e = Editor::new(Preferences::default());
+    e.doc = doc;
+    e.open_stream(sector);
+    let ui = crate::desktop::test_window::Window::new(&mut e, size);
+    (e, ui, sector)
+}
+fn stream_draft(e: &Editor) -> &Draft {
+    let Some(Dialog::Stream(d)) = &e.dialog else {
+        panic!("Состав потока закрылся раньше применения")
+    };
+    d
+}
+
+#[test]
+fn stream_form_adds_a_row_only_after_submission_and_one_undo_restores_the_project() {
+    let (mut e, mut ui, sector) = stream_window(vec2(1220., 780.));
+    let before = e.project().rsf().unwrap();
+    let target = stream_draft(&e).stream;
+    assert!(ui.shows("Состав потока") && ui.shows("В работе"));
+    ui.text(&mut e, "Приходный ордер");
+    assert_eq!(stream_draft(&e).query, "Приходный ордер");
+    ui.click(&mut e, "+ Запись");
+    assert_eq!(
+        stream_draft(&e).create.as_ref().unwrap().name,
+        "Приходный ордер"
+    );
+    ui.click(&mut e, "Включить в поток");
+    assert!(stream_draft(&e).create.is_none());
+    assert_eq!(stream_draft(&e).lines.len(), 3);
+    assert_eq!(e.project().rsf().unwrap(), before);
+    ui.click(&mut e, "Применить");
+    assert!(e.dialog.is_none());
+    let saved = Project::from_rsf(&e.project().rsf().unwrap()).unwrap();
+    let rows = saved.db.stream_items(target);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(saved.db.label(rows[2].0), "Приходный ордер");
+    assert!(
+        saved
+            .page(saved.models[0].root)
+            .unwrap()
+            .arrow(sector)
+            .unwrap()
+            .name
+            .contains("Приходный ордер")
+    );
+    assert!(e.doc.undo());
+    assert_eq!(e.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn small_stream_form_can_continue_or_abandon_a_changed_selection() {
+    let (mut e, mut ui, _) = stream_window(vec2(850., 590.));
+    let bytes = e.project().rsf().unwrap();
+    ui.click(&mut e, "+ Запись");
+    ui.text(&mut e, "Акт сверки");
+    ui.key(&mut e, Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(stream_draft(&e).lines.len(), 3);
+    ui.click(&mut e, "Отмена");
+    assert!(stream_draft(&e).discard);
+    ui.click(&mut e, "Продолжить правку");
+    assert!(!stream_draft(&e).discard);
+    assert_eq!(stream_draft(&e).lines.len(), 3);
+    ui.click(&mut e, "Вернуть исходное");
+    assert_eq!(stream_draft(&e).lines.len(), 2);
+    ui.click(&mut e, "+ Запись");
+    ui.text(&mut e, "Акт");
+    ui.click(&mut e, "Включить в поток");
+    ui.key(&mut e, Key::Escape, egui::Modifiers::NONE);
+    ui.click(&mut e, "Закрыть без сохранения");
+    assert!(e.dialog.is_none());
+    assert_eq!(e.project().rsf().unwrap(), bytes);
+    assert!(!e.doc.dirty());
+}

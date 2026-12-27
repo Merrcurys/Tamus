@@ -128,3 +128,59 @@ impl Editor {
         keep
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appearance_window_copies_only_the_linked_arrows_and_cancel_and_undo_preserve_sources() {
+        let mut p = Project::new("Продажи", Notation::Idef0);
+        let root = p.models[0].root;
+        let q = p.add_catalog("Документы").unwrap();
+        let invoice = p.add_item(q, -1, "Счёт").unwrap();
+        for n in 0..3 {
+            let y = 120. + 70. * f64::from(n);
+            let id = p
+                .connect(
+                    root,
+                    End::Free(Point::new(130., y)),
+                    End::Free(Point::new(540., y)),
+                    "Счёт",
+                )
+                .unwrap();
+            let stream = p.page(root).unwrap().arrow(id).unwrap().stream;
+            if n < 2 {
+                p.set_stream_items(stream, &[(invoice, "".into())], false)
+                    .unwrap();
+            }
+        }
+        let arrows = &mut p.page_mut(root).unwrap().arrows;
+        arrows[0].color = 0xbc2233;
+        arrows[0].width = 2.;
+        arrows[1].alternative = true;
+        arrows[1].name = "Согласовать".into();
+        let source = arrows[0].id;
+        let unrelated = arrows[2].clone();
+        let before = p.rsf().unwrap();
+        let mut app = Editor::new(Preferences::default());
+        app.doc = Session::new(p, true);
+        app.open_appearance(Appearance::Arrow(source));
+        let mut window = crate::desktop::test_window::Window::new(&mut app, vec2(900., 620.));
+        assert!(window.shows("Оформление стрелок"));
+        window.click(&mut app, "Отмена");
+        assert!(app.dialog.is_none());
+        assert_eq!(app.project().rsf().unwrap(), before);
+        app.open_appearance(Appearance::Arrow(source));
+        window.redraw(&mut app);
+        window.click(&mut app, "Применить");
+        assert!(app.dialog.is_none());
+        let arrows = &app.project().page(root).unwrap().arrows;
+        assert_eq!(arrows[1].name, "Согласовать");
+        assert_eq!(arrows[1].color, arrows[0].color);
+        assert_eq!(arrows[1].width, 2.);
+        assert_eq!(arrows[2], unrelated);
+        assert!(app.doc.undo());
+        assert_eq!(app.project().rsf().unwrap(), before);
+    }
+}
