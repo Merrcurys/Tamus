@@ -619,6 +619,10 @@ impl Editor {
             self.navigate_history(false);
             return;
         }
+        if self.view == View::Matrix {
+            self.matrix_keys(ctx);
+            return;
+        }
         if self.view == View::Catalog {
             self.catalog_keys(ctx);
             return;

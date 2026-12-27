@@ -100,7 +100,7 @@ impl Projection {
             let links = db
                 .rows("element_lists")
                 .iter()
-                .filter(|r| r.attr() == a)
+                .filter(|r| r.live() && r.attr() == a)
                 .map(|r| {
                     (
                         (r.id("ELEMENT1_ID"), r.id("ELEMENT2_ID")),
@@ -136,8 +136,18 @@ pub(super) fn grid(
     widths: &[f32],
     pinned: usize,
     count: usize,
-    mut show: impl FnMut(&mut Ui, usize, usize, f32),
+    show: impl FnMut(&mut Ui, usize, usize, f32),
 ) {
+    grid_offset(ui, scroll, widths, pinned, count, show);
+}
+pub(super) fn grid_offset(
+    ui: &mut Ui,
+    scroll: ScrollArea,
+    widths: &[f32],
+    pinned: usize,
+    count: usize,
+    mut show: impl FnMut(&mut Ui, usize, usize, f32),
+) -> Vec2 {
     let mut edges = Vec::with_capacity(widths.len() + 1);
     let mut total = 0.;
     edges.push(total);
@@ -145,59 +155,64 @@ pub(super) fn grid(
         total += w;
         edges.push(total);
     }
-    scroll.show_viewport(ui, |ui, viewport| {
-        let origin = ui.max_rect().min;
-        ui.set_min_size(vec2(total, STEP * (count + 1) as f32));
-        let clip = ui
-            .clip_rect()
-            .intersect(viewport.translate(origin.to_vec2()));
-        let mut pinned = pinned.min(widths.len());
-        while pinned > 0 && edges[pinned] + 95. > viewport.width() {
-            pinned -= 1;
-        }
-        let first = edges
-            .partition_point(|v| *v <= viewport.min.x + edges[pinned])
-            .saturating_sub(1)
-            .max(pinned);
-        let last = edges
-            .partition_point(|v| *v < viewport.max.x)
-            .min(widths.len());
-        let start = (viewport.min.y / STEP).floor().max(0.) as usize + 1;
-        let end = ((viewport.max.y / STEP).ceil() as usize).min(count + 1);
-        for row in (start..end).chain([0]) {
-            for col in (first..last).chain(0..pinned) {
-                let x = if col < pinned {
-                    viewport.min.x + edges[col]
-                } else {
-                    edges[col]
-                };
-                let y = if row == 0 {
-                    viewport.min.y
-                } else {
-                    row as f32 * STEP
-                };
-                let rect = egui::Rect::from_min_size(origin + vec2(x, y), vec2(widths[col], STEP));
-                let mut visible = clip;
-                if col >= pinned {
-                    visible.min.x = visible.min.x.max(origin.x + viewport.min.x + edges[pinned]);
-                }
-                if row > 0 {
-                    visible.min.y = visible.min.y.max(origin.y + viewport.min.y + STEP);
-                }
-                if !visible.intersect(rect).is_positive() {
-                    continue;
-                }
-                let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .id_salt((row, col))
-                        .max_rect(rect)
-                        .layout(Layout::left_to_right(Align::Center)),
-                );
-                child.set_clip_rect(visible);
-                show(&mut child, row, col, widths[col]);
+    scroll
+        .show_viewport(ui, |ui, viewport| {
+            let origin = ui.max_rect().min;
+            ui.set_min_size(vec2(total, STEP * (count + 1) as f32));
+            let clip = ui
+                .clip_rect()
+                .intersect(viewport.translate(origin.to_vec2()));
+            let mut pinned = pinned.min(widths.len());
+            while pinned > 0 && edges[pinned] + 95. > viewport.width() {
+                pinned -= 1;
             }
-        }
-    });
+            let first = edges
+                .partition_point(|v| *v <= viewport.min.x + edges[pinned])
+                .saturating_sub(1)
+                .max(pinned);
+            let last = edges
+                .partition_point(|v| *v < viewport.max.x)
+                .min(widths.len());
+            let start = (viewport.min.y / STEP).floor().max(0.) as usize + 1;
+            let end = ((viewport.max.y / STEP).ceil() as usize).min(count + 1);
+            for row in (start..end).chain([0]) {
+                for col in (first..last).chain(0..pinned) {
+                    let x = if col < pinned {
+                        viewport.min.x + edges[col]
+                    } else {
+                        edges[col]
+                    };
+                    let y = if row == 0 {
+                        viewport.min.y
+                    } else {
+                        row as f32 * STEP
+                    };
+                    let rect =
+                        egui::Rect::from_min_size(origin + vec2(x, y), vec2(widths[col], STEP));
+                    let mut visible = clip;
+                    if col >= pinned {
+                        visible.min.x =
+                            visible.min.x.max(origin.x + viewport.min.x + edges[pinned]);
+                    }
+                    if row > 0 {
+                        visible.min.y = visible.min.y.max(origin.y + viewport.min.y + STEP);
+                    }
+                    if !visible.intersect(rect).is_positive() {
+                        continue;
+                    }
+                    let mut child = ui.new_child(
+                        UiBuilder::new()
+                            .id_salt((row, col))
+                            .max_rect(rect)
+                            .layout(Layout::left_to_right(Align::Center)),
+                    );
+                    child.set_clip_rect(visible);
+                    show(&mut child, row, col, widths[col]);
+                }
+            }
+        })
+        .state
+        .offset
 }
 
 #[cfg(test)]

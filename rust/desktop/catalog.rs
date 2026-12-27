@@ -20,6 +20,7 @@ mod library;
 pub(super) use library::Draft as AttributeLibrary;
 mod names;
 pub(super) use names::Draft as NameDraft;
+mod matrix;
 mod pairing;
 mod prices;
 pub(super) use prices::{Draft as PriceDraft, List as PriceList};
@@ -60,6 +61,7 @@ pub(super) struct CatalogUi {
     connection: String,
     mode: ProjectionMode,
     pair: pairing::Panel,
+    grid: matrix::Cursor,
     pub(super) nested: Option<(Id, Id)>,
     rows: Option<table::Rows>,
     tree: tree::Tree,
@@ -1451,7 +1453,7 @@ impl Editor {
         let Some(config) = db
             .rows("element_list_properties")
             .iter()
-            .find(|r| r.attr() == a)
+            .find(|r| r.live() && r.attr() == a)
         else {
             return;
         };
@@ -1469,8 +1471,10 @@ impl Editor {
             );
             if self.catalog.mode == ProjectionMode::Pair {
                 ui.label(subtle("Выберите элемент и отметьте связи в другом списке"));
+            } else if self.catalog.mode == ProjectionMode::Grid {
+                ui.label(subtle("Стрелки — выбор  ·  Пробел — связь  ·  F2 — метка"));
             } else {
-                ui.label(subtle("Щелчок добавляет или удаляет связь"));
+                ui.label(subtle("Щёлкните правой кнопкой, чтобы изменить метку"));
             }
         });
         ui.separator();
@@ -1482,27 +1486,21 @@ impl Editor {
             left,
             right,
         );
-        if self.catalog.mode == ProjectionMode::Pair {
+        if self.catalog.mode != ProjectionMode::List {
             let view = pairing::View {
                 db,
                 projection,
                 names: [group(left), group(right)],
                 tag: &self.catalog.connection,
             };
-            match self.catalog.pair.show(ui, &view) {
-                Some(pairing::Edit::Apply(change)) => {
-                    self.edit("Матричные связи", |p| {
-                        p.db.link_many(a, &change.pairs, change.kind.as_deref())
-                    });
-                }
-                Some(pairing::Edit::Rename(pair, text)) => {
-                    self.dialog = Some(Dialog::Data(Form::Link {
-                        attr: a,
-                        pair,
-                        text,
-                    }));
-                }
-                None => {}
+            let edit = if self.catalog.mode == ProjectionMode::Pair {
+                self.catalog.pair.show(ui, &view)
+            } else {
+                self.catalog.pair.cancel_removal();
+                self.catalog.grid.show(ui, &view)
+            };
+            if let Some(edit) = edit {
+                self.commit_matrix(a, edit);
             }
             return;
         }
@@ -1510,86 +1508,43 @@ impl Editor {
         let mut change = None;
         let spacing = ui.spacing().item_spacing;
         ui.spacing_mut().item_spacing = Vec2::ZERO;
-        if self.catalog.mode == ProjectionMode::List {
-            let headings = [group(left), group(right), "Тип", ""];
-            let scroll = ScrollArea::both().id_salt(("links", a));
-            table::grid(
-                ui,
-                scroll,
-                &[240., 240., 140., 38.],
-                1,
-                projection.links.len(),
-                |ui, row, col, w| {
-                    if row == 0 {
-                        cell(ui, headings[col], w, 0, false, true);
+        let headings = [group(left), group(right), "Тип", ""];
+        let scroll = ScrollArea::both().id_salt(("links", a));
+        table::grid(
+            ui,
+            scroll,
+            &[240., 240., 140., 38.],
+            1,
+            projection.links.len(),
+            |ui, row, col, w| {
+                if row == 0 {
+                    cell(ui, headings[col], w, 0, false, true);
+                } else {
+                    let (pair, text) = &projection.links[row - 1];
+                    if col == 3 {
+                        if tool(ui, Glyph::Remove, "Удалить связь", false).clicked() {
+                            change = Some(pairing::Edit::Apply(pairing::Change {
+                                pairs: vec![*pair],
+                                kind: None,
+                            }));
+                        }
                     } else {
-                        let ((x, y), t) = &projection.links[row - 1];
-                        if col == 3 {
-                            if tool(ui, Glyph::Remove, "Удалить связь", false).clicked()
-                            {
-                                change = Some((*x, *y, None));
-                            }
-                        } else {
-                            let label = match col {
-                                0 => db.label(*x),
-                                1 => db.label(*y),
-                                _ => t.as_str(),
-                            };
-                            cell(ui, label, w, 0, false, false);
+                        let label = match col {
+                            0 => db.label(pair.0),
+                            1 => db.label(pair.1),
+                            _ => text.as_str(),
+                        };
+                        let hit = cell(ui, label, w, 0, false, false);
+                        if hit.secondary_clicked() || col == 2 && hit.clicked() {
+                            change = Some(pairing::Edit::Rename(*pair, text.clone()));
                         }
                     }
-                },
-            );
-        } else {
-            let mut widths = vec![110.; projection.columns.len() + 1];
-            widths[0] = 205.;
-            let scroll = ScrollArea::both().id_salt(("projection-body", a));
-            table::grid(
-                ui,
-                scroll,
-                &widths,
-                1,
-                projection.rows.len(),
-                |ui, i, j, w| {
-                    if j == 0 {
-                        if i == 0 {
-                            cell(ui, group(left), w, 0, false, true);
-                        } else {
-                            let (x, depth) = projection.rows[i - 1];
-                            cell(ui, db.label(x), w, depth, false, true);
-                        }
-                        return;
-                    }
-                    let y = projection.columns[j - 1].0;
-                    if i == 0 {
-                        cell(ui, db.label(y), w, 0, false, true);
-                        return;
-                    }
-                    let x = projection.rows[i - 1].0;
-                    let value = projection.value(x, y);
-                    let mark = value.map_or("", |v| if v.is_empty() { "×" } else { v });
-                    if cell(ui, mark, w, 0, value.is_some(), false)
-                        .on_hover_text(format!("{} → {}", db.label(x), db.label(y)))
-                        .clicked()
-                    {
-                        change = Some((
-                            x,
-                            y,
-                            if value.is_some() {
-                                None
-                            } else {
-                                Some(self.catalog.connection.clone())
-                            },
-                        ));
-                    }
-                },
-            );
-        }
+                }
+            },
+        );
         ui.spacing_mut().item_spacing = spacing;
-        if let Some((x, y, value)) = change {
-            self.edit("Матричная связь", |p| {
-                p.db.link(a, x, y, value.as_deref())
-            });
+        if let Some(edit) = change {
+            self.commit_matrix(a, edit);
         }
     }
 
