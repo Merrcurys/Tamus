@@ -191,8 +191,9 @@ impl Project {
 
     fn check_icon_target(&self, q: Id, icon: Option<Id>) -> Result<()> {
         ensure!(
-            self.catalogs().iter().any(|r| r.qualifier() == q),
-            "Выберите классификатор"
+            self.catalogs().iter().any(|r| r.qualifier() == q)
+                || (q >= 0 && q == self.db.report_group()),
+            "Выберите классификатор или дерево отчётов"
         );
         if let Some(id) = icon {
             let r = self.db.valid_icon(id).context("Значок не найден")?;

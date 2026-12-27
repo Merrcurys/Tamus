@@ -237,6 +237,43 @@ fn file_summary(data: &[u8]) -> String {
     let hash = format!("{:x}", Sha256::digest(data));
     format!("{} байт · SHA-256 {hash}", data.len())
 }
+struct Icons(Map<Id, String>);
+impl Icons {
+    fn new(db: &Database) -> Self {
+        Self(
+            db.icon_entries()
+                .map(|r| {
+                    let hash = format!("{:x}", Sha256::digest(r.get("ICON").as_bytes()));
+                    (
+                        r.element(),
+                        format!("{} · #{} · {}", r.get("NAME"), r.element(), &hash[..12]),
+                    )
+                })
+                .collect(),
+        )
+    }
+    fn label(&self, id: Id) -> String {
+        self.0
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| format!("Значок #{id}"))
+    }
+
+    fn defaults(&self, r: &mut Record, db: &Database, code: Id) {
+        if !self.0.is_empty() {
+            let defaults = db.icon_defaults(code);
+            for (field, value) in [
+                ("Значок записи", defaults.leaf),
+                ("Значок раскрытой ветки", defaults.open),
+                ("Значок свёрнутой ветки", defaults.closed),
+            ] {
+                if let Some(i) = value {
+                    r.put(field, self.label(i));
+                }
+            }
+        }
+    }
+}
 impl Records {
     fn read(p: &Project) -> Result<Self> {
         // Use the writer's interpretation on both sides. A freshly created
@@ -244,9 +281,10 @@ impl Records {
         let p = Project::from_database(p.to_database()?)?;
         let mut result = Self::default();
         result.models(&p);
-        result.classifiers(&p);
+        let icons = Icons::new(&p.db);
+        result.classifiers(&p, &icons);
         result.values(&p.db);
-        result.outputs(&p.db);
+        result.outputs(&p.db, &icons);
         Ok(result)
     }
     fn models(&mut self, p: &Project) {
@@ -443,25 +481,9 @@ impl Records {
             }
         }
     }
-    fn classifiers(&mut self, p: &Project) {
+    fn classifiers(&mut self, p: &Project, icons: &Icons) {
         let db = &p.db;
         let owners = p.owner_catalogs().unwrap_or_default();
-        let icons = db
-            .icon_entries()
-            .map(|r| {
-                let hash = format!("{:x}", Sha256::digest(r.get("ICON").as_bytes()));
-                (
-                    r.element(),
-                    format!("{} · #{} · {}", r.get("NAME"), r.element(), &hash[..12]),
-                )
-            })
-            .collect::<Map<_, _>>();
-        let icon = |id: Id| {
-            icons
-                .get(&id)
-                .cloned()
-                .unwrap_or_else(|| format!("Значок #{id}"))
-        };
         let mut labels = Map::new();
         let mut attrs = Set::new();
         let mut nested = Set::new();
@@ -495,21 +517,10 @@ impl Records {
                 r.put("Группа", id(parent));
                 r.put("После", id(prev));
                 if let Some(i) = node.and_then(|n| db.item_icon(n)) {
-                    r.put("Значок классификатора", icon(i));
+                    r.put("Значок классификатора", icons.label(i));
                 }
             }
-            if !icons.is_empty() {
-                let defaults = db.icon_defaults(code);
-                for (field, value) in [
-                    ("Значок записи", defaults.leaf),
-                    ("Значок раскрытой ветки", defaults.open),
-                    ("Значок свёрнутой ветки", defaults.closed),
-                ] {
-                    if let Some(i) = value {
-                        r.put(field, icon(i));
-                    }
-                }
-            }
+            icons.defaults(&mut r, db, code);
             if owners.contains(&code) {
                 r.put("Определять ответственных по механизмам", "Да");
             }
@@ -562,7 +573,7 @@ impl Records {
             r.put("Классификатор", id(qualifier));
             if let Some(&(parent, prev, i)) = parents.get(&item) {
                 if i >= 0 {
-                    r.put("Значок", icon(i));
+                    r.put("Значок", icons.label(i));
                 }
                 r.put("Родитель", id(parent));
                 r.put("После", id(prev));
@@ -846,7 +857,16 @@ impl Records {
             self.all.insert((Kind::Formula, address), r);
         }
     }
-    fn outputs(&mut self, db: &Database) {
+    fn outputs(&mut self, db: &Database, icons: &Icons) {
+        let mut previous = Map::new();
+        if db.report_group() >= 0 {
+            let mut defaults = Record::new("Значки отчётов", "Отчёты", None);
+            icons.defaults(&mut defaults, db, db.report_group());
+            if !defaults.fields.is_empty() {
+                self.all
+                    .insert((Kind::Report, "icons".to_owned()), defaults);
+            }
+        }
         let mut owners = Map::new();
         for report in db.reports() {
             let key = (Kind::Report, report.id.to_string());
@@ -857,6 +877,13 @@ impl Records {
             );
             r.put("Тип", report.kind);
             r.put("Родитель", id(report.parent));
+            r.put(
+                "После",
+                id(previous.insert(report.parent, report.id).unwrap_or(-1)),
+            );
+            if let Some(i) = db.item_icon(report.id) {
+                r.put("Значок", icons.label(i));
+            }
             owners.insert(report.id, key.clone());
             self.all.insert(key, r);
         }

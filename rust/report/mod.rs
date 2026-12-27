@@ -14,10 +14,12 @@ pub use links::{Caller, ReportUsage};
 pub use query::escape_name;
 pub(crate) use query::rename_qualifier;
 mod template;
+mod tree;
 use crate::{Database, Id, Project, Row};
 use anyhow::{Context, Result, ensure};
 pub use output::{Block, Document, Line, MergedCell, Table};
 pub use template::{Column, Properties, Section, Template};
+pub use tree::ReportDrop;
 
 const GROUP: &str = "F_REPORTS_QUALIFIER";
 const NAME: &str = "F_REPORT_NAME";
@@ -40,8 +42,9 @@ impl Database {
     }
     fn check_report(&self, id: Id) -> Result<()> {
         ensure!(
-            self.element(id)
-                .is_some_and(|r| r.qualifier() == self.system(GROUP)),
+            self.element(id).is_some_and(|r| r.live()
+                && r.qualifier() == self.report_group()
+                && self.report_group() >= 0),
             "Нет отчёта #{id}"
         );
         Ok(())

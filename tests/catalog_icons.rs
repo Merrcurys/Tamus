@@ -236,3 +236,47 @@ fn team_combines_independent_assignments_to_one_icon_and_separates_new_ids() {
     assert_eq!(p.db.icon_image(theirs).unwrap().get_pixel(0, 0)[0], 212);
     assert_eq!(p.db.icon_image(new_id).unwrap().get_pixel(0, 0)[0], 103);
 }
+
+#[test]
+fn report_defaults_and_overrides_follow_reordered_templates() {
+    use tamus::{
+        compare::Kind,
+        report::{ReportDrop, Template},
+    };
+    let mut p = Project::demo();
+    let a = p.add_report(-1, "Раздел", &Template::default()).unwrap();
+    let b = p
+        .add_jssp(-1, "Заявки", "<p>Итог</p>", None, false)
+        .unwrap();
+    let q = p.db.report_group();
+    let icon = p.add_icon("Отчёты", &png(16, 16, 115)).unwrap();
+    let other = p.add_icon("Сводки", &png(16, 16, 135)).unwrap();
+    let original = p.clone();
+    p.set_item_icons(q, &[b], Some(icon)).unwrap();
+    p.set_default_icon(q, Open, Some(other)).unwrap();
+    assert!(
+        p.set_item_icons(q, &[p.models[0].root], Some(icon))
+            .is_err()
+    );
+    assert!(
+        p.set_default_icon(p.models[0].qualifier, Open, Some(icon))
+            .is_err()
+    );
+    let diff = original.compare(&p).unwrap();
+    assert_eq!(diff.changes.len(), 2);
+    assert!(diff.changes.iter().all(|c| c.kind == Kind::Report));
+    assert!(
+        diff.changes
+            .iter()
+            .any(|c| c.fields.iter().any(|f| f.name == "Значок"))
+    );
+    assert!(p.move_report(b, ReportDrop::Into(a)).unwrap());
+    let mut restored = reopen(&p);
+    assert_eq!(restored.db.icon_defaults(q).open, Some(other));
+    assert_eq!(restored.db.item_icon(b), Some(icon));
+    assert!(p.compare(&restored).unwrap().changes.is_empty());
+    restored.set_item_icons(q, &[b], None).unwrap();
+    restored.set_default_icon(q, Open, None).unwrap();
+    assert_eq!(restored.db.item_icon(b), None);
+    assert_eq!(restored.db.icon_defaults(q).open, None);
+}

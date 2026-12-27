@@ -270,7 +270,7 @@ impl Editor {
                             }
                             ReportAction::Rename { id, name, parent } => {
                                 if *parent != p.db.parent(*id) {
-                                    p.db.move_item(*id, *parent, usize::MAX)?;
+                                    p.move_report(*id, report::ReportDrop::Into(*parent))?;
                                 }
                                 p.rename_report(*id, name.trim())?;
                                 Ok(*id)
