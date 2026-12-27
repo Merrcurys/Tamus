@@ -11,6 +11,19 @@ use tamus::{
 };
 #[derive(Subcommand)]
 pub(super) enum Task {
+    /// Выполнить локальную команду JavaScript только для чтения данных проекта
+    Run {
+        input: PathBuf,
+        source: PathBuf,
+        /// Номер базового классификатора или модели из списка источников
+        #[arg(long)]
+        base: Option<tamus::Id>,
+        /// Ограничить базовую выборку номерами строк (--row можно повторить)
+        #[arg(long, requires = "base")]
+        row: Vec<tamus::Id>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Список модулей проекта и доступных функций
     List { input: PathBuf },
     /// Добавить модуль JavaScript с пользовательскими функциями
@@ -56,6 +69,28 @@ fn name_for(path: &Path) -> Result<&str> {
 }
 pub(super) fn run(task: Task, out: &mut impl Write) -> Result<()> {
     match task {
+        Task::Run {
+            input,
+            source,
+            base,
+            row,
+            json,
+        } => {
+            let p = super::load(&input)?;
+            let script = script::read_command(&source)?;
+            let result = p.run_script(&script, base, &row)?;
+            if json {
+                writeln!(out, "{}", serde_json::to_string_pretty(&result)?)?;
+            } else {
+                write!(out, "{}", result.text)?;
+                if let Some(value) = result.result {
+                    if !result.text.is_empty() && !result.text.ends_with('\n') {
+                        writeln!(out)?;
+                    }
+                    writeln!(out, "{value}")?;
+                }
+            }
+        }
         Task::List { input } => {
             let p = super::load(&input)?;
             for item in p.db.modules() {

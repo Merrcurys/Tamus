@@ -53,32 +53,7 @@ pub(super) fn render(
         } else {
             (title, source, base, selection)
         };
-        let graph = Graph::new(project, db, "")?;
-        ensure!(
-            filter.is_empty()
-                || base.is_some() && filter.iter().all(|&id| Some(graph.group(id)) == base),
-            "Выберите строки базового классификатора"
-        );
-        let mut view = View {
-            db,
-            project,
-            model: String::new(),
-            model_changes: 0,
-            graph,
-            base,
-            selected: filter.iter().copied().collect(),
-            handles: vec![Object::Data, Object::Output],
-            collections: Vec::new(),
-            tables: Vec::new(),
-            known: BTreeMap::new(),
-            output: String::new(),
-            reports: &reports,
-            requested: None,
-            inserts: Vec::new(),
-            inserted_bytes: 0,
-            work,
-            reads,
-        };
+        let mut view = View::for_source(project, db, base, filter, &reports, (work, reads))?;
         let result = script::run_template(code, &mut view, &budget);
         work = view.work;
         reads = view.reads;

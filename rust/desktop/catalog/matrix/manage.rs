@@ -357,6 +357,29 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn opening_a_matrix_in_two_modes_does_not_change_its_links() {
+        let (doc, _, [a, b, _]) = setup();
+        let mut ed = Editor::new(Preferences::default());
+        ed.doc = doc;
+        ed.switch(View::Matrix);
+        let before = ed.project().rsf().unwrap();
+        let revision = ed.doc.revision();
+        for (attr, pair) in [(b, true), (a, false), (a, true), (b, false)] {
+            ed.matrix_mode(attr, pair);
+            assert_eq!(ed.catalog.projection, attr);
+            assert_eq!(
+                ed.catalog.mode,
+                if pair {
+                    ProjectionMode::Pair
+                } else {
+                    ProjectionMode::Grid
+                }
+            );
+        }
+        assert_eq!(ed.doc.revision(), revision);
+        assert_eq!(ed.project().rsf().unwrap(), before);
+    }
     fn setup() -> (Session, Draft, [Id; 3]) {
         let mut p = Project::demo();
         let a = p.add_catalog("Роли").unwrap();

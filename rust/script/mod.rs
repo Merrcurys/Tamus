@@ -397,3 +397,45 @@ pub(crate) fn run_template(source: &str, host: &mut dyn Host, total: &Cell<usize
     engine.run(&module, &module.main, &[], 0)?;
     Ok(())
 }
+
+/// A read-only scratch command is never stored in the list of formula
+/// modules. Its output is literal text, without HTML or terminal styling.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Output {
+    pub text: String,
+    pub result: Option<String>,
+    pub steps: usize,
+}
+
+pub(crate) fn command(source: &str, host: &mut dyn Host) -> Result<(DataValue, usize)> {
+    ensure!(!source.trim().is_empty(), "Введите команду");
+    let program = syntax::command(source.trim_start_matches('\u{feff}'))?;
+    const STEPS: usize = 1_000_000;
+    let total = Cell::new(STEPS);
+    let mut engine = Engine {
+        remaining: STEPS,
+        total: &total,
+        host,
+    };
+    let value = engine.run(&program, &program.main, &[], 0)?;
+    Ok((value, STEPS - total.get()))
+}
+/// A command selected by the user is an ordinary small UTF-8 file. Read
+/// only the allowed size, even if the file grows between stat and read.
+pub fn read_command(path: &std::path::Path) -> Result<String> {
+    use std::{fs::File, io::Read};
+    ensure!(
+        path.metadata()
+            .context("Не удалось открыть файл скрипта")?
+            .is_file(),
+        "Выберите файл скрипта"
+    );
+    let file = File::open(path).context("Не удалось открыть файл скрипта")?;
+    ensure!(file.metadata()?.is_file(), "Выберите файл скрипта");
+    let mut bytes = Vec::new();
+    file.take((MAX_SOURCE + 1) as u64).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= MAX_SOURCE, "Скрипт больше 256 КиБ");
+    let text = String::from_utf8(bytes).context("Нужен файл в кодировке UTF-8")?;
+    ensure!(!text.contains('\0'), "Файл содержит двоичные данные");
+    Ok(text)
+}

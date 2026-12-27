@@ -56,7 +56,7 @@ TEXT_TOOL|+|canvas|Tool::Note|Текстовая заметка на листе
 GO_TO_PARENT|+|mod|fn up(|Родительский лист
 GO_TO_CHILD|+|decompose|fn descend(|Дочерний лист
 PROJECT_OPTIONS|+|project_options|fn project_options(|Реквизиты, статус и читатели проекта. Размер по умолчанию, исключения и раздельное масштабирование рисунков и текста
-RUN_JS_SCRIPT|~|scripts|fn open_module(|Ограниченные функции формул и JSSP. Нет произвольного выполнения системного кода
+RUN_JS_SCRIPT|+|console|fn open_console(|Выполнить команду на данных проекта. Подмножество JavaScript без среды Java, отладчика Rhino и системных вызовов
 RELOAD_SAVE|+|mod|fn reload_sheet(|Обновить активный лист из текущей версии проекта с сохранением правок и масштаба
 CONTEXT|+|panels|Справка|Справка с поиском
 EXPORT_REPORT_TO_HTML|+|reports/mod|fn export_report(|Экспорт HTML
@@ -201,6 +201,7 @@ GO_BACK|browser_back_restores_filter_scroll_and_page_after_a_failed_visit
 GO_NEXT|browser_forward_reuses_the_original_document_and_changes_branch_only_on_success
 GO_HOME|browser_home_uses_offline_articles_and_keeps_the_project_untouched
 GO_TO_URL|browser_opens_an_explicit_url_handles_relative_links_and_never_fetches_passive_resources
+RUN_JS_SCRIPT|explicit_js_command_reads_current_selection_and_keeps_source_project_intact
 PROGRAM_OPTIONS|application_settings_apply_atomically_and_survive_restart_without_editing_the_model
 PROJECT_OPTIONS|project_options_target_the_base_function_from_a_child_and_undo_every_field_together
 OPEN_WEB_SERVER|local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files
@@ -271,6 +272,11 @@ def commands(evidence):
     yield (f"Для всех зачтённых команд приведены примеры проверок на Rust. Всего разных тестов в этой таблице — {len(mapped)}. "
            "Один тест может проверять несколько связанных действий. Часть тестов вызывает операции напрямую, "
            "включая запись и чтение RSF. Диалоги ОС и печать на физическом принтере требуют отдельных испытаний.")
+    yield ""
+    yield ("В коде Ramus для некоторых имён есть пункт меню, но отсутствует обработчик в исходном окне. "
+           "Для `RUN_JS_SCRIPT` проверяется явное выполнение команды на данных проекта. Поддержано подмножество "
+           "JavaScript. Полного аналога отладчика Rhino из отдельного плагина нет. Встроенный просмотрщик "
+           "читает HTML и текст, без активного содержимого сайтов.")
     yield ""
     yield "| Команда Ramus | Статус | Действие или ограничение | Код Tamus | Пример проверки |"
     yield "| --- | --- | --- | --- | --- |"
@@ -371,6 +377,10 @@ def report(evidence):
     yield ("Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/"
            f"{VERSION}). В таблицах три независимых показателя. Их нельзя складывать или усреднять. "
            "Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.")
+    yield ""
+    yield ("[Команды окон и плагинов Ramus](ACTIONS.md) проверяются отдельно по регистрациям Java. "
+           "Этот список пересекается с командами главного окна и охватывает дополнительные действия, "
+           "например, операции с матрицами и вложенными таблицами.")
     yield ""
     yield from commands(evidence)
     yield ""

@@ -122,6 +122,7 @@ pub(super) enum Dialog {
     Prices(Box<catalog::PriceDraft>),
     PriceList(Box<catalog::PriceList>),
     Formula(formulas::FormulaEditor),
+    Console(Box<console::Console>),
     Script(Box<scripts::Draft>),
     Report(Box<reports::ReportDialog>),
     ReportLinks(Box<reports::LinkDialog>),
@@ -141,6 +142,7 @@ impl Dialog {
         match self {
             Dialog::MatrixManager(d) => d.guard(),
             Dialog::MatrixLabels(d) => d.guard(),
+            Dialog::Console(d) => d.guard(),
             Dialog::Script(d) => d.guard(),
             Dialog::Templates(f) => f.guard(),
             Dialog::Settings(f) => f.guard(),
@@ -861,6 +863,7 @@ impl Editor {
                 Dialog::Owners(f)=>{keep=self.owners_dialog(ui,f);}
                 Dialog::Readers(f)=>{keep=self.reader_dialog(ui,f);}
                 Dialog::Dates(f)=>{keep=self.date_dialog(ui,f);}
+                Dialog::Console(d)=>{keep=d.show(ui,self.project(),self.file.as_deref());}
                 Dialog::Script(d)=>{keep=self.script_dialog(ui,d);}
                 Dialog::Processes(f)=>{keep=self.process_dialog(ui,f);}
                 Dialog::Decompose(f)=>{keep=self.decomposition_dialog(ui,f);}

@@ -9,6 +9,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeMap, BTreeSet};
+mod console;
 mod include;
 mod table;
 
@@ -76,7 +77,42 @@ fn ident(v: &Val) -> Result<Id> {
     );
     Ok(x as Id)
 }
-impl View<'_> {
+impl<'a> View<'a> {
+    fn for_source(
+        project: &'a Project,
+        db: &'a Database,
+        base: Option<Id>,
+        filter: &[Id],
+        reports: &'a BTreeMap<Id, include::Fragment>,
+        limits: (usize, usize),
+    ) -> Result<Self> {
+        let graph = Graph::new(project, db, "")?;
+        ensure!(
+            filter.is_empty()
+                || base.is_some() && filter.iter().all(|&id| Some(graph.group(id)) == base),
+            "Выберите строки базового классификатора"
+        );
+        Ok(Self {
+            db,
+            project,
+            model: String::new(),
+            model_changes: 0,
+            graph,
+            base,
+            selected: filter.iter().copied().collect(),
+            handles: vec![Object::Data, Object::Output],
+            collections: Vec::new(),
+            tables: Vec::new(),
+            known: BTreeMap::new(),
+            output: String::new(),
+            reports,
+            requested: None,
+            inserts: Vec::new(),
+            inserted_bytes: 0,
+            work: limits.0,
+            reads: limits.1,
+        })
+    }
     fn charge(&mut self, cost: usize) -> Result<()> {
         self.work = self
             .work

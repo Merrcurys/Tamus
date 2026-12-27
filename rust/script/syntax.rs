@@ -45,6 +45,7 @@ struct Parser {
     t: Vec<Token>,
     i: usize,
     report: bool,
+    console: bool,
     locals: BTreeMap<String, usize>,
     outer: BTreeMap<String, (usize, bool)>,
     constants: BTreeSet<usize>,
@@ -54,25 +55,44 @@ struct Parser {
     references: Option<Calls>,
 }
 pub(super) fn compile(source: &str, report: bool) -> Result<Module> {
-    compile_with(source, report, false).map(|(module, _)| module)
+    compile_with(source, report, Mode::Normal).map(|(module, _)| module)
 }
 
 pub(super) fn report_calls(source: &str) -> Result<Calls> {
-    compile_with(source, true, true).map(|(_, refs)| refs)
+    compile_with(source, true, Mode::Collect).map(|(_, refs)| refs)
 }
 
-fn compile_with(source: &str, report: bool, collect: bool) -> Result<(Module, Calls)> {
+enum Mode {
+    Normal,
+    Collect,
+    Console,
+}
+
+/// The console is the only mode with direct print() calls. Expression
+/// statements at the end of the command display their value in this mode.
+pub(super) fn command(source: &str) -> Result<Module> {
+    let (mut module, _) = compile_with(source, true, Mode::Console)?;
+    if let Some((_, last)) = module.main.code.last_mut()
+        && matches!(last, Op::Drop)
+    {
+        *last = Op::Return;
+    }
+    Ok(module)
+}
+
+fn compile_with(source: &str, report: bool, mode: Mode) -> Result<(Module, Calls)> {
     let mut p = Parser {
         t: lexer::tokens(source)?,
         i: 0,
         report,
+        console: matches!(mode, Mode::Console),
         locals: Default::default(),
         outer: Default::default(),
         constants: Default::default(),
         code: vec![],
         breaks: vec![],
         continues: vec![],
-        references: collect.then(Calls::default),
+        references: matches!(mode, Mode::Collect).then(Calls::default),
     };
     let module = p.module().with_context(|| format!("Строка {}", p.line()))?;
     if !report {
@@ -204,7 +224,9 @@ impl Parser {
                 ensure!(functions.len() < 256, "Слишком много функций в модуле");
                 let name = self.name()?;
                 ensure!(
-                    !builtin(&name) && !functions.contains_key(&name),
+                    !builtin(&name)
+                        && !(self.console && matches!(name.as_str(), "print" | "println"))
+                        && !functions.contains_key(&name),
                     "Повторное определение {name}"
                 );
                 if self.report {
@@ -626,8 +648,14 @@ impl Parser {
             Kind::Name => {
                 let name = self.name()?;
                 if self.take("(") {
-                    let count = self.args(")", d)?;
-                    self.emit(Op::Call(name, count));
+                    if self.console && matches!(name.as_str(), "print" | "println") {
+                        self.emit(Op::Global("console".into()));
+                        let count = self.args(")", d)?;
+                        self.emit(Op::Method("log".into(), count));
+                    } else {
+                        let count = self.args(")", d)?;
+                        self.emit(Op::Call(name, count));
+                    }
                 } else if let Some(&v) = self.locals.get(&name) {
                     self.emit(Op::Variable(v));
                 } else if let Some(&(v, _)) = self.outer.get(&name) {
@@ -638,6 +666,7 @@ impl Parser {
                         "false" => Op::Constant(Val::Bool(false)),
                         "null" | "undefined" => Op::Constant(Val::Null),
                         "Math" => Op::Global(name),
+                        "console" if self.console => Op::Global(name),
                         "doc" | "document" | "out" | "data" if self.report => Op::Global(name),
                         _ => bail!("Недоступное имя {name}"),
                     });
@@ -659,7 +688,8 @@ impl Parser {
             if self.take(".") {
                 let name = self.name()?;
                 ensure!(
-                    allowed_member(&name, self.report),
+                    allowed_member(&name, self.report)
+                        || (self.console && matches!(name.as_str(), "log" | "warn" | "error")),
                     "Недоступное свойство {name}"
                 );
                 if self.take("(") {

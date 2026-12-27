@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Check all fixed ACTION_COMMAND_KEY values in the reference build."""
+import argparse
+from collections import Counter, defaultdict
+from pathlib import Path
+import re
+import subprocess
+
+from port_status import (
+    Evidence, FRAME, JAVA, RAMUS, ROOT, STATUS, VERSION, code, percent, read, require,
+)
+
+DOC = ROOT / "ACTIONS.md"
+SOURCE = Path(__file__).with_name("RamusActions.java")
+STANDARD = "gui-qualifier/src/main/java/com/ramussoft/gui/StandardFilePlugin.java"
+# Fixed keys are resolved against the same source revision as the registrations.
+CONSTANTS = {
+    "MainFrame.OPEN_WEB_SERVER": FRAME,
+    **{f"ACTION_{key}": STANDARD for key in ("PAGE_SETUP", "PRINT", "PRINT_PREVIEW")},
+}
+DYNAMIC = {
+    "info.getName()": "Название темы Swing",
+    "factory.findPluginForViewId(view.getId()).getString(view.getId())": "Окно плагина",
+    "factory.getPluginForWorkspace(workspace).getString(workspace)": "Рабочее пространство",
+    "name": "Команды главного окна",
+    "action": "Редактирование потоков",
+}
+
+# Section headers alternate with key(s) | Rust file | source marker |
+# exact Rust test (or ~ for partial coverage, - for no counterpart) | result.
+MAPPING = """Окно и справка
+About|about|fn show(|only_a_build_number_and_abbreviated_revision_are_shown|Версия, платформа, лицензия и сборка
+Help.Content|guide|fn show(|every_view_resolves_to_existing_content_and_the_manual_contains_no_empty_topics|Справка по разделам редактора и командам
+WindowsControl.simple WindowsControl.classic|||-|Нет переключения диспетчера окон Swing
+RegisterApplication|||-|Коммерческая регистрация старого продукта отсутствует
+OpenInNewWindows|||-|Нет второго окна для работы с той же живой моделью
+Совместная работа и версии
+Action.ChangePassword|||-|Нет смены пароля старого клиента. Tamus использует ключи участников
+Action.EditUsers|/team/store|fn grant_in(|~|Управление ролями, группами и доступом через терминал. Нет диалога администрирования из старого клиента
+Action.AddBranchChild Action.ActivateBranch Action.EditBranchComment|||-|Нет веток старой серверной базы. История локальных копий не засчитана
+Action.ShowHistory|versions|fn open_versions(|~|Можно сравнить сохранения. Нет журнала выбранной ячейки
+Refresh|team|fn open_team(|~|Получение версии и обновление отчёта. Нет сеанса сервера Java
+Графики
+Action.CreateChart|charts|fn new_chart(|chart_set_and_files_roundtrip|Новый график по данным
+Action.CreateChartSet|charts|"+  Набор"|chart_set_and_files_roundtrip|Набор с расположением нескольких графиков
+Action.ChartPreferences|charts|fn edit_chart(|values_are_live_missing_categories_and_negative_axes|Редактирование типа и полей графика
+Action.OpenChart Action.OpenChartSet|charts|fn chart_view(|chart_set_and_files_roundtrip|Отображение графика или набора
+Action.DeleteChart Action.DeleteChartSet|charts|p.delete_chart(|chart_set_and_files_roundtrip|Удаление с обновлением состава набора
+Отчёты и скрипты
+Action.AddModule Action.OpenModule|scripts|fn open_module(|module_and_report_drafts_only_touch_the_document_on_apply|Создать или открыть модуль проекта
+Action.RemoveModule|scripts|p.remove_module(|unsupported_modules_have_no_effect_and_round_trip_unchanged|Удалить модуль с проверкой зависимостей
+Action.AddLabel|reports/form|"+ Надпись"|report_component_editing_survives_save_undo_and_template_exchange|Надпись в шаблоне
+Action.AddTable|reports/form|"+ Таблица"|new_linked_table_preserves_earlier_sections_and_round_trips_in_one_undo|Добавить раздел с таблицей
+Action.AddTableColumn|reports/form|"+ Столбец"|report_component_editing_survives_save_undo_and_template_exchange|Добавить столбец отчёта
+Action.RemoveReportSelectedComponents|reports/form|items.remove(i)|report_component_editing_survives_save_undo_and_template_exchange|Удалить выбранный раздел или столбец
+Action.OpenReport|reports/mod|fn reports(|report_browser_draws_all_tabs_and_refreshes|Просмотр и редактирование отчёта
+Action.SaveScript|scripts|fn apply(|module_and_report_drafts_only_touch_the_document_on_apply|Записать скрипт в проект
+Action.ExportReportToJSSP|reports/mod|db.jssp(id)|report_source_exchange_preserves_unicode_and_escaped_values|Экспорт текста JSSP
+Action.ImportReportFromJSSP|scripts|fn import(|report_source_exchange_preserves_unicode_and_escaped_values|Загрузка JSSP для проверки и применения
+Action.ExportReportToXML|reports/mod|db.report_xml(id)|exchange_a_report_template_as_xml_then_generate_html_on_the_target|Экспорт шаблона XML
+Action.ImportReportFromXML|reports/mod|fn import_report(|exchange_a_report_template_as_xml_then_generate_html_on_the_target|Импорт шаблона XML
+Action.ExportReportToFile|scripts|"DocBook"|~|Сохранение исходника DocBook. В Java команда сохраняет результат выполнения в XML
+Format.HTML|reports/source|fn layout(|~|Можно показать отформатированный HTML. Команда изменения исходника JSSP отсутствует
+JavaScriptConsole|console|fn open_console(|~|Доступны сценарии на подмножестве JavaScript. Нет отладчика Rhino и вызова Java
+HTMLEditor.OpenInEditor HTMLEditor.Options|||-|Нет настройки и запуска внешнего редактора HTML
+Файлы, настройка и основные команды
+NewProject|files|Request::New(|new_project_save_as_open_and_save_preserve_all_three_notations|Создать модель с выбором нотации
+FileOpen|files|WorkingCopy::open|new_project_save_as_open_and_save_preserve_all_three_notations|Открыть файл или каталог
+FileSave|files|fn save_current(|new_project_save_as_open_and_save_preserve_all_three_notations|Сохранить с проверкой на внешние изменения
+FileSaveAs|files|WorkingCopy::save_as_rsf|new_project_save_as_open_and_save_preserve_all_three_notations|Записать проект под новым именем
+Action.Exit|panels|Request::Quit|native_caption_commands_are_independent_from_save_and_undo|Выход с проверкой несохранённых правок
+Undo|panels|self.doc.can_undo()|a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event|Отмена
+Redo|panels|self.doc.can_redo()|a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event|Повтор
+ProjectPreferences|project_options|fn project_options(|project_options_target_the_base_function_from_a_child_and_undo_every_field_together|Реквизиты, статус и читатели проекта. Размер по умолчанию, исключения и раздельное масштабирование рисунков и текста
+ApplicationPreferences|settings/mod|fn settings_dialog(|application_settings_apply_atomically_and_survive_restart_without_editing_the_model|Оформление новых объектов, таблицы и матрицы, параметры сервера, повторное открытие и поведение редактора
+ModelProperties|properties|Свойства модели|round_trip_and_decompose|Свойства модели
+streams|streams/register|fn open_register(|register_tracks_unsaved_names_links_and_roles_and_removes_only_unreferenced_rows|Список потоков со связанными объектами, поиском по названию и составу
+open_web_server|preview|fn preview_dialog(|local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files|Запустить временный сервер проекта на этом компьютере, открыть системный браузер и вручную обновить копию без вложений
+Action.PageSetup|print|fn controls(|marks_start_in_tree_order_and_invalid_margins_block_output|Выбрать бумагу, масштаб, ориентацию и поля
+Action.PrintPreview|print|fn previews(|printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview|Предпросмотр страниц
+Action.Print|print|fn start(|sends_pdf_and_exact_options_to_a_local_test_double_without_submitting_real_jobs|Отправка задания Windows или CUPS
+Модели и обмен данными
+CreateFunction|panels|"Добавить модель…"|nested_model_tree_survives_rsf_and_directory|Модель в текущем проекте
+OpenFunction|mod|fn go(|switch_models_and_edit_both_without_losing_their_original_diagrams|Открыть диаграмму из дерева
+DeleteModel|organize|"Удалить модель?"|transient_model_removal_and_undo|Удалить с проверкой и отменой
+Action.CreateFromText|processes|fn open_processes(|avoid_existing_blocks_labels_notes_and_forks_and_undo_the_whole_list_once|Блоки из строк текста
+Action.HandCopy|style_copy|fn open_appearance(|~|Копирование оформления по связям. Для произвольной пары объектов нужен режим кисти
+loadModelsFromFile|transfer|fn accept_transfer(|imported_hierarchy_and_joint_ids_survive_undo|Перенос выбранной модели или поддерева
+ImportFromIDL|files|Диаграммы IDEF0|editable_idef0_across_encodings_and_archives|Чтение IDL
+ExportToIDL|files|m.idl(encoding)|editable_idef0_across_encodings_and_archives|Вывод активной модели в IDL
+Action.ExportToExcel|catalog|fn export_workbook(|workbook_preserves_tree_codes_typed_dates_and_literal_formulas|Книга с выбранными классификаторами
+Action.ImportFromExcel|catalog/workbook/mod|fn open_workbook_import(|multi_sheet_import_preserves_nested_rows_and_rolls_back_the_whole_group_on_error|Импорт листов книги
+Action.ImportQualifiers Action.ExportQualifiers|transfer|fn accept_transfer(|~|Есть перенос с моделью. Нет независимого обмена только выбранными классификаторами через RSF
+Action.PreviewColumnLayout Action.PreviewGridLayout|print|fn preview(|~|В предпросмотре показывается одна физическая страница. Нет переключения вида всех страниц
+Навигация по проекту
+GoBack|browser/mod|fn back(|browser_back_restores_filter_scroll_and_page_after_a_failed_visit|Вернуться к предыдущему документу
+GoForward|browser/mod|fn forward(|browser_forward_reuses_the_original_document_and_changes_branch_only_on_success|Перейти вперёд
+toStart|browser/mod|fn home(|browser_home_uses_offline_articles_and_keeps_the_project_untouched|Оглавление открытого проекта
+refresh_current_page|browser/controls|Button::new("Обновить")|browser_refresh_replaces_the_page_without_extending_navigation_history|Обновить открытую страницу
+Action.ExportToHTML|panels|Проект для браузера|offline_project_links_are_complete_and_downloads_are_optional|Страницы проекта и отчёты в формате HTML
+Матрицы
+Action.CreateElementList|catalog|"+  Матрица"|catalog_tree_attributes_and_projections|Новая матрица между двумя списками
+Action.EListProperties|catalog/matrix/labels|fn open_matrix_labels(|titles_and_available_roles_survive_a_round_trip_and_do_not_change_cell_values|Название и метки связи
+Action.OpenElementList|catalog/matrix/manage|fn matrix_mode(|opening_a_matrix_in_two_modes_does_not_change_its_links|Два списка
+Action.OpenElementListInTable|catalog/matrix/manage|fn matrix_mode(|opening_a_matrix_in_two_modes_does_not_change_its_links|Табличный вид
+Action.DeleteElementList|catalog/matrix/manage|fn open_matrices(|deletion_is_one_undo_step_and_requires_review|Удаление матрицы с подтверждением
+Action.ElementList.Revert|||-|Нет перемены мест осей в режимах двух списков и таблицы
+Классификаторы, атрибуты и записи
+Action.OpenQualifier|catalog|fn catalogue(|keyboard_explores_catalog_tree_and_opens_the_visible_name_without_an_edit|Открыть таблицу классификатора
+QualifierPreferencies|catalog|fn catalogue(|~|Доступны название, имена записей и набор атрибутов. Не все параметры классификатора
+TableViewPreferencies|catalog/tree|Видимые столбцы|saved_view_undo_redo_and_reordering_after_an_edit|Колонки и иерархии представления
+Action.QualifiersQualifierAttributes|||-|Нет отдельной настройки полей системного списка классификаторов
+Action.CheckAll Action.UncheckAll|catalog/pairing|fn actions(|~|Групповая установка и снятие связей. Нет общего выбора во всех диалогах
+Action.ConvertQualifierToElements|catalog/transform|fn open_catalog_transform(|nested_tables_become_a_single_hierarchy_with_the_union_of_fields|Собрать группу в таблицу
+Action.ElementsToQualifier|catalog/transform|fn open_catalog_transform(|promotion_reuses_shortcuts_keeps_stream_status_and_combines_back_to_the_same_content|Разделить записи первого уровня на классификаторы
+Action.CopyTableElementToOtherElement Action.MoveTableElementToOtherElement|||-|Нет команды переноса или копирования вложенной строки к другой записи
+Action.JoinElements|catalog/combine|fn start_combine(|consolidate_descendants_and_distinct_typed_values_without_reinterpreting_integer_ids|Объединить записи с разрешением конфликтов
+Action.Recalculate|catalog|Project::recalculate|formulas_persist_and_follow_ids|Пересчёт формул
+Action.SelectUnconnected|catalog/review|Self::Unlinked|~|Можно отфильтровать строки без связей. Нет группового выделения результата
+Action.SetElementQualifier|catalog/relocate|fn start_relocate(|move_overlapping_branches_in_source_order_and_keep_references|Изменить классификатор элемента
+Action.SetFormula|formulas|fn start_formula(|nested_and_cross_catalog|Формула для ячейки или столбца
+Action.SortByName|catalog|"Сортировка"|~|Сортировка записей. Сортировка набора полей не во всех контекстах
+AttributePreferencies|catalog|Настройка атрибута|free_definition_can_be_created_edited_shared_detached_and_restored|Параметры поля
+CollapseAll ExpandAll|catalog/tree|Свернуть дерево|~|Операции с классификаторами. Нет отдельных команд для всего дерева моделей
+CreateAttribute|catalog|fn new_column(|independent_definitions_are_shared_by_number_and_keep_selection_order|Создание поля
+CreateChildElement|catalog|fn new_item(|catalog_tree_attributes_and_projections|Новая запись под родительской
+CreateElement|catalog|fn new_item(|catalog_tree_attributes_and_projections|Новая запись или вложенная строка
+DeleteAttribute|catalog/library/mod|fn remove(|detach_empty_column_preserves_shared_values_then_only_unbound_fields_can_be_retired|Отвязка и удаление свободных определений
+DeleteElement|catalog/review|fn request_removal(|catalog_tree_attributes_and_projections|Удаление записи, вложенной строки или свободного потока
+MoveAttributeUp MoveAttributeDown|catalog|Порядок в этом классификаторе|reordering_fields_changes_only_the_chosen_classifier_and_survives_reload|Порядок столбцов в классификаторе
+SetElementIcon|catalog/icons/mod|fn start_icons(|preset_for_multiple_records_is_one_reversible_edit_and_filter_never_changes_selection|Значок одной или нескольких записей"""
+
+
+def commands():
+    sites = subprocess.check_output(
+        ["java", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
+         "-XX:TieredStopAtLevel=1", SOURCE, RAMUS], text=True, encoding="utf-8"
+    )
+    keys = defaultdict(list)
+    dynamic = []
+    resolved = set()
+    for entry in sites.splitlines():
+        file, line, key = entry.split("\t")
+        where = f"[{Path(file).stem} {line}]({JAVA}{file}#L{line})"
+        if key.startswith(":"):
+            name = key[1:]
+            if name in DYNAMIC:
+                dynamic.append((name, where))
+                continue
+            require(name in CONSTANTS, f"Непроверенный аргумент {entry}")
+            field = name.rsplit(".", 1)[-1]
+            pattern = rf'public static final String {field}\s*=\s*"([^"]+)"'
+            found = re.findall(pattern, read(RAMUS / CONSTANTS[name]))
+            require(len(found) == 1, f"Проверьте константу {name}")
+            key = found[0]
+            resolved.add(name)
+        keys[key].append(where)
+    require(resolved == CONSTANTS.keys(), "Изменился набор констант")
+    require(Counter(k for k, _ in dynamic) == Counter(DYNAMIC.keys()),
+            "Проверьте список динамических имён")
+    return keys, dynamic
+
+
+def rows(sites, evidence):
+    seen = set()
+    groups = defaultdict(list)
+    section = None
+    for line in MAPPING.splitlines():
+        if "|" not in line:
+            require(line and line not in groups, f"Проверьте раздел {line}")
+            section = line
+            continue
+        keys, path, needle, test, title = line.split("|")
+        require(section and title and test, f"Проверьте аннотацию {keys}")
+        state = test if test in STATUS else "+"
+        require((state == "-") == (not path and not needle), f"Нет ссылки для {keys}")
+        link = "—"
+        if path:
+            rel = (path[1:] if path.startswith("/") else "desktop/" + path) + ".rs"
+            link = code(f"rust/{rel}", needle, Path(rel).name)
+        proof = evidence.link(test) if state == "+" else "—"
+        for key in keys.split():
+            require(key in sites and key not in seen, f"Нет или повторяется {key}")
+            seen.add(key)
+            groups[section].append((key, state, title, link, proof))
+    require(seen == sites.keys(), f"Без статуса остались {sites.keys() - seen}")
+    return groups
+
+
+def report(sites, dynamic, groups, evidence):
+    counts = Counter(state for group in groups.values() for _, state, *_ in group)
+    covered, total = counts["+"], len(sites)
+    fixed = sum(map(len, sites.values()))
+    yield "# Команды окон и плагинов Ramus"
+    yield ""
+    yield f"## Фиксированные имена команд · {covered} из {total} · {percent(covered, total)}"
+    yield ""
+    yield (f"Для {covered} имён найдено действие в Tamus и приведён проверяющий его пример на Rust. "
+           f"Частично перенесены {counts['~']}, без прямого аналога остались {counts['-']}. "
+           f"В таблице {len(evidence.used)} разных тестов. Несколько команд могут проверяться одним сценарием. "
+           "За неполный перенос балл не начисляется.")
+    yield ""
+    yield (f"В [Ramus {VERSION[:7]}](https://github.com/Vitaliy-Yakovchuk/ramus/tree/{VERSION}) "
+           f"найдено {fixed + len(dynamic)} вызовов `putValue(…ACTION_COMMAND_KEY, …)` в исходниках Java "
+           "из рабочих модулей settings.gradle. Учтены только вызовы в синтаксическом дереве. "
+           f"У {fixed} задано фиксированное имя прямо или через константу. "
+           f"После исключения {fixed - total} повторов осталось {total} имён. "
+           "Ссылки на все места регистрации сохранены. Повторные регистрации не добавляют баллов.")
+    yield ""
+    yield ("Этот срез включает пересечения с [командами главного окна](PORTING.md). "
+           "Итоги двух таблиц нельзя складывать. Здесь учитываются и действия, оставшиеся "
+           "в исходном коде, но недоступные в части сборок. Например, регистрация продукта. "
+           "Прямые обработчики без такой регистрации, сторонние расширения, старые серверные "
+           "протоколы и полная совместимость форматов этим показателем не измеряются.")
+    yield ""
+    yield ("Наличие сопоставимого действия определено вручную по исходникам, включая отличие в назначении "
+           "одноимённых команд. Пример проверки показывает один из сценариев и может проверять ядро без интерфейса. "
+           "Он не доказывает совпадение всех условий запуска, режимов диалога и поведения устройств.")
+    for name, items in groups.items():
+        yield ""
+        yield f"## {name}"
+        yield ""
+        yield "| Имя | Где зарегистрировано в Ramus | Статус | Результат или ограничение | Код Tamus | Проверка |"
+        yield "| --- | --- | --- | --- | --- | --- |"
+        for key, state, title, link, proof in items:
+            sources = ", ".join(sorted(sites[key]))
+            yield f"| `{key}` | {sources} | {STATUS[state]} | {title} | {link} | {proof} |"
+    yield ""
+    yield "## Имена, которые определяются при запуске"
+    yield ""
+    yield (f"Эти {len(dynamic)} мест регистрации не входят в знаменатель. Одно место может дать "
+           "десятки разных команд. Список для главного окна разобран [отдельно](PORTING.md).")
+    yield ""
+    for key, location in sorted(dynamic):
+        yield f"- {DYNAMIC[key]} · {location} · `{key}`"
+    yield ""
+    yield "## Как повторить"
+    yield ""
+    yield ("Нужны JDK 17 или 21, Python 3 и чистая копия эталона в `../ramus`. "
+           "Сохраните вывод `cargo test --locked --workspace -- --include-ignored` в файл "
+           "и запустите `python3 -B checks/action_status.py --log /путь/к/журналу`. "
+           "Для обновления ссылок после проверки кода добавьте `--write`. Без журнала проверяются "
+           "только исходники, имена тестов и совпадение с этим файлом.")
+    yield ""
+    yield ("[Сканер Java](checks/RamusActions.java) использует javac без загрузки классов приложения. "
+           "[Проверка](checks/action_status.py) сверяет идентификаторы команд, константы и динамические места, "
+           "ищет функции и точные имена тестов. Параметр `--log` требует успешной записи для каждого из них.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--write", action="store_true", help="перезаписать ACTIONS.md")
+    parser.add_argument("--log", type=Path, help="текстовый журнал cargo test")
+    args = parser.parse_args()
+    version = subprocess.check_output(["git", "-C", RAMUS, "rev-parse", "HEAD"], text=True).strip()
+    require(version == VERSION, "Проверьте версию соседнего репозитория Ramus")
+    evidence = Evidence(read(args.log) if args.log else None)
+    keys, excluded = commands()
+    data = rows(keys, evidence)
+    lines = list(report(keys, excluded, data, evidence))
+    result = "\n".join(lines) + "\n"
+    if args.write:
+        DOC.write_text(result, encoding="utf-8")
+    require(result == read(DOC), "Ссылки или статусы устарели. Проверьте ACTIONS.md")
+    print(lines[2])
+    if args.log:
+        print(f"Тестов из таблицы найдено в журнале · {len(evidence.used)}")

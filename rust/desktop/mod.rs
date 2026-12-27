@@ -12,6 +12,7 @@ mod charts;
 mod checks;
 mod clipboard;
 mod compatibility;
+mod console;
 mod dates;
 mod decompose;
 mod files;
@@ -120,6 +121,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                 #[cfg(feature = "screenshot")]
                 if let Ok(view) = std::env::var("TAMUS_TEST_VIEW") {
                     match view.as_str() {
+                        "console" =>app.test_console(),
                         "about" => app.dialog=Some(Dialog::About),
                         "report-table" =>app.test_table_picker(),
                         "report-rename" | "report-delete" =>app.test_report_links(&view),
@@ -1231,6 +1233,8 @@ impl eframe::App for Editor {
                     Ok("report-rename" | "report-delete")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Report(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("console") {
+                    assert!(matches!(self.dialog, Some(Dialog::Console(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("about") {
                     assert!(matches!(self.dialog, Some(Dialog::About)));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("report-table") {

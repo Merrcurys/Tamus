@@ -381,7 +381,7 @@ impl Draft {
     }
 }
 
-fn highlight(source: &str, report: bool) -> egui::text::LayoutJob {
+pub(super) fn highlight(source: &str, report: bool) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     let font = FontId::monospace(14.);
     let mut append = |text: &str, color: Color| {
