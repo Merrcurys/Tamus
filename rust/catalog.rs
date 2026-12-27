@@ -479,6 +479,10 @@ impl Project {
             .collect()
     }
     pub fn add_catalog(&mut self, name: &str) -> Result<Id> {
+        self.add_catalog_at(name, -1)
+    }
+    // parent is the new group's shortcut node (not the qualifier id).
+    pub(crate) fn add_catalog_at(&mut self, name: &str, parent: Id) -> Result<Id> {
         ensure!(!name.trim().is_empty(), "Укажите название классификатора");
         ensure!(
             self.db
@@ -494,7 +498,7 @@ impl Project {
         self.db.associate(q, attr, false);
         self.db
             .associate(q, self.db.attr("HierarchicalAttribute"), true);
-        self.tree_entry("QualifiersQualifier", q, name, -1);
+        self.tree_entry("QualifiersQualifier", q, name, parent);
         Ok(q)
     }
     pub fn add_item(&mut self, q: Id, parent: Id, name: &str) -> Result<Id> {

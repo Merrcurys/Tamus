@@ -133,3 +133,133 @@ fn keep_all_levels_after_reopening_deep_collapsible_branches() {
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0]
     );
 }
+
+use tamus::tabular::TableFile;
+
+#[test]
+fn visible_sheets_in_their_original_order_ignore_both_kinds_of_hidden_tabs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Закупки.xlsx");
+    let mut wb = Workbook::new();
+    for (n, title) in ["Площадки", "Черновик", "Скрыто", "Адреса"]
+        .iter()
+        .enumerate()
+    {
+        let ws = wb.add_worksheet();
+        ws.set_name(*title).unwrap();
+        ws.write_row(3, 2, ["Название", "Код"]).unwrap();
+        ws.write_row(4, 2, ["Север", "0027"]).unwrap();
+        if n == 1 {
+            ws.set_hidden(true);
+        }
+        if n == 2 {
+            ws.set_very_hidden(true);
+        }
+    }
+    wb.save(&path).unwrap();
+    let mut source = TableFile::open(&path).unwrap();
+    assert_eq!(
+        source.sheets().iter().map(|s| s.hidden).collect::<Vec<_>>(),
+        [false, true, true, false]
+    );
+    // The preview and subsequent reads must share one immutable snapshot.
+    std::fs::write(&path, b"replaced").unwrap();
+    let grids = source.read_visible().unwrap();
+    assert_eq!(
+        grids.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(),
+        ["Площадки", "Адреса"]
+    );
+    assert_eq!(grids[1].rows[0], ["Север", "0027"]);
+    assert_eq!(source.read(&[2, 1]).unwrap()[0].title, "Скрыто");
+    assert!(source.read(&[0, 0]).is_err());
+    assert!(source.read(&[]).is_err());
+    assert!(source.read(&[4]).is_err());
+}
+
+#[test]
+fn multi_sheet_import_preserves_nested_rows_and_rolls_back_the_whole_group_on_error() {
+    let (src, root, _) = branch();
+    let tables = src.catalog_grids(Some(root)).unwrap();
+    let mut p = Project::demo();
+    p.add_catalog("Регионы").unwrap();
+    let before = p.rsf().unwrap();
+    let mut invalid = tables.clone();
+    invalid[2].rows[0][0] = String::new();
+    let error = p.import_grids(&invalid, "Отправка").unwrap_err();
+    assert!(format!("{error:#}").contains("Курьеры"));
+    assert_eq!(before, p.rsf().unwrap());
+    assert!(p.import_grids(&tables, "Заявки").is_err());
+    assert!(p.import_grids(&tables, "Регионы").is_err());
+    assert!(p.import_grids(&[], "Пусто").is_err());
+    assert_eq!(before, p.rsf().unwrap());
+    let id = p.import_grids(&tables, "Отправка").unwrap();
+    let loaded = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    let entries = loaded.catalog_tree();
+    assert_eq!(entries.len(), 5);
+    assert_eq!(entries[1].children, 3);
+    assert!(entries[2..].iter().all(|e| e.depth == 1 && e.parent == id));
+    assert_eq!(loaded.catalog_grids(Some(id)).unwrap(), tables);
+}
+
+#[test]
+fn oversized_worksheet_is_rejected_before_expanding_it_and_does_not_block_other_tabs() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Книга.xlsx");
+    let mut wb = Workbook::new();
+    let bad = wb.add_worksheet();
+    bad.set_name("Ошибочный лист").unwrap();
+    bad.write_string(0, 0, "Столбец").unwrap();
+    bad.write_string(1000, 1000, "Заметка").unwrap();
+    let ok = wb.add_worksheet();
+    ok.write_string(0, 0, "Столбец").unwrap();
+    ok.write_string(1, 0, "Запись").unwrap();
+    wb.save(&file).unwrap();
+    let mut source = TableFile::open(&file).unwrap();
+    let error = source.read_visible().unwrap_err();
+    assert!(format!("{error:#}").contains("Ошибочный лист"));
+    assert!(format!("{error:#}").contains("много ячеек"));
+    assert_eq!(source.read(&[1]).unwrap()[0].rows[0], ["Запись"]);
+}
+
+#[test]
+fn a_workbook_shares_one_cell_budget_across_selected_tabs() {
+    let mut wb = Workbook::new();
+    for _ in 0..2 {
+        let ws = wb.add_worksheet();
+        ws.write_string(0, 0, "Название").unwrap();
+        ws.write_string(500, 999, "Заметка").unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Книга.xlsx");
+    wb.save(&file).unwrap();
+    let mut source = TableFile::open(&file).unwrap();
+    assert!(source.read(&[0]).is_ok());
+    assert!(source.read(&[1]).is_ok());
+    assert!(format!("{:#}", source.read_visible().unwrap_err()).contains("много ячеек"));
+}
+
+#[test]
+fn worksheet_errors_report_the_real_coordinate_of_the_source_cell() {
+    let mut wb = Workbook::new();
+    let sheet = wb.add_worksheet();
+    sheet.set_name("Себестоимость").unwrap();
+    sheet.write_row(1, 2, ["Название", "Цена"]).unwrap();
+    sheet.write_string(2, 2, "Сервер").unwrap();
+    sheet
+        .write_formula(
+            2,
+            3,
+            rust_xlsxwriter::Formula::new("=1/0").set_result("#DIV/0!"),
+        )
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Результат.xlsx");
+    wb.save(&file).unwrap();
+    let error = format!("{:#}", Grid::open(&file, 0).unwrap_err());
+    assert!(
+        error.contains("Себестоимость")
+            && error.contains("Строка 3, столбец 4")
+            && error.contains("#DIV/0!"),
+        "{error}"
+    );
+}

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use tamus::{
     Notation, Project,
     storage::write_new,
-    tabular::{Grid, extension},
+    tabular::{Grid, TableFile, extension},
 };
 
 #[derive(Parser)]
@@ -360,8 +360,12 @@ enum ReportsCmd {
         project: Option<PathBuf>,
         #[arg(long)]
         name: Option<String>,
+        /// Номер листа в исходной книге. Нумерация с 1
         #[arg(long, default_value_t = 1)]
         sheet: usize,
+        /// Все видимые листы в новую группу. Название группы задаётся через --name
+        #[arg(long, conflicts_with = "sheet")]
+        all_sheets: bool,
     },
     /// Вывести классификатор, группу или матрицу в Excel, отдельную таблицу в CSV/TSV
     Table {
@@ -1184,19 +1188,26 @@ fn run() -> Result<()> {
             project,
             name,
             sheet,
+            all_sheets,
         })) => {
             let mut p = project
                 .as_deref()
                 .map(load)
                 .transpose()?
                 .unwrap_or_else(Project::empty);
-            let table = Grid::open(
-                &input,
-                sheet
-                    .checked_sub(1)
-                    .context("Нумерация листов начинается с 1")?,
-            )?;
-            p.import_grid(&table, name.as_deref().unwrap_or(&table.title))?;
+            if all_sheets {
+                let tables = TableFile::open(&input)?.read_visible()?;
+                let group = input.file_stem().unwrap_or_default().to_string_lossy();
+                p.import_grids(&tables, name.as_deref().unwrap_or(&group))?;
+            } else {
+                let table = Grid::open(
+                    &input,
+                    sheet
+                        .checked_sub(1)
+                        .context("Нумерация листов начинается с 1")?,
+                )?;
+                p.import_grid(&table, name.as_deref().unwrap_or(&table.title))?;
+            }
             save(&p, &output)
         }
         Some(Command::Reports(ReportsCmd::Table {

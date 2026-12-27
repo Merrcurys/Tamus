@@ -5,11 +5,12 @@ use crate::{
     storage::{MAX_BYTES, read_file},
 };
 use anyhow::{Context, Result, bail, ensure};
-use calamine::{Reader, open_workbook_auto_from_rs};
 use rust_xlsxwriter::{Color, ExcelDateTime, Format, FormatAlign, Workbook};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Cursor;
 use std::path::Path;
+
+mod source;
+pub use source::{TableFile, Worksheet};
 
 const DEPTH: &str = "Уровень (Ramus)";
 const MAX_CELLS: usize = 1_000_000;
@@ -152,37 +153,7 @@ impl Grid {
         Self::parse(title.to_string(), lines)
     }
     pub fn open(path: &Path, sheet: usize) -> Result<Self> {
-        let bytes = read_file(path)?;
-        if matches!(extension(path).as_str(), "csv" | "tsv" | "txt") {
-            let name = path.file_stem().unwrap_or_default().to_string_lossy();
-            return Self::from_csv(&name, &bytes);
-        }
-        if bytes.starts_with(b"PK") {
-            let mut z = zip::ZipArchive::new(Cursor::new(&bytes))?;
-            let mut size = 0u64;
-            ensure!(z.len() < 8192, "Слишком много частей книги");
-            for i in 0..z.len() {
-                size = size.saturating_add(z.by_index_raw(i)?.size());
-                ensure!(size <= MAX_BYTES, "Слишком большая книга после распаковки");
-            }
-        }
-        let mut book =
-            open_workbook_auto_from_rs(Cursor::new(bytes)).context("Не удалось открыть таблицу")?;
-        let title = book
-            .sheet_names()
-            .get(sheet)
-            .context("Нет листа с таким номером")?
-            .clone();
-        let range = book.worksheet_range(&title)?;
-        ensure!(
-            range.width().saturating_mul(range.height()) <= MAX_CELLS,
-            "Слишком много ячеек"
-        );
-        let lines = range
-            .rows()
-            .map(|row| row.iter().map(cell_text).collect())
-            .collect();
-        Self::parse(title, lines)
+        Ok(TableFile::open(path)?.read(&[sheet])?.remove(0))
     }
     pub fn csv(&self, delimiter: u8) -> Result<Vec<u8>> {
         let mut out = csv::WriterBuilder::new()
@@ -513,6 +484,33 @@ impl Project {
     pub fn import_grid(&mut self, grid: &Grid, name: &str) -> Result<Id> {
         let mut next = self.clone();
         let q = next.add_catalog(name)?;
+        next.fill_catalog(q, grid)?;
+        *self = next;
+        Ok(q)
+    }
+
+    /// Import an entire selection under one new group in one transaction.
+    /// The caller can rename selected sheets without touching the source file.
+    pub fn import_grids(&mut self, grids: &[Grid], group: &str) -> Result<Id> {
+        ensure!(!grids.is_empty(), "Выберите хотя бы один лист");
+        let mut next = self.clone();
+        let q = next
+            .add_catalog(group)
+            .with_context(|| format!("Группа «{group}»"))?;
+        let node = next
+            .db
+            .qualifier_node("QualifiersQualifier", q)
+            .context("Не удалось создать группу")?;
+        for grid in grids {
+            next.add_catalog_at(&grid.title, node)
+                .and_then(|id| next.fill_catalog(id, grid))
+                .with_context(|| format!("Классификатор «{}»", grid.title))?;
+        }
+        *self = next;
+        Ok(q)
+    }
+
+    fn fill_catalog(&mut self, q: Id, grid: &Grid) -> Result<()> {
         let first = usize::from(grid.headers.first().is_some_and(|h| h == DEPTH));
         ensure!(grid.headers.len() > first, "Не найден столбец названий");
         let mut columns = vec![];
@@ -522,7 +520,10 @@ impl Project {
                 "Double" | "Long" | "Boolean" | "Date" | "Currency" => kind,
                 _ => "Text",
             };
-            columns.push(next.add_column(q, h, kind, -1)?);
+            columns.push(
+                self.add_column(q, h, kind, -1)
+                    .with_context(|| format!("Столбец «{h}»"))?,
+            );
         }
         // A newly created qualifier has no formulas or existing children.
         // Track the last sibling at each depth instead of sorting the entire
@@ -551,20 +552,19 @@ impl Project {
                 index + 2
             );
             let (parent, previous) = path[depth];
-            let item = next.allocate();
-            next.db.put_element(item, q, label, parent, previous);
+            let item = self.allocate();
+            self.db.put_element(item, q, label, parent, previous);
             path.truncate(depth + 1);
             path[depth].1 = item;
             path.push((item, -1));
             for (attr, value) in columns.iter().zip(row.iter().skip(first + 1)) {
                 if !value.is_empty() {
-                    next.db
+                    self.db
                         .set_cell_raw(item, *attr, value)
                         .with_context(|| format!("Строка {}", index + 2))?;
                 }
             }
         }
-        *self = next;
-        Ok(q)
+        Ok(())
     }
 }
