@@ -632,21 +632,49 @@ fn save_transfer(p: &Project, output: &Path) -> Result<()> {
     save(p, output)
 }
 fn main() -> Result<()> {
-    match run() {
-        Err(err)
-            if err
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::BrokenPipe) =>
-        {
-            Ok(())
-        }
-        result => result,
-    }
+    execute(Cli::parse(), std::io::stdout())
 }
-fn run() -> Result<()> {
-    use std::io::Write;
-    let mut output_stream = std::io::stdout();
-    let cli = Cli::parse();
+
+/// A consumer such as `head` may stop reading in the middle of a JSON
+/// document. Only a closed stdout is normal. File and network write
+/// failures still need to reach the user, even if they are also EPIPE.
+fn execute(cli: Cli, writer: impl std::io::Write) -> Result<()> {
+    struct Output<W> {
+        inner: W,
+        closed: bool,
+    }
+
+    impl<W: std::io::Write> Output<W> {
+        fn track<T>(&mut self, result: std::io::Result<T>) -> std::io::Result<T> {
+            if let Err(e) = &result {
+                self.closed = e.kind() == std::io::ErrorKind::BrokenPipe;
+            }
+            result
+        }
+    }
+
+    impl<W: std::io::Write> std::io::Write for Output<W> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let result = self.inner.write(bytes);
+            self.track(result)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            let result = self.inner.flush();
+            self.track(result)
+        }
+    }
+    let mut output = Output {
+        inner: writer,
+        closed: false,
+    };
+    let result = run(cli, &mut output);
+    if output.closed { Ok(()) } else { result }
+}
+
+#[cfg(test)]
+mod cli_tests;
+
+fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
     match cli.cmd {
         Some(Command::Catalogs { action }) => action.run(&mut output_stream),
         Some(Command::Print(job)) => job.run(&mut output_stream),

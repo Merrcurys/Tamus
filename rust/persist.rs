@@ -110,12 +110,14 @@ impl Project {
         db.expand_schema()?;
         db.fill_model_tree(&self.models, &mut next_id)?;
         let mut retired = BTreeSet::new();
+        let mut sheets = BTreeSet::new();
         let mut seen = BTreeSet::new();
         let mut highest_cross = self.next_cross;
         for m in &self.models {
             ensure!(seen.insert(m.root), "Совпадают номера моделей");
             m.ensure_consistent()?;
             for d in m.pages.values() {
+                sheets.insert(d.id);
                 for b in &d.blocks {
                     ensure!(seen.insert(b.id), "Повтор блока {}", b.id);
                     if b.link >= 0 {
@@ -169,6 +171,7 @@ impl Project {
                 db.sequences.insert(key.into(), next.to_string());
             }
         }
+        let mut removed_sheets = BTreeSet::new();
         for old in self.original.iter() {
             if !seen.contains(&old.root) {
                 retired.insert(old.root);
@@ -181,6 +184,9 @@ impl Project {
                 }
             }
             for d in old.pages.values() {
+                if seen.contains(&d.id) && !sheets.contains(&d.id) {
+                    removed_sheets.insert(d.id);
+                }
                 retired.extend(
                     d.blocks
                         .iter()
@@ -205,6 +211,7 @@ impl Project {
             }
         }
         db.remove_elements(&retired);
+        db.remove_retired_sheets(&removed_sheets);
         for m in changed {
             let previous = self.original.iter().find(|old| old.root == m.root);
             db.store_model(m, previous, &self.opened_at)?;
@@ -324,6 +331,42 @@ impl Database {
             }
         }
         Ok(())
+    }
+
+    // When a former decomposition becomes a leaf, its block still exists.
+    // Leaving even the status/visual record would make Ramus and Tamus
+    // recreate a blank sheet on the next open. Keep all other block fields.
+    fn remove_retired_sheets(&mut self, ids: &BTreeSet<Id>) {
+        if ids.is_empty() {
+            return;
+        }
+        let text = [self.attr("F_PAGE_SIZE"), self.attr("F_AUTHOR")];
+        let dates = [
+            self.attr("F_CREATE_DATE"),
+            self.attr("F_REV_DATE"),
+            self.attr("F_SYSTEM_REV_DATE"),
+        ];
+        for key in [
+            "visual_datas",
+            "decomposition_types",
+            "text_labels",
+            "readers",
+            "statuses",
+            "texts",
+            "dates",
+        ] {
+            let removed = |r: &Row| {
+                ids.contains(&r.element())
+                    && match key {
+                        "texts" => r.attr() >= 0 && text.contains(&r.attr()),
+                        "dates" => r.attr() >= 0 && dates.contains(&r.attr()),
+                        _ => true,
+                    }
+            };
+            if self.rows(key).iter().any(removed) {
+                self.edit(key).retain(|row| !removed(row));
+            }
+        }
     }
 
     fn store_page(&mut self, m: &Model, page: &Page, original: Option<&Page>) -> Result<()> {

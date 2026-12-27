@@ -689,3 +689,42 @@ fn wrap_original_page_keeps_paired_ports_and_existing_tunnels_after_reopening() 
         assert_eq!(arrows(copy), arrows(&old));
     }
 }
+
+#[test]
+fn inserting_then_removing_a_level_on_a_leaf_preserves_sheet_absence_and_local_ports() {
+    // All three leaf processes use local endpoints with stable joint IDs
+    // after opening a real RSF. Rewriting them would make three fake edits.
+    let original = Project::from_rsf(&Project::demo().rsf().unwrap()).unwrap();
+    let parent = original.page(original.models[0].root).unwrap().blocks[0].id;
+    for block in &original.page(parent).unwrap().blocks {
+        let leaf = block.id;
+        assert!(original.page(leaf).is_none());
+        let mut p = original.clone();
+        let inner = p.insert_level(parent, leaf).unwrap();
+        let mut p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+        assert!(p.page(inner).is_none());
+        p.remove_level(parent, leaf).unwrap();
+        let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+        let diff = original.compare(&p).unwrap();
+        assert!(diff.changes.is_empty(), "{:?}", diff.changes);
+        assert!(p.page(leaf).is_none());
+        assert_eq!(p.page(parent), original.page(parent));
+    }
+}
+
+#[test]
+fn removing_a_level_preserves_an_explicit_empty_sheet_with_its_own_metadata() {
+    let (mut original, _, parent) = example();
+    let leaf = original.page(parent).unwrap().blocks[0].id;
+    let mut empty = original.models[0].new_sheet(leaf, Notation::Dfd);
+    empty.author = "Ирина Л.".into();
+    original.models[0].pages.insert(leaf, empty);
+    let original = Project::from_rsf(&original.rsf().unwrap()).unwrap();
+    let mut p = original.clone();
+    p.insert_level(parent, leaf).unwrap();
+    let mut p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    p.remove_level(parent, leaf).unwrap();
+    let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    assert_eq!(p.page(leaf).unwrap(), original.page(leaf).unwrap());
+    assert_eq!(p.page(parent), original.page(parent));
+}

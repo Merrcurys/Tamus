@@ -525,29 +525,31 @@ impl Project {
             let Interface::Linked(up) = index.state(high) else {
                 bail!("У стрелки «{}» нет связи с родительским листом", e.name)
             };
-            let down = match index.state(low) {
-                Interface::Linked(down) => Some(down),
-                Interface::Local => None,
+            let joint = e.cross[direction];
+            match index.state(low) {
+                Interface::Linked(_) => {}
+                // The inner end inherited the original joint when the level
+                // was inserted. Keep it even for a leaf that has no sheet.
+                Interface::Local => ensure!(
+                    joint < 0 || index.ends.get(&joint).is_some_and(|ends| ends == &[low]),
+                    "У стрелки «{}» неоднозначная связь с нижним листом",
+                    e.name
+                ),
                 _ => bail!("Проверьте продолжение стрелки «{}» на нижнем листе", e.name),
-            };
-            connections.push((up, down));
-        }
-        let notation = bridge.notation;
-        for (up, down) in connections {
-            if let Some(port) = down {
-                let joint = port.in_project(self)?.cross[port.end];
-                up.assign(self, joint)?;
-            } else {
-                up.assign(self, -1)?;
             }
+            connections.push((up, joint));
+        }
+        for (up, joint) in connections {
+            up.assign(self, joint)?;
         }
         let m = self.model_mut(parent).unwrap();
-        let mut page = m
-            .pages
-            .remove(&child)
-            .unwrap_or_else(|| m.new_sheet(id, notation));
-        page.id = id;
-        m.pages.insert(id, page);
+        m.pages.remove(&id);
+        // A missing child has no decomposition. Preserve a real empty sheet
+        // only if it was explicitly present (it can have its own metadata).
+        if let Some(mut page) = m.pages.remove(&child) {
+            page.id = id;
+            m.pages.insert(id, page);
+        }
         if let Some(name) = new_name {
             m.pages
                 .get_mut(&parent)
