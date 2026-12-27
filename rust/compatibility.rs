@@ -2,6 +2,7 @@
 //! A normal save never changes the required modules. An explicit copy may
 //! remove one legacy requirement, only after proving both tables are empty.
 mod timestamps;
+mod trial;
 use crate::{
     Database, Project,
     catalog::check_branch,
@@ -14,6 +15,7 @@ use roxmltree::{Document, ParsingOptions};
 use serde::Serialize;
 use std::{collections::BTreeSet, path::Path};
 pub use timestamps::Timestamps;
+pub use trial::{MatchCount, Portable, Trial};
 
 const MANIFEST: &str = "data/application_metadata.xml";
 const WAY: &str = "Attribute.Doc.Way";
@@ -450,7 +452,12 @@ impl Project {
             !path.exists(),
             "Выберите новое имя. Копия не заменяет существующий файл."
         );
-        let (mut db, review) = self.prepare_ramus_copy()?;
+        let (db, review) = self.prepare_ramus_copy()?;
+        let bytes = self.verified_ramus_bytes(db, &review)?;
+        write_new(path, &bytes)
+    }
+
+    fn verified_ramus_bytes(&self, mut db: Database, review: &Review) -> Result<Vec<u8>> {
         ensure!(
             review.missing.is_empty(),
             "В Java Ramus отсутствуют модули {}. Данные не изменены.",
@@ -484,7 +491,7 @@ impl Project {
                 "Содержимое вложения не совпадает"
             );
         }
-        write_new(path, &bytes)
+        Ok(bytes)
     }
 }
 

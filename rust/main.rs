@@ -239,6 +239,13 @@ enum ProjectFilesCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Проверить пробное сохранение в памяти без записи файлов
+    CheckCopy {
+        input: PathBuf,
+        /// Только счётчики и результат проверки, без имён и путей
+        #[arg(long)]
+        json: bool,
+    },
     /// Показать дерево и статистику
     Info { input: PathBuf },
     /// Объединить изменения двух редакторов от общей версии в новый файл
@@ -797,6 +804,21 @@ fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
                     )?;
                 }
             }
+            Ok(())
+        }
+        Some(Command::ProjectFiles(ProjectFilesCmd::CheckCopy { input, json })) => {
+            let trial = load(&input)?.check_copy()?;
+            if json {
+                let report = serde_json::json!({
+                    "intact": trial.intact(),
+                    "details": &trial,
+                });
+                serde_json::to_writer_pretty(&mut output_stream, &report)?;
+                writeln!(output_stream)?;
+            } else {
+                writeln!(output_stream, "{}", trial.summary())?;
+            }
+            ensure!(trial.intact(), "Данные пробной копии не совпадают");
             Ok(())
         }
         Some(Command::ProjectFiles(ProjectFilesCmd::Info { input })) => {

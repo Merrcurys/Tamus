@@ -257,6 +257,10 @@ impl Table {
             .filter_map(|(name, ty)| (ty == "TIMESTAMP").then_some(name))
     }
 
+    pub(crate) fn same_schema(&self, other: &Self) -> bool {
+        self.path == other.path && self.fields == other.fields && self.types == other.types
+    }
+
     pub fn rows(&self) -> &[Row] {
         &self.rows
     }

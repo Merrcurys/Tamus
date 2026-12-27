@@ -591,3 +591,27 @@ fn access_inspection_cannot_write_a_project_or_a_team_folder() {
     assert!(!f.path("test.rsf").exists());
     assert!(!f.path("common").exists());
 }
+
+#[test]
+fn check_copy_agrees_with_the_live_model_and_leaves_the_folder_untouched() {
+    let files = Files::demo();
+    let path = "@заказ.rsf";
+    let original = files.read("заказ.rsf");
+    let report = files.json(&["check-copy", path, "--json"]);
+    assert_eq!(report["intact"], true);
+    let details = &report["details"];
+    assert_eq!(details["portable"], "verified");
+    assert_eq!(details["rows"]["matched"], details["rows"]["total"]);
+    assert!(details["tables"]["total"].as_u64().unwrap() > 0);
+    let human = files.run(&["check-copy", path]);
+    let project = files.project("заказ.rsf");
+    let expected = project.check_copy().unwrap().summary();
+    assert_eq!(human.trim(), expected);
+    assert!(!report.to_string().contains("заказ.rsf"));
+    assert!(!human.contains("заказ.rsf"));
+    assert_eq!(files.read("заказ.rsf"), original);
+    let count = files.0.path().read_dir().unwrap().count();
+    assert_eq!(count, 1);
+    let output = ["check-copy", path, "--output", "@test.rsf"];
+    assert!(files.parse(&output).is_err());
+}

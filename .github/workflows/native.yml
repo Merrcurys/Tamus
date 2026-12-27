@@ -42,14 +42,23 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-22.04, label: linux-x86_64 }
-          - { os: ubuntu-24.04-arm, label: linux-arm64 }
-          - { os: windows-2022, label: windows-x64 }
-          - { os: windows-11-arm, label: windows-arm64 }
-          - { os: macos-15, label: macos-arm64 }
-          - { os: macos-15-intel, label: macos-x86_64 }
+      # Only the development branch can request a Linux-only run. Pull
+      # requests, manual runs and main always keep the complete matrix.
+      matrix: >-
+        ${{ fromJSON(
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/sareff/ramus-rust' &&
+          contains(github.event.head_commit.message, '[linux-only]') &&
+          '{"include":[{"os":"ubuntu-22.04","label":"linux-x86_64"}]}' ||
+          '{"include":[
+            {"os":"ubuntu-22.04","label":"linux-x86_64"},
+            {"os":"ubuntu-24.04-arm","label":"linux-arm64"},
+            {"os":"windows-2022","label":"windows-x64"},
+            {"os":"windows-11-arm","label":"windows-arm64"},
+            {"os":"macos-15","label":"macos-arm64"},
+            {"os":"macos-15-intel","label":"macos-x86_64"}
+          ]}'
+        ) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
     env:
@@ -91,12 +100,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxinerama1 xvfb xauth weston
       - name: Check formatting and lint
+        id: lint
         if: matrix.label == 'linux-x86_64'
         run: |
           rustup component add clippy rustfmt
-          cargo fmt --all -- --check
-          cargo clippy --locked --workspace --all-targets -- -D warnings
+          status=0
+          cargo fmt --all -- --check || status=1
+          cargo clippy --locked --workspace --all-targets -- -D warnings || status=1
+          exit "$status"
       - name: Native tests
+        # A failed lint step remains a failure and still blocks all packages.
+        if: ${{ !cancelled() && (success() || steps.lint.outcome == 'failure') }}
         # Report all failed test binaries in one run. A failure still blocks packaging.
         run: cargo test --locked --workspace --no-fail-fast
       - name: Build native UI test and convert the demo
@@ -159,6 +173,9 @@ jobs:
           target/debug/tamus web target/final.rsf target/project.html
           grep -q 'article id="report-' target/project.html
           grep -q 'class="folder">Models' target/project.html
+      - name: Compare both RSF saves with a separate XML reader
+        if: matrix.label == 'linux-x86_64'
+        run: python3 -B checks/trial_copies.py target/debug/tamus
       - name: Check client and server through local HTTPS
         if: matrix.label == 'linux-x86_64'
         run: python3 tests/team_https.py target/debug/tamus

@@ -313,3 +313,42 @@ fn chart_xml_and_set_edits_keep_the_same_live_source_through_deletion_and_undo()
     }
     assert_eq!(fs::read(path).unwrap(), xml);
 }
+
+#[test]
+fn report_overview_exports_a_whole_workbook_and_preserves_a_nested_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::empty();
+    let q = p.add_catalog("Этапы").unwrap();
+    let head = p.add_item(q, -1, "Отгрузить").unwrap();
+    p.add_item(q, head, "Сверить накладную").unwrap();
+    let q = p.add_catalog("Партнёры").unwrap();
+    p.add_item(q, -1, "Склад").unwrap();
+    let expected = p.catalog_grids(None).unwrap();
+    assert_eq!(expected.len(), 2);
+    let initial = p.rsf().unwrap();
+    let mut app = Editor::new(Preferences::from_dir(dir.path().to_owned()));
+    app.doc = Session::new(p, true);
+    app.file = Some(dir.path().join("Склад.rsf"));
+    app.switch(View::Reports);
+    let mut w = Window::new(&mut app, vec2(1400., 960.));
+    w.manual(&mut app, "Классификаторы в Excel…");
+    w.click(&mut app, "Сохранить");
+    assert!(app.dialog.is_none());
+    let path = dir.path().join("Классификаторы.xlsx");
+    let mut book = tamus::tabular::TableFile::open(&path).unwrap();
+    let grids = book.read_visible().unwrap();
+    assert_eq!(grids.len(), expected.len());
+    for (got, original) in grids.iter().zip(&expected) {
+        assert_eq!(got.title, original.title);
+        assert_eq!(got.headers, original.headers);
+        assert_eq!(got.rows, original.rows);
+    }
+    let bytes = fs::read(&path).unwrap();
+    w.manual(&mut app, "Классификаторы в Excel…");
+    w.click(&mut app, "Сохранить");
+    assert!(w.shows("Заменить существующий файл?"));
+    w.click(&mut app, "Отмена");
+    assert_eq!(fs::read(path).unwrap(), bytes);
+    assert_eq!(app.project().rsf().unwrap(), initial);
+    assert!(!app.doc.dirty() && !app.file.as_ref().unwrap().exists());
+}

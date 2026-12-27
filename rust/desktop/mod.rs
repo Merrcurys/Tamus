@@ -55,6 +55,7 @@ mod test_window;
 mod theme;
 mod transfer;
 mod trees;
+mod trial;
 mod versions;
 mod window;
 
@@ -330,6 +331,7 @@ struct Editor {
     team: team::Desk,
     printing: print::Panel,
     preview: Option<preview::Active>,
+    copy_worker: Option<std::thread::JoinHandle<()>>,
     view: View,
     canvas: Canvas,
     checks: checks::Sheet,
@@ -376,6 +378,7 @@ impl Editor {
             team: Default::default(),
             printing: Default::default(),
             preview: None,
+            copy_worker: None,
             view: View::Home,
             canvas: Canvas::default(),
             checks: Default::default(),

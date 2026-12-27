@@ -3,8 +3,8 @@ mod export;
 mod source;
 use directories::ProjectDirs;
 pub(super) use export::{Export, Saved, filename, native_available};
-pub(super) use source::{Opening, Source, SourceKind};
 use serde::{Deserialize, Serialize};
+pub(super) use source::{Opening, Source, SourceKind};
 use std::fs;
 use tamus::{storage::write_file, templates::Example, working::WorkingCopy};
 
@@ -92,6 +92,7 @@ pub(super) enum Dialog {
     Readers(readers::Form),
     Dates(Box<dates::Form>),
     Owners(owners::Form),
+    CheckCopy(Box<trial::Form>),
     RamusCopy(Box<tamus::compatibility::Review>),
     H2(Box<h2::Form>),
     Version(versions::Action),
@@ -394,6 +395,15 @@ impl Editor {
             self.accept(action);
         }
     }
+    fn close_local_views(&mut self) {
+        self.stop_preview();
+        // Another project may also start at revision zero. Drop the
+        // receiver before changing the editor session.
+        if matches!(self.dialog, Some(Dialog::CheckCopy(_))) {
+            self.dialog = None;
+        }
+    }
+
     fn accept(&mut self, action: Request) {
         let mut example = None;
         let mut working = None;
@@ -443,7 +453,7 @@ impl Editor {
             Request::Home => {
                 self.clear_backup();
                 self.prefs.refresh_copies();
-                self.stop_preview();
+                self.close_local_views();
                 self.windows.clear();
                 self.doc = Session::new(Project::empty(), true);
                 self.file = None;
@@ -459,7 +469,7 @@ impl Editor {
             }
             Request::Quit => {
                 self.clear_backup();
-                self.stop_preview();
+                self.close_local_views();
                 self.quitting = true;
                 return;
             }
@@ -468,7 +478,7 @@ impl Editor {
         if !shared {
             self.team = Default::default();
         }
-        self.stop_preview();
+        self.close_local_views();
         self.windows.clear();
         self.doc = Session::new(project, clean);
         if shared {
@@ -908,6 +918,7 @@ impl Editor {
                 }
                 Dialog::Print=>{keep=self.print_dialog(ui);}
                 Dialog::H2(f)=>{keep=self.h2_dialog(ui,f);}
+                Dialog::CheckCopy(f)=>{keep=f.show(ui,self.doc.revision());}
                 Dialog::RamusCopy(f)=>{keep=self.ramus_copy_dialog(ui,f);}
                 Dialog::Owners(f)=>{keep=self.owners_dialog(ui,f);}
                 Dialog::Readers(f)=>{keep=self.reader_dialog(ui,f);}

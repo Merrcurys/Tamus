@@ -86,6 +86,9 @@ impl Editor {
         if menu(ui, "Сохранить как…", "Ctrl+Shift+S", true) {
             self.save(true);
         }
+        if menu(ui, "Пробное сохранение…", "", true) {
+            self.trial_dialog(ui.ctx());
+        }
         if menu(ui, "История версий…", "Ctrl+Shift+H", true) {
             self.open_versions();
         }
