@@ -84,6 +84,7 @@ pub(super) enum Dialog {
     Quick,
     About,
     Data(catalog::Form),
+    CombineItems(Box<catalog::Combine>),
     Formula(formulas::FormulaEditor),
     Script(Box<scripts::Draft>),
     Report(Box<reports::ReportAction>),
@@ -809,6 +810,7 @@ impl Editor {
                 Dialog::Transfer(form)=>{keep=self.transfer_dialog(ui,form);}
                 Dialog::Levels(action)=>{keep=self.level_dialog(ui,action);}
                 Dialog::Data(form)=>{keep=self.data_form(ui,form);}
+                Dialog::CombineItems(form)=>{keep=self.combine_dialog(ui,form);}
                 Dialog::Formula(f)=>{ui.set_width(490.);keep=self.formula_dialog(ui,f);}
                 Dialog::Error(e)=>{
                     ui.heading(RichText::new("Не удалось выполнить действие").color(palette().danger));

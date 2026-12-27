@@ -182,6 +182,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "model-table" => app.open_model_table(app.doc.page_id(), -1),
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
+                        "combine" | "combine-preview" => app.test_combine(&view),
                         _ => {}
                     }
                 }
@@ -948,6 +949,11 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::Decompose(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("process-list") {
                     assert!(matches!(self.dialog, Some(Dialog::Processes(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("combine" | "combine-preview")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::CombineItems(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("chart-edit") {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Chart(_))),

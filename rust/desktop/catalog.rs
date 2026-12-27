@@ -4,6 +4,8 @@ use tamus::catalog::KINDS;
 use tamus::storage::{read_file, write_file};
 use tamus::tabular::Grid;
 
+mod combine;
+pub(super) use combine::Draft as Combine;
 mod pairing;
 mod review;
 mod tree;
@@ -957,6 +959,14 @@ impl Editor {
                     && tool(ui, Glyph::Remove, "Удалить выбранный элемент", false).clicked()
                 {
                     self.request_removal(item, None);
+                }
+                if item >= 0
+                    && ui
+                        .button("Объединить…")
+                        .on_hover_text("Присоединить другие записи к выбранной и перенести связи")
+                        .clicked()
+                {
+                    self.start_combine(item);
                 }
             }
             self.catalog.view_menu(ui, &self.doc.project().db, q);
