@@ -380,6 +380,29 @@ impl MatrixBlock {
         }
         Ok(String::from_utf8(bytes)?)
     }
+    /// Build a clipboard rectangle or a uniform selection without allocating
+    /// the entire (potentially much larger) underlying matrix.
+    pub fn from_values<'a>(
+        rows: usize,
+        cols: usize,
+        mut value: impl FnMut(usize, usize) -> Option<&'a str>,
+    ) -> Result<Self> {
+        check_size(rows, cols)?;
+        let mut bytes = 0u64;
+        let mut cells = Vec::with_capacity(rows);
+        for i in 0..rows {
+            let mut row = Vec::with_capacity(cols);
+            for j in 0..cols {
+                let s = value(i, j);
+                bytes += s.map_or(0, |t| t.len() as u64);
+                ensure!(bytes <= MAX_BYTES, "Слишком большой диапазон");
+                row.push(s.map_or_else(String::new, encode_tag));
+            }
+            cells.push(row);
+        }
+        validate(&cells)?;
+        Ok(Self { cells })
+    }
     pub fn cell(value: Option<&str>) -> Result<String> {
         match value {
             None => Ok(String::new()),

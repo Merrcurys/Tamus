@@ -4,11 +4,18 @@ use super::*;
 use egui::{Label, Modifiers};
 use tamus::tabular::{MatrixBlock, MatrixOptions, MatrixPlan};
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Mode {
+    Clipboard,
+    File,
+    Fill,
+    Remove,
+}
 pub(in crate::desktop) struct Draft {
     revision: u64,
     attribute: Id,
     anchor: (Id, Id),
-    file: bool,
+    mode: Mode,
     source: Option<Box<super::super::WorkbookDraft>>,
     options: MatrixOptions,
     block: MatrixBlock,
@@ -18,16 +25,32 @@ pub(in crate::desktop) struct Draft {
 
 impl Draft {
     fn new(doc: &Session, attribute: Id, anchor: (Id, Id), block: MatrixBlock, file: bool) -> Self {
+        Self::for_mode(
+            doc,
+            attribute,
+            anchor,
+            block,
+            if file { Mode::File } else { Mode::Clipboard },
+        )
+    }
+    fn for_mode(
+        doc: &Session,
+        attribute: Id,
+        anchor: (Id, Id),
+        block: MatrixBlock,
+        mode: Mode,
+    ) -> Self {
         let (rows, cols) = block.dimensions();
         let options = MatrixOptions {
-            headers: file || (rows >= 2 && cols >= 2),
-            ..MatrixOptions::default()
+            headers: mode == Mode::File || (mode == Mode::Clipboard && rows >= 2 && cols >= 2),
+            clear_blanks: mode == Mode::Remove,
+            replace: false,
         };
         let mut d = Self {
             revision: doc.revision(),
             attribute,
             anchor,
-            file,
+            mode,
             source: None,
             options,
             block,
@@ -152,8 +175,23 @@ impl Editor {
             &self.doc, a, anchor, block, file,
         ))));
     }
-    pub(super) fn receive_matrix_paste(&mut self, a: Id, text: &str) {
-        let Some(anchor) = self.catalog.grid.pair else {
+    pub(super) fn review_range(
+        &mut self,
+        a: Id,
+        origin: (Id, Id),
+        (rows, cols): (usize, usize),
+        remove: bool,
+    ) {
+        let tag = (!remove).then_some(self.catalog.connection.as_str());
+        let block = MatrixBlock::from_values(rows, cols, |_, _| tag);
+        if let Some(b) = self.result(block) {
+            let mode = if remove { Mode::Remove } else { Mode::Fill };
+            let d = Draft::for_mode(&self.doc, a, origin, b, mode);
+            self.dialog = Some(Dialog::MatrixPaste(Box::new(d)));
+        }
+    }
+    pub(super) fn receive_matrix_paste(&mut self, a: Id, origin: Option<(Id, Id)>, text: &str) {
+        let Some(anchor) = origin else {
             self.notify("Сначала выберите ячейку матрицы");
             return;
         };
@@ -164,6 +202,13 @@ impl Editor {
     pub(in crate::desktop::catalog) fn copy_matrix(&mut self, ctx: &Context, all: bool) {
         let a = self.catalog.projection;
         let db = &self.doc.project().db;
+        let area = self
+            .catalog
+            .matrix
+            .as_ref()
+            .filter(|v| v.attribute == a && v.revision == self.doc.revision())
+            .and_then(|v| self.catalog.grid.area(v));
+        let all = all || area.is_some_and(|s| s.all);
         let result = if all {
             Grid::matrix(db, a)
                 .and_then(MatrixBlock::from_grid)
@@ -175,27 +220,49 @@ impl Editor {
                 .as_ref()
                 .filter(|v| v.attribute == a && v.revision == self.doc.revision())
         {
-            MatrixBlock::cell(view.value(x, y))
+            if let Some(area) = area {
+                area.copy(view)
+            } else {
+                MatrixBlock::cell(view.value(x, y))
+            }
         } else {
             self.notify("Сначала выберите ячейку");
             return;
         };
         if let Some(text) = self.result(result) {
             if text.is_empty() {
-                self.notify("В ячейке нет связи");
+                self.notify("В ячейке нет связи. Буфер остался без изменений.");
                 return;
             }
             ctx.copy_text(text);
-            self.notify(if all {
-                "Матрица скопирована с заголовками"
+            if all {
+                self.notify("Матрица скопирована с заголовками");
+            } else if let Some(area) = area {
+                let (rows, cols) = area.dimensions();
+                self.notify(format!("Скопировано · {rows} × {cols}"));
             } else {
-                "Связь скопирована"
-            });
+                self.notify("Связь скопирована");
+            }
         }
     }
     pub(in crate::desktop::catalog) fn exchange(&mut self, ui: &mut Ui) {
         ui.menu_button("Обмен", |ui| {
-            if ui.button("Скопировать ячейку").clicked() {
+            let range = self
+                .catalog
+                .matrix
+                .as_ref()
+                .filter(|v| {
+                    v.attribute == self.catalog.projection && v.revision == self.doc.revision()
+                })
+                .and_then(|v| self.catalog.grid.area(v));
+            if ui
+                .button(if range.is_some() {
+                    "Скопировать выделение"
+                } else {
+                    "Скопировать ячейку"
+                })
+                .clicked()
+            {
                 self.copy_matrix(ui.ctx(), false);
                 ui.close();
             }
@@ -227,11 +294,15 @@ impl Editor {
             .map_or("—", |r| r.get("ATTRIBUTE_NAME"));
         let (rows, cols) = d.block.dimensions();
         ui.horizontal(|ui| {
-            ui.heading("Вставка связей");
+            ui.heading(match d.mode {
+                Mode::Fill => "Заполнить выделение",
+                Mode::Remove => "Снять связи",
+                _ => "Вставка связей",
+            });
             ui.add(Label::new(subtle(format!("{attr} · {rows} × {cols}"))).truncate());
         });
         let old = d.options;
-        if !d.file {
+        if d.mode == Mode::Clipboard {
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut d.options.headers, true, "По заголовкам");
                 ui.selectable_value(&mut d.options.headers, false, "С текущей ячейки");
@@ -249,11 +320,24 @@ impl Editor {
                 .truncate(),
             );
         }
-        ui.checkbox(&mut d.options.replace, "Заменять существующие метки");
-        ui.checkbox(
-            &mut d.options.clear_blanks,
-            "Снимать связи в пустых ячейках",
-        );
+        if d.mode == Mode::Remove {
+            ui.label(
+                "Только перечисленные связи будут сняты. Записи в классификаторах сохранятся.",
+            );
+        } else {
+            if d.mode == Mode::Fill {
+                ui.label(subtle(
+                    "Для всех новых связей используется метка из поля над матрицей.",
+                ));
+            }
+            ui.checkbox(&mut d.options.replace, "Заменять существующие метки");
+            if d.mode != Mode::Fill {
+                ui.checkbox(
+                    &mut d.options.clear_blanks,
+                    "Снимать связи в пустых ячейках",
+                );
+            }
+        }
         if old != d.options || (d.revision != self.doc.revision() && d.plan.is_some()) {
             d.refresh(&self.doc);
         }
@@ -274,7 +358,17 @@ impl Editor {
         let allow = d.plan.as_ref().is_some_and(|p| !p.changes().is_empty());
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_enabled_ui(allow, |ui| primary(ui, "Применить").clicked())
+                .add_enabled_ui(allow, |ui| {
+                    primary(
+                        ui,
+                        if d.mode == Mode::Remove {
+                            "Снять связи"
+                        } else {
+                            "Применить"
+                        },
+                    )
+                    .clicked()
+                })
                 .inner
                 || (allow && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter)))
             {
@@ -357,6 +451,151 @@ mod tests {
         let attr = p.add_column(a, "Вход", "ElementList", b).unwrap();
         p.db.link(attr, x, y, Some("Действует")).unwrap();
         (Session::new(p, true), attr, (x, y))
+    }
+    fn stroke(key: Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            modifiers,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+        }
+    }
+    fn editor() -> (Context, Editor, Id) {
+        let (doc, a, _) = sample();
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut ed = Editor::new(Preferences::default());
+        ed.doc = doc;
+        ed.switch(View::Matrix);
+        ed.select_data_source(a);
+        (ctx, ed, a)
+    }
+    fn keys(ctx: &Context, ed: &mut Editor, events: Vec<egui::Event>) -> Option<String> {
+        ctx.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| ed.keys(ctx),
+        )
+        .platform_output
+        .commands
+        .into_iter()
+        .find_map(|e| {
+            if let egui::OutputCommand::CopyText(s) = e {
+                Some(s)
+            } else {
+                None
+            }
+        })
+    }
+    #[test]
+    fn fast_select_all_copy_uses_headers_but_subranges_only_copy_their_cells() {
+        use egui::{Event::Copy, Modifiers as M};
+        let (ctx, mut ed, a) = editor();
+        let before = ed.project().rsf().unwrap();
+        let all = keys(&ctx, &mut ed, vec![stroke(Key::A, M::COMMAND), Copy]).unwrap();
+        assert_eq!(
+            all,
+            MatrixBlock::from_grid(Grid::matrix(&ed.project().db, a).unwrap())
+                .unwrap()
+                .clipboard()
+                .unwrap()
+        );
+        assert_eq!(
+            keys(&ctx, &mut ed, vec![stroke(Key::Escape, M::NONE), Copy]).unwrap(),
+            "Действует"
+        );
+        let s = keys(
+            &ctx,
+            &mut ed,
+            vec![
+                stroke(Key::ArrowDown, M::SHIFT),
+                stroke(Key::ArrowRight, M::SHIFT),
+                Copy,
+            ],
+        )
+        .unwrap();
+        assert_eq!(s, "Действует\t\r\n\t");
+        let v = ed.catalog.matrix.as_ref().unwrap();
+        assert_eq!(ed.catalog.grid.area(v).unwrap().dimensions(), (2, 2));
+        assert_eq!(ed.project().rsf().unwrap(), before);
+        ed.doc
+            .edit("Изменить", |p| p.add_catalog("Реестр"))
+            .unwrap();
+        keys(&ctx, &mut ed, vec![]);
+        assert!(
+            ed.catalog
+                .grid
+                .area(ed.catalog.matrix.as_ref().unwrap())
+                .is_none()
+        );
+    }
+    #[test]
+    fn reversing_a_range_and_deleting_requires_confirmation_and_one_undo() {
+        use egui::Modifiers as M;
+        let (ctx, mut ed, _) = editor();
+        let before = ed.project().rsf().unwrap();
+        keys(
+            &ctx,
+            &mut ed,
+            vec![
+                stroke(Key::End, M::COMMAND),
+                stroke(Key::ArrowLeft, M::SHIFT),
+                stroke(Key::ArrowUp, M::SHIFT),
+                stroke(Key::Delete, M::NONE),
+            ],
+        );
+        assert_eq!(ed.project().rsf().unwrap(), before);
+        let Some(Dialog::MatrixPaste(d)) = ed.dialog.take() else {
+            panic!()
+        };
+        assert!(d.mode == Mode::Remove);
+        assert!(d.options.clear_blanks && !d.options.headers);
+        assert_eq!(d.plan.as_ref().unwrap().removed, 1);
+        assert_eq!(d.apply(&mut ed.doc).unwrap(), 1);
+        assert_eq!(ed.project().db.matrix_info()[0].links, 0);
+        assert!(ed.doc.undo());
+        assert_eq!(ed.project().rsf().unwrap(), before);
+    }
+    #[test]
+    fn filling_a_selection_keeps_existing_labels_unless_replacement_is_requested() {
+        use egui::Modifiers as M;
+        let (ctx, mut ed, a) = editor();
+        ed.catalog.connection = "R".into();
+        keys(
+            &ctx,
+            &mut ed,
+            vec![stroke(Key::A, M::COMMAND), stroke(Key::Space, M::NONE)],
+        );
+        let Some(Dialog::MatrixPaste(d)) = ed.dialog.take() else {
+            panic!()
+        };
+        assert!(d.mode == Mode::Fill);
+        assert_eq!(d.plan.as_ref().unwrap().kept, 1);
+        assert_eq!(d.apply(&mut ed.doc).unwrap(), 3);
+        let rows = Grid::matrix(&ed.project().db, a).unwrap().rows;
+        assert_eq!(rows[0][1], "Действует");
+        assert_eq!(rows[1][1], "R");
+    }
+    #[test]
+    fn paste_into_a_selection_uses_the_top_left_corner_even_when_the_cursor_is_below() {
+        use egui::Modifiers as M;
+        let (ctx, mut ed, _) = editor();
+        keys(
+            &ctx,
+            &mut ed,
+            vec![
+                stroke(Key::ArrowDown, M::SHIFT),
+                egui::Event::Paste("R\nA".into()),
+            ],
+        );
+        let Some(Dialog::MatrixPaste(d)) = ed.dialog.take() else {
+            panic!()
+        };
+        assert_eq!(d.plan.as_ref().unwrap().added, 1);
+        assert_eq!(d.plan.as_ref().unwrap().kept, 1);
     }
     #[test]
     fn preview_switching_modes_and_flags_does_not_change_the_document() {

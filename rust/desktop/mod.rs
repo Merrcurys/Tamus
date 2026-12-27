@@ -987,6 +987,18 @@ impl eframe::App for Editor {
                         matches!(self.dialog, Some(Dialog::Script(_))),
                         "Не открылся редактор кода"
                     );
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("matrices" | "matrix-delete")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::MatrixManager(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("matrix-labels") {
+                    assert!(matches!(self.dialog, Some(Dialog::MatrixLabels(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("matrix-paste" | "matrix-headers")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::MatrixPaste(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("pair") {
                     assert!(matches!(
                         self.dialog,

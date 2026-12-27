@@ -411,3 +411,16 @@ fn command_checks_the_whole_book_and_only_writes_a_new_project_when_requested() 
     assert_eq!(fs::read(&output).unwrap(), result);
     assert_eq!(fs::read(input).unwrap(), before);
 }
+
+#[test]
+fn clipboard_range_is_bounded_before_visiting_any_cells() {
+    assert!(MatrixBlock::from_values(usize::MAX, usize::MAX, |_, _| panic!()).is_err());
+    assert!(MatrixBlock::from_values(0, 1, |_, _| panic!()).is_err());
+    let a = MatrixBlock::from_values(2, 2, |i, j| match (i, j) {
+        (0, 1) => Some("×"),
+        (1, 0) => Some(""),
+        _ => None,
+    })
+    .unwrap();
+    assert_eq!(a.clipboard().unwrap(), "\t\\×\r\n×\t");
+}

@@ -6,6 +6,7 @@ use table::Projection;
 
 mod manage;
 mod paste;
+mod selection;
 pub(in crate::desktop) use paste::Draft as Paste;
 mod labels;
 pub(in crate::desktop) use labels::Draft as Labels;
@@ -19,6 +20,7 @@ const STEP: f32 = 30.;
 #[derive(Default)]
 pub(super) struct Cursor {
     attribute: Option<Id>,
+    anchor: Option<selection::Anchor>,
     pub(super) pair: Option<(Id, Id)>,
     offset: Vec2,
     visible: usize,
@@ -45,7 +47,9 @@ impl Cursor {
                 ..Default::default()
             };
         }
+        self.refresh_anchor(p);
         if p.rows.is_empty() || p.columns.is_empty() {
+            self.anchor = None;
             self.pair = None;
             return None;
         }
@@ -110,16 +114,26 @@ impl Cursor {
             Some("") => "Есть связь",
             Some(s) => s,
         };
-        ui.add(
-            egui::Label::new(subtle(format!(
-                "{}  →  {}   ·   {}",
-                db.label(x),
-                db.label(y),
-                mark
-            )))
-            .truncate(),
-        )
-        .on_hover_text(format!("#{x}  →  #{y}  ·  {mark}"));
+        let area = self.area(p);
+        if let Some(area) = area {
+            let (rows, cols) = area.dimensions();
+            let title = format!(
+                "Выделено {rows} × {cols}   ·   Ctrl+C — копировать   ·   Пробел — заполнить   ·   Delete — снять связи   ·   Esc — отменить выделение"
+            );
+            ui.add(egui::Label::new(subtle(&title)).truncate())
+                .on_hover_text(title);
+        } else {
+            ui.add(
+                egui::Label::new(subtle(format!(
+                    "{}  →  {}   ·   {}",
+                    db.label(x),
+                    db.label(y),
+                    mark
+                )))
+                .truncate(),
+            )
+            .on_hover_text(format!("#{x}  →  #{y}  ·  {mark}"));
+        }
         let head = HEAD.min((ui.available_width() - WIDTH - 18.).max(95.));
         let mut widths = vec![WIDTH; p.columns.len() + 1];
         widths[0] = head;
@@ -137,23 +151,42 @@ impl Cursor {
             ));
         }
         let mut chosen = None;
+        let mods = selection::clicked_modifiers(ui);
+        let mut extend = mods.shift;
+        let mut all = false;
         let mut result = None;
         let spacing = ui.spacing().item_spacing;
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         self.offset =
             table::grid_offset(ui, scroll, &widths, 1, p.rows.len(), |ui, row, col, w| {
                 if row == 0 && col == 0 {
-                    cell(ui, view.names[0], w, 0, false, true);
+                    all = cell(ui, view.names[0], w, 0, area.is_some_and(|s| s.all), true)
+                        .on_hover_text("Выделить всю матрицу")
+                        .clicked();
                 } else if row == 0 {
                     let id = p.columns[col - 1].0;
-                    let r = cell(ui, db.label(id), w, 0, id == y, true);
+                    let r = cell(
+                        ui,
+                        db.label(id),
+                        w,
+                        0,
+                        id == y || area.is_some_and(|s| s.col(col - 1)),
+                        true,
+                    );
                     if r.clicked() {
                         chosen = Some((x, id));
                     }
                     r.on_hover_text(format!("{} (#{id})", db.label(id)));
                 } else if col == 0 {
                     let (id, depth) = p.rows[row - 1];
-                    let r = cell(ui, db.label(id), w, depth, id == x, true);
+                    let r = cell(
+                        ui,
+                        db.label(id),
+                        w,
+                        depth,
+                        id == x || area.is_some_and(|s| s.row(row - 1)),
+                        true,
+                    );
                     if r.clicked() {
                         chosen = Some((id, y));
                     }
@@ -182,6 +215,9 @@ impl Cursor {
                             Glyph::Check,
                         );
                     }
+                    if let Some(s) = area {
+                        s.paint(ui, r.rect, row - 1, col - 1);
+                    }
                     if active {
                         ui.painter().rect_stroke(
                             r.rect.shrink(1.),
@@ -192,11 +228,12 @@ impl Cursor {
                     }
                     if r.clicked() || r.secondary_clicked() {
                         chosen = Some(pair);
-                        result = Some(if r.secondary_clicked() {
-                            Edit::Rename(pair, old.unwrap_or(view.tag).to_owned())
-                        } else {
-                            toggle(pair, view.tag, old.is_some())
-                        });
+                        if r.secondary_clicked() {
+                            extend = false;
+                            result = Some(Edit::Rename(pair, old.unwrap_or(view.tag).to_owned()));
+                        } else if !extend && !mods.command && !mods.alt {
+                            result = Some(toggle(pair, view.tag, old.is_some()));
+                        }
                     }
                     r.on_hover_text(format!(
                         "{}  →  {}\n{}",
@@ -211,7 +248,11 @@ impl Cursor {
                 }
             });
         ui.spacing_mut().item_spacing = spacing;
+        if all {
+            self.select_all(p);
+        }
         if let Some(pair) = chosen {
+            self.span(p, extend);
             self.pair = Some(pair);
         }
         result
@@ -257,75 +298,60 @@ impl Editor {
             r.id("QUALIFIER2"),
         );
         self.catalog.grid.sync(p);
-        if let Some(text) = ctx.input_mut(|input| {
-            let index = input
-                .events
-                .iter()
-                .position(|event| matches!(event, egui::Event::Paste(_)))?;
-            if let egui::Event::Paste(s) = input.events.remove(index) {
-                Some(s)
-            } else {
-                None
+        for action in selection::actions(ctx) {
+            let (key, mods) = match action {
+                selection::Action::Paste(data) => {
+                    let origin = self
+                        .catalog
+                        .grid
+                        .area(p)
+                        .map(|r| r.origin(p))
+                        .or(self.catalog.grid.pair);
+                    self.receive_matrix_paste(a, origin, &data);
+                    return;
+                }
+                selection::Action::Copy(all) => {
+                    self.copy_matrix(ctx, all);
+                    return;
+                }
+                selection::Action::Key(k, m) => (k, m),
+            };
+            let grid = &mut self.catalog.grid;
+            if mods.command && key == Key::A {
+                grid.select_all(p);
+                continue;
             }
-        }) {
-            self.receive_matrix_paste(a, &text);
-            return;
-        }
-        let copy = ctx.input(|i| {
-            let shift = i
-                .events
-                .iter()
-                .find_map(|e| match e {
-                    egui::Event::Key {
-                        key: Key::C,
-                        modifiers,
-                        ..
-                    } => Some(modifiers.shift),
-                    _ => None,
-                })
-                .unwrap_or(i.modifiers.shift);
-            i.events
-                .iter()
-                .any(|e| match e {
-                    egui::Event::Key {
-                        key: Key::C,
-                        modifiers,
-                        pressed: true,
-                        repeat: false,
-                        ..
-                    } => modifiers.command && !modifiers.alt,
-                    egui::Event::Copy => true,
-                    _ => false,
-                })
-                .then_some(shift)
-        });
-        if let Some(all) = copy {
-            self.copy_matrix(ctx, all);
-            return;
-        }
-        let actions = ctx.input(|i| {
-            i.events
-                .iter()
-                .filter_map(|event| match event {
-                    egui::Event::Key {
-                        key,
-                        modifiers,
-                        pressed: true,
-                        repeat,
-                        ..
-                    } if !modifiers.alt
-                        && !modifiers.shift
-                        && (!repeat
-                            || !matches!(key, Key::Space | Key::Enter | Key::F2 | Key::Delete)) =>
-                    {
-                        Some((*key, modifiers.command))
-                    }
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        });
-        for (key, cmd) in actions {
-            if let Some(edit) = self.catalog.grid.key(p, &self.catalog.connection, key, cmd) {
+            if key == Key::Escape {
+                grid.anchor = None;
+                continue;
+            }
+            if mods.command && !matches!(key, Key::Home | Key::End) {
+                continue;
+            }
+            if matches!(
+                key,
+                Key::ArrowUp
+                    | Key::ArrowDown
+                    | Key::ArrowLeft
+                    | Key::ArrowRight
+                    | Key::PageUp
+                    | Key::PageDown
+                    | Key::Home
+                    | Key::End
+            ) {
+                grid.span(p, mods.shift);
+            } else if mods.shift {
+                continue;
+            }
+            if let Some(area) = grid.area(p)
+                && matches!(key, Key::Delete | Key::Space)
+            {
+                let origin = area.origin(p);
+                self.review_range(a, origin, area.dimensions(), key == Key::Delete);
+                return;
+            }
+            if let Some(edit) = grid.key(p, &self.catalog.connection, key, mods.command) {
+                grid.anchor = None;
                 if key == Key::Enter {
                     // The form is drawn later in this very frame. Do not let
                     // the opening Enter submit the editor immediately.

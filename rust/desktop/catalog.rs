@@ -1488,7 +1488,8 @@ impl Editor {
             if self.catalog.mode == ProjectionMode::Pair {
                 ui.label(subtle("Выберите элемент и отметьте связи в другом списке"));
             } else if self.catalog.mode == ProjectionMode::Grid {
-                ui.label(subtle("Стрелки — выбор  ·  Пробел — связь  ·  F2 — метка"));
+                ui.label(subtle(if compact{"Пробел · F2"}else{"Пробел — связь  ·  F2 — метка  ·  Shift + стрелки — диапазон"}))
+                .on_hover_text("Пробел — поставить или снять связь. F2 — изменить метку. Shift со стрелками — выделить диапазон.");
             } else {
                 ui.label(subtle("Щёлкните правой кнопкой, чтобы изменить метку"));
             }
