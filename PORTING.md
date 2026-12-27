@@ -181,7 +181,7 @@
 | chart-common | Источники и связи графиков | [source.rs](rust/chart/source.rs) | [charts.rs](tests/charts.rs#L137) |
 | chart-core | Хранение настроек и восстановление графиков | [mod.rs](rust/chart/mod.rs) | [charts.rs](tests/charts.rs#L52) |
 | chart-gui | Редактор графиков и обновление данных | [charts.rs](rust/desktop/charts.rs) | [charts.rs](rust/desktop/charts.rs#L894) |
-| client | Клиент Tamus, прямого подключения к серверу Ramus нет | [team.rs](rust/desktop/team.rs) | [team.rs](rust/desktop/team.rs#L1888) |
+| client | Клиент Tamus, прямого подключения к серверу Ramus нет | [team.rs](rust/desktop/team.rs) | [team.rs](rust/desktop/team.rs#L1981) |
 | common | Типы и модель проекта, без Java API для подключаемых модулей | [model.rs](rust/model.rs) | [project.rs](tests/project.rs#L4) |
 | core | Запись изменений RSF с сохранением посторонних данных | [persist.rs](rust/persist.rs) | [project.rs](tests/project.rs#L96) |
 | core-simple-attributes | Типизированные значения и связи | [catalog.rs](rust/catalog.rs) | [catalog.rs](tests/catalog.rs#L4) |

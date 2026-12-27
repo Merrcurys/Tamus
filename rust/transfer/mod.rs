@@ -2,7 +2,8 @@
 //! for every kind of object before writing links. A failed transfer never
 //! publishes a half-written page or replaces a user's existing data.
 mod catalogs;
-pub use catalogs::{CatalogBatch, CatalogChoice, CatalogResult, MatchMode};
+mod charts;
+pub use catalogs::{CatalogBatch, CatalogChoice, CatalogResult, ChartChoice, MatchMode};
 mod diagrams;
 mod plan;
 mod schema;
@@ -68,6 +69,8 @@ struct Copy<'a> {
     groups: BTreeMap<Id, Id>,
     existing: BTreeSet<Id>,
     existing_groups: BTreeSet<Id>,
+    /// Allocated chart shells are private to the pending transfer until all sources resolve.
+    charts: Option<BTreeMap<Id, Id>>,
     stats: Summary,
 }
 
@@ -181,6 +184,7 @@ impl Project {
             groups: BTreeMap::from([(model.qualifier, q)]),
             existing: BTreeSet::new(),
             existing_groups: BTreeSet::new(),
+            charts: None,
             stats: Summary {
                 root,
                 ..Default::default()

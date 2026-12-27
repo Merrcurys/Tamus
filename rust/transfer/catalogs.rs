@@ -20,6 +20,8 @@ pub struct CatalogBatch {
     pub mode: MatchMode,
     pub tables: bool,
     pub files: bool,
+    /// Include linked charts without selecting any additional records.
+    pub charts: bool,
 }
 impl Default for CatalogBatch {
     fn default() -> Self {
@@ -28,6 +30,7 @@ impl Default for CatalogBatch {
             mode: MatchMode::Separate,
             tables: true,
             files: false,
+            charts: false,
         }
     }
 }
@@ -43,9 +46,17 @@ pub struct CatalogChoice {
     pub updated: usize,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChartChoice {
+    pub source: Id,
+    pub destination: Id,
+    pub original: String,
+    pub name: String,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogResult {
     pub catalogs: Vec<CatalogChoice>,
     pub rows: usize,
+    pub charts: Vec<ChartChoice>,
     pub kept_rows: usize,
     pub stats: Summary,
 }
@@ -67,6 +78,7 @@ impl std::fmt::Display for CatalogResult {
                 self.catalogs.iter().map(|q| q.updated).sum(),
             ),
             ("пропущено строк в заполненных таблицах", self.kept_rows),
+            ("графиков", self.charts.len()),
             ("ссылок без цели", self.stats.external),
         ] {
             if value > 0 {
@@ -138,6 +150,10 @@ impl Project {
         batch: &CatalogBatch,
     ) -> Result<CatalogResult> {
         let roots = batch.roots(source)?;
+        ensure!(
+            !batch.charts || batch.mode == MatchMode::Separate,
+            "Для переноса графиков выберите «Создать отдельно»."
+        );
         let db = source.to_database()?;
         let mut plan = Plan::catalogs(
             &db,
@@ -179,6 +195,7 @@ impl Project {
             groups: BTreeMap::new(),
             existing: BTreeSet::new(),
             existing_groups: BTreeSet::new(),
+            charts: batch.charts.then(BTreeMap::new),
             stats: Summary::default(),
         };
         copy.schema(None)?;
@@ -319,11 +336,13 @@ impl Project {
             copy.dst.db.recalculate_moved(&moved, &changed)?;
         }
         copy.dst.refresh_titles();
+        let charts = copy.chart_values(batch, &roots)?;
         copy.dst.materialize()?;
         Ok(CatalogResult {
             catalogs: catalogs.into_values().collect(),
             rows,
             kept_rows,
+            charts,
             stats: copy.stats,
         })
     }

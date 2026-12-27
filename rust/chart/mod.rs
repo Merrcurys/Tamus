@@ -192,6 +192,12 @@ impl Database {
                 .context("Нет файла chart.xml")?,
         )
     }
+    pub(crate) fn chart_for_transfer(&self, id: Id) -> Result<Chart> {
+        self.check_chart_ref(id)?;
+        let path = self.chart_path(id);
+        let bytes = self.file(&path).context("Нет файла chart.xml")?;
+        Chart::parse_xml(bytes, true)
+    }
     pub fn is_chart_set(&self, id: Id) -> bool {
         self.check_chart_kind(id, SETS).is_ok()
     }
@@ -282,9 +288,12 @@ impl Project {
         self.db.put_element(id, q, name.trim(), -1, prev);
         Ok(id)
     }
+    pub(crate) fn chart_shell(&mut self, name: &str) -> Result<Id> {
+        self.new_chart_element(CHARTS, name)
+    }
     pub fn add_chart(&mut self, name: &str, c: &Chart) -> Result<Id> {
         let mut next = self.clone();
-        let id = next.new_chart_element(CHARTS, name)?;
+        let id = next.chart_shell(name)?;
         next.update_chart(id, name, c)?;
         *self = next;
         Ok(id)

@@ -337,9 +337,14 @@ impl Form {
             });
     }
     fn choices(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut self.batch.tables, "Вложенные таблицы");
             ui.checkbox(&mut self.batch.files, "Файлы и иллюстрации HTML");
+            let separate = self.batch.mode == MatchMode::Separate;
+            let charts = egui::Checkbox::new(&mut self.batch.charts, "Графики полей");
+            ui.add_enabled(separate, charts)
+                .on_hover_text("Выберите также записи и таблицы с данными графиков.")
+                .on_disabled_hover_text("Для переноса графиков выберите «Создать отдельно».");
         });
         if self.path.is_some() {
             ui.horizontal_wrapped(|ui| {
@@ -352,6 +357,9 @@ impl Form {
                 ui.selectable_value(&mut self.batch.mode, MatchMode::Keep, "Не менять");
                 ui.selectable_value(&mut self.batch.mode, MatchMode::Update, "Обновить значения");
             });
+            if self.batch.mode != MatchMode::Separate {
+                self.batch.charts = false;
+            }
             ui.label(subtle(match self.batch.mode{
                 MatchMode::Separate=>"Для одинаковых названий будут созданы отдельные классификаторы.",
                 MatchMode::Keep=>"Совпадения по имени классификатора и полному пути записи сохранят свои значения.",
@@ -366,12 +374,24 @@ impl Form {
         ui.label(bold("Состав переноса", 15.));
         ui.label(p.stats.to_string());
         ui.separator();
+        let catalogs = p.stats.catalogs.len();
+        let count = catalogs + p.stats.charts.len();
         ScrollArea::vertical()
             .id_salt("exchange-details")
             .max_height(height)
             .auto_shrink([false, true])
-            .show_rows(ui, 48., p.stats.catalogs.len(), |ui, range| {
+            .show_rows(ui, 48., count, |ui, range| {
                 for i in range {
+                    if i >= catalogs {
+                        let c = &p.stats.charts[i - catalogs];
+                        let title = format!("График #{} · {}", c.destination, c.name);
+                        let old = format!("Источник #{} · {}", c.source, c.original);
+                        let label = Label::new(bold(&title, 14.)).truncate();
+                        ui.add(label).on_hover_text(&title);
+                        let label = Label::new(subtle(&old)).truncate();
+                        ui.add(label).on_hover_text(&old);
+                        continue;
+                    }
                     let c = &p.stats.catalogs[i];
                     let kind = if c.requested {
                         ""
@@ -553,7 +573,10 @@ impl Editor {
         if let Some(Dialog::Exchange(f)) = self.dialog.as_mut() {
             f.batch.selected.insert(f.current, None);
             if view == "catalog-preview" {
-                f.prepared = Some(calculate(f.src.clone(), None, f.batch.clone()).unwrap());
+                match calculate(f.src.clone(), None, f.batch.clone()) {
+                    Ok(p) => f.prepared = Some(p),
+                    Err(err) => f.error = format!("{err:#}"),
+                }
             }
         }
     }
@@ -569,6 +592,68 @@ mod tests {
         let b = p.add_item(q, -1, "Заказчик").unwrap();
         (p, q, a, b)
     }
+    #[test]
+    fn exchange_window_imports_chart_on_request_and_restores_the_original_in_one_step() {
+        use tamus::chart::{Chart, Kind, Source};
+        let (mut p, q, a, b) = source();
+        let name = p.db.qualifier(q).unwrap().id("ATTRIBUTE_FOR_NAME");
+        let amount = p.add_column(q, "Задач", "Long", -1).unwrap();
+        p.set_user_cell(a, amount, "12").unwrap();
+        p.set_user_cell(b, amount, "3").unwrap();
+        let s = Source::new(&p.db, q).unwrap();
+        let c = Chart::new(Kind::Bar, s, name, vec![amount]);
+        let id = p.add_chart("Загрузка", &c).unwrap();
+        let link = p.add_column(q, "План", "Link", -1).unwrap();
+        p.set_user_cell(a, link, &format!("#{id}")).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("Данные.rsf");
+        std::fs::write(&path, p.rsf().unwrap()).unwrap();
+        let mut editor = Editor::new(Preferences::default());
+        editor.doc = Session::new(Project::demo(), true);
+        editor.switch(View::Catalog);
+        let before = editor.project().rsf().unwrap();
+        assert!(editor.begin_exchange(Some(path)));
+        let Some(Dialog::Exchange(f)) = editor.dialog.as_mut() else {
+            panic!()
+        };
+        f.batch.selected = [(q, None)].into();
+        let size = vec2(840., 590.);
+        let mut window = crate::desktop::test_window::Window::new(&mut editor, size);
+        window.click(&mut editor, "Графики полей");
+        let Some(Dialog::Exchange(f)) = editor.dialog.as_ref() else {
+            panic!()
+        };
+        assert!(f.batch.charts);
+        window.click(&mut editor, "Не менять");
+        let Some(Dialog::Exchange(f)) = editor.dialog.as_ref() else {
+            panic!()
+        };
+        assert!(!f.batch.charts);
+        window.click(&mut editor, "Создать отдельно");
+        window.click(&mut editor, "Графики полей");
+        window.click(&mut editor, "Проверить состав");
+        let Some(Dialog::Exchange(f)) = editor.dialog.as_mut() else {
+            panic!()
+        };
+        if let Some(rx) = f.job.take() {
+            f.prepared = Some(rx.recv_timeout(Duration::from_secs(30)).unwrap().unwrap());
+        }
+        assert!(f.prepared.is_some(), "{}", f.error);
+        window.redraw(&mut editor);
+        assert!(window.shows("графиков 1"));
+        assert!(window.shows("График #"));
+        assert!(window.shows("Источник #"));
+        assert_eq!(editor.project().rsf().unwrap(), before);
+        window.click(&mut editor, "Добавить в проект");
+        let db = &editor.project().db;
+        let copy = db.chart(db.chart_id("Загрузка").unwrap()).unwrap();
+        assert_eq!(copy.data(db).unwrap(), c.data(&p.db).unwrap());
+        assert!(editor.doc.undo());
+        assert_eq!(editor.project().rsf().unwrap(), before);
+        assert!(editor.doc.redo());
+        assert!(editor.project().db.chart_id("Загрузка").is_ok());
+    }
+
     #[test]
     fn individual_records_can_be_added_removed_and_exported_without_touching_the_document() {
         let (p, q, a, b) = source();

@@ -159,6 +159,62 @@ pub struct Chart {
     pub sources: Vec<Source>,
     extra: BTreeMap<String, String>,
 }
+// Reading the original can leave unrecognised data untouched. Copying a
+// chart to another project rewrites its identifiers, so reject extensions
+// that might refer to records or attributes we cannot relocate.
+fn transfer_settings(root: Node<'_, '_>) -> Result<()> {
+    for node in root.descendants() {
+        if node.is_text() {
+            ensure!(
+                node.text().unwrap_or_default().trim().is_empty(),
+                "В настройках графика есть дополнительные данные"
+            );
+        }
+        if !node.is_element() {
+            continue;
+        }
+        ensure!(
+            node.tag_name().namespace().is_none(),
+            "У графика есть расширения из другого пространства имён"
+        );
+        let name = node.tag_name().name();
+        let parent = node.parent_element().map(|n| n.tag_name().name());
+        let keys: &[&str] = match (name, parent) {
+            ("chart-source", None) => &["chart-type"],
+            ("qualifier", Some("chart-source")) => &["qualifier-id", "elements-load-type"],
+            ("preferences", Some("chart-source")) => &[],
+            ("property", Some("preferences")) => &["key", "value"],
+            ("elements" | "attributes" | "filters", Some("qualifier")) => &[],
+            ("source", Some("elements")) => &["element-id"],
+            ("source", Some("attributes")) => &["attribute-id"],
+            ("source", Some("filters")) => &["attribute-id", "filter-value"],
+            _ => bail!("Неизвестный раздел графика «{name}»"),
+        };
+        for a in node.attributes() {
+            ensure!(
+                a.namespace().is_none() && keys.contains(&a.name()),
+                "Дополнительное свойство графика «{}»",
+                a.name()
+            );
+        }
+        if let Some(value) = node.attribute("elements-load-type") {
+            ensure!(
+                matches!(value, "all" | "selected"),
+                "Неизвестный способ отбора записей графика"
+            );
+        }
+        if node.attribute("key") == Some("bar-orientation") {
+            let value = node.attribute("value").unwrap_or_default();
+            let known = ["bar-orientation-horizontal", "bar-orientation-vertical"];
+            ensure!(
+                known.contains(&value),
+                "Неизвестная ориентация столбцов графика"
+            );
+        }
+    }
+    Ok(())
+}
+
 impl Chart {
     pub fn new(kind: Kind, source: Source, key: Id, values: Vec<Id>) -> Self {
         Self {
@@ -172,6 +228,9 @@ impl Chart {
         }
     }
     pub fn parse(bytes: &[u8]) -> Result<Self> {
+        Self::parse_xml(bytes, false)
+    }
+    pub(super) fn parse_xml(bytes: &[u8], transfer: bool) -> Result<Self> {
         ensure!(bytes.len() <= MAX_XML, "Настройки графика превышают 4 МиБ");
         let text = std::str::from_utf8(bytes)?;
         let doc = Document::parse_with_options(
@@ -187,6 +246,9 @@ impl Chart {
             root.has_tag_name("chart-source"),
             "Ожидался файл настроек графика Ramus"
         );
+        if transfer {
+            transfer_settings(root)?;
+        }
         let mut sources = vec![];
         let mut props = BTreeMap::new();
         for child in root.children().filter(|n| n.is_element()) {
@@ -226,6 +288,16 @@ impl Chart {
                 .cloned()
                 .collect::<Vec<_>>();
             keys.sort_by_key(|k| k[PREFIX.len()..].parse::<usize>().unwrap_or(usize::MAX));
+            // Ramus writes consecutive indices. Its reader accepts arbitrary
+            // suffixes. A transfer must not silently rename extension keys.
+            if transfer {
+                for (i, k) in keys.iter().enumerate() {
+                    ensure!(
+                        k == &format!("{PREFIX}{i}"),
+                        "Нестандартное имя ряда графика «{k}»"
+                    );
+                }
+            }
             (
                 "bar-attribute-key",
                 keys.iter()
@@ -246,6 +318,10 @@ impl Chart {
             extra: props,
         };
         c.check()?;
+        ensure!(
+            !transfer || c.extra.is_empty(),
+            "Неизвестные настройки графика. Скопируйте весь проект через «Сохранить как»."
+        );
         Ok(c)
     }
     pub(super) fn check(&self) -> Result<()> {

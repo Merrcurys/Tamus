@@ -73,11 +73,15 @@ impl Window {
         self.visible.iter().any(|(s, _)| s.contains(label))
     }
     pub(super) fn click(&mut self, app: &mut Editor, label: &str) {
+        self.click_from_end(app, label, 0);
+    }
+    pub(super) fn click_from_end(&mut self, app: &mut Editor, label: &str, skip: usize) {
         let pos = self
             .visible
             .iter()
             .rev()
-            .find(|(t, _)| t.trim() == label)
+            .filter(|(t, _)| t.trim() == label)
+            .nth(skip)
             .unwrap_or_else(|| {
                 panic!(
                     "Не видно кнопки «{label}» · {:?}",

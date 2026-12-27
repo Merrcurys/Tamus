@@ -60,6 +60,9 @@ pub(super) struct Selection {
     /// Включить файлы и иллюстрации HTML
     #[arg(long)]
     files: bool,
+    /// Включить графики полей. Выберите все их источники и режим separate
+    #[arg(long)]
+    with_charts: bool,
     /// Новый файл RSF или каталог .ramus. Без этого флага выполняется только проверка
     #[arg(long)]
     output: Option<PathBuf>,
@@ -69,6 +72,7 @@ impl Selection {
         let mut batch = CatalogBatch {
             tables: !self.without_tables,
             files: self.files,
+            charts: self.with_charts,
             mode,
             ..Default::default()
         };
@@ -155,6 +159,13 @@ impl Task {
                 w,
                 "#{} → #{} · {} · выбрано {} · по связям {} · совпадений {} · к обновлению {}",
                 q.source, q.destination, q.name, q.explicit, q.linked, q.matched, q.updated
+            )?;
+        }
+        for chart in &stats.charts {
+            writeln!(
+                w,
+                "График #{} «{}» → #{} «{}»",
+                chart.source, chart.original, chart.destination, chart.name
             )?;
         }
         writeln!(w, "{stats}")?;

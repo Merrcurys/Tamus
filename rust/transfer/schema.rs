@@ -242,10 +242,9 @@ impl Copy<'_> {
         // Reusing a name must not skip the module check. A chart ID only
         // identifies an object in its own project. Never silently omit the
         // link or bind to a different chart with the same numeric ID.
-        ensure!(
-            attr.get("ATTRIBUTE_TYPE_PLUGIN_NAME") != "Chart",
-            "Поле с графиком требует самого графика и его источников. Для переноса всего проекта используйте «Сохранить как»."
-        );
+        if attr.get("ATTRIBUTE_TYPE_PLUGIN_NAME") == "Chart" {
+            return self.chart_field(q, attr, by_name).map(Some);
+        }
         let mut left = self.groups[&q];
         let mut target = -1;
         if kind == "ElementList" {
@@ -434,8 +433,18 @@ impl Copy<'_> {
     }
 
     pub(super) fn nested(&mut self) -> Result<()> {
+        // Ramus reads table rows in storage order. The keys of plan.nested
+        // sort by ID and can differ from this order after an import.
+        if self.plan.nested.is_empty() {
+            return Ok(());
+        }
         let marker = self.dst.db.attr("TableElementIdAttribute");
-        for (&row, &(parent, attr)) in &self.plan.nested {
+        let mut pending = self.plan.nested.clone();
+        for element in self.src.rows("elements").iter().filter(|r| r.live()) {
+            let row = element.element();
+            let Some((parent, attr)) = pending.remove(&row) else {
+                continue;
+            };
             if self.existing.contains(&parent) {
                 continue;
             }
@@ -452,6 +461,10 @@ impl Copy<'_> {
                 .put_value("longs", id, marker, row! {"VALUE":parent});
             self.ids.insert(row, id);
         }
+        ensure!(
+            pending.is_empty(),
+            "Не все выбранные строки таблицы присутствуют в источнике"
+        );
         Ok(())
     }
 }

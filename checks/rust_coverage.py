@@ -202,6 +202,7 @@ def command_lines(lines, names):
     test may hit the linked line. Preserve null for an uninstrumented line.
     """
     from action_status import MAPPING
+    from command_hits import display
     from port_status import COMMANDS, COMMAND_TESTS, STATUS, code
 
     passed = {name.split("::")[-1] for name in names}
@@ -253,6 +254,7 @@ def command_lines(lines, names):
     miss = sum(row[2] is False for row in result)
     print(f"\nСсылок на реализацию · {len(references)}. Разных строк · {len(result)}. "
           f"С попаданием · {hit}. Без попаданий · {miss}. Без счётчика · {len(result)-hit-miss}.")
+    display(result, names)
     return result
 
 

@@ -1502,6 +1502,9 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
+    mod review {
+        include!("../../tests/support/review.rs");
+    }
     use super::*;
     use tamus::team::{Repository, Server};
     #[track_caller]
@@ -1522,6 +1525,11 @@ mod tests {
     use crate::desktop::test_window::Window;
 
     fn settle(w: &mut Window, app: &mut Editor) {
+        wait_for_reply(w, app);
+        assert!(app.team.error.is_none(), "{:?}", app.team.error);
+    }
+
+    fn wait_for_reply(w: &mut Window, app: &mut Editor) {
         let start = Instant::now();
         while app.team.task.is_some() {
             assert!(
@@ -1531,7 +1539,6 @@ mod tests {
             w.redraw(app);
         }
         w.redraw(app);
-        assert!(app.team.error.is_none(), "{:?}", app.team.error);
     }
 
     fn session(
@@ -1539,8 +1546,16 @@ mod tests {
         size: Vec2,
         run: impl FnOnce(&mut Editor, &mut Window, &Repository, &AccessKey),
     ) {
+        session_for(&Project::demo(), role, size, run);
+    }
+
+    fn session_for(
+        demo: &Project,
+        role: Role,
+        size: Vec2,
+        run: impl FnOnce(&mut Editor, &mut Window, &Repository, &AccessKey),
+    ) {
         let dir = tempfile::tempdir().unwrap();
-        let demo = Project::demo();
         let repo =
             Repository::init(&dir.path().join("repo"), "Заказ", &demo.rsf().unwrap()).unwrap();
         let handle = Server::bind(repo.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
@@ -1644,6 +1659,84 @@ mod tests {
             app.history(false);
             assert_eq!(app.project().rsf().unwrap(), before);
             assert_eq!(app.team.live.as_ref().unwrap().base.number, 2);
+        });
+    }
+
+    #[test]
+    fn team_window_separates_the_order_title_and_external_table_before_publishing() {
+        let mut p = Project::demo();
+        let q = p.add_catalog("Этапы").unwrap();
+        let a = p.add_item(q, -1, "Проверить").unwrap();
+        let b = p.add_item(q, -1, "Согласовать").unwrap();
+        let c = p.add_item(q, -1, "Отправить").unwrap();
+        let base = review::plugin(&p, "VARCHAR", "Черновик");
+        let (mut mine, mut other) = (base.clone(), base.clone());
+        let root = base.models[0].root;
+        mine.page_mut(root).unwrap().blocks[0].name = "Согласовать смету".into();
+        other.page_mut(root).unwrap().blocks[0].name = "Проверить затраты".into();
+        mine.db.move_item(b, -1, 0).unwrap();
+        other.db.move_item(c, -1, 1).unwrap();
+        let mine = review::plugin(&mine, "VARCHAR", "Отдел продаж");
+        let size = vec2(1072., 790.);
+        session_for(&base, Role::Editor, size, |app, w, repo, key| {
+            let (_, editor) = repo.grant("Нина", Role::Editor).unwrap();
+            let remote = other.rsf().unwrap();
+            repo.publish(&editor, 1, "Проверка", &remote).unwrap();
+            app.replace_document(mine, "Изменить");
+            let before = app.project().rsf().unwrap();
+            app.open_team();
+            w.redraw(app);
+            press(w, app, "Обновить журнал");
+            press(w, app, "Объединить…");
+            assert!(w.shows("Выбрано 0 из 2") && w.shows("Выберите порядок строк"));
+            assert!(w.shows("Согласовать смету") && w.shows("Проверить затраты"));
+            let plan = app.team.proposal.as_ref().unwrap();
+            assert_eq!(plan.conflicts.len(), 2);
+            let (first, last) = if plan.conflicts[0].order.is_some() {
+                ("На сервере", "У меня")
+            } else {
+                ("У меня", "На сервере")
+            };
+            w.click_from_end(app, first, 1);
+            assert!(w.shows("Выбрано 1 из 2"));
+            w.click(app, "Проверить результат");
+            assert!(app.team.task.is_none() && w.shows("Выбрано 1 из 2"));
+            w.click(app, last);
+            assert!(w.shows("Выбрано 2 из 2"));
+            press(w, app, "Проверить результат");
+            assert!(w.shows("Что изменится у вас") && w.shows("Ваши правки относительно сервера"));
+            assert_eq!(app.project().rsf().unwrap(), before);
+            w.click(app, "Применить в редакторе");
+            assert!(app.dialog.is_none() && app.doc.dirty());
+            let bytes = app.project().rsf().unwrap();
+            let reopened = Project::from_rsf(&bytes).unwrap();
+            let name = &reopened.page(root).unwrap().blocks[0].name;
+            assert_eq!(name, "Согласовать смету");
+            assert_eq!(reopened.db.children(q, -1), [a, c, b]);
+            let review = &reopened.db.rows("review_log")[0];
+            assert_eq!(review.get("STAGE"), "Отдел продаж");
+            assert_eq!(repo.info(key).unwrap().head.number, 2);
+            app.history(false);
+            assert_eq!(app.project().rsf().unwrap(), before);
+            app.history(true);
+            assert_eq!(app.project().rsf().unwrap(), bytes);
+            app.history(false);
+            assert_eq!(app.team.live.as_ref().unwrap().base.number, 2);
+
+            // A third revision changes the same unknown table as the draft.
+            let extra = review::plugin(&other, "VARCHAR", "Юристы").rsf().unwrap();
+            repo.publish(&editor, 2, "Отдел", &extra).unwrap();
+            app.open_team();
+            w.redraw(app);
+            press(w, app, "Обновить журнал");
+            w.click(app, "Объединить…");
+            wait_for_reply(w, app);
+            let error = app.team.error.as_deref().unwrap();
+            assert!(error.contains("review_log"), "{error}");
+            assert!(app.team.proposal.is_none());
+            assert_eq!(app.project().rsf().unwrap(), before);
+            assert_eq!(app.team.live.as_ref().unwrap().base.number, 2);
+            assert_eq!(repo.info(key).unwrap().head.number, 3);
         });
     }
 

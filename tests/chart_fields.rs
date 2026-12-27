@@ -314,3 +314,264 @@ fn matching_names_in_another_project_never_drop_chart_references() {
         assert_eq!(dst.rsf().unwrap(), previous);
     }
 }
+
+fn field_id(p: &Project, q: Id, name: &str) -> Id {
+    p.db.columns(q)
+        .into_iter()
+        .find(|f| f.get("ATTRIBUTE_NAME") == name)
+        .unwrap()
+        .attr()
+}
+
+fn invoice_batch(q: Id) -> tamus::transfer::CatalogBatch {
+    tamus::transfer::CatalogBatch {
+        selected: [(q, None)].into(),
+        charts: true,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn separate_import_remaps_table_template_and_record_link_once_without_touching_same_name_chart() {
+    let Invoice {
+        mut p,
+        catalog,
+        a,
+        b,
+        chart,
+        link,
+        template,
+        ..
+    } = invoices();
+    p.set_user_cell(b, link, &format!("#{chart}")).unwrap();
+    let before = p.rsf().unwrap();
+    let Invoice {
+        p: mut dst,
+        chart: old,
+        a: first,
+        template: orig,
+        ..
+    } = invoices();
+    assert_eq!(old, chart);
+    let unchanged = dst.db.export_chart(old, "xml").unwrap();
+    let batch = invoice_batch(catalog);
+    let summary = dst.import_catalogs(&p, &batch).unwrap();
+    assert_eq!(summary.charts.len(), 1);
+    assert_eq!(summary.rows, 4);
+    assert!(summary.to_string().contains("графиков 1"));
+    let q = summary.catalogs[0].destination;
+    assert_ne!(q, catalog);
+    let dst = Project::from_rsf(&dst.rsf().unwrap()).unwrap();
+    assert_eq!(dst.db.charts().len(), 3);
+    assert_eq!(dst.db.export_chart(old, "xml").unwrap(), unchanged);
+    assert_eq!(dst.db.cell_chart_id(first, orig), Some(old));
+    let new_template = field_id(&dst, q, "Состав");
+    let new_link = field_id(&dst, q, "Инструкция");
+    assert_ne!(new_template, template);
+    let id = dst.db.table_chart_id(new_template).unwrap();
+    assert_ne!(id, old);
+    assert_eq!(dst.db.chart_name(id), "Итого (2)");
+    let copied = &summary.charts[0];
+    assert_eq!(copied.original, "Итого");
+    assert_eq!(copied.name, "Итого (2)");
+    assert_eq!((copied.source, copied.destination), (old, id));
+    let items = dst.db.item_tree(q);
+    let (left, right) = (items[0].0, items[1].0);
+    assert_ne!(a, left);
+    assert_ne!(b, right);
+    assert_eq!(dst.db.cell_chart_id(left, new_link), None);
+    assert_eq!(dst.db.cell_chart_id(right, new_link), Some(id));
+    let chart_data = dst.db.chart(id).unwrap();
+    let source = &chart_data.sources[0];
+    assert_eq!(source.filters[0].1, left.to_string());
+    let table = field_id(&dst, q, "Товары");
+    assert_eq!(source.qualifier, dst.db.table_group(table));
+    let dynamic = p.db.cell_chart(b, template).unwrap().1;
+    let fixed = p.db.cell_chart(b, link).unwrap().1;
+    let table_data = dst.db.cell_chart(right, new_template).unwrap().1;
+    let link_data = dst.db.cell_chart(right, new_link).unwrap().1;
+    assert_eq!(table_data, dynamic);
+    assert_eq!(link_data, fixed);
+    assert_eq!(p.rsf().unwrap(), before);
+}
+
+#[test]
+fn chart_exchange_selects_only_referenced_plots_and_never_extends_a_partial_selection() {
+    use tamus::transfer::MatchMode;
+    let Invoice {
+        mut p,
+        catalog,
+        a,
+        b,
+        link,
+        second,
+        ..
+    } = invoices();
+    p.set_user_cell(b, link, &format!("#{second}")).unwrap();
+    let mut batch = invoice_batch(catalog);
+    let mut dst = invoices().p;
+    let before = dst.rsf().unwrap();
+    for mode in [MatchMode::Keep, MatchMode::Update] {
+        batch.mode = mode;
+        assert!(dst.import_catalogs(&p, &batch).is_err());
+        assert_eq!(dst.rsf().unwrap(), before);
+    }
+    batch.mode = MatchMode::Separate;
+    batch.tables = false;
+    assert!(dst.import_catalogs(&p, &batch).is_err());
+    assert_eq!(dst.rsf().unwrap(), before);
+    batch.tables = true;
+    batch.selected.insert(catalog, Some([b].into()));
+    let err = dst.import_catalogs(&p, &batch).unwrap_err();
+    assert!(format!("{err:#}").contains("Первый"), "{err:#}");
+    assert_eq!(dst.rsf().unwrap(), before);
+    batch.selected.insert(catalog, Some([a].into()));
+    let (part, summary) = p.copy_catalogs(&batch).unwrap();
+    assert_eq!(summary.charts.len(), 1);
+    assert_eq!(summary.stats.items, 1);
+    assert_eq!(summary.rows, 2);
+    assert_eq!(part.db.charts().len(), 1);
+    assert!(part.db.chart_id("Доли").is_err());
+    assert!(part.models.is_empty());
+    assert!(part.db.rows("chart_links").is_empty());
+    let q = summary.catalogs[0].destination;
+    let id = part.db.item_tree(q)[0].0;
+    let template = field_id(&part, q, "Состав");
+    let (_, data) = part.db.cell_chart(id, template).unwrap();
+    assert_eq!(data.categories, ["Масло", "Хлеб"]);
+    for r in part.db.rows("texts") {
+        assert!(!["Второй", "Чай", "Кофе"].contains(&r.get("VALUE")));
+    }
+    batch.selected.insert(catalog, None);
+    let (all, summary) = p.copy_catalogs(&batch).unwrap();
+    assert_eq!(summary.charts.len(), 2);
+    assert_eq!(all.db.charts().len(), 2);
+    let pie = all.db.chart_id("Доли").unwrap();
+    assert_eq!(all.db.chart(pie).unwrap().kind, Kind::Pie);
+}
+
+#[test]
+fn chart_sources_in_another_catalog_require_an_explicit_selection_and_remap_filters() {
+    let mut p = Project::empty();
+    let jobs = p.add_catalog("Проекты").unwrap();
+    let item = p.add_item(jobs, -1, "Анализ").unwrap();
+    let link = p.add_column(jobs, "Оценка", "Link", -1).unwrap();
+    let q = p.add_catalog("Участки").unwrap();
+    let caption = p.add_column(q, "Пункт", "Text", -1).unwrap();
+    let amount = p.add_column(q, "Остаток", "Long", -1).unwrap();
+    let a = p.add_item(q, -1, "А").unwrap();
+    let b = p.add_item(q, -1, "Б").unwrap();
+    for (id, name, cost) in [(a, "Омск", "14"), (b, "Тула", "17")] {
+        p.set_user_cell(id, caption, name).unwrap();
+        p.set_user_cell(id, amount, cost).unwrap();
+    }
+    let mut s = Source::new(&p.db, q).unwrap();
+    s.elements = vec![b];
+    let mut c = Chart::new(Kind::Horizontal, s, caption, vec![amount]);
+    c.x_label = "Части".to_owned();
+    c.y_label = "Часы".to_owned();
+    let id = p.add_chart("Прогноз", &c).unwrap();
+    p.set_user_cell(item, link, &format!("#{id}")).unwrap();
+    let mut batch = invoice_batch(jobs);
+    let mut dst = invoices().p;
+    let before = dst.rsf().unwrap();
+    assert!(dst.import_catalogs(&p, &batch).is_err());
+    batch.selected.insert(q, Some([a].into()));
+    assert!(dst.import_catalogs(&p, &batch).is_err());
+    assert_eq!(dst.rsf().unwrap(), before);
+    batch.selected.insert(q, Some([b].into()));
+    let mut separate = dst.clone();
+    separate.import_catalogs(&p, &batch).unwrap();
+    let copy_id = separate.db.chart_id("Прогноз").unwrap();
+    let copied = separate.db.chart(copy_id).unwrap();
+    assert_ne!(copied.sources[0].elements[0], b);
+    let source = c.data(&p.db).unwrap();
+    assert_eq!(copied.data(&separate.db).unwrap(), source);
+    assert_eq!(copied.x_label, c.x_label);
+    assert_eq!(copied.y_label, c.y_label);
+    c.sources[0].all = true;
+    c.sources[0].elements.clear();
+    c.sources[0].filters = vec![(caption, "Омск".to_owned())];
+    p.update_chart(id, "Прогноз", &c).unwrap();
+    assert!(dst.import_catalogs(&p, &batch).is_err());
+    assert_eq!(dst.rsf().unwrap(), before);
+    batch.selected.insert(q, None);
+    dst.import_catalogs(&p, &batch).unwrap();
+    let copy_id = dst.db.chart_id("Прогноз").unwrap();
+    let copied = dst.db.chart(copy_id).unwrap();
+    let filters = [(copied.key, "Омск".to_owned())];
+    assert_eq!(copied.sources[0].filters, filters);
+    assert_ne!(copied.key, caption);
+    let data = copied.data(&dst.db).unwrap();
+    assert_eq!(data.categories, ["Омск"]);
+    assert_eq!(data.values, [vec![Some(14.0)]]);
+}
+
+#[test]
+fn cli_chart_exchange_requires_explicit_consent_and_no_overwrite() {
+    let Invoice {
+        mut p,
+        b,
+        link,
+        second,
+        ..
+    } = invoices();
+    p.set_user_cell(b, link, &format!("#{second}")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Источник.rsf");
+    let payload = p.rsf().unwrap();
+    std::fs::write(&file, &payload).unwrap();
+    let invoke = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_tamus"))
+            .current_dir(dir.path())
+            .arg("catalogs")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let mut args = vec!["export", "Источник.rsf", "--all"];
+    args.extend(["--output", "Обмен.rsf"]);
+    assert!(!invoke(&args).status.success());
+    assert!(!dir.path().join("Обмен.rsf").exists());
+    args.push("--with-charts");
+    let check = invoke(&["export", "Источник.rsf", "--all", "--with-charts"]);
+    let reason = String::from_utf8_lossy(&check.stderr);
+    assert!(check.status.success(), "{reason}");
+    let info = String::from_utf8_lossy(&check.stdout);
+    assert!(info.contains("графиков 2"));
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    assert!(invoke(&args).status.success());
+    let part = dir.path().join("Обмен.rsf");
+    let saved = std::fs::read(&part).unwrap();
+    assert!(!invoke(&args).status.success());
+    assert_eq!(std::fs::read(&part).unwrap(), saved);
+    let merge = invoke(&[
+        "import",
+        "Источник.rsf",
+        "Обмен.rsf",
+        "--all",
+        "--with-charts",
+        "--output",
+        "Копия.rsf",
+    ]);
+    let reason = String::from_utf8_lossy(&merge.stderr);
+    assert!(merge.status.success(), "{reason}");
+    let info = String::from_utf8_lossy(&merge.stdout);
+    assert!(info.contains("Итого (2)"));
+    assert!(info.contains("Доли (2)"));
+    let out = Project::open(&dir.path().join("Копия.rsf")).unwrap();
+    assert_eq!(out.db.charts().len(), 4);
+    let q = out
+        .catalogs()
+        .into_iter()
+        .find(|r| r.get("QUALIFIER_NAME") == "Заказы (2)")
+        .unwrap()
+        .qualifier();
+    let row = out.db.item_tree(q)[1].0;
+    let attr = field_id(&out, q, "Инструкция");
+    let (c, data) = out.db.cell_chart(row, attr).unwrap();
+    assert_eq!(c.kind, Kind::Pie);
+    assert_eq!(data.categories, ["Масло", "Хлеб"]);
+    assert_eq!(std::fs::read(&file).unwrap(), payload);
+    assert_eq!(std::fs::read(&part).unwrap(), saved);
+}
