@@ -80,7 +80,7 @@ impl Database {
                     model.letter = r.get("MODEL_LETTER").into();
                 }
                 if !r.get("DIAGRAM_SIZE").is_empty() {
-                    model.pages.get_mut(&root).unwrap().size = r.get("DIAGRAM_SIZE").into();
+                    model.default_size = r.get("DIAGRAM_SIZE").into();
                 }
             }
             models.push(model);
@@ -235,9 +235,12 @@ impl Database {
                 if let Some(d) = notation.get(&id) {
                     p.notation = Notation::from_code(d.id("TYPE"));
                 }
-                if let Some(f) = texts.get(&(id, size)) {
-                    p.size = f.get("VALUE").into();
-                }
+                p.size = texts
+                    .get(&(id, size))
+                    .map(|r| r.get("VALUE"))
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or(&model.default_size)
+                    .to_owned();
                 if let Some(f) = texts.get(&(id, author)) {
                     p.author = f.get("VALUE").into();
                 }

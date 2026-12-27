@@ -275,7 +275,7 @@ impl Database {
                 || old.updated != m.updated
                 || old.letter != m.letter
                 || old.term_attribute != m.term_attribute
-                || old.pages[&old.root].size != m.pages[&m.root].size
+                || old.default_size != m.default_size
         });
         if changed {
             let created = if m.created.trim().is_empty() {
@@ -291,22 +291,37 @@ impl Database {
             let attr = self.attr("F_PROJECT_PREFERENCES");
             let term = m.term_attribute;
             self.put_value(
-            "model_preferences",
-            m.root,
-            attr,
-            row! {
-                "PROJECT_NAME":&m.project,"PROJECT_AUTOR":&m.author,"DEFINITION":&m.description,
-                "USED_AT":&m.used_at,"CREATE_DATE":iso(created),"CHANGE_DATE":iso(updated),
-                "MODEL_LETTER":&m.letter,"TERM_ATTRIBUTE":term,"DIAGRAM_SIZE":&m.pages[&m.root].size
-            },
-        );
+                "model_preferences",
+                m.root,
+                attr,
+                row! {
+                    "PROJECT_NAME":&m.project,"PROJECT_AUTOR":&m.author,"DEFINITION":&m.description,
+                    "USED_AT":&m.used_at,"CREATE_DATE":iso(created),"CHANGE_DATE":iso(updated),
+                    "MODEL_LETTER":&m.letter,"TERM_ATTRIBUTE":term,"DIAGRAM_SIZE":&m.default_size
+                },
+            );
         }
         for (&page_id, d) in &m.pages {
             let original = previous.and_then(|m| m.pages.get(&page_id));
-            if original == Some(d) {
-                continue;
+            // A page setting equal to the model default is inherited in
+            // Ramus. Record an explicit override when a different default
+            // would change the size of an otherwise untouched sheet.
+            let before = original
+                .zip(previous)
+                .map(|(page, model)| page.size != model.default_size);
+            let custom = d.size != m.default_size;
+            if original.is_none_or(|old| old.size != d.size) || before != Some(custom) {
+                if custom {
+                    self.set_simple("texts", page_id, "F_PAGE_SIZE", d.size.clone());
+                } else {
+                    let attr = self.attr("F_PAGE_SIZE");
+                    self.edit("texts")
+                        .retain(|r| r.element() != page_id || r.attr() != attr);
+                }
             }
-            self.store_page(m, d, original)?;
+            if original != Some(d) {
+                self.store_page(m, d, original)?;
+            }
         }
         Ok(())
     }
@@ -345,12 +360,6 @@ impl Database {
             );
         }
         for (table, name, v, previous) in [
-            (
-                "texts",
-                "F_PAGE_SIZE",
-                &page.size,
-                original.map(|p| &p.size),
-            ),
             (
                 "texts",
                 "F_AUTHOR",

@@ -29,6 +29,7 @@ mod panels;
 mod preview;
 mod print;
 mod processes;
+mod project_options;
 mod properties;
 mod readers;
 mod reports;
@@ -206,6 +207,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             }
                         }
                         "wrap-sheet" => app.open_wrap(),
+                        "project" | "paper" | "project-readers" => app.test_project_options(&view),
                         "preview-web" => app.open_preview(),
                         "images" => app.open_images(),
                         "templates" | "save-sheet" => app.test_templates(&view),
@@ -1112,6 +1114,11 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::Templates(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("save-sheet") {
                     assert!(matches!(self.dialog, Some(Dialog::SaveSheet(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("project" | "paper" | "project-readers")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::ProjectOptions(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("preview-web") {
                     assert!(matches!(self.dialog, Some(Dialog::Preview(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("images") {

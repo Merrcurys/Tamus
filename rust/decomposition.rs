@@ -126,10 +126,12 @@ impl Project {
             self.page(id).is_none_or(|p| !p.has_content()),
             "У блока уже есть декомпозиция"
         );
-        let area = self
-            .page(id)
+        let m = self.model(parent).context("Нет родительской модели")?;
+        let area = m
+            .pages
+            .get(&id)
             .map(Page::area)
-            .unwrap_or_else(|| Page::new(id, notation).area());
+            .unwrap_or_else(|| m.new_sheet(id, notation).area());
         let positions = layout.boxes_in(area, names.len(), order)?;
         self.decompose(parent, id, notation)?;
         let mut blocks = Vec::with_capacity(names.len());

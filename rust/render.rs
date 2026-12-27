@@ -791,7 +791,7 @@ fn compose(
         .filter(|n| m.pages.get(&n.id).is_some_and(Page::has_content))
         .count()
         + 1;
-    let (w, h) = (p.area().w, p.area().h + TOP + BOTTOM);
+    let (w, h) = (p.area().w, p.area().h + (TOP + BOTTOM));
     let mut s = Svg(
         format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"Liberation Sans, Arial, sans-serif\" stroke=\"{}\" stroke-width=\"0.6\" fill=\"none\"><title>{}</title>",

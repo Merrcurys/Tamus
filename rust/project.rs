@@ -223,10 +223,12 @@ impl Project {
         if self.page(id).is_some_and(|p| p.has_content()) {
             return Ok(());
         }
-        let mut child = self
-            .page(id)
+        let model = self.model(parent).context("Нет родительской модели")?;
+        let mut child = model
+            .pages
+            .get(&id)
             .cloned()
-            .unwrap_or_else(|| Page::new(id, notation));
+            .unwrap_or_else(|| model.new_sheet(id, notation));
         child.notation = notation;
         let mut links = BTreeMap::<Side, Vec<_>>::new();
         for e in &d.arrows {

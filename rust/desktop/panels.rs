@@ -290,6 +290,9 @@ impl Editor {
                         self.file_task(FileTask::Import(None));
                     }
                     if let Some(root) = self.doc.model().map(|m| m.root) {
+                        if menu(ui, "Параметры проекта…", "", true) {
+                            self.project_options();
+                        }
                         if menu(ui, "Копировать модель в файл…", "", true) {
                             self.copy_dialog(root);
                         }

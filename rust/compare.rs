@@ -332,6 +332,7 @@ impl Records {
                 ("Описание", &m.description),
                 ("Используется в", &m.used_at),
                 ("Код модели", &m.letter),
+                ("Формат по умолчанию", &m.default_size),
             ] {
                 r.put(name, value);
             }

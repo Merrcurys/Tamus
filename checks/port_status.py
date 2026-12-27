@@ -55,7 +55,7 @@ TILDA_TOOL|+|canvas|Tool::Leader|Создать выноску
 TEXT_TOOL|+|canvas|Tool::Note|Текстовая заметка на листе
 GO_TO_PARENT|+|mod|fn up(|Родительский лист
 GO_TO_CHILD|+|decompose|fn descend(|Дочерний лист
-PROJECT_OPTIONS|~|properties|Свойства модели|Есть свойства моделей, полного набора параметров проекта нет
+PROJECT_OPTIONS|+|project_options|fn project_options(|Реквизиты, статус и читатели проекта. Размер по умолчанию, исключения и раздельное масштабирование рисунков и текста
 RUN_JS_SCRIPT|~|scripts|fn open_module(|Ограниченные функции формул и JSSP. Нет произвольного выполнения системного кода
 RELOAD_SAVE|+|mod|fn reload_sheet(|Обновить активный лист из текущей версии проекта с сохранением правок и масштаба
 CONTEXT|+|panels|Справка|Справка с поиском
@@ -197,6 +197,7 @@ TUNNEL_ARROW|explicit_and_missing_tunnels_and_linked_ports_with_different_names
 CENTER_ADDED_SECTORS|reconnect_and_center_without_scrambling_order
 FUNCTION_MOVE|pointer_motion_reroutes_all_four_sides_before_release_with_one_undo
 FUNCTION_ADD_LEVEL FUNCTION_REMOVE_LEVEL|insert_between_connected_sheets_and_collapse
+PROJECT_OPTIONS|project_options_target_the_base_function_from_a_child_and_undo_every_field_together
 OPEN_WEB_SERVER|local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files
 OPEN_IN_INNER_TAB|inner_groups_restore_the_last_sheet_and_camera_without_duplicating_the_document
 OPEN_TAB|opening_a_match_in_a_tab_records_exactly_one_location

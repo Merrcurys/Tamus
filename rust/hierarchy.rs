@@ -545,7 +545,7 @@ impl Project {
         let mut page = m
             .pages
             .remove(&child)
-            .unwrap_or_else(|| Page::new(id, notation));
+            .unwrap_or_else(|| m.new_sheet(id, notation));
         page.id = id;
         m.pages.insert(id, page);
         if let Some(name) = new_name {

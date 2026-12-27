@@ -35,6 +35,7 @@ enum Action {
     Print,
     ExportPdf,
     ExportHtml,
+    ProjectOptions,
     Preview,
     Appearance(egui::ThemePreference),
     Help,
@@ -252,6 +253,14 @@ impl Command {
             "печать все листы print",
             "",
             Glyph::Report,
+        );
+        add(
+            diagram,
+            ProjectOptions,
+            "Параметры проекта",
+            "формат A4 A3 размер листов статус читатели автор префикс масштаб",
+            "",
+            Glyph::Tree,
         );
         add(
             true,
@@ -978,6 +987,7 @@ impl Editor {
                 Action::ExportPdf => {
                     self.file_task(FileTask::Export("pdf", true));
                 }
+                Action::ProjectOptions => self.project_options(),
                 Action::Preview => self.open_preview(),
                 Action::ExportHtml => {
                     self.dialog = Some(Dialog::Web(false));

@@ -65,6 +65,20 @@ impl Form {
         }
         f
     }
+    pub(super) fn project(sheet: &Page) -> Self {
+        let mut form = Self::new(sheet, Cell::List);
+        if sheet.readers.is_empty() {
+            form.rows.clear();
+            form.focus = None;
+        }
+        form
+    }
+    pub(super) fn changed(&self) -> bool {
+        self.changed
+    }
+    pub(super) fn changes(&self) -> Result<Option<Vec<Reader>>> {
+        self.changed.then(|| self.normalized()).transpose()
+    }
     fn add(&mut self) {
         self.focus = Some((self.rows.len(), false));
         self.rows.push(Reader {
@@ -106,6 +120,101 @@ impl Form {
     }
 }
 
+pub(super) fn table(ui: &mut Ui, f: &mut Form, width: f32, reserve: f32) -> bool {
+    ui.label(subtle(
+        "В рамке видны три последние записи по дате. В списке сохраняются все.",
+    ));
+    let name_w = width - 324.;
+    ui.horizontal(|ui| {
+        ui.add_space(28.);
+        ui.add_sized([name_w + 6., 18.], egui::Label::new(bold("Читатель", 13.)));
+        ui.add_sized([110., 18.], egui::Label::new(bold("Дата", 13.)));
+    });
+    ui.separator();
+    let mut remove = None;
+    let mut scroll = ScrollArea::vertical()
+        .id_salt(("reader-table", f.page))
+        .max_height((ui.ctx().screen_rect().height() - reserve).clamp(138., 335.))
+        .auto_shrink([false, true]);
+    let row_height = 30.;
+    if let Some((i, _)) = f.focus {
+        scroll = scroll.vertical_scroll_offset(
+            (i.saturating_sub(2) as f32) * (row_height + ui.spacing().item_spacing.y),
+        );
+    }
+    scroll.show_rows(ui, row_height, f.rows.len(), |ui, range| {
+        for i in range {
+            let reader = &mut f.rows[i];
+            ui.push_id(i, |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_height(row_height);
+                    ui.add_sized(
+                        [26., 24.],
+                        egui::Label::new(subtle((i + 1).to_string())).truncate(),
+                    );
+                    let name = ui.add(
+                        TextEdit::singleline(&mut reader.name)
+                            .id_salt("reader")
+                            .hint_text("Фамилия и имя")
+                            .desired_width(name_w),
+                    );
+                    let day = ui
+                        .add(
+                            TextEdit::singleline(&mut reader.date)
+                                .id_salt("date")
+                                .hint_text("ДД.ММ.ГГГГ")
+                                .char_limit(10)
+                                .desired_width(101.),
+                        )
+                        .on_hover_text("Можно ввести ДД.ММ.ГГГГ или ГГГГ-ММ-ДД");
+                    if let Some((idx, day_focus)) = f.focus
+                        && idx == i
+                    {
+                        let target = if day_focus { &day } else { &name };
+                        target.request_focus();
+                        target.scroll_to_me(Some(Align::Center));
+                        f.focus = None;
+                    }
+                    f.changed |= name.changed() || day.changed();
+                    f.changed |= calendar::button(ui, &day, &mut reader.date);
+                    if ui.button("Сегодня").clicked() {
+                        reader.date = today();
+                        f.changed = true;
+                    }
+                    if ui.button("×").on_hover_text("Удалить запись").clicked() {
+                        remove = Some(i);
+                    }
+                });
+            });
+        }
+    });
+    if let Some(index) = remove {
+        f.rows.remove(index);
+        f.changed = true;
+    }
+    ui.separator();
+    if ui.button("+  Добавить читателя").clicked() {
+        f.add();
+        f.changed = true;
+    }
+    let rows = f.normalized();
+    if let Err(e) = &rows {
+        ui.colored_label(palette().danger, e.to_string());
+    } else if let Ok(rows) = &rows
+        && !rows.is_empty()
+    {
+        let shown = model::frame_readers(rows)
+            .into_iter()
+            .map(|i| (i + 1).to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        ui.label(subtle(format!("В рамке показаны строки  {shown}")));
+    } else {
+        ui.label(subtle("Список пуст. Строки в рамке останутся свободными."));
+    }
+    rows.is_ok()
+}
+
 impl Editor {
     pub(super) fn open_readers(&mut self, where_: Cell) {
         if let Some(sheet) = self.doc.page() {
@@ -140,101 +249,11 @@ impl Editor {
             });
             return keep;
         }
-        ui.label(subtle(
-            "В рамке видны три последние записи по дате. В списке сохраняются все.",
-        ));
-        let name_w = width - 324.;
-        ui.horizontal(|ui| {
-            ui.add_space(28.);
-            ui.add_sized([name_w + 6., 18.], egui::Label::new(bold("Читатель", 13.)));
-            ui.add_sized([110., 18.], egui::Label::new(bold("Дата", 13.)));
-        });
-        ui.separator();
-        let mut remove = None;
-        let mut scroll = ScrollArea::vertical()
-            .id_salt(("reader-table", f.page))
-            .max_height((ui.ctx().screen_rect().height() - 272.).clamp(138., 335.))
-            .auto_shrink([false, true]);
-        let row_height = 30.;
-        if let Some((i, _)) = f.focus {
-            scroll = scroll.vertical_scroll_offset(
-                (i.saturating_sub(2) as f32) * (row_height + ui.spacing().item_spacing.y),
-            );
-        }
-        scroll.show_rows(ui, row_height, f.rows.len(), |ui, range| {
-            for i in range {
-                let reader = &mut f.rows[i];
-                ui.push_id(i, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.set_height(row_height);
-                        ui.add_sized(
-                            [26., 24.],
-                            egui::Label::new(subtle((i + 1).to_string())).truncate(),
-                        );
-                        let name = ui.add(
-                            TextEdit::singleline(&mut reader.name)
-                                .id_salt("reader")
-                                .hint_text("Фамилия и имя")
-                                .desired_width(name_w),
-                        );
-                        let day = ui
-                            .add(
-                                TextEdit::singleline(&mut reader.date)
-                                    .id_salt("date")
-                                    .hint_text("ДД.ММ.ГГГГ")
-                                    .char_limit(10)
-                                    .desired_width(101.),
-                            )
-                            .on_hover_text("Можно ввести ДД.ММ.ГГГГ или ГГГГ-ММ-ДД");
-                        if let Some((idx, day_focus)) = f.focus
-                            && idx == i
-                        {
-                            let target = if day_focus { &day } else { &name };
-                            target.request_focus();
-                            target.scroll_to_me(Some(Align::Center));
-                            f.focus = None;
-                        }
-                        f.changed |= name.changed() || day.changed();
-                        f.changed |= calendar::button(ui, &day, &mut reader.date);
-                        if ui.button("Сегодня").clicked() {
-                            reader.date = today();
-                            f.changed = true;
-                        }
-                        if ui.button("×").on_hover_text("Удалить запись").clicked() {
-                            remove = Some(i);
-                        }
-                    });
-                });
-            }
-        });
-        if let Some(index) = remove {
-            f.rows.remove(index);
-            f.changed = true;
-        }
-        ui.separator();
-        if ui.button("+  Добавить читателя").clicked() {
-            f.add();
-            f.changed = true;
-        }
-        let rows = f.normalized();
-        if let Err(e) = &rows {
-            ui.colored_label(palette().danger, e.to_string());
-        } else if let Ok(rows) = &rows
-            && !rows.is_empty()
-        {
-            let shown = model::frame_readers(rows)
-                .into_iter()
-                .map(|i| (i + 1).to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            ui.label(subtle(format!("В рамке показаны строки  {shown}")));
-        } else {
-            ui.label(subtle("Список пуст. Строки в рамке останутся свободными."));
-        }
+        let valid = table(ui, f, width, 272.);
         let mut keep = true;
         ui.horizontal(|ui| {
             if ui
-                .add_enabled_ui(rows.is_ok(), |ui| primary(ui, "Применить"))
+                .add_enabled_ui(valid, |ui| primary(ui, "Применить"))
                 .inner
                 .clicked()
             {

@@ -73,11 +73,14 @@ impl Editor {
         let Some(block) = self.project().page(f.parent).and_then(|p| p.block(f.block)) else {
             return false;
         };
-        let area = self
-            .project()
-            .page(f.block)
+        let Some(m) = self.project().model(f.parent) else {
+            return false;
+        };
+        let area = m
+            .pages
+            .get(&f.block)
             .map(Page::area)
-            .unwrap_or_else(|| Page::new(f.block, f.notation).area());
+            .unwrap_or_else(|| m.new_sheet(f.block, f.notation).area());
         let w = (ui.ctx().screen_rect().width() - 72.).clamp(625., 837.);
         let h = (ui.ctx().screen_rect().height() - 283.).clamp(197., 322.);
         ui.set_width(w);

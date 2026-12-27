@@ -18,6 +18,7 @@ mod legacy;
 pub mod line;
 pub mod merge;
 pub mod organize;
+pub mod paper;
 mod persist;
 pub mod printing;
 pub mod project;

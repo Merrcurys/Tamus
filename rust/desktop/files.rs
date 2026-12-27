@@ -84,6 +84,7 @@ pub(super) enum Dialog {
     Print,
     Web(bool),
     Preview(preview::Form),
+    ProjectOptions(Box<project_options::Form>),
     Idl(tamus::idl::Encoding),
     Path {
         task: FileTask,
@@ -140,6 +141,7 @@ impl Dialog {
             Dialog::MatrixLabels(d) => d.guard(),
             Dialog::Script(d) => d.guard(),
             Dialog::Templates(f) => f.guard(),
+            Dialog::ProjectOptions(f) => f.guard(),
             Dialog::Images(f) => f.busy(),
             Dialog::Stream(d) => d.guard(),
             Dialog::Grouping(d) => d.guard(),
@@ -852,6 +854,7 @@ impl Editor {
                 Dialog::Decompose(f)=>{keep=self.decomposition_dialog(ui,f);}
                 Dialog::Templates(f)=>{keep=self.templates_form(ui,f);}
                 Dialog::SaveSheet(f)=>{keep=self.save_sheet_form(ui,f);}
+                Dialog::ProjectOptions(f)=>{keep=self.project_dialog(ui,f);}
                 Dialog::Images(f)=>{keep=self.images_dialog(ui,f);}
                 Dialog::Team=>{keep=self.team_dialog(ui);}
                 Dialog::Version(action)=>{keep=self.version_dialog(ui,*action);}

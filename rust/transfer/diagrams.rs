@@ -28,6 +28,7 @@ pub(super) fn branch(p: &Project, id: Id) -> Result<Model> {
     };
     let mut m = Model::new(src.root, src.qualifier, title, parent.notation);
     m.letter.clone_from(&src.letter);
+    m.default_size.clone_from(&src.default_size);
     m.term_attribute = src.term_attribute;
     m.author.clone_from(&src.author);
     let root = m.pages.get_mut(&m.root).unwrap();

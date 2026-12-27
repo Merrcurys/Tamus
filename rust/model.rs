@@ -477,7 +477,7 @@ impl Page {
             0.,
             0.,
             800. * scale * f64::from(count),
-            555. * scale - TOP - BOTTOM,
+            555. * scale - (TOP + BOTTOM),
         )
     }
     pub fn block(&self, id: Id) -> Option<&Block> {
@@ -540,6 +540,9 @@ pub struct Model {
     pub created: String,
     pub updated: String,
     pub letter: String,
+    /// DIAGRAM_SIZE belongs to the model. The context page can have
+    /// its own F_PAGE_SIZE just like every other sheet.
+    pub default_size: String,
     pub term_attribute: Id,
     pub(crate) display: std::sync::Arc<crate::dfds::Labels>,
     pub pages: BTreeMap<Id, Page>,
@@ -609,10 +612,16 @@ impl Model {
             created: now.clone(),
             updated: now,
             letter: "A".into(),
+            default_size: "A4".into(),
             term_attribute: -1,
             display: Default::default(),
             pages: BTreeMap::from([(root, Page::new(root, notation))]),
         }
+    }
+    pub fn new_sheet(&self, id: Id, notation: Notation) -> Page {
+        let mut sheet = Page::new(id, notation);
+        sheet.size.clone_from(&self.default_size);
+        sheet
     }
     pub fn tree(&self) -> Vec<TreeNode> {
         let mut nodes = Vec::new();
@@ -717,14 +726,20 @@ impl Page {
     /// Keep relative positions and sheet interfaces together when the user
     /// changes paper size. A manually routed line follows the same transform.
     pub fn resize_sheet(&mut self, size: &str) {
-        self.change_size(size, false);
+        self.change_size(size, None);
     }
 
     /// Enlarge the paper to gain drawing space. When reducing it, compress
     /// only an axis whose contents would otherwise be cut off. Returns true
     /// if preserving the objects' coordinates was impossible.
     pub fn resize_paper(&mut self, size: &str) -> bool {
-        self.change_size(size, true)
+        self.change_size(size, Some(1.))
+    }
+
+    /// The frame margins stay fixed in Ramus, so doubling the A4
+    /// drawing is different from stretching it to fill the A3 client area.
+    pub(crate) fn resize_model_paper(&mut self, size: &str, factor: f64) -> bool {
+        self.change_size(size, Some(factor))
     }
 
     fn occupied(&self, area: Rect) -> Point {
@@ -772,14 +787,16 @@ impl Page {
         used
     }
 
-    fn change_size(&mut self, size: &str, keep: bool) -> bool {
+    fn change_size(&mut self, size: &str, preferred: Option<f64>) -> bool {
         let old = self.area();
         self.size = size.into();
         let area = self.area();
         let used = self.occupied(old);
         let factor = |from: f64, to: f64, occupied: f64| {
-            if keep && (to >= from || occupied <= to) {
-                1.
+            if let Some(scale) = preferred
+                && (to >= from * scale || occupied * scale <= to)
+            {
+                scale
             } else {
                 to / from
             }
@@ -802,7 +819,7 @@ impl Page {
                     End::Free(p) | End::Joint(_, p) => *p = map(*p),
                     End::Border(side, t) => {
                         let p = old.at_side(*side, *t);
-                        if keep {
+                        if preferred.is_some() {
                             *t = side.fraction(area, map(p));
                         }
                         changed |= p.distance(area.at_side(*side, *t)) > 1e-6;
@@ -829,6 +846,6 @@ impl Page {
                 *p = area.at_side(side, t) - side.normal() * PORT_INSET;
             }
         }
-        rescaled
+        preferred.is_some_and(|scale| sx < scale || sy < scale)
     }
 }

@@ -78,7 +78,7 @@ impl Size {
 
     fn dimensions(self, page: &crate::Page, format: Format) -> Result<(u32, f64)> {
         let area = page.area();
-        let paper = area.h + TOP + BOTTOM;
+        let paper = area.h + (TOP + BOTTOM);
         let width = self.width;
         let (height, scale) = if let Some(h) = self.canvas {
             // The Swing renderer rounds each of the three bands separately.
