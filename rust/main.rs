@@ -28,17 +28,28 @@ enum ReflowMode {
     Labels,
     /// Центрировать точки подключения, сохранив ручные подписи
     Ports,
-    /// Сначала центрировать точки, затем переразместить все подписи
+    /// Развести наложенные линии без перемещения точек подключения
+    Lines,
+    /// Центрировать точки, развести линии и переразместить все подписи
     All,
 }
 impl ReflowMode {
-    fn apply(self, page: &mut tamus::Page) {
+    fn apply(self, page: &mut tamus::Page) -> Result<()> {
         if matches!(self, Self::Ports | Self::All) {
             page.center_all_ports();
+        }
+        if matches!(self, Self::Lines | Self::All) {
+            ensure!(
+                matches!(self, Self::All) || page.can_separate_routes(),
+                "Лист #{} слишком большой для разведения линий",
+                page.id
+            );
+            page.separate_routes();
         }
         if matches!(self, Self::Labels | Self::All) {
             page.reflow_captions();
         }
+        Ok(())
     }
 }
 
@@ -323,7 +334,7 @@ enum StructureCmd {
         #[command(flatten)]
         flags: TransferFlags,
     },
-    /// Расставить подписи или центрировать стрелки на листе либо во всей модели
+    /// Расставить подписи, развести линии или центрировать стрелки на листе либо во всей модели
     Reflow {
         input: PathBuf,
         output: PathBuf,
@@ -1067,14 +1078,14 @@ fn run() -> Result<()> {
             let mut p = load(&input)?;
             if let Some(code) = page {
                 let id = selected_node(&p, model, Some(&code))?;
-                mode.apply(p.page_mut(id).context("У процесса нет диаграммы")?);
+                mode.apply(p.page_mut(id).context("У процесса нет диаграммы")?)?;
             } else {
                 let m = p
                     .models
                     .get_mut(model.wrapping_sub(1))
                     .context("Нет такой модели")?;
                 for d in m.pages.values_mut() {
-                    mode.apply(d);
+                    mode.apply(d)?;
                 }
             }
             save_transfer(&p, &output)

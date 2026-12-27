@@ -163,6 +163,7 @@ impl Page {
         }
         let joints = junctions(self, &moved, delta);
         let area = self.area();
+        let mut changed = BTreeSet::new();
         for e in &mut self.arrows {
             let mut attached = false;
             let mut rigid = delta.is_some();
@@ -185,18 +186,25 @@ impl Page {
                 } else {
                     e.points.clear();
                 }
+                if e.points.is_empty() {
+                    changed.insert(e.id);
+                }
             } else if e
                 .points
                 .windows(2)
                 .any(|p| moved.values().any(|r| crosses(p[0], p[1], *r)))
             {
                 e.reroute();
+                changed.insert(e.id);
             } else if e
                 .label
                 .is_some_and(|r| moved.values().any(|b| r.overlaps(*b)))
             {
                 e.invalidate_caption();
             }
+        }
+        if !changed.is_empty() {
+            self.separate_where(true, |a| changed.contains(&a.id));
         }
     }
 }

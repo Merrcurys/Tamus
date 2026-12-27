@@ -539,6 +539,7 @@ impl Page {
             }
         }
         let mut changes = 0;
+        let mut rerouted = BTreeSet::new();
         for ((block, s), mut group) in groups {
             group.sort_by(|a, b| a.0.total_cmp(&b.0));
             let n = group.len();
@@ -555,8 +556,12 @@ impl Page {
                     arrow.b = value
                 }
                 arrow.reroute();
+                rerouted.insert(arrow.id);
                 changes += 1;
             }
+        }
+        if changes > 0 {
+            self.separate_where(true, |a| rerouted.contains(&a.id));
         }
         changes
     }

@@ -195,6 +195,7 @@ impl Project {
         }
         ensure!(d.pos(a).distance(d.pos(b)) > 0.1, "Концы стрелки совпадают");
         d.arrows.push(Arrow::new(id, stream, a, b, name));
+        d.separate_arrow(id);
         Ok(id)
     }
 

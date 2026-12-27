@@ -26,6 +26,25 @@ enum LinkAction {
 }
 
 impl Editor {
+    pub(super) fn separate_lines(&mut self) {
+        let Some(mut page) = self.doc.page().cloned() else {
+            return;
+        };
+        if !page.can_separate_routes() {
+            self.notify("Лист слишком большой для автоматического разведения линий");
+            return;
+        }
+        let count = page.separate_routes();
+        if count == 0 {
+            self.notify("Безопасных изменений маршрутов не найдено");
+            return;
+        }
+        self.edit_page("Развести линии стрелок", |d| *d = page);
+        self.notify(format!(
+            "Изменено маршрутов — {count}. Точки подключения сохранены"
+        ));
+    }
+
     pub(super) fn center_connections(&mut self, block: Option<Id>) {
         let Some(mut page) = self.doc.page().cloned() else {
             return;
@@ -451,5 +470,45 @@ impl Editor {
         if let Some(q) = dest {
             self.go(q.page, Some(Selection::Arrow(q.arrow)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn separate_parallel_flows_is_one_undo_step_and_noop_is_clean() {
+        let mut p = Project::new("Согласование", Notation::Dfd);
+        let id = p.models[0].root;
+        let a = p
+            .add_block(id, Point::new(120., 120.), "Запрос", 3)
+            .unwrap();
+        let b = p.add_block(id, Point::new(600., 292.), "Ответ", 3).unwrap();
+        for t in [0.2, 0.5, 0.8] {
+            p.connect(
+                id,
+                End::Block(a, Side::Right, t),
+                End::Block(b, Side::Left, t),
+                "Поток",
+            )
+            .unwrap();
+        }
+        let d = p.page_mut(id).unwrap();
+        for a in &mut d.arrows {
+            a.reroute();
+        }
+        let before = d.clone();
+        let mut app = Editor::new(Preferences::default());
+        app.doc = Session::new(p, true);
+        app.separate_lines();
+        let after = app.doc.page().unwrap().clone();
+        assert_ne!(before, after);
+        let version = app.doc.revision();
+        app.separate_lines();
+        assert_eq!(version, app.doc.revision());
+        assert!(app.doc.undo());
+        assert_eq!(app.doc.page(), Some(&before));
+        assert!(app.doc.redo());
+        assert_eq!(app.doc.page(), Some(&after));
     }
 }

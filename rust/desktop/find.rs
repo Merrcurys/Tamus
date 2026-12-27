@@ -24,6 +24,7 @@ enum Action {
     Modules,
     Charts,
     Reflow,
+    SeparateLines,
     CenterArrows,
     Leader,
     RamusKeys(bool),
@@ -217,6 +218,14 @@ impl Command {
             "Центрировать все стрелки",
             "выравнивание равномерно распределить точки подключения центрование порты ramus",
             "Alt+C",
+            Glyph::Arrow,
+        );
+        add(
+            diagram,
+            SeparateLines,
+            "Развести линии стрелок",
+            "наложение совпадают вместе пересечение маршруты параллельно сливаются lanes",
+            "",
             Glyph::Arrow,
         );
         add(
@@ -947,6 +956,10 @@ impl Editor {
                 Action::CenterArrows => {
                     self.switch(View::Diagram);
                     self.center_connections(None);
+                }
+                Action::SeparateLines => {
+                    self.switch(View::Diagram);
+                    self.separate_lines();
                 }
                 Action::Reflow => {
                     self.switch(View::Diagram);

@@ -6,6 +6,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 mod displace;
+mod lanes;
 
 const EPS: f64 = 1e-6;
 const GAP: f64 = 7.;
@@ -168,6 +169,30 @@ fn path(
     None
 }
 
+// A port exit can overshoot a nearby joint, or meet an opposing
+// exit in a narrow gap. Erase retraced segments on automatic paths
+// only. The manual path cleaner intentionally keeps reversals.
+fn simplify_exits(path: Vec<Point>) -> Vec<Point> {
+    let mut result = Vec::<Point>::with_capacity(path.len());
+    for point in path {
+        while result.len() >= 2 {
+            let b = result[result.len() - 1];
+            let a = result[result.len() - 2];
+            if (a.x - b.x).abs() < EPS && (point.x - b.x).abs() < EPS
+                || (a.y - b.y).abs() < EPS && (point.y - b.y).abs() < EPS
+            {
+                result.pop();
+            } else {
+                break;
+            }
+        }
+        if result.last().is_none_or(|p| point.distance(*p) >= EPS) {
+            result.push(point);
+        }
+    }
+    result
+}
+
 pub fn route(page: &Page, start: End, end: End) -> Vec<Point> {
     let from = page.pos(start);
     let to = page.pos(end);
@@ -200,8 +225,15 @@ pub fn route(page: &Page, start: End, end: End) -> Vec<Point> {
             start.side().map(|s| s.vertical()),
             end.side().map(|s| s.vertical()),
         ) {
-            let pts = clean([from].into_iter().chain(mid).chain([to]));
-            if pts.len() >= 2 {
+            let pts = simplify_exits(clean([from].into_iter().chain(mid).chain([to])));
+            if pts.len() >= 2
+                && [(start, pts[1] - from), (end, pts[pts.len() - 2] - to)]
+                    .iter()
+                    .all(|(port, step)| {
+                        let n = port.normal();
+                        port.side().is_none() || n.x * step.x + n.y * step.y > EPS
+                    })
+            {
                 return pts;
             }
         }
@@ -302,6 +334,11 @@ impl Page {
                 arrow.reroute();
             }
         }
+        self.separate_where(true, |a| {
+            a.ends()
+                .iter()
+                .any(|e| matches!(*e, End::Joint(n,_) if n==id))
+        });
     }
 
     /// Reserve a narrow connection strip on edges with interface arrows.

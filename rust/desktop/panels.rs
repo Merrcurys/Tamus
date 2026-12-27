@@ -306,6 +306,15 @@ impl Editor {
                     }
                     if menu(
                         ui,
+                        "Развести линии стрелок",
+                        "",
+                        self.view == View::Diagram
+                            && self.doc.page().is_some_and(|p| p.arrows.len()>1),
+                    ) {
+                        self.separate_lines();
+                    }
+                    if menu(
+                        ui,
                         "Разместить подписи стрелок заново",
                         "",
                         self.view == View::Diagram

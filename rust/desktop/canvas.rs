@@ -622,6 +622,7 @@ impl Editor {
                             a.tunnel[idx] = 0;
                         }
                         a.reroute();
+                        d.separate_arrow(id);
                         Ok(())
                     });
                 }
@@ -1116,7 +1117,7 @@ impl Editor {
             };
             if let Some(from) = start {
                 let (a, b) = End::directed(from.preview(), target.preview(), d.notation);
-                let pts = routing::route(d, a, b);
+                let pts = d.draft_route(a, b, None);
                 if pts.len() > 1 {
                     let n = pts.len();
                     let delta = t.point(pts[n - 1]) - t.point(pts[n - 2]);
@@ -1195,7 +1196,7 @@ impl Editor {
                         if let Some(a) = d.arrow(id) {
                             let mut ends = a.ends();
                             ends[idx] = Target::at(d, q, Some(id), t.threshold()).preview();
-                            t.path(p, routing::route(d, ends[0], ends[1]), pen);
+                            t.path(p, d.draft_route(ends[0], ends[1], Some(id)), pen);
                             dot(d.pos(ends[idx]), palette().ocean);
                         }
                     }
