@@ -445,3 +445,35 @@ fn guide_sections_combine_in_project_order_without_resetting_process_codes() {
     assert_eq!(all[67][1], "Устав");
     assert_eq!(lines(&combined).last(), Some(&"Завершено"));
 }
+
+#[test]
+fn boolean_accessors_keep_true_false_and_missing_distinct_in_a_reopened_project() {
+    let mut p = Project::demo();
+    let q = p.add_catalog("Продажи").unwrap();
+    let a = p.add_column(q, "Доставка", "Boolean", -1).unwrap();
+    for (name, value) in [("Первый", "Да"), ("Второй", "Нет"), ("Третий", "")]
+    {
+        let id = p.add_item(q, -1, name).unwrap();
+        if !value.is_empty() {
+            p.db.set_cell(id, a, value).unwrap();
+        }
+    }
+    // Same visible lines as the reference JSSP engine on the exported RSF.
+    let script = r#"<% var rows=data.getRows("Продажи"); var row;
+    while ((row=rows.next())!=null){ var v=row.getAttribute("Доставка"); %>
+    <p><%=row.getName()%> <%=v == null ? "пусто" : v ? "да" : "нет"%></p>
+    <% } %>"#;
+    let id = p.add_jssp(-1, "Признак", script, Some(q), false).unwrap();
+    for project in [&p, &Project::from_rsf(&p.rsf().unwrap()).unwrap()] {
+        let result = project.generate_report(id, &[]).unwrap();
+        let lines = result
+            .blocks
+            .iter()
+            .map(|b| match b {
+                Block::Line(l) => l.text.as_str(),
+                _ => panic!(),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(lines, ["Первый да", "Второй нет", "Третий пусто"]);
+    }
+}

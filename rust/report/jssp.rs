@@ -231,16 +231,18 @@ impl View<'_> {
             .context("Слишком много полей отчёта")?;
         if let Some(a) = self.graph.attribute(row.id, field) {
             let t = self.db.kind(a);
-            if matches!(
-                t,
-                "Long" | "Double" | "Price" | "Currency" | "Boolean" | "Date"
-            ) {
+            if t == "Boolean" {
+                // cell() returns localized captions, not the underlying flag.
+                // Keep an absent attribute distinct from an explicit false.
+                return Ok(self
+                    .db
+                    .value("booleans", row.id, a)
+                    .map_or(Val::Null, |r| Val::Bool(r.flag("VALUE"))));
+            }
+            if matches!(t, "Long" | "Double" | "Price" | "Currency" | "Date") {
                 let s = self.db.cell(row.id, a);
                 if s.is_empty() {
                     return Ok(Val::Null);
-                }
-                if t == "Boolean" {
-                    return Ok(Val::Bool(s == "1" || s == "true"));
                 }
                 if t == "Date" {
                     return Ok(Val::from_value(&crate::formula::Value::date(&s)?));
