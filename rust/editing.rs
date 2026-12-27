@@ -274,6 +274,26 @@ impl Session {
     ) -> Result<T> {
         let mut next = self.state.project.clone();
         let value = f(&mut next)?;
+        self.commit_edit(label, group, next);
+        Ok(value)
+    }
+
+    /// Keep a bulk operation as one undo step. An empty change must preserve
+    /// the saved revision and the redo stack, including after an undo.
+    pub fn edit_counted(
+        &mut self,
+        label: &'static str,
+        f: impl FnOnce(&mut Project) -> Result<usize>,
+    ) -> Result<usize> {
+        let mut next = self.state.project.clone();
+        let count = f(&mut next)?;
+        if count > 0 {
+            self.commit_edit(label, None, next);
+        }
+        Ok(count)
+    }
+
+    fn commit_edit(&mut self, label: &'static str, group: Option<u64>, mut next: Project) {
         next.refresh_display();
         let merge = group.is_some()
             && self.group == group
@@ -304,7 +324,6 @@ impl Session {
             }
         }
         self.future.clear();
-        Ok(value)
     }
     pub fn can_undo(&self) -> Option<&'static str> {
         self.past.back().map(|v| v.0)

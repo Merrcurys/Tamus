@@ -1,6 +1,6 @@
 //! Context menus for hierarchy and cross-sheet connections.
 use super::*;
-use tamus::hierarchy::{Interface, Interfaces, Port};
+use tamus::hierarchy::{BlockStyle, Interface, Interfaces, Port};
 
 mod pairing;
 
@@ -117,18 +117,28 @@ impl Editor {
                 }
                 ui.close();
             }
-            if ui
-                .button("Применить стиль к потомкам")
-                .on_hover_text("Цвет текста, шрифт и заливка блока во всей ветке")
-                .clicked()
-            {
-                if let Some(n) = self.edit("Оформление ветки", |p| {
-                    p.apply_style(sheet, id)
-                }) {
-                    self.notify(format!("Изменено блоков · {n}"));
+            ui.menu_button("Применить стиль к потомкам", |ui| {
+                for (title, style) in [
+                    ("Всё оформление", BlockStyle::ALL),
+                    ("Только шрифт", BlockStyle::FONT),
+                    ("Только заливка", BlockStyle::BACKGROUND),
+                    ("Только цвет текста", BlockStyle::FOREGROUND),
+                ] {
+                    if ui.button(title).on_hover_text("Только процессы во всей ветке. Роли, хранилища и внешние сущности сохранят своё оформление").clicked() {
+                        let result = self.doc.edit_counted("Оформление ветки", |p| {
+                            p.apply_process_style(sheet, id, style)
+                        });
+                        if let Some(n) = self.result(result) {
+                            if n == 0 {
+                                self.notify("Оформление потомков уже совпадает");
+                            } else {
+                                self.notify(format!("Изменено процессов · {n}"));
+                            }
+                        }
+                        ui.close();
+                    }
                 }
-                ui.close();
-            }
+            });
         }
         if ui.button("Копировать в файл…").clicked() {
             self.copy_dialog(id);

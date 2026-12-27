@@ -505,3 +505,81 @@ fn invalid_through_requests_never_reserve_ids_or_leave_half_a_flow() {
     assert_eq!(p.allocate(), clean.allocate());
     assert_eq!(p.new_joint(), clean.new_joint());
 }
+
+#[test]
+fn selective_process_style_skips_special_nodes_and_keeps_saved_undo_history() {
+    use tamus::hierarchy::BlockStyle;
+    let mut p = Project::new("Регламент", Notation::Dfd);
+    let root = p.models[0].root;
+    let top = p
+        .add_block(root, Point::new(380., 228.), "Заказ", 1)
+        .unwrap();
+    p.decompose(root, top, Notation::Dfd).unwrap();
+    let middle = p
+        .add_block(top, Point::new(260., 240.), "Проверка", 1)
+        .unwrap();
+    p.decompose(top, middle, Notation::Dfd).unwrap();
+    let leaf = p
+        .add_block(middle, Point::new(400., 150.), "Ответ", 1)
+        .unwrap();
+    for (x, kind) in [(140., 1001), (380., 1002), (620., 1003)] {
+        p.add_block(middle, Point::new(x, 355.), "Внешний объект", kind)
+            .unwrap();
+    }
+    let source = &mut p.page_mut(root).unwrap().blocks[0];
+    source.fill = 0xffc122;
+    source.ink = 0x112366;
+    source.font.style = 3;
+    source.font.size = 17;
+    let source = source.clone();
+    p.page_mut(top).unwrap().blocks[0].font = source.font.clone();
+    let original = p.page(middle).unwrap().blocks.clone();
+    let mut doc = Session::new(p, true);
+    let change = |doc: &mut Session, style| {
+        doc.edit_counted("Стиль", |p| p.apply_process_style(root, top, style))
+            .unwrap()
+    };
+    assert_eq!(change(&mut doc, BlockStyle::FONT), 1);
+    let styled = doc.project().page(middle).unwrap().block(leaf).unwrap();
+    assert_eq!(
+        (styled.fill, styled.ink),
+        (original[0].fill, original[0].ink)
+    );
+    assert_eq!(styled.font, source.font);
+    assert!(doc.undo());
+    assert_eq!(doc.project().page(middle).unwrap().blocks, original);
+    assert_eq!(change(&mut doc, BlockStyle::default()), 0);
+    assert!(!doc.dirty());
+    assert!(doc.can_undo().is_none());
+    assert!(doc.redo());
+    assert_eq!(change(&mut doc, BlockStyle::FOREGROUND), 2);
+    let styled = doc.project().page(middle).unwrap().block(leaf).unwrap();
+    assert_eq!((styled.fill, styled.ink), (original[0].fill, source.ink));
+    assert_eq!(change(&mut doc, BlockStyle::BACKGROUND), 2);
+    doc.mark_saved();
+    assert_eq!(change(&mut doc, BlockStyle::ALL), 0);
+    assert!(!doc.dirty());
+    assert_eq!(
+        doc.project().page(middle).unwrap().blocks[1..],
+        original[1..]
+    );
+    let mut copy = Project::from_rsf(&doc.project().rsf().unwrap()).unwrap();
+    assert_eq!(copy.apply_style(root, top).unwrap(), 0);
+    let saved = copy.page(middle).unwrap().block(leaf).unwrap();
+    assert_eq!(
+        (saved.fill, saved.ink, &saved.font),
+        (source.fill, source.ink, &source.font)
+    );
+    assert!(copy.apply_style(middle, original[1].id).is_err());
+    assert_eq!(
+        doc.project().page(top).unwrap().block(middle).unwrap().fill,
+        source.fill
+    );
+    assert!(doc.undo());
+    for id in [top, middle] {
+        assert_eq!(
+            doc.project().page(id).unwrap().blocks[0].fill,
+            original[0].fill
+        );
+    }
+}

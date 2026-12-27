@@ -1,8 +1,56 @@
 //! Model interfaces. A connection across sheets is a CROSSPOINT, not a stream
 //! ID. Ramus often clones the stream when the child diagram is created.
-use crate::{Arrow, End, Id, Model, Page, Point, Project, Rect, Side};
+use crate::{Arrow, Block, End, Id, Model, Page, Point, Project, Rect, Side};
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The independent style fields shared by processes and DFDS roles.
+/// Geometry, identity and links are never part of a process style.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct BlockStyle {
+    pub font: bool,
+    pub background: bool,
+    pub foreground: bool,
+}
+impl BlockStyle {
+    pub const ALL: Self = Self {
+        font: true,
+        background: true,
+        foreground: true,
+    };
+    pub const FONT: Self = Self {
+        font: true,
+        background: false,
+        foreground: false,
+    };
+    pub const BACKGROUND: Self = Self {
+        font: false,
+        background: true,
+        foreground: false,
+    };
+    pub const FOREGROUND: Self = Self {
+        font: false,
+        background: false,
+        foreground: true,
+    };
+
+    pub(crate) fn apply(self, source: &Block, target: &mut Block) -> bool {
+        let mut changed = false;
+        if self.font && source.font != target.font {
+            target.font.clone_from(&source.font);
+            changed = true;
+        }
+        if self.background && source.fill != target.fill {
+            target.fill = source.fill;
+            changed = true;
+        }
+        if self.foreground && source.ink != target.ink {
+            target.ink = source.ink;
+            changed = true;
+        }
+        changed
+    }
+}
 
 /// Physical end of a sector. End 0 is its tail and 1 is its head.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -346,22 +394,26 @@ impl Project {
     }
     /// Apply block fill, text colour and typography down a subtree.
     pub fn apply_style(&mut self, parent: Id, id: Id) -> Result<usize> {
+        self.apply_process_style(parent, id, BlockStyle::ALL)
+    }
+
+    /// Like NFunction.setLookForChildrens*, only process nodes receive the
+    /// appearance. Continue through matching parents even if already styled.
+    pub fn apply_process_style(&mut self, parent: Id, id: Id, style: BlockStyle) -> Result<usize> {
         let m = self.model_mut(parent).context("Нет модели")?;
         let source = m.pages[&parent].block(id).context("Нет блока")?.clone();
+        ensure!(source.process(), "Выберите процесс");
         let mut pending = vec![id];
-        let mut seen = BTreeSet::new();
+        let mut seen = BTreeSet::from([parent]);
         let mut count = 0;
         while let Some(node) = pending.pop() {
             if !seen.insert(node) {
                 continue;
             }
             if let Some(d) = m.pages.get_mut(&node) {
-                for b in &mut d.blocks {
-                    b.fill = source.fill;
-                    b.ink = source.ink;
-                    b.font.clone_from(&source.font);
+                for b in d.blocks.iter_mut().filter(|b| b.process()) {
+                    count += usize::from(style.apply(&source, b));
                     pending.push(b.id);
-                    count += 1;
                 }
             }
         }

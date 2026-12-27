@@ -65,6 +65,12 @@ enum LevelOperation {
     Center,
     /// Передать оформление дочерним процессам
     Style,
+    /// Передать дочерним процессам только шрифт
+    StyleFont,
+    /// Передать дочерним процессам только заливку
+    StyleBackground,
+    /// Передать дочерним процессам только цвет текста
+    StyleForeground,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -1205,6 +1211,15 @@ fn run() -> Result<()> {
                 }
                 LevelOperation::Style => {
                     p.apply_style(page, id)?;
+                }
+                LevelOperation::StyleFont => {
+                    p.apply_process_style(page, id, tamus::hierarchy::BlockStyle::FONT)?;
+                }
+                LevelOperation::StyleBackground => {
+                    p.apply_process_style(page, id, tamus::hierarchy::BlockStyle::BACKGROUND)?;
+                }
+                LevelOperation::StyleForeground => {
+                    p.apply_process_style(page, id, tamus::hierarchy::BlockStyle::FOREGROUND)?;
                 }
             }
             save(&p, &output)

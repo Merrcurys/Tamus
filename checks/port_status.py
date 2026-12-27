@@ -73,9 +73,9 @@ RENAME|+|organize|Переименовать|Переименовать моде
 CENTER_ALL_SECTORS|+|panels|Центрировать все стрелки|Расставить порты на всём листе
 ADD_MODEL_TO_TEMPLATE|-|||Сохранить модель в личную библиотеку шаблонов
 SET_LOOK_FOR_CHILDRENS|+|hierarchy|Применить стиль к потомкам|Передать потомкам шрифт, фон и цвет текста
-SET_LOOK_FOR_CHILDRENS_FONT|~|hierarchy|Применить стиль к потомкам|Нет применения только шрифта
-SET_LOOK_FOR_CHILDRENS_BACKGROUND|~|hierarchy|Применить стиль к потомкам|Нет применения только фона
-SET_LOOK_FOR_CHILDRENS_FOREGROUND|~|hierarchy|Применить стиль к потомкам|Нет применения только цвета текста
+SET_LOOK_FOR_CHILDRENS_FONT|+|hierarchy|Только шрифт|Передать только шрифт дочерним процессам
+SET_LOOK_FOR_CHILDRENS_BACKGROUND|+|hierarchy|Только заливка|Передать только фон дочерним процессам
+SET_LOOK_FOR_CHILDRENS_FOREGROUND|+|hierarchy|Только цвет текста|Передать только цвет текста дочерним процессам
 TUNNEL_ARROW|+|hierarchy|Туннель|Управлять туннелем
 SET_TRANSPARENT_ARROW_TEXT|+|properties|Прозрачный фон|Прозрачность подписи
 SET_ARROW_TILDA|+|canvas/arrow_menu|Выноска (тильда)|Показать или убрать выноску
