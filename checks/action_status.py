@@ -38,7 +38,7 @@ RegisterApplication|||-|Коммерческая регистрация стар
 OpenInNewWindows|companion|fn open_table_window(|second_table_window_shares_live_data_and_undo_but_keeps_its_own_selection|Новое окно классификаторов и матриц с общим документом и отменой
 Совместная работа и версии
 Action.ChangePassword|||-|Нет смены пароля старого клиента. Tamus использует ключи участников
-Action.EditUsers|/team/store|fn grant_in(|~|Управление ролями, группами и доступом через терминал. Нет диалога администрирования из старого клиента
+Action.EditUsers|admin/mod|fn open_admin(|administrator_changes_permissions_only_after_review_and_waits_for_the_host|Пользователи, роли, группы и права на компьютере сервера Tamus. Отзыв и замена личных ключей. Подключение к базе Java не поддерживается
 Action.AddBranchChild Action.ActivateBranch Action.EditBranchComment|||-|Нет веток старой серверной базы. История локальных копий не засчитана
 Action.ShowHistory|catalog/history|fn cell_history_dialog(|history_picker_finds_earlier_values_and_restores_as_a_new_undoable_change|Посмотреть журнал ячейки из RSF. Включить запись простых полей и восстановить сохранённое значение. В части старых событий нет значений
 Refresh|team|fn open_team(|~|Получение версии и обновление отчёта. Нет сеанса сервера Java

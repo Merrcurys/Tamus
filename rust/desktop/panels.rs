@@ -62,6 +62,9 @@ impl Editor {
         if menu(ui, "Совместная работа…", "Ctrl+Shift+J", true) {
             self.open_team();
         }
+        if menu(ui, "Участники и группы…", "", !self.team.writing()) {
+            self.open_admin();
+        }
         if !self.prefs.recent.is_empty() {
             ui.menu_button("Недавние", |ui| {
                 for p in self.prefs.home_files() {

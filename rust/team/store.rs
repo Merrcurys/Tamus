@@ -2,7 +2,9 @@
 //! Immutable RSF objects land before the atomic index update. One OS lock
 //! serializes grants, revocations and the final compare-and-swap.
 use super::*;
+mod admin;
 mod compact;
+pub use admin::{AccessEdit, AccessScope, Administration};
 mod groups;
 use crate::{
     Project,
@@ -19,6 +21,9 @@ const VERSION: u32 = 1;
 const GROUP_VERSION: u32 = 2;
 const COMPACT_VERSION: u32 = 3;
 const CATALOG_VERSION: u32 = 4;
+// Introduced only after the first group removal. Older servers assume
+// dense group numbers and must not interpret a different group's rights.
+const SPARSE_VERSION: u32 = 5;
 const MIB: u64 = 1024 * 1024;
 const DEFAULT_QUOTA: u64 = 2 * 1024 * MIB;
 
@@ -54,6 +59,8 @@ struct Index {
     users: Vec<Account>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     groups: Vec<Group>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_group: Option<u64>,
     revisions: Vec<Revision>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     packed: std::collections::BTreeMap<String, Delta>,
@@ -101,8 +108,9 @@ impl Index {
         ensure!(
             matches!(
                 self.format,
-                VERSION | GROUP_VERSION | COMPACT_VERSION | CATALOG_VERSION
-            ) && (self.format == CATALOG_VERSION) == self.compact.is_some(),
+                VERSION | GROUP_VERSION | COMPACT_VERSION | CATALOG_VERSION | SPARSE_VERSION
+            ) && (self.format >= CATALOG_VERSION) == self.compact.is_some()
+                && (self.format >= SPARSE_VERSION) == self.last_group.is_some(),
             "Неизвестный формат сервера Tamus"
         );
         self.validate_groups()?;
@@ -194,6 +202,7 @@ impl Repository {
             quota: DEFAULT_QUOTA,
             users: vec![],
             groups: vec![],
+            last_group: None,
             revisions: vec![initial],
             packed: Default::default(),
         };
@@ -396,9 +405,9 @@ impl Repository {
         let mut index = original.clone();
         index.packed.clear();
         if let Some(compact) = compact {
-            index.format = if index.format == CATALOG_VERSION {
+            index.format = if index.format >= CATALOG_VERSION {
                 index.compact = Some(compact);
-                CATALOG_VERSION
+                index.format
             } else if compact {
                 COMPACT_VERSION
             } else if index.groups.is_empty() {
@@ -438,9 +447,19 @@ impl Repository {
         self.grant_in(name, role, &[])
     }
     pub fn grant_in(&self, name: &str, role: Role, groups: &[u64]) -> Result<(Member, Key)> {
+        let (_guard, mut idx) = self.acquire()?;
+        let result = Self::prepare_grant(&mut idx, name, role, groups)?;
+        self.write(&idx)?;
+        Ok(result)
+    }
+    fn prepare_grant(
+        idx: &mut Index,
+        name: &str,
+        role: Role,
+        groups: &[u64],
+    ) -> Result<(Member, Key)> {
         ensure!(line(name, 96), "Введите имя участника до 96 символов");
         let name = name.trim();
-        let (_guard, mut idx) = self.acquire()?;
         ensure!(
             !idx.users
                 .iter()
@@ -460,7 +479,6 @@ impl Repository {
             member: member.clone(),
             digest: Some(hash(key.text.as_bytes())),
         });
-        self.write(&idx)?;
         Ok((member, key))
     }
     pub fn change_role(&self, id: u64, role: Role) -> Result<Member> {

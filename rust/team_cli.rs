@@ -264,16 +264,7 @@ impl Admin {
                 key,
             } => {
                 let repo = Repository::open(&folder)?;
-                ensure!(
-                    key.extension().and_then(|e| e.to_str()) == Some("tamus-key"),
-                    "Укажите новый файл с расширением .tamus-key"
-                );
-                ensure!(!key.try_exists()?, "Ключ с таким именем уже существует");
-                let (member, secret) = repo.grant_in(&name, role.into(), &groups)?;
-                if let Err(e) = secret.save(&key) {
-                    repo.revoke(member.id)?;
-                    return Err(e);
-                }
+                let member = repo.grant_to_file(&name, role.into(), &groups, &key)?;
                 writeln!(
                     out,
                     "#{} · {} · {} · {}",

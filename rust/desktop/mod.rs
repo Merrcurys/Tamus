@@ -1,6 +1,7 @@
 //! Native graphical shell. The same document and renderer back all operating
 //! systems, the test harness and the command-line exports.
 mod about;
+mod admin;
 #[cfg(target_os = "linux")]
 mod appearance;
 mod autosave;
@@ -136,6 +137,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.switch(View::Charts);
                             app.open_test_chart(&view);
                         }
+                        "admin" | "admin-member" | "admin-group" | "admin-key" | "admin-confirm" =>app.test_admin(&view),
                         "join" | "team" | "team-publish" | "team-conflict" | "team-merge"
                         | "team-review" | "team-groups" | "team-order" | "team-add" => app.test_team(&view),
                         "print" | "print-grid" | "print-column" | "print-column-pair" | "print-portrait" | "print-printer" | "print-split" | "print-pair" | "print-pair-grid" => {
@@ -1117,6 +1119,14 @@ impl eframe::App for Editor {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Team)),
                         "Не открылось окно совместной работы"
+                    );
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("admin" | "admin-member" | "admin-group" | "admin-key" | "admin-confirm")
+                ) {
+                    assert!(
+                        matches!(self.dialog, Some(Dialog::Admin(_))),
+                        "Не открылась панель участников"
                     );
                 } else if matches!(
                     std::env::var("TAMUS_TEST_VIEW").as_deref(),

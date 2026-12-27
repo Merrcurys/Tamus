@@ -87,6 +87,7 @@ pub(super) enum Dialog {
     RamusCopy(Box<tamus::compatibility::Review>),
     Version(versions::Action),
     Team,
+    Admin(Box<admin::Desk>),
     Print,
     Web(bool),
     Browser(Box<browser::Form>),
@@ -151,6 +152,7 @@ pub(super) enum Dialog {
 impl Dialog {
     pub(super) fn guard_draft(&mut self) -> bool {
         match self {
+            Dialog::Admin(d) => d.guard(),
             Dialog::MatrixManager(d) => d.guard(),
             Dialog::MatrixLabels(d) => d.guard(),
             Dialog::Console(d) => d.guard(),
@@ -895,6 +897,7 @@ impl Editor {
                 Dialog::ProjectOptions(f)=>{keep=self.project_dialog(ui,f);}
                 Dialog::Images(f)=>{keep=self.images_dialog(ui,f);}
                 Dialog::Team=>{keep=self.team_dialog(ui);}
+                Dialog::Admin(d)=>{keep=d.show(ui);}
                 Dialog::Version(action)=>{keep=self.version_dialog(ui,*action);}
                 Dialog::DeleteTree=>{
                     ui.heading("Удалить блок с декомпозицией?");

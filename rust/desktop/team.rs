@@ -761,7 +761,16 @@ impl Editor {
         }).inner
     }
     fn connect_form(&mut self, ui: &mut Ui) -> bool {
-        ui.heading("Открыть общий проект");
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Открыть общий проект");
+            if ui
+                .link("Участники и группы…")
+                .on_hover_text("Управление правами на компьютере сервера")
+                .clicked()
+            {
+                self.open_admin();
+            }
+        });
         ui.label("Введите адрес сервера Tamus и выберите личный ключ, который вам передал владелец проекта.");
         section(ui, "Адрес проекта");
         ui.add(

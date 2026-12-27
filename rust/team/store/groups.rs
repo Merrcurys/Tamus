@@ -4,18 +4,47 @@ use super::*;
 use std::collections::BTreeSet;
 
 impl Index {
+    pub(super) fn group_position(&self, id: u64) -> Result<usize> {
+        self.groups
+            .binary_search_by_key(&id, |g| g.id)
+            .ok()
+            .context("Нет такой группы")
+    }
+    pub(super) fn remove_group(&mut self, id: u64) -> Result<()> {
+        let i = self.group_position(id)?;
+        ensure!(
+            !self
+                .users
+                .iter()
+                .any(|u| u.member.active && u.member.groups.contains(&id)),
+            "Сначала измените права всех активных участников этой группы"
+        );
+        self.last_group.get_or_insert(self.groups.len() as u64);
+        self.compact = Some(self.compact());
+        self.format = self.format.max(SPARSE_VERSION);
+        self.groups.remove(i);
+        for u in &mut self.users {
+            u.member.groups.retain(|&other| other != id);
+        }
+        Ok(())
+    }
     pub(super) fn validate_groups(&self) -> Result<()> {
         ensure!(
             self.format >= GROUP_VERSION || self.groups.is_empty(),
             "Группы требуют журнала Tamus 2"
         );
+        ensure!(
+            self.groups.windows(2).all(|p| p[0].id < p[1].id),
+            "Нарушена нумерация групп"
+        );
         let mut names = BTreeSet::new();
         for (i, g) in self.groups.iter().enumerate() {
             ensure!(
-                g.id == (i + 1) as u64
+                self.last_group
+                    .map_or(g.id == (i + 1) as u64, |last| g.id <= last)
                     && g.valid()
                     && names.insert(g.name.to_lowercase())
-                    && (g.catalogs.is_empty() || self.format == CATALOG_VERSION),
+                    && (g.catalogs.is_empty() || self.format >= CATALOG_VERSION),
                 "Некорректная группа в журнале"
             );
         }
@@ -23,9 +52,7 @@ impl Index {
             let ids = &u.member.groups;
             ensure!(
                 ids.windows(2).all(|a| a[0] < a[1])
-                    && ids
-                        .iter()
-                        .all(|&id| id > 0 && id <= self.groups.len() as u64),
+                    && ids.iter().all(|&id| self.group_position(id).is_ok()),
                 "Не удалось проверить группы участника"
             );
         }
@@ -33,8 +60,7 @@ impl Index {
     }
     pub(super) fn checked_groups(&self, ids: &[u64]) -> Result<Vec<u64>> {
         ensure!(
-            ids.iter()
-                .all(|&id| id > 0 && id <= self.groups.len() as u64),
+            ids.iter().all(|&id| self.group_position(id).is_ok()),
             "Укажите существующие группы"
         );
         let mut result = ids.to_vec();
@@ -46,7 +72,7 @@ impl Index {
         member
             .groups
             .iter()
-            .map(|&id| self.groups[(id - 1) as usize].clone())
+            .map(|&id| self.groups[self.group_position(id).expect("validated group")].clone())
             .collect()
     }
 }
@@ -97,6 +123,19 @@ impl Repository {
         roots: &[crate::Id],
         catalogs: &[crate::Id],
     ) -> Result<Group> {
+        let (_guard, mut index) = self.acquire()?;
+        let group = self.prepare_group(&mut index, id, name, roots, catalogs)?;
+        self.write(&index)?;
+        Ok(group)
+    }
+    pub(super) fn prepare_group(
+        &self,
+        index: &mut Index,
+        id: Option<u64>,
+        name: &str,
+        roots: &[crate::Id],
+        catalogs: &[crate::Id],
+    ) -> Result<Group> {
         let name = name.trim();
         ensure!(line(name, 96), "Введите название группы до 96 символов");
         ensure!(
@@ -104,15 +143,15 @@ impl Repository {
             "Укажите хотя бы одну модель или классификатор"
         );
         let names = roots.iter().copied().collect::<BTreeSet<_>>();
-        let (_guard, mut index) = self.acquire()?;
         let key = if let Some(id) = id {
-            ensure!(
-                id > 0 && id <= index.groups.len() as u64,
-                "Нет такой группы"
-            );
+            index.group_position(id)?;
             id
         } else {
-            index.groups.len() as u64 + 1
+            index
+                .last_group
+                .unwrap_or(index.groups.len() as u64)
+                .checked_add(1)
+                .context("Закончились номера групп")?
         };
         ensure!(
             !index
@@ -121,7 +160,7 @@ impl Repository {
                 .any(|g| g.id != key && g.name.to_lowercase() == name.to_lowercase()),
             "Группа с этим названием уже существует"
         );
-        let project = Project::from_rsf(&self.contents(&index, index.head())?)?;
+        let project = Project::from_rsf(&self.contents(index, index.head())?)?;
         let mut models = project
             .models
             .iter()
@@ -147,7 +186,7 @@ impl Repository {
         );
         if !catalogs.is_empty() {
             index.compact = Some(index.compact());
-            index.format = CATALOG_VERSION;
+            index.format = index.format.max(CATALOG_VERSION);
         }
         let group = Group {
             id: key,
@@ -156,12 +195,15 @@ impl Repository {
             catalogs,
         };
         if id.is_none() {
+            if let Some(last) = &mut index.last_group {
+                *last = key;
+            }
             index.groups.push(group.clone());
         } else {
-            index.groups[slot(key)?] = group.clone();
+            let i = index.group_position(key)?;
+            index.groups[i] = group.clone();
         }
         index.format = index.format.max(GROUP_VERSION);
-        self.write(&index)?;
         Ok(group)
     }
 

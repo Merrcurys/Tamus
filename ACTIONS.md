@@ -1,16 +1,16 @@
 # Команды окон и плагинов Ramus
 
-## Действия без повторов · 154 из 162 · 95,1%
+## Действия без повторов · 155 из 162 · 95,7%
 
-**Это доля действий с проверяемым аналогом среди двух перечней команд Ramus.** Она не измеряет долю переписанного кода, трудоёмкость остатка и готовность всего приложения. Осталось 8. Частичный аналог есть у 3, прямого аналога нет у 5.
+**Это доля действий с проверяемым аналогом среди двух перечней команд Ramus.** Она не измеряет долю переписанного кода, трудоёмкость остатка и готовность всего приложения. Осталось 7. Частичный аналог есть у 2, прямого аналога нет у 5.
 
 | Источник | Всего | Есть | Часть | Нет |
 | --- | ---: | ---: | ---: | ---: |
 | [Главное окно](PORTING.md) | 85 | 85 | 0 | 0 |
-| Окна и плагины | 105 | 97 | 3 | 5 |
-| **Без повторов** | **162** | **154** | **3** | **5** |
+| Окна и плагины | 105 | 98 | 2 | 5 |
+| **Без повторов** | **162** | **155** | **2** | **5** |
 
-Из 85 констант главного окна и 105 фиксированных имён в окнах и плагинах получилось 85 + 105 − 28 = 162 действий. Объединены 28 пар по назначению. В 2 из них совпадает и строковое значение. Сами перечни извлечены из исходников. Соответствия и границы действий проверены вручную. Каждое действие имеет один голос. Пара зачтена только при наличии аналога с тестом для каждого имени. Число разных тестов Rust для двух перечней — 111.
+Из 85 констант главного окна и 105 фиксированных имён в окнах и плагинах получилось 85 + 105 − 28 = 162 действий. Объединены 28 пар по назначению. В 2 из них совпадает и строковое значение. Сами перечни извлечены из исходников. Соответствия и границы действий проверены вручную. Каждое действие имеет один голос. Пара зачтена только при наличии аналога с тестом для каждого имени. Число разных тестов Rust для двух перечней — 112.
 
 Полные таблицы содержат ссылки на Java, Rust и тесты. Например, открытие страницы встроенного браузера и локальная публикация проекта считаются разными действиями. Выгрузка отчёта и выгрузка страниц в HTML объединены консервативно. Выбор записей в списке потоков и выбор несвязанных строк классификатора различаются и по объекту, и по обработчику.
 
@@ -20,7 +20,6 @@
 
 | Статус | Команда Ramus | Что требуется проверить или добавить |
 | --- | --- | --- |
-| Часть | [Action.EditUsers](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/client/src/main/java/com/ramussoft/client/AdminPanelPlugin.java#L45) | Управление ролями, группами и доступом через терминал. Нет диалога администрирования из старого клиента |
 | Часть | [Refresh](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/client/src/main/java/com/ramussoft/client/ClientPlugin.java#L123) | Получение версии и обновление отчёта. Нет сеанса сервера Java |
 | Часть | [JavaScriptConsole](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/script-framework/src/main/java/com/ramussoft/script/ScriptPlugin.java#L52) | Доступны сценарии на подмножестве JavaScript. Нет отладчика Rhino и вызова Java |
 | Нет | [RegisterApplication](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/IDEF0ViewPlugin.java#L580) | Коммерческая регистрация старого продукта отсутствует |
@@ -68,9 +67,9 @@
 
 </details>
 
-## Фиксированные имена команд · 97 из 105 · 92,4%
+## Фиксированные имена команд · 98 из 105 · 93,3%
 
-Для 97 имён найдено действие в Tamus и приведён проверяющий его пример на Rust. Частично перенесены 3, без прямого аналога остались 5. Разных тестов в таблице — 72. Несколько команд могут проверяться одним сценарием. За неполный перенос балл не начисляется.
+Для 98 имён найдено действие в Tamus и приведён проверяющий его пример на Rust. Частично перенесены 2, без прямого аналога остались 5. Разных тестов в таблице — 73. Несколько команд могут проверяться одним сценарием. За неполный перенос балл не начисляется.
 
 В [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/209dd812c4de75e429e65058ff3479a5eef48c1e) найдено 136 вызовов `putValue(…ACTION_COMMAND_KEY, …)` в исходниках Java из рабочих модулей settings.gradle. Учтены только вызовы в синтаксическом дереве. У 131 задано фиксированное имя прямо или через константу. После исключения 26 повторов осталось 105 имён. Ссылки на все места регистрации сохранены. Повторные регистрации не добавляют баллов.
 
@@ -94,7 +93,7 @@
 | Имя | Где зарегистрировано в Ramus | Статус | Результат или ограничение | Код Tamus | Проверка |
 | --- | --- | --- | --- | --- | --- |
 | `Action.ChangePassword` | [ClientPlugin 56](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/client/src/main/java/com/ramussoft/client/ClientPlugin.java#L56) | Нет | Нет смены пароля старого клиента. Tamus использует ключи участников | — | — |
-| `Action.EditUsers` | [AdminPanelPlugin 45](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/client/src/main/java/com/ramussoft/client/AdminPanelPlugin.java#L45) | Часть | Управление ролями, группами и доступом через терминал. Нет диалога администрирования из старого клиента | [store.rs](rust/team/store.rs#L440) | — |
+| `Action.EditUsers` | [AdminPanelPlugin 45](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/client/src/main/java/com/ramussoft/client/AdminPanelPlugin.java#L45) | Есть | Пользователи, роли, группы и права на компьютере сервера Tamus. Отзыв и замена личных ключей. Подключение к базе Java не поддерживается | [mod.rs](rust/desktop/admin/mod.rs#L467) | [tests.rs](rust/desktop/admin/tests.rs#L13) |
 | `Action.AddBranchChild` | [BranchView 192](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-qualifier/src/main/java/com/ramussoft/gui/branches/BranchView.java#L192) | Нет | Нет веток старой серверной базы. История локальных копий не засчитана | — | — |
 | `Action.ActivateBranch` | [BranchView 216](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-qualifier/src/main/java/com/ramussoft/gui/branches/BranchView.java#L216) | Нет | Нет веток старой серверной базы. История локальных копий не засчитана | — | — |
 | `Action.EditBranchComment` | [BranchView 244](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-qualifier/src/main/java/com/ramussoft/gui/branches/BranchView.java#L244) | Нет | Нет веток старой серверной базы. История локальных копий не засчитана | — | — |
@@ -140,13 +139,13 @@
 
 | Имя | Где зарегистрировано в Ramus | Статус | Результат или ограничение | Код Tamus | Проверка |
 | --- | --- | --- | --- | --- | --- |
-| `NewProject` | [FilePlugin 380](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/local-client/src/main/java/com/ramussoft/local/FilePlugin.java#L380) | Есть | Создать модель с выбором нотации | [files.rs](rust/desktop/files.rs#L415) | [port_commands.rs](tests/port_commands.rs#L12) |
-| `FileOpen` | [FilePlugin 404](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/local-client/src/main/java/com/ramussoft/local/FilePlugin.java#L404) | Есть | Открыть файл или каталог | [files.rs](rust/desktop/files.rs#L389) | [port_commands.rs](tests/port_commands.rs#L12) |
-| `FileSave` | [FilePlugin 117](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/local-client/src/main/java/com/ramussoft/local/FilePlugin.java#L117) | Есть | Сохранить с проверкой на внешние изменения | [files.rs](rust/desktop/files.rs#L511) | [port_commands.rs](tests/port_commands.rs#L12) |
-| `FileSaveAs` | [FilePlugin 139](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/local-client/src/main/java/com/ramussoft/local/FilePlugin.java#L139) | Есть | Записать проект под новым именем | [files.rs](rust/desktop/files.rs#L720) | [port_commands.rs](tests/port_commands.rs#L12) |
-| `Action.Exit` | [StandardFilePlugin 73](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-qualifier/src/main/java/com/ramussoft/gui/StandardFilePlugin.java#L73) | Есть | Выход с проверкой несохранённых правок | [panels.rs](rust/desktop/panels.rs#L128) | [window.rs](rust/desktop/window.rs#L372) |
-| `Undo` | [UndoRedoPlugin 67](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-framework-common/src/main/java/com/ramussoft/gui/common/UndoRedoPlugin.java#L67) | Есть | Отмена | [panels.rs](rust/desktop/panels.rs#L180) | [mod.rs](rust/desktop/mod.rs#L1662) |
-| `Redo` | [UndoRedoPlugin 76](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-framework-common/src/main/java/com/ramussoft/gui/common/UndoRedoPlugin.java#L76) | Есть | Повтор | [panels.rs](rust/desktop/panels.rs#L181) | [mod.rs](rust/desktop/mod.rs#L1662) |
+| `NewProject` | [FilePlugin 380](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/local-client/src/main/java/com/ramussoft/local/FilePlugin.java#L380) | Есть | Создать модель с выбором нотации | [files.rs](rust/desktop/files.rs#L417) | [port_commands.rs](tests/port_commands.rs#L12) |
+| `FileOpen` | [FilePlugin 404](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/local-client/src/main/java/com/ramussoft/local/FilePlugin.java#L404) | Есть | Открыть файл или каталог | [files.rs](rust/desktop/files.rs#L391) | [port_commands.rs](tests/port_commands.rs#L12) |
+| `FileSave` | [FilePlugin 117](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/local-client/src/main/java/com/ramussoft/local/FilePlugin.java#L117) | Есть | Сохранить с проверкой на внешние изменения | [files.rs](rust/desktop/files.rs#L513) | [port_commands.rs](tests/port_commands.rs#L12) |
+| `FileSaveAs` | [FilePlugin 139](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/local-client/src/main/java/com/ramussoft/local/FilePlugin.java#L139) | Есть | Записать проект под новым именем | [files.rs](rust/desktop/files.rs#L722) | [port_commands.rs](tests/port_commands.rs#L12) |
+| `Action.Exit` | [StandardFilePlugin 73](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-qualifier/src/main/java/com/ramussoft/gui/StandardFilePlugin.java#L73) | Есть | Выход с проверкой несохранённых правок | [panels.rs](rust/desktop/panels.rs#L131) | [window.rs](rust/desktop/window.rs#L372) |
+| `Undo` | [UndoRedoPlugin 67](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-framework-common/src/main/java/com/ramussoft/gui/common/UndoRedoPlugin.java#L67) | Есть | Отмена | [panels.rs](rust/desktop/panels.rs#L183) | [mod.rs](rust/desktop/mod.rs#L1672) |
+| `Redo` | [UndoRedoPlugin 76](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-framework-common/src/main/java/com/ramussoft/gui/common/UndoRedoPlugin.java#L76) | Есть | Повтор | [panels.rs](rust/desktop/panels.rs#L184) | [mod.rs](rust/desktop/mod.rs#L1672) |
 | `ProjectPreferences` | [PreferenciesPlugin 91](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-framework-core/src/main/java/com/ramussoft/gui/core/PreferenciesPlugin.java#L91) | Есть | Реквизиты, статус и читатели проекта. Размер по умолчанию, исключения и раздельное масштабирование рисунков и текста | [project_options.rs](rust/desktop/project_options.rs#L364) | [project_options.rs](rust/desktop/project_options.rs#L466) |
 | `ApplicationPreferences` | [PreferenciesPlugin 43](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-framework-core/src/main/java/com/ramussoft/gui/core/PreferenciesPlugin.java#L43) | Есть | Оформление новых объектов, таблицы и матрицы, параметры сервера, повторное открытие и поведение редактора | [mod.rs](rust/desktop/settings/mod.rs#L269) | [tests.rs](rust/desktop/settings/tests.rs#L5) |
 | `ModelProperties` | [ModelsView 424](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/ModelsView.java#L424) | Есть | Свойства модели | [properties.rs](rust/desktop/properties.rs#L720) | [project.rs](tests/project.rs#L4) |
@@ -160,14 +159,14 @@
 
 | Имя | Где зарегистрировано в Ramus | Статус | Результат или ограничение | Код Tamus | Проверка |
 | --- | --- | --- | --- | --- | --- |
-| `CreateFunction` | [ModelsView 363](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/ModelsView.java#L363) | Есть | Модель в текущем проекте | [panels.rs](rust/desktop/panels.rs#L309) | [organize.rs](tests/organize.rs#L5) |
-| `OpenFunction` | [ModelsView 60](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/ModelsView.java#L60) | Есть | Открыть диаграмму из дерева | [mod.rs](rust/desktop/mod.rs#L454) | [plugin_actions.rs](tests/plugin_actions.rs#L82) |
+| `CreateFunction` | [ModelsView 363](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/ModelsView.java#L363) | Есть | Модель в текущем проекте | [panels.rs](rust/desktop/panels.rs#L312) | [organize.rs](tests/organize.rs#L5) |
+| `OpenFunction` | [ModelsView 60](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/ModelsView.java#L60) | Есть | Открыть диаграмму из дерева | [mod.rs](rust/desktop/mod.rs#L456) | [plugin_actions.rs](tests/plugin_actions.rs#L82) |
 | `DeleteModel` | [ModelsView 397](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/ModelsView.java#L397) | Есть | Удалить с проверкой и отменой | [organize.rs](rust/desktop/organize.rs#L214) | [organize.rs](tests/organize.rs#L62) |
 | `Action.CreateFromText` | [IDEF0TabView 83](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/IDEF0TabView.java#L83) | Есть | Блоки из строк текста | [processes.rs](rust/desktop/processes.rs#L380) | [process_list.rs](tests/process_list.rs#L50) |
 | `Action.HandCopy` | [IDEF0TabView 99](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/IDEF0TabView.java#L99) | Есть | Взять образец оформления и нанести щелчком на другие объекты, в том числе на другом листе. Shift сохраняет размер | [brush.rs](rust/desktop/canvas/brush.rs#L27) | [activation.rs](rust/desktop/canvas/activation.rs#L170) |
 | `loadModelsFromFile` | [IDEF0ViewPlugin 457](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/IDEF0ViewPlugin.java#L457) | Есть | Перенос выбранной модели или поддерева | [transfer.rs](rust/desktop/transfer.rs#L83) | [transfer.rs](tests/transfer.rs#L183) |
-| `ImportFromIDL` | [IDEF0ViewPlugin 779](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/IDEF0ViewPlugin.java#L779) | Есть | Чтение IDL | [files.rs](rust/desktop/files.rs#L571) | [idl.rs](tests/idl.rs#L32) |
-| `ExportToIDL` | [IDEF0ViewPlugin 800](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/IDEF0ViewPlugin.java#L800) | Есть | Вывод активной модели в IDL | [files.rs](rust/desktop/files.rs#L733) | [idl.rs](tests/idl.rs#L32) |
+| `ImportFromIDL` | [IDEF0ViewPlugin 779](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/IDEF0ViewPlugin.java#L779) | Есть | Чтение IDL | [files.rs](rust/desktop/files.rs#L573) | [idl.rs](tests/idl.rs#L32) |
+| `ExportToIDL` | [IDEF0ViewPlugin 800](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/idef0/IDEF0ViewPlugin.java#L800) | Есть | Вывод активной модели в IDL | [files.rs](rust/desktop/files.rs#L735) | [idl.rs](tests/idl.rs#L32) |
 | `Action.ExportToExcel` | [ExcelPlugin 62](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/excel-import-export/src/main/java/com/ramussoft/excel/ExcelPlugin.java#L62) | Есть | Книга с выбранными классификаторами | [catalog.rs](rust/desktop/catalog.rs#L359) | [workbook.rs](tests/workbook.rs#L59) |
 | `Action.ImportFromExcel` | [ExcelPlugin 123](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/excel-import-export/src/main/java/com/ramussoft/excel/ExcelPlugin.java#L123) | Есть | Импорт листов книги | [mod.rs](rust/desktop/catalog/workbook/mod.rs#L353) | [workbook.rs](tests/workbook.rs#L180) |
 | `Action.ImportQualifiers` | [StandardFilePlugin 205](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-qualifier/src/main/java/com/ramussoft/gui/StandardFilePlugin.java#L205) | Есть | Добавить выбранные классификаторы из RSF. Создать отдельно, сохранить совпадения или обновить заполненные значения | [exchange.rs](rust/desktop/exchange.rs#L432) | [catalog_exchange.rs](tests/transfer/catalog_exchange.rs#L67) |
@@ -183,7 +182,7 @@
 | `GoForward` | [Navigator 303](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/print/web/Navigator.java#L303) | Есть | Перейти вперёд | [mod.rs](rust/desktop/browser/mod.rs#L215) | [tests.rs](rust/desktop/browser/tests.rs#L101) |
 | `toStart` | [Navigator 261](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/print/web/Navigator.java#L261) | Есть | Оглавление открытого проекта | [mod.rs](rust/desktop/browser/mod.rs#L80) | [tests.rs](rust/desktop/browser/tests.rs#L43) |
 | `refresh_current_page` | [Navigator 492](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/print/web/Navigator.java#L492) | Есть | Обновить открытую страницу | [controls.rs](rust/desktop/browser/controls.rs#L100) | [tests.rs](rust/desktop/browser/tests.rs#L269) |
-| `Action.ExportToHTML` | [HTMLPrintable 324](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-framework-common/src/main/java/com/ramussoft/gui/common/print/HTMLPrintable.java#L324), [Navigator 592](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/print/web/Navigator.java#L592) | Есть | Страницы проекта и отчёты в формате HTML | [panels.rs](rust/desktop/panels.rs#L144) | [web.rs](tests/web.rs#L31) |
+| `Action.ExportToHTML` | [HTMLPrintable 324](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/gui-framework-common/src/main/java/com/ramussoft/gui/common/print/HTMLPrintable.java#L324), [Navigator 592](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/print/web/Navigator.java#L592) | Есть | Страницы проекта и отчёты в формате HTML | [panels.rs](rust/desktop/panels.rs#L147) | [web.rs](tests/web.rs#L31) |
 
 ## Матрицы
 
