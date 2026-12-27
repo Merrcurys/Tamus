@@ -4,6 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod attachments;
 mod combine;
 mod groups;
 pub use groups::{CatalogDrop, CatalogEntry};
@@ -251,6 +252,9 @@ impl Database {
                 );
                 return Ok(());
             }
+            if kind == "File" {
+                self.check_file_cell(id, attr)?;
+            }
             self.edit(table)
                 .retain(|r| r.element() != id || r.attr() != attr);
             if kind == "File" {
@@ -319,26 +323,6 @@ impl Database {
             _ => bail!("Используйте специальный редактор атрибута"),
         };
         self.put_value(table, id, attr, row);
-        Ok(())
-    }
-
-    pub fn attach_file(&mut self, id: Id, attr: Id, name: &str, bytes: Vec<u8>) -> Result<()> {
-        ensure!(
-            self.kind(attr) == "File" && self.element(id).is_some(),
-            "Некорректный атрибут файла"
-        );
-        ensure!(
-            !name.contains(['/', '\\']) && !name.trim().is_empty(),
-            "Требуется имя файла"
-        );
-        self.put_file(&format!("elements/{id}/{attr}/Core/file"), bytes)?;
-        let time = timestamp();
-        self.put_value(
-            "attached_files",
-            id,
-            attr,
-            row! {"UPLOAD_TIME":&time,"LAST_MODIFIED_TIME":&time,"NAME":name,"PATH":""},
-        );
         Ok(())
     }
 
