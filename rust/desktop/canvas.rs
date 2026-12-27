@@ -737,7 +737,8 @@ impl Editor {
         }
         if tool == Tool::Select
             && self.canvas.gesture.is_none()
-            && let Some(cell) = readers::hit(d, q)
+            && let Some(model) = self.doc.model()
+            && let Some(cell) = readers::hit(model, d, q)
         {
             if response.clicked() {
                 self.open_readers(cell);
@@ -746,7 +747,10 @@ impl Editor {
             if response.hovered() && !response.drag_started() && !response.secondary_clicked() {
                 ctx.set_cursor_icon(CursorIcon::PointingHand);
                 let help = match cell {
-                    readers::Cell::List => "Все читатели листа",
+                    readers::Cell::List if model.reader_source(d).id == model.root => {
+                        "Читатели проекта"
+                    }
+                    readers::Cell::List => "Читатели листа",
                     readers::Cell::Add => "Добавить читателя",
                     readers::Cell::Entry(..) => "Изменить имя или дату чтения",
                 };

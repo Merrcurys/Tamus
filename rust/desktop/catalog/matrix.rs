@@ -207,6 +207,24 @@ impl Cursor {
                         colors.row(row)
                     };
                     let r = shaded_cell(ui, label, w, 0, active || old.is_some(), false, paint);
+                    // The focused cell may be empty. Only an actual link is checked.
+                    r.ctx.accesskit_node_builder(r.id, |node| {
+                        use egui::accesskit::Toggled;
+                        let source = spoken(db.label(pair.0));
+                        let target = spoken(db.label(pair.1));
+                        let text = match old {
+                            None => "Нет связи".into(),
+                            Some("") => "Связь без метки".into(),
+                            Some(value) => format!("Метка {}", spoken(value)),
+                        };
+                        node.set_label(format!("{source} → {target} · {text}"));
+                        node.set_description(format!("Строка {row} · столбец {col}"));
+                        node.set_toggled(if old.is_some() {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        });
+                    });
                     if old == Some("") {
                         let center = r.rect.center();
                         ui.painter().circle_stroke(

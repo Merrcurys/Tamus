@@ -208,6 +208,16 @@ pub(super) fn cell(
     shaded_cell(ui, text, width, depth, active, header, None)
 }
 
+fn spoken(text: &str) -> String {
+    let line = text.lines().next().unwrap_or_default();
+    let mut chars = line.chars();
+    let mut part: String = chars.by_ref().take(128).collect();
+    if chars.next().is_some() || line.len() != text.len() {
+        part.push('…');
+    }
+    part
+}
+
 fn shaded_cell(
     ui: &mut Ui,
     text: &str,
@@ -219,6 +229,20 @@ fn shaded_cell(
 ) -> egui::Response {
     let (r, s) = ui.allocate_exact_size(vec2(width, 30.), egui::Sense::click());
     if ui.is_rect_visible(r) {
+        let line = text.lines().next().unwrap_or_default();
+        s.widget_info(|| {
+            let label = spoken(text);
+            if header {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, s.enabled(), label)
+            } else {
+                egui::WidgetInfo::selected(
+                    egui::WidgetType::SelectableLabel,
+                    s.enabled(),
+                    active,
+                    label,
+                )
+            }
+        });
         ui.painter().rect_filled(
             r,
             0.,
@@ -251,7 +275,7 @@ fn shaded_cell(
             ui,
             r.left_center() + vec2(9. + offset, 0.),
             r.right() - 6.,
-            text.lines().next().unwrap_or_default(),
+            line,
             13.5,
             header,
             if let Some((_, ink)) = colors {
@@ -1540,6 +1564,9 @@ impl Editor {
                         false,
                         shades,
                     );
+                    number.ctx.accesskit_node_builder(number.id, |node| {
+                        node.set_label(format!("Строка {ordinal} · {}", spoken(db.label(id))));
+                    });
                     if nested.is_none() {
                         if number.double_clicked() {
                             record = Some(id);
@@ -1591,7 +1618,7 @@ impl Editor {
                     });
                 }
             } else {
-                let (id, depth, _) = item_row.unwrap();
+                let (id, depth, ordinal) = item_row.unwrap();
                 let data = db.display_cell(id, a.attr());
                 let data = if formulas.contains(&tamus::formula::Target::Cell {
                     element: id,
@@ -1611,7 +1638,18 @@ impl Editor {
                             .name_cell(ui, db, (&rows, n - 1), visible, w, shades)
                     }
                 } else {
-                    shaded_cell(ui, visible, w, 0, id == self.catalog.item, false, shades).clicked()
+                    let value =
+                        shaded_cell(ui, visible, w, 0, id == self.catalog.item, false, shades);
+                    value.ctx.accesskit_node_builder(value.id, |node| {
+                        let column = spoken(a.get("ATTRIBUTE_NAME"));
+                        let shown = if data.is_empty() {
+                            "Пусто".into()
+                        } else {
+                            spoken(&data)
+                        };
+                        node.set_label(format!("{column} · строка {ordinal} · {shown}"));
+                    });
+                    value.clicked()
                 };
                 if clicked {
                     select = Some((id, a.attr()));

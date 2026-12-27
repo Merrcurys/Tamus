@@ -284,7 +284,23 @@ impl Database {
                 || old.term_attribute != m.term_attribute
                 || old.default_size != m.default_size
         });
-        if changed {
+        // Ramus returns null for ProjectOptions without model_preferences,
+        // even if the readers table has rows. Create the record with valid
+        // dates when adding the first project reader to a legacy model.
+        let needs_preferences = m.pages.get(&m.root).is_some_and(|page| {
+            !page.readers.is_empty()
+                && previous
+                    .and_then(|m| m.pages.get(&m.root))
+                    .is_some_and(|old| old.readers != page.readers)
+                && self
+                    .value(
+                        "model_preferences",
+                        m.root,
+                        self.attr("F_PROJECT_PREFERENCES"),
+                    )
+                    .is_none()
+        });
+        if changed || needs_preferences {
             let created = if m.created.trim().is_empty() {
                 opened_at
             } else {

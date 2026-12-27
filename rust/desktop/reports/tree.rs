@@ -368,6 +368,8 @@ impl Editor {
             let rect = outer.shrink2(vec2(0., gap * 0.5));
             let folder = has_children(&rows, i);
             let closed = !filtering && self.report.tree.folded.contains(&id);
+            selectable_name(&hit, &row.name, active);
+            let toggle = folder && !filtering && disclosure(&hit, !closed);
             if active || hit.hovered() || hit.dragged() {
                 ui.painter().rect_filled(
                     rect,
@@ -439,8 +441,8 @@ impl Editor {
                     action = Some(Action::Move(rows[d.index].id, to));
                 }
             }
-            if hit.clicked() {
-                if arrow {
+            if toggle || hit.clicked() {
+                if toggle || arrow && hit.clicked_by(egui::PointerButton::Primary) {
                     if closed {
                         self.report.tree.folded.remove(&id);
                     } else {

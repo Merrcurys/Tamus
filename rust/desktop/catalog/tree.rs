@@ -396,6 +396,19 @@ impl CatalogUi {
         }
         let c = r.right_center() - vec2(11. + extra, 0.);
         if can_fold {
+            hit.widget_info(|| {
+                let action = if closed {
+                    "Развернуть"
+                } else {
+                    "Свернуть"
+                };
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::Button,
+                    hit.enabled(),
+                    format!("{action} · {label}"),
+                )
+            });
+            let fold = disclosure(&hit, !closed);
             if hit.hovered() {
                 painter.circle_filled(c, 10., palette().select);
             }
@@ -414,14 +427,15 @@ impl CatalogUi {
             );
             painter.line_segment([c + v[0], c + v[1]], pen);
             painter.line_segment([c + v[1], c + v[2]], pen);
-            if hit
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(if closed {
-                    "Развернуть ветку"
-                } else {
-                    "Свернуть ветку"
-                })
-                .clicked()
+            if fold
+                || hit
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(if closed {
+                        "Развернуть ветку"
+                    } else {
+                        "Свернуть ветку"
+                    })
+                    .clicked()
             {
                 self.tree.toggle(id);
                 self.item = id;

@@ -473,8 +473,9 @@ impl Svg {
         }
         self.field(553. * sx, 14., 83. * sx, "start", "ЧИТАТЕЛЬ");
         self.field(684. * sx, 14., 49. * sx, "end", "ДАТА");
-        for (i, index) in frame_readers(&p.readers).into_iter().enumerate() {
-            let r = &p.readers[index];
+        let readers = &m.reader_source(p).readers;
+        for (i, index) in frame_readers(readers).into_iter().enumerate() {
+            let r = &readers[index];
             let yy = 30. + i as f64 * 16.65;
             self.field(553. * sx, yy, 79. * sx, "start", &r.name);
             self.field(684. * sx, yy, 51. * sx, "end", &stamp(&r.date, ""));

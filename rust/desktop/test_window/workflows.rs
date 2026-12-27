@@ -414,3 +414,193 @@ fn accessible_catalog_removal_waits_for_confirmation_and_restores_the_original_o
     assert_eq!(app.project().db.children(q, -1), [first, item, last]);
     assert_eq!(app.project().rsf().unwrap(), before);
 }
+
+#[test]
+fn accessible_project_tree_exposes_every_section_and_opens_sheets_separately_from_folding() {
+    use egui::accesskit::Action;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = editor(dir.path(), Project::demo(), View::Diagram);
+    let mut w = show(&mut app);
+    for (name, view) in [
+        ("Классификаторы", View::Catalog),
+        ("Матрицы", View::Matrix),
+        ("Отчёты", View::Reports),
+        ("Графики", View::Charts),
+        ("Навигатор", View::Navigator),
+        ("Диаграммы", View::Diagram),
+    ] {
+        w.accessible_button(&mut app, name);
+        assert_eq!(app.view, view);
+    }
+    let tree = app.doc.model().unwrap().tree();
+    let title = |i: usize| format!("{} · {}", tree[i].code, tree[i].name);
+    assert_eq!(app.doc.page_id(), tree[0].id);
+    w.accessible_action(&mut app, &title(0), Action::Collapse);
+    assert!(app.folded.contains(&tree[0].id));
+    assert_eq!(app.doc.page_id(), tree[0].id);
+    w.accessible_action(&mut app, &title(0), Action::Expand);
+    assert!(!app.folded.contains(&tree[0].id));
+    w.accessible_button(&mut app, &title(1));
+    assert_eq!(app.doc.page_id(), tree[1].id);
+    w.accessible_button(&mut app, &title(2));
+    assert_eq!(app.doc.selected(), Some(Selection::Block(tree[2].id)));
+    assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
+}
+
+#[test]
+fn accessible_catalog_and_report_trees_select_the_requested_entries_and_keep_the_model() {
+    use egui::accesskit::Action;
+    use tamus::catalog::CatalogDrop;
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::demo();
+    let folder = p.add_catalog("Адреса").unwrap();
+    let q = p.add_catalog("Филиалы").unwrap();
+    p.move_catalog(q, CatalogDrop::Inside(folder)).unwrap();
+    let first = p.add_item(q, -1, "Области").unwrap();
+    let sub = p.add_item(q, first, "Город").unwrap();
+    let template = p.standard_report(q).unwrap();
+    let report = p.add_report(-1, "Журнал", &template).unwrap();
+    let child = p.add_report(report, "Каталог адресов", &template).unwrap();
+    let mut app = editor(dir.path(), p, View::Catalog);
+    app.select_data_source(folder);
+    let mut w = show(&mut app);
+    // Hover the disclosure triangle without clicking it. The separate
+    // accessibility command should open the folder, not collapse it.
+    w.ctx.enable_accesskit();
+    let tree = w.render(&mut app, vec![], Modifiers::NONE).unwrap();
+    let (_, folder_node) = tree
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some("Адреса") && n.supports_action(Action::Collapse))
+        .unwrap();
+    let bounds = folder_node.bounds().unwrap();
+    let pos = pos2(bounds.x0 as f32 + 6., ((bounds.y0 + bounds.y1) / 2.) as f32);
+    w.input(&mut app, vec![Event::PointerMoved(pos)], Modifiers::NONE);
+    w.accessible_button(&mut app, "Адреса");
+    w.accessible_action(&mut app, "Адреса", Action::Collapse);
+    w.accessible_action(&mut app, "Адреса", Action::Expand);
+    w.accessible_button(&mut app, "Филиалы");
+    assert_eq!(app.catalog.q, q);
+    w.accessible_action(&mut app, "Свернуть · Области", Action::Collapse);
+    assert!(!w.shows("Город"));
+    w.accessible_action(&mut app, "Развернуть · Области", Action::Expand);
+    w.accessible_button(&mut app, "Город");
+    assert_eq!(app.catalog.item, sub);
+    w.click(&mut app, "Отмена");
+    w.accessible_button(&mut app, "Отчёты");
+    w.accessible_action(&mut app, "Журнал", Action::Collapse);
+    w.accessible_action(&mut app, "Журнал", Action::Expand);
+    w.accessible_button(&mut app, "Каталог адресов");
+    assert_eq!(app.report.id, child);
+    assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
+}
+
+#[test]
+fn accessible_matrix_distinguishes_the_active_empty_cell_and_both_kinds_of_link() {
+    use egui::accesskit::Toggled;
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::empty();
+    let q = p.add_catalog("Роли").unwrap();
+    let t = p.add_catalog("Документы").unwrap();
+    let person = p.add_item(q, -1, "Эксперт").unwrap();
+    p.add_item(t, -1, "Акт").unwrap();
+    let note = p.add_item(t, -1, "Заявка").unwrap();
+    let tag = p.add_item(t, -1, "Договор").unwrap();
+    let id = p.add_column(q, "Согласование", "ElementList", t).unwrap();
+    p.db.link(id, person, note, Some("")).unwrap();
+    p.db.link(id, person, tag, Some("Аудит")).unwrap();
+    let before = p.rsf().unwrap();
+    let mut app = editor(dir.path(), p, View::Matrix);
+    app.matrix_mode(id, false);
+    let mut w = show(&mut app);
+    w.ctx.enable_accesskit();
+    let frame = w.render(&mut app, vec![], Modifiers::NONE).unwrap();
+    let empty = "Эксперт → Акт · Нет связи";
+    for (name, state) in [
+        (empty, Toggled::False),
+        ("Эксперт → Заявка · Связь без метки", Toggled::True),
+        ("Эксперт → Договор · Метка Аудит", Toggled::True),
+    ] {
+        let (_, node) = frame
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(name))
+            .unwrap_or_else(|| panic!("Нет ячейки {name}"));
+        assert_eq!(node.toggled(), Some(state));
+        assert!(node.description().unwrap().contains("Строка 1"));
+    }
+    w.accessible_button(&mut app, empty);
+    let written = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+    assert_eq!(written.db.matrix_info()[0].links, 3);
+    assert!(app.doc.undo());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn accessible_value_identifies_column_and_row_for_repeated_quantities() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::empty();
+    let q = p.add_catalog("Товары").unwrap();
+    let count = p.add_column(q, "Количество", "Long", -1).unwrap();
+    let a = p.add_item(q, -1, "Чай").unwrap();
+    let b = p.add_item(q, -1, "Кофе").unwrap();
+    for row in [a, b] {
+        p.db.set_cell(row, count, "50").unwrap();
+    }
+    let mut app = editor(dir.path(), p, View::Catalog);
+    app.select_data_source(q);
+    let mut w = show(&mut app);
+    for (label, row) in [
+        ("Количество · строка 2 · 50", b),
+        ("Количество · строка 1 · 50", a),
+    ] {
+        w.accessible_button(&mut app, label);
+        assert_eq!(app.catalog.item, row);
+        w.click(&mut app, "Отмена");
+    }
+    assert!(app.doc.can_undo().is_none() && !app.doc.dirty());
+}
+
+#[test]
+fn separate_reader_checkbox_copies_the_visible_list_only_after_apply() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::demo();
+    let root = p.models[0].root;
+    let child = p.page(root).unwrap().blocks[0].id;
+    let first = model::Reader {
+        name: "Анна".into(),
+        date: "2024-02-29".into(),
+    };
+    p.page_mut(root).unwrap().readers.push(first.clone());
+    let mut app = editor(dir.path(), p, View::Diagram);
+    assert!(app.doc.navigate(child));
+    let before = app.project().rsf().unwrap();
+    let mut w = show(&mut app);
+    for apply in [false, true] {
+        app.open_readers(readers::Cell::List);
+        w.redraw(&mut app);
+        assert!(w.shows("Читатели проекта"));
+        w.click(&mut app, "Отдельный список для этого листа");
+        w.redraw(&mut app);
+        assert!(w.shows("Читатели листа"));
+        assert!(!app.doc.dirty() && app.doc.page().unwrap().readers.is_empty());
+        w.click(
+            &mut app,
+            if apply {
+                "Применить"
+            } else {
+                "Отмена"
+            },
+        );
+        assert!(app.dialog.is_none());
+        assert_eq!(app.doc.dirty(), apply);
+    }
+    assert_eq!(app.doc.page_id(), child);
+    assert_eq!(
+        app.doc.page().unwrap().readers,
+        std::slice::from_ref(&first)
+    );
+    assert_eq!(app.project().page(root).unwrap().readers, [first]);
+    undo_all(&mut app, &before);
+    assert!(app.doc.page().unwrap().readers.is_empty());
+}

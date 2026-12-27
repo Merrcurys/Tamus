@@ -92,6 +92,8 @@ impl Editor {
             }
             let folder = e.children > 0;
             let closed = self.catalog.groups.folded.contains(&q) && !filtering;
+            selectable_name(&hit, &e.name, active);
+            let toggle = folder && !filtering && disclosure(&hit, !closed);
             let tint = if active { pal.accent } else { pal.ink };
             let mut cursor = rect.left_center() + vec2(10. + e.depth.min(7) as f32 * 13., 0.);
             let inside_arrow =
@@ -150,8 +152,8 @@ impl Editor {
                     action = Some(Command::Move(entries[drag.at].qualifier, place));
                 }
             }
-            if hit.clicked() {
-                if inside_arrow {
+            if toggle || hit.clicked() {
+                if toggle || inside_arrow && hit.clicked_by(egui::PointerButton::Primary) {
                     fold = Some(i)
                 } else {
                     choose = Some(q)

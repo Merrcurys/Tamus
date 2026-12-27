@@ -261,6 +261,7 @@ impl Editor {
     pub(super) fn top(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let (r, s) = ui.allocate_exact_size(Vec2::splat(28.), egui::Sense::click());
+            s.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, s.enabled(), "Начальный экран"));
             glyph(ui.painter(), r, palette().paper, Glyph::Logo);
             if s.on_hover_text("Начальный экран").clicked() {
                 self.request(Request::Home);
@@ -654,6 +655,7 @@ impl Editor {
             let (r, response) =
                 ui.allocate_exact_size(vec2(ui.available_width(), 29.), egui::Sense::click());
             let active = id == selected;
+            selectable_name(&response, &name, active);
             if active || response.hovered() {
                 ui.painter().rect_filled(
                     r,
@@ -798,6 +800,14 @@ impl Editor {
                             vec2(ui.available_width(), 29.),
                             egui::Sense::click(),
                         );
+                        s.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::Button,
+                                s.enabled(),
+                                &entry.name,
+                            )
+                        });
+                        let toggle = query.is_empty() && disclosure(&s, open);
                         let x = r.left() + 4. + (entry.depth.min(6) as f32) * 12.;
                         if s.hovered() {
                             ui.painter().rect_filled(r, 5., palette().base);
@@ -827,7 +837,7 @@ impl Editor {
                         let s = s
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(&entry.name);
-                        if s.clicked() {
+                        if toggle || s.clicked() {
                             if open {
                                 self.folded.insert(entry.key);
                             } else {
@@ -935,9 +945,12 @@ impl Editor {
                                 palette().ink
                             },
                         );
+                        let title = format!("{} · {}", n.code, n.name);
+                        selectable_name(&s, &title, selected);
+                        let toggle = branch && query.is_empty() && disclosure(&s, open);
                         let s = s
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(format!("{} · {}", n.code, n.name));
+                            .on_hover_text(title);
                         let sheet =
                             n.id == m.root || m.pages.get(&n.id).is_some_and(Page::has_content);
                         if sheet {
@@ -969,8 +982,10 @@ impl Editor {
                                 || s.clicked() && ui.input(|i| i.modifiers.command))
                         {
                             open_tab = Some(n.id);
-                        } else if s.clicked() {
-                            if branch && s.interact_pointer_pos().is_some_and(|p| p.x < x + 16.) {
+                        } else if toggle || s.clicked() {
+                            if toggle
+                                || branch && s.interact_pointer_pos().is_some_and(|p| p.x < x + 16.)
+                            {
                                 if open {
                                     self.folded.insert(n.id);
                                 } else {

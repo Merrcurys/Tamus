@@ -599,6 +599,16 @@ impl TreeNode {
 }
 
 impl Model {
+    /// Ramus looks up readers on the root function. A sheet-specific list
+    /// already stored by Tamus takes precedence on that sheet only.
+    pub fn reader_source<'a>(&'a self, page: &'a Page) -> &'a Page {
+        if page.id != self.root && page.readers.is_empty() {
+            self.pages.get(&self.root).unwrap_or(page)
+        } else {
+            page
+        }
+    }
+
     pub fn new(root: Id, qualifier: Id, name: impl Into<String>, notation: Notation) -> Self {
         let name = name.into();
         let now = timestamp();

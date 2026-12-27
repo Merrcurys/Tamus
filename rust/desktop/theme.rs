@@ -577,9 +577,46 @@ pub fn tool(ui: &mut Ui, g: Glyph, help: &str, active: bool) -> egui::Response {
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(help)
 }
+/// Painted labels have no native control. Give the same response a name and
+/// a selection state, so keyboard or assistive activation follows its click.
+pub(super) fn selectable_name(hit: &egui::Response, label: &str, active: bool) {
+    hit.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            hit.enabled(),
+            active,
+            label,
+        )
+    });
+}
+
+/// Expand and collapse are distinct from opening a sheet. Honour only the
+/// action that changes the current state, including on repeated input.
+pub(super) fn disclosure(hit: &egui::Response, open: bool) -> bool {
+    use egui::accesskit::Action;
+    let action = if open {
+        Action::Collapse
+    } else {
+        Action::Expand
+    };
+    let enabled = hit.enabled();
+    let visible = hit.ctx.accesskit_node_builder(hit.id, |node| {
+        node.set_expanded(open);
+        if enabled {
+            node.add_action(action);
+        }
+    });
+    visible.is_some()
+        && enabled
+        && hit
+            .ctx
+            .input(|i| i.has_accesskit_action_request(hit.id, action))
+}
+
 pub fn nav_item(ui: &mut Ui, icon: Glyph, name: &str, active: bool) -> egui::Response {
     let (r, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), 31.), egui::Sense::click());
+    selectable_name(&response, name, active);
     if active || response.hovered() {
         ui.painter().rect_filled(
             r,

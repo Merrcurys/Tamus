@@ -380,7 +380,7 @@ def fields(evidence):
             "Пример должен проверять каждое пользовательское поле ровно по назначению")
     check = evidence.link("registered_user_fields_exchange_values_with_ramus", "Образец и проверка значений в Rust")
     preview = evidence.link("one_template_renders_each_invoice_and_links_keep_their_own_source", "Два заказа и шаблон графика")
-    yield f"## Поля · {len(user)} пользовательских типов с проверкой · {len(system)} системных отдельно"
+    yield f"## Поля · {len(user)} пользовательских типов с проверкой"
     yield ""
     yield (f"[Признак isSystem()]({JAVA}{source}) взят из реестра пустой базы Ramus. "
            f"[Список](checks/ramus_fields.tsv) содержит {len(reference)} типов. "
@@ -406,7 +406,56 @@ def fields(evidence):
         handler = code(f"rust/{module}.rs", f"fn {symbol}(", symbol)
         yield f"| `{name}` | {check_java} | {handler} |"
     yield ""
-    yield "Системные типы, которые в этот показатель не входят — " + ", ".join(f"`{n}`" for n in system) + "."
+    java = "checks/SystemContract.java"
+    checks = re.findall(r'case "([\w.]+)" ->', read(ROOT / java))
+    require(sorted(checks) == system, "Нужна проверка каждого системного поля")
+    handlers = {
+        "Core.ElementList": ("catalog/links", "fn set_matrix_cells("),
+        "Core.Hierarchical": ("storage", "fn put_element("),
+        "Core.Icon": ("catalog/icons", "fn add_icon("),
+        "Eval.Function": ("formula/calc", "fn put_formula("),
+        "IDEF0.AnyToAny": ("catalog/streams", "fn write_stream_items("),
+        "IDEF0.Color": ("persist", 'self.put_value("colors"'),
+        "IDEF0.DecompositionType": ("persist", 'self.attr("F_DECOMPOSITION_TYPE")'),
+        "IDEF0.FRectangle": ("persist", 'self.attr("F_BOUNDS")'),
+        "IDEF0.Font": ("persist", 'self.attr("F_FONT")'),
+        "IDEF0.OunerId": ("persist", 'self.attr("F_OUNER_ID")'),
+        "IDEF0.ProjectPreferences": ("persist", "fn store_model("),
+        "IDEF0.Sector": ("persist", 'self.put_value("sectors"'),
+        "IDEF0.SectorBorder": ("persist", '"sector_borders",'),
+        "IDEF0.SectorPoint": ("persist", 'self.push("sector_points"'),
+        "IDEF0.SectorProperties": ("persist", 'self.put_value("sector_properties"'),
+        "IDEF0.Status": ("persist", 'self.attr("F_STATUS")'),
+        "IDEF0.TextLabel": ("persist", 'self.push("text_labels"'),
+        "IDEF0.Type": ("persist", 'self.attr("F_TYPE")'),
+        "IDEF0.VisualData": ("persist", 'self.attr("F_VISUAL_DATA")'),
+    }
+    require(sorted(handlers) == system, "Проверьте таблицу системных полей")
+    test = evidence.link("registered_system_fields_exchange_values_with_ramus", "Образец и обратная сверка")
+    first = evidence.link("first_project_reader_in_a_legacy_file_gets_non_null_project_options_in_ramus",
+                          "Первый читатель старой модели")
+    frame = evidence.link("child_frame_edits_shared_readers_or_a_deliberate_copy_without_changing_sheet",
+                          "Общий и отдельный списки")
+    yield f"## Системные поля · {len(system)} типов в 21 таблице"
+    yield ""
+    yield ("Tamus создаёт проект с блоками, стрелками, читателями, формулой, значком и текстовой пометкой. "
+           "При запуске с Java движок Ramus читает каждое значение через `Engine.getAttribute`. "
+           "Затем он меняет пометку и сохраняет новую копию. Rust сверяет все записи в обе стороны "
+           "без зависимости от их порядка. Числа с плавающей точкой сравниваются как `f64`. "
+           "Учитываются два служебных значения, которые Java добавляет при сохранении, "
+           "`REMOVED_BRANCH_ID=2147483647` у связей и `VALUE_BRANCH_ID=0` у элементов потока. "
+           "Проверка охватывает значения образца и одну правку, включая результат повторного чтения. "
+           "Сложные сочетания данных в рабочих проектах требуют отдельной проверки.")
+    yield ""
+    yield f"{test} · {first} · {frame}"
+    yield ""
+    yield "| Тип | Чтение в Ramus | Запись в Tamus |"
+    yield "| --- | --- | --- |"
+    for name in system:
+        module, needle = handlers[name]
+        check = code(java, f'case "{name}"', "SystemContract")
+        write = code(f"rust/{module}.rs", needle, module.replace("/", " / "))
+        yield f"| `{name}` | {check} | {write} |"
 
 
 def locale_examples(evidence):
@@ -570,14 +619,15 @@ def report(evidence):
            "Для запуска теста вычислений достаточно `cargo test --locked --test eval_contract`.")
     yield ""
     yield ("Для сверки полей в обеих программах после той же подготовки выполните "
-           "`python3 checks/port_status.py --java-fields`. Тест создаёт образец во временной папке. "
-           "Для проверки в Rust без Java достаточно `cargo test --locked --test field_contract`.")
+           "`python3 checks/port_status.py --java-fields`. Тесты работают во временной папке на двух образцах "
+           "и копии учебной модели. Для проверки в Rust без Java достаточно "
+           "`cargo test --locked --test field_contract --test system_contract`.")
     yield ""
     yield ("Для сверки дробей и дат на одной версии JDK 21 выполните "
            "`python3 checks/port_status.py --java-locales` после подготовки эталона. "
            "Для проверки в Rust без Java достаточно `cargo test --locked --test decimal_copy`.")
     yield ""
-    yield ("Запустите `cargo test --locked --workspace`. Для проверки всех тестов из шести "
+    yield ("Запустите `cargo test --locked --workspace`. Для проверки всех тестов из семи "
            "таблиц укажите `--log` с путём к текстовому журналу успешного запуска. "
            "Контрольный шаблон отдельно запускается командой "
            "`cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. "
@@ -600,6 +650,7 @@ if __name__ == "__main__":
                 f"Учебная модель отличается от Ramus {VERSION[:7]} · {name}")
     if args.java_fields:
         project_contract("field_contract", "TAMUS_TEST_JAVA_FIELDS")
+        project_contract("system_contract", "TAMUS_TEST_JAVA_SYSTEM")
     if args.java_locales:
         project_contract("decimal_copy", "TAMUS_TEST_JAVA_LOCALES")
     if args.java_eval:

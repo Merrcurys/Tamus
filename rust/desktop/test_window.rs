@@ -90,21 +90,29 @@ impl Window {
         frame.platform_output.accesskit_update
     }
     fn accessible_button(&mut self, app: &mut Editor, label: &str) {
-        use eframe::egui::accesskit::{Action, ActionRequest, Role};
+        self.accessible_action(app, label, eframe::egui::accesskit::Action::Click);
+    }
+    fn accessible_action(
+        &mut self,
+        app: &mut Editor,
+        label: &str,
+        action: eframe::egui::accesskit::Action,
+    ) {
+        use eframe::egui::accesskit::{ActionRequest, Role};
         self.ctx.enable_accesskit();
         let tree = self.render(app, vec![], Modifiers::NONE).unwrap();
         let mut matches = tree.nodes.iter().filter(|(_, b)| {
             b.role() == Role::Button
                 && b.label() == Some(label)
                 && !b.is_disabled()
-                && b.supports_action(Action::Click)
+                && b.supports_action(action)
         });
         let (target, _) = matches
             .next()
             .unwrap_or_else(|| panic!("Недоступна кнопка «{label}»"));
         assert!(matches.next().is_none(), "Кнопка «{label}» неоднозначна");
         let action = ActionRequest {
-            action: Action::Click,
+            action,
             target: *target,
             data: None,
         };

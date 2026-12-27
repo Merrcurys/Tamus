@@ -800,9 +800,15 @@ impl Editor {
             .on_hover_text("Изменить даты создания и ревизии в рамке")
             .clicked();
         let mut edit_readers = None;
+        let source = m.reader_source(d);
+        let scope = if source.id == m.root {
+            "проекта"
+        } else {
+            "листа"
+        };
         ui.horizontal(|ui| {
             if ui
-                .button(format!("Читатели листа  ·  {}", d.readers.len()))
+                .button(format!("Читатели {scope}  ·  {}", source.readers.len()))
                 .on_hover_text("Открыть все записи и даты чтения")
                 .clicked()
             {

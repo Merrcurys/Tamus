@@ -3,7 +3,7 @@
 use super::*;
 use chrono::Local;
 use egui::{Align, ScrollArea, TextEdit};
-use model::Reader;
+use model::{Model, Reader};
 use tamus::dates::day as date;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,7 +13,7 @@ pub(super) enum Cell {
     Add,
 }
 
-pub(super) fn hit(page: &Page, at: Point) -> Option<Cell> {
+pub(super) fn hit(model: &Model, page: &Page, at: Point) -> Option<Cell> {
     let x = at.x * 800. / page.area().w;
     let y = at.y + model::TOP;
     if !(551. ..686.).contains(&x) || !(0. ..model::TOP).contains(&y) {
@@ -24,7 +24,7 @@ pub(super) fn hit(page: &Page, at: Point) -> Option<Cell> {
         return Some(Cell::List);
     }
     Some(
-        model::frame_readers(&page.readers)
+        model::frame_readers(&model.reader_source(page).readers)
             .get(i - 1)
             .map_or(Cell::Add, |&idx| Cell::Entry(idx, x >= 633.)),
     )
@@ -36,6 +36,8 @@ fn today() -> String {
 
 pub(super) struct Form {
     page: Id,
+    source: Id,
+    separate: bool,
     rows: Vec<Reader>,
     focus: Option<(usize, bool)>,
     changed: bool,
@@ -52,6 +54,8 @@ impl Form {
         }
         let mut f = Self {
             page: sheet.id,
+            source: sheet.id,
+            separate: false,
             rows,
             focus: None,
             changed: false,
@@ -64,6 +68,18 @@ impl Form {
             _ => {}
         }
         f
+    }
+    fn from_sheet(model: &Model, sheet: &Page, where_: Cell) -> Self {
+        let mut f = Self::new(model.reader_source(sheet), where_);
+        f.page = sheet.id;
+        f
+    }
+    fn target(&self) -> Id {
+        if self.separate {
+            self.page
+        } else {
+            self.source
+        }
     }
     pub(super) fn project(sheet: &Page) -> Self {
         let mut form = Self::new(sheet, Cell::List);
@@ -87,8 +103,8 @@ impl Form {
         });
     }
     pub(super) fn guard(&mut self) -> bool {
-        self.discard = self.changed;
-        self.changed
+        self.discard = self.changed || self.separate;
+        self.discard
     }
     fn normalized(&self) -> Result<Vec<Reader>> {
         self.rows
@@ -109,12 +125,20 @@ impl Form {
     }
     fn apply(&self, doc: &mut Session) -> Result<()> {
         ensure!(doc.page_id() == self.page, "Открыт другой лист");
+        let model = doc.model().context("Модель не найдена")?;
+        let target = self.target();
+        let sheet = model.pages.get(&target).context("Лист не найден")?;
         let value = self.normalized()?;
-        if doc.page().is_some_and(|p| p.readers == value) {
+        if sheet.readers == value {
             return Ok(());
         }
-        doc.edit("Читатели листа", |p| {
-            p.page_mut(self.page).context("Лист не найден")?.readers = value;
+        let title = if target == model.root {
+            "Читатели проекта"
+        } else {
+            "Читатели листа"
+        };
+        doc.edit(title, |p| {
+            p.page_mut(target).context("Лист не найден")?.readers = value;
             Ok(())
         })
     }
@@ -210,16 +234,16 @@ pub(super) fn table(ui: &mut Ui, f: &mut Form, width: f32, reserve: f32) -> bool
             .join(", ");
         ui.label(subtle(format!("В рамке показаны строки  {shown}")));
     } else {
-        ui.label(subtle("Список пуст. Строки в рамке останутся свободными."));
+        ui.label(subtle("Список пуст."));
     }
     rows.is_ok()
 }
 
 impl Editor {
     pub(super) fn open_readers(&mut self, where_: Cell) {
-        if let Some(sheet) = self.doc.page() {
+        if let (Some(model), Some(sheet)) = (self.doc.model(), self.doc.page()) {
             self.canvas.stop();
-            self.dialog = Some(Dialog::Readers(Form::new(sheet, where_)));
+            self.dialog = Some(Dialog::Readers(Form::from_sheet(model, sheet, where_)));
         }
     }
 
@@ -232,8 +256,13 @@ impl Editor {
             .and_then(|m| m.tree().into_iter().find(|n| n.id == f.page))
             .map(|n| n.code)
             .unwrap_or_default();
+        let project = self.doc.model().is_some_and(|m| f.target() == m.root);
         ui.horizontal(|ui| {
-            ui.heading("Читатели листа");
+            ui.heading(if project {
+                "Читатели проекта"
+            } else {
+                "Читатели листа"
+            });
             ui.label(bold(&title, 15.).color(palette().accent));
         });
         if f.discard {
@@ -249,7 +278,18 @@ impl Editor {
             });
             return keep;
         }
-        let valid = table(ui, f, width, 272.);
+        if f.source != f.page {
+            ui.checkbox(&mut f.separate, "Отдельный список для этого листа");
+        }
+        if self.doc.model().is_some_and(|m| f.target() == m.root) {
+            ui.label(subtle(
+                "Изменения видны на всех листах без отдельного списка.",
+            ));
+        } else {
+            ui.label(subtle("Свой список виден только в Tamus. Удалите все записи, чтобы вернуть читателей проекта."));
+        }
+        let reserve = if f.source != f.page { 342. } else { 314. };
+        let valid = table(ui, f, width, reserve);
         let mut keep = true;
         ui.horizontal(|ui| {
             if ui
@@ -314,6 +354,7 @@ mod tests {
             d.size = size.into();
             let cell = |x: f64, y: f64| {
                 hit(
+                    m,
                     &d,
                     Point::new(x * d.area().w / 800., (y / 4. - 1.) * model::TOP),
                 )
@@ -332,6 +373,78 @@ mod tests {
         assert_eq!(form.focus, Some((2, true)));
         assert_eq!(form.rows[2].date, "26.03.2026");
         assert_eq!(form.normalized().unwrap(), d.readers);
+    }
+
+    #[test]
+    fn child_frame_edits_shared_readers_or_a_deliberate_copy_without_changing_sheet() {
+        let mut p = Project::demo();
+        let root = p.models[0].root;
+        let child = p.page(root).unwrap().blocks[0].id;
+        p.page_mut(root).unwrap().readers = vec![row("Анна", "2024-02-29")];
+        p.page_mut(child).unwrap().size = "A3x2".into();
+        let mut app = Editor::new(Preferences::default());
+        app.doc = Session::new(p, true);
+        assert!(app.doc.navigate(child));
+        let page = app.doc.page().unwrap();
+        let model = app.doc.model().unwrap();
+        let at = Point::new(654. * page.area().w / 800., -model::TOP * 0.625);
+        let cell = hit(model, page, at).unwrap();
+        assert_eq!(cell, Cell::Entry(0, true));
+        assert!(render::svg(model, child).unwrap().contains("Анна"));
+        app.open_readers(cell);
+        let Some(Dialog::Readers(mut f)) = app.dialog.take() else {
+            panic!()
+        };
+        assert_eq!(f.target(), root);
+        assert_eq!(f.focus, Some((0, true)));
+        f.rows[0] = row("Вера", "01.03.2024");
+        f.apply(&mut app.doc).unwrap();
+        assert_eq!(app.doc.page_id(), child);
+        assert!(app.doc.page().unwrap().readers.is_empty());
+        assert_eq!(
+            app.doc.project().page(root).unwrap().readers,
+            [row("Вера", "2024-03-01")]
+        );
+        assert!(
+            render::svg(app.doc.model().unwrap(), child)
+                .unwrap()
+                .contains("Вера")
+        );
+        let mut f = Form::from_sheet(
+            app.doc.model().unwrap(),
+            app.doc.page().unwrap(),
+            Cell::List,
+        );
+        f.separate = true;
+        assert!(f.guard());
+        assert_eq!(f.target(), child);
+        f.rows[0] = row("Борис", "02.03.2024");
+        f.apply(&mut app.doc).unwrap();
+        let reopened = Project::from_rsf(&app.doc.project().rsf().unwrap()).unwrap();
+        let model = &reopened.models[0];
+        let svg = render::svg(model, child).unwrap();
+        assert!(svg.contains("Борис") && !svg.contains("Вера"));
+        assert!(render::svg(model, root).unwrap().contains("Вера"));
+        let mut local = Form::from_sheet(model, &model.pages[&child], Cell::List);
+        assert_eq!(local.target(), child);
+        local.rows.clear();
+        local.apply(&mut app.doc).unwrap();
+        assert!(
+            render::svg(app.doc.model().unwrap(), child)
+                .unwrap()
+                .contains("Вера")
+        );
+        assert!(app.doc.undo());
+        assert_eq!(
+            app.doc.page().unwrap().readers,
+            [row("Борис", "2024-03-02")]
+        );
+        assert!(app.doc.undo());
+        assert!(app.doc.page().unwrap().readers.is_empty());
+        assert!(app.doc.undo());
+        assert!(!app.doc.dirty());
+        assert!(app.doc.navigate(root));
+        assert!(f.apply(&mut app.doc).is_err());
     }
 
     #[test]
