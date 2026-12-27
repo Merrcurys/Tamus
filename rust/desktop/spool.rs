@@ -1,7 +1,12 @@
 //! Native print backends. The graphical preview never contacts a printer.
 //! Only a confirmed print request reaches this module.
-use anyhow::{Context, Result, ensure};
-use tamus::{Id, Model, printing::Options};
+use anyhow::Result;
+#[cfg(not(windows))]
+use anyhow::{Context, ensure};
+use tamus::{
+    Id, Model,
+    printing::{Options, Pagination},
+};
 
 #[derive(Default, Clone)]
 pub(super) struct Destination {
@@ -16,25 +21,23 @@ pub(super) fn send(
     model: &Model,
     ids: &[Id],
     settings: Options,
+    pagination: Pagination,
     _: &Destination,
 ) -> Result<Option<String>> {
     use tamus::render;
-    ensure!(!ids.is_empty(), "Отметьте листы для печати");
-    for &id in ids {
-        settings.placement(model.pages.get(&id).context("Нет листа для печати")?)?;
-    }
+    let output = settings.output(model, ids, pagination)?;
     let Some(mut job) = tamus_winprint::Job::choose(&format!("Tamus · {}", model.name))? else {
         return Ok(None);
     };
-    for &id in ids {
-        let page = settings.preview(model, id)?;
+    for sheet in &output {
+        let page = sheet.preview(model)?;
         let map = render::pixmap_bounded(&page, 300. / 72., 4960)?;
         job.page(map.width(), map.height(), map.take())?;
     }
     job.finish()?;
     Ok(Some(format!(
         "В очередь печати передано листов · {}",
-        ids.len()
+        output.len()
     )))
 }
 
@@ -85,10 +88,11 @@ mod cups {
         model: &Model,
         ids: &[Id],
         settings: Options,
+        pagination: Pagination,
         target: &Destination,
     ) -> Result<Option<String>> {
         let lp = executable("lp")?;
-        let pdf = settings.pdf(model, ids)?;
+        let pdf = settings.pdf_with_layout(model, ids, pagination)?;
         submit(&lp, settings, target, &pdf).map(Some)
     }
     fn submit(lp: &Path, settings: Options, target: &Destination, pdf: &[u8]) -> Result<String> {

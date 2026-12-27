@@ -1009,6 +1009,21 @@ impl Editor {
         let dot = |q: Point, c: Color| {
             p.circle(t.point(q), 4.3, palette().paper, Stroke::new(2_f32, c));
         };
+        if self.prefs.grid && d.panels() > 1 {
+            let area = t.sheet.intersect(p.clip_rect());
+            let pen = Stroke::new(1.1_f32, palette().accent.gamma_multiply(0.55));
+            for i in 1..d.panels() {
+                let x = t.sheet.min.x + t.sheet.width() * (i as f32 / d.panels() as f32);
+                if area.is_positive() && (area.left()..=area.right()).contains(&x) {
+                    p.extend(egui::Shape::dashed_line(
+                        &[pos2(x, area.top()), pos2(x, area.bottom())],
+                        pen,
+                        7.,
+                        5.,
+                    ));
+                }
+            }
+        }
         if self.prefs.grid && t.scale > 0.42 {
             let area = t.rect(d.area()).intersect(p.clip_rect());
             if area.is_positive() {

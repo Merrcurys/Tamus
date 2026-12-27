@@ -9,6 +9,9 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod output;
+pub use output::{Pagination, Panel, PrintedPage};
+
 pub const PT_PER_MM: f32 = 72. / 25.4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, clap::ValueEnum)]
@@ -120,6 +123,15 @@ pub struct Margins {
     pub bottom: f32,
 }
 impl Margins {
+    fn validate(self) -> Result<()> {
+        ensure!(
+            [self.left, self.right, self.top, self.bottom]
+                .iter()
+                .all(|n| n.is_finite() && *n >= 0.),
+            "Поля должны быть неотрицательными числами"
+        );
+        Ok(())
+    }
     pub const fn uniform(mm: f32) -> Self {
         Self {
             left: mm,
@@ -160,12 +172,7 @@ impl Placement {
             top,
             bottom,
         } = margins;
-        ensure!(
-            [left, right, top, bottom]
-                .iter()
-                .all(|n| n.is_finite() && *n >= 0.),
-            "Поля должны быть неотрицательными числами"
-        );
+        margins.validate()?;
         ensure!(
             [width, height, sw, sh]
                 .iter()
@@ -213,43 +220,10 @@ impl Options {
         Ok(render::display_sheet(m, page, self.color.style())?.0)
     }
     pub fn preview(self, m: &Model, id: Id) -> Result<String> {
-        let page = m.pages.get(&id).context("Нет листа для печати")?;
-        let Placement {
-            width,
-            height,
-            x,
-            y,
-            w,
-            ..
-        } = self.placement(page)?;
-        let scale = w / page.area().w as f32;
-        let diagram = self.diagram(m, id)?;
-        Ok(format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><rect width="100%" height="100%" fill="white"/><g transform="translate({x} {y}) scale({scale})">{diagram}</g></svg>"#
-        ))
+        self.output(m, &[id], Pagination::Whole)?[0].preview(m)
     }
     pub fn pdf(self, m: &Model, ids: &[Id]) -> Result<Vec<u8>> {
-        ensure!(!ids.is_empty(), "Отметьте хотя бы один лист");
-        let nodes = m
-            .tree()
-            .into_iter()
-            .map(|n| (n.id, n))
-            .collect::<BTreeMap<_, _>>();
-        let mut labels = Vec::with_capacity(ids.len());
-        let mut layouts = Vec::with_capacity(ids.len());
-        for &id in ids {
-            let node = nodes.get(&id).context("Лист вне дерева модели")?;
-            labels.push(format!("{}  {}", node.code, node.name));
-            layouts.push(self.placement(m.pages.get(&id).context("Нет листа для печати")?)?);
-        }
-        render::pdf_document(ids.len(), &labels, |i| {
-            Ok((
-                self.diagram(m, ids[i])?,
-                layouts[i].width,
-                layouts[i].height,
-                self.margins,
-            ))
-        })
+        self.pdf_with_layout(m, ids, Pagination::Whole)
     }
 }
 

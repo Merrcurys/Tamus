@@ -749,6 +749,16 @@ impl Page {
                 );
             }
         }
+        // A wide Ramus sheet can be printed as consecutive paper panels.
+        // Prefer a small shift along a line over cutting a word at a seam.
+        let panels = self.panels();
+        if panels > 1 {
+            let area = self.area();
+            for index in 1..panels {
+                let x = area.w * f64::from(index) / f64::from(panels);
+                obstacles.lines.push(Rect::new(x - 3., 0., 6., area.h));
+            }
+        }
         // Give the longest captions first choice of space. The id keeps
         // equal-length ties stable after parsing a different table order.
         todo.sort_by_key(|&i| {

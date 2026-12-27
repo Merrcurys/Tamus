@@ -116,7 +116,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         }
                         "join" | "team" | "team-publish" | "team-conflict" | "team-merge"
                         | "team-review" | "team-groups" | "team-order" | "team-add" => app.test_team(&view),
-                        "print" | "print-grid" | "print-portrait" | "print-printer" => {
+                        "print" | "print-grid" | "print-portrait" | "print-printer" | "print-split" | "print-pair" | "print-pair-grid" => {
                             app.test_print(&view)
                         }
                         "passport" => {
@@ -907,7 +907,13 @@ impl eframe::App for Editor {
                     );
                 } else if matches!(
                     std::env::var("TAMUS_TEST_VIEW").as_deref(),
-                    Ok("print" | "print-grid" | "print-portrait" | "print-printer")
+                    Ok("print"
+                        | "print-grid"
+                        | "print-portrait"
+                        | "print-printer"
+                        | "print-split"
+                        | "print-pair"
+                        | "print-pair-grid")
                 ) {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Print)) && self.printing.has_preview(),

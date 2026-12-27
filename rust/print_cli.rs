@@ -28,6 +28,9 @@ pub(super) struct Print {
     /// Ориентация бумаги
     #[arg(long,value_enum,default_value_t=Orientation::Landscape)]
     orientation: Orientation,
+    /// Целиком, по частям слева направо или по две части на книжной странице
+    #[arg(long, value_enum, default_value_t=printing::Pagination::Whole)]
+    layout: printing::Pagination,
     /// Цветная печать на белой бумаге, чёрно-белая или с кремовым фоном листа
     #[arg(long, value_enum, default_value_t=printing::ColorMode::Color)]
     color: printing::ColorMode,
@@ -71,11 +74,15 @@ impl Print {
                 bottom: self.bottom.unwrap_or(self.margin),
             },
         };
-        write_new(&self.output, &settings.pdf(model, &ids)?)?;
+        let count = settings.output(model, &ids, self.layout)?.len();
+        write_new(
+            &self.output,
+            &settings.pdf_with_layout(model, &ids, self.layout)?,
+        )?;
         writeln!(
             out,
             "Сохранено листов · {} · {}",
-            ids.len(),
+            count,
             self.output.display()
         )?;
         Ok(())

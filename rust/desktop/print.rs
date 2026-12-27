@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, TryRecvError};
 use tamus::{
     Model,
     model::TreeNode,
-    printing::{self, Margins, Options, Orientation, Paper},
+    printing::{self, Margins, Options, Orientation, Pagination, Paper, PrintedPage},
 };
 
 #[derive(Default, Copy, Clone, PartialEq, Eq)]
@@ -26,9 +26,11 @@ pub(super) struct Panel {
     active: usize,
     scroll: bool,
     options: Options,
+    pagination: Pagination,
+    part: u32,
     separate: bool,
     mode: Mode,
-    cache: VecDeque<(Id, bool, TextureHandle)>,
+    cache: VecDeque<(PrintedPage, bool, TextureHandle)>,
     error: String,
     job: Option<mpsc::Receiver<Result<Reply>>>,
     destination: spool::Destination,
@@ -66,6 +68,20 @@ impl Editor {
         let p = &mut self.printing;
         match view {
             "print-grid" => p.mode = Mode::Grid,
+            "print-split" => {
+                p.pagination = Pagination::Split;
+                p.options.paper = Paper::A4;
+                p.part = 1;
+            }
+            "print-pair" => {
+                p.pagination = Pagination::TwoUp;
+                p.options.paper = Paper::A4;
+            }
+            "print-pair-grid" => {
+                p.pagination = Pagination::TwoUp;
+                p.options.paper = Paper::A4;
+                p.mode = Mode::Grid;
+            }
             "print-portrait" => {
                 p.options.orientation = Orientation::Portrait;
                 p.separate = true;
@@ -93,14 +109,15 @@ impl Editor {
                 .printing
                 .start(ui.ctx(), || spool::printers().map(Reply::Queues)),
             Action::Submit => {
-                let (model, ids, options, printer) = (
+                let (model, ids, options, pagination, printer) = (
                     m.clone(),
                     self.printing.ids(),
                     self.printing.options,
+                    self.printing.pagination,
                     self.printing.destination.clone(),
                 );
                 self.printing.start(ui.ctx(), move || {
-                    spool::send(&model, &ids, options, &printer).map(Reply::Sent)
+                    spool::send(&model, &ids, options, pagination, &printer).map(Reply::Sent)
                 });
             }
             Action::Stay => {}
@@ -137,16 +154,12 @@ impl Panel {
             .map(|n| n.id)
             .collect()
     }
-    fn validate(&self, m: &Model) -> Result<()> {
-        ensure!(!self.marked.is_empty(), "Отметьте хотя бы один лист");
-        for id in &self.marked {
-            self.options
-                .placement(m.pages.get(id).context("Нет листа для печати")?)?;
-        }
-        Ok(())
+    fn validate(&self, m: &Model) -> Result<usize> {
+        Ok(self.options.output(m, &self.ids(), self.pagination)?.len())
     }
     pub(super) fn pdf(&self, m: &Model) -> Result<Vec<u8>> {
-        self.options.pdf(m, &self.ids())
+        self.options
+            .pdf_with_layout(m, &self.ids(), self.pagination)
     }
     pub(super) fn busy(&self) -> bool {
         self.job.is_some()
@@ -250,6 +263,8 @@ impl Panel {
                     ui.spinner();ui.label("Ожидание службы печати…");
                 }else if let Err(e)=&valid{
                     ui.colored_label(palette().amber,e.to_string());
+                }else if let Ok(count)=&valid {
+                    ui.label(subtle(format!("Страниц · {count}")));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                     ui.add_enabled_ui(valid.is_ok(),|ui|{
@@ -271,10 +286,13 @@ impl Panel {
     }
 
     fn controls(&mut self, ui: &mut Ui) {
-        let previous = self.options;
+        let previous = (self.options, self.pagination);
         let opt = &mut self.options;
         ui.horizontal(|ui| {
-            ui.label("Бумага");
+            let narrow = ui.available_width() < 755.;
+            if !narrow {
+                ui.label("Бумага");
+            }
             egui::ComboBox::from_id_salt("paper")
                 .width(127.)
                 .selected_text(opt.paper.title())
@@ -283,15 +301,33 @@ impl Panel {
                         ui.selectable_value(&mut opt.paper, p, p.title());
                     }
                 });
-            egui::ComboBox::from_id_salt("orientation")
-                .width(114.)
-                .selected_text(opt.orientation.title())
+            egui::ComboBox::from_id_salt("pagination")
+                .width(130.)
+                .selected_text(self.pagination.title())
                 .show_ui(ui, |ui| {
-                    for o in [Orientation::Landscape, Orientation::Portrait] {
-                        ui.selectable_value(&mut opt.orientation, o, o.title());
+                    for layout in Pagination::ALL {
+                        ui.selectable_value(&mut self.pagination, layout, layout.title())
+                            .on_hover_text(layout.description());
                     }
-                });
-            ui.add_space(6.);
+                })
+                .response
+                .on_hover_text(self.pagination.description());
+            if self.pagination == Pagination::TwoUp {
+                ui.add_enabled(false, egui::Button::new("Книжная").min_size(vec2(114., 0.)))
+                    .on_disabled_hover_text("По две части печатаются на книжной странице");
+            } else {
+                egui::ComboBox::from_id_salt("orientation")
+                    .width(114.)
+                    .selected_text(opt.orientation.title())
+                    .show_ui(ui, |ui| {
+                        for o in [Orientation::Landscape, Orientation::Portrait] {
+                            ui.selectable_value(&mut opt.orientation, o, o.title());
+                        }
+                    });
+            }
+            if !narrow {
+                ui.add_space(6.);
+            }
             ui.label("Поля");
             if !self.separate {
                 let mut v = opt.margins.left;
@@ -318,7 +354,10 @@ impl Panel {
                 }
             });
         }
-        if previous != self.options {
+        if previous.1 != self.pagination {
+            self.part = 0;
+        }
+        if previous != (self.options, self.pagination) {
             self.release_preview();
             self.error.clear();
         }
@@ -374,6 +413,7 @@ impl Panel {
                 .clicked()
             {
                 self.active = self.current;
+                self.part = 0;
                 self.marked = BTreeSet::from([self.sheets[self.active].id]);
                 self.scroll = true;
             }
@@ -425,6 +465,7 @@ impl Panel {
                         .on_hover_text(&label);
                     if hit.clicked() {
                         self.active = i;
+                        self.part = 0;
                         if self.mode == Mode::Grid {
                             self.mode = Mode::Fit;
                         }
@@ -433,144 +474,183 @@ impl Panel {
             }
         });
     }
+    fn previews(&self, m: &Model) -> Result<Vec<PrintedPage>> {
+        let active = self.sheets[self.active].id;
+        let ids = if self.mode != Mode::Grid && self.pagination == Pagination::Whole {
+            self.sheets.iter().map(|n| n.id).collect()
+        } else if self.mode != Mode::Grid && !self.marked.contains(&active) {
+            vec![active]
+        } else {
+            self.ids()
+        };
+        self.options.output(m, &ids, self.pagination)
+    }
+    fn selected_page(&self, pages: &[PrintedPage]) -> usize {
+        let id = self.sheets[self.active].id;
+        pages
+            .iter()
+            .position(|page| {
+                page.parts()
+                    .iter()
+                    .any(|p| p.sheet == id && p.index == self.part)
+            })
+            .unwrap_or(0)
+    }
+    fn select_page(&mut self, page: &PrintedPage) {
+        let first = page.parts()[0];
+        if let Some(i) = self.sheets.iter().position(|n| n.id == first.sheet) {
+            self.active = i;
+            self.part = first.index;
+            self.scroll = true;
+        }
+    }
+    fn paper_title(&self, page: &PrintedPage, full: bool) -> String {
+        page.parts()
+            .iter()
+            .filter_map(|p| {
+                let node = self.sheets.iter().find(|n| n.id == p.sheet)?;
+                Some(p.label(if full { &node.name } else { &node.code }))
+            })
+            .collect::<Vec<_>>()
+            .join("   /   ")
+    }
+
     fn preview(&mut self, ui: &mut Ui, m: &Model, height: f32) {
         let start = ui.cursor().min.y;
-        let size = self.sheets.len();
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.;
-            for (mode, txt) in [
-                (Mode::Fit, "Лист"),
-                (Mode::Zoom, "150 %"),
-                (Mode::Grid, "Сетка"),
-            ] {
-                ui.selectable_value(&mut self.mode, mode, txt);
-            }
-            ui.separator();
-            let previous = self.options.color;
-            let narrow = ui.available_width() < 372.;
-            for (mode, compact, hint) in [
-                (
-                    printing::ColorMode::Color,
-                    "Цвет",
-                    "Цвета модели на белой бумаге",
-                ),
-                (
-                    printing::ColorMode::Monochrome,
-                    "Ч/б",
-                    "Чёрные линии и текст без цветных заливок",
-                ),
-                (
-                    printing::ColorMode::Original,
-                    "Фон",
-                    "Цвета модели на кремовом фоне редактора",
-                ),
-            ] {
-                let name = if narrow { compact } else { mode.title() };
-                ui.selectable_value(&mut self.options.color, mode, name)
-                    .on_hover_text(hint);
-            }
-            if self.options.color != previous {
-                self.release_preview();
-                self.error.clear();
-            }
-            if self.mode == Mode::Grid {
-                return;
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_enabled(self.active + 1 < size, egui::Button::new("→"))
-                    .on_hover_text("Следующий лист")
-                    .clicked()
-                {
-                    self.active += 1;
-                    self.scroll = true;
+        let pages = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.;
+                for (mode, txt) in [
+                    (Mode::Fit, "Лист"),
+                    (Mode::Zoom, "150 %"),
+                    (Mode::Grid, "Сетка"),
+                ] {
+                    ui.selectable_value(&mut self.mode, mode, txt);
                 }
-                ui.label(format!("{} / {}", self.active + 1, size));
-                if ui
-                    .add_enabled(self.active > 0, egui::Button::new("←"))
-                    .on_hover_text("Предыдущий лист")
-                    .clicked()
-                {
-                    self.active -= 1;
-                    self.scroll = true;
+                ui.separator();
+                let previous = self.options.color;
+                let narrow = ui.available_width() < 372.;
+                for (mode, compact, hint) in [
+                    (
+                        printing::ColorMode::Color,
+                        "Цвет",
+                        "Цвета модели на белой бумаге",
+                    ),
+                    (
+                        printing::ColorMode::Monochrome,
+                        "Ч/б",
+                        "Чёрные линии и текст без цветных заливок",
+                    ),
+                    (
+                        printing::ColorMode::Original,
+                        "Фон",
+                        "Цвета модели на кремовом фоне редактора",
+                    ),
+                ] {
+                    let name = if narrow { compact } else { mode.title() };
+                    ui.selectable_value(&mut self.options.color, mode, name)
+                        .on_hover_text(hint);
                 }
-            });
-        });
+                if self.options.color != previous {
+                    self.release_preview();
+                    self.error.clear();
+                }
+                let pages = self.previews(m).unwrap_or_default();
+                if self.mode != Mode::Grid && !pages.is_empty() {
+                    let active = self.selected_page(&pages);
+                    let count = pages.len();
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add_enabled(active + 1 < count, egui::Button::new("→"))
+                            .on_hover_text("Следующая страница")
+                            .clicked()
+                        {
+                            self.select_page(&pages[active + 1]);
+                        }
+                        ui.label(format!("{} / {}", active + 1, count));
+                        if ui
+                            .add_enabled(active > 0, egui::Button::new("←"))
+                            .on_hover_text("Предыдущая страница")
+                            .clicked()
+                        {
+                            self.select_page(&pages[active - 1]);
+                        }
+                    });
+                }
+                pages
+            })
+            .inner;
         let h = (height - (ui.cursor().min.y - start)).max(90.);
         let w = ui.available_width();
         let r = egui::Rect::from_min_size(ui.cursor().min, vec2(w, h));
         ui.painter().rect_filled(r, 7., palette().board);
+        if pages.is_empty() {
+            ui.painter().text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                if self.marked.is_empty() {
+                    "Выберите листы слева"
+                } else {
+                    "Проверьте поля и размер бумаги"
+                },
+                bold_font(14.),
+                palette().muted,
+            );
+            ui.advance_cursor_after_rect(r);
+            return;
+        }
+        let current = self.selected_page(&pages);
         if self.mode == Mode::Grid {
-            self.grid(ui, m, w, h);
+            self.grid(ui, m, &pages, current, vec2(w, h));
         } else {
-            let i = self.active;
-            let n = &self.sheets[i];
-            let id = n.id;
-            let size = m
-                .pages
-                .get(&id)
-                .and_then(|p| self.options.placement(p).ok())
-                .map(|g| g.mm());
-            let note = if self.marked.contains(&id) {
+            let page = &pages[current];
+            let (mmx, mmy) = page.mm();
+            let note = if self.marked.contains(&page.parts()[0].sheet) {
                 ""
             } else {
                 "  ·  не выбран"
             };
-            if let Some((mmx, mmy)) = size {
-                let title = format!("{}  ·  {mmx:.0} × {mmy:.0} мм{note}", n.code);
-                ui.painter().text(
-                    r.center_bottom() - vec2(0., 15.),
-                    egui::Align2::CENTER_CENTER,
-                    title,
-                    bold_font(13.),
-                    palette().muted,
-                );
-            }
+            let title = format!(
+                "{}  ·  {mmx:.0} × {mmy:.0} мм{note}",
+                self.paper_title(page, false)
+            );
+            ui.painter().text(
+                r.center_bottom() - vec2(0., 15.),
+                egui::Align2::CENTER_CENTER,
+                title,
+                bold_font(13.),
+                palette().muted,
+            );
             let scale = if self.mode == Mode::Zoom { 1.5 } else { 1. };
             let v = vec2(w, h - 30.);
             ScrollArea::both()
-                .id_salt(("print-paper", i))
+                .id_salt(("print-paper", page.parts()[0].sheet, page.parts()[0].index))
                 .max_height(v.y)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     let (rect, _) = ui.allocate_exact_size(v * scale, egui::Sense::hover());
-                    self.draw(ui, m, id, rect.shrink(12.), false);
+                    self.draw(ui, m, page, rect.shrink(12.), false);
                 });
             ui.advance_cursor_after_rect(r);
         }
     }
-    fn grid(&mut self, ui: &mut Ui, m: &Model, w: f32, h: f32) {
-        let ids = self.ids();
-        if ids.is_empty() {
-            let (r, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
-            ui.painter().text(
-                r.center(),
-                egui::Align2::CENTER_CENTER,
-                "Выберите листы слева",
-                bold_font(14.),
-                palette().muted,
-            );
-            return;
-        }
-        let cols = if w >= 650. { 3 } else { 2 };
-        let cell_w = (w - 14.) / cols as f32;
-        let cell_h = (cell_w * 0.73 + 36.).min(h);
+    fn grid(&mut self, ui: &mut Ui, m: &Model, pages: &[PrintedPage], active: usize, size: Vec2) {
+        let cols = if size.x >= 650. { 3 } else { 2 };
+        let cell_w = (size.x - 14.) / cols as f32;
+        let cell_h = (cell_w * 0.73 + 36.).min(size.y);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         ScrollArea::vertical()
             .id_salt("print-grid")
             .auto_shrink([false, false])
-            .max_height(h)
-            .show_rows(ui, cell_h, ids.len().div_ceil(cols), |ui, range| {
+            .max_height(size.y)
+            .show_rows(ui, cell_h, pages.len().div_ceil(cols), |ui, range| {
                 for row in range {
                     ui.horizontal(|ui| {
-                        for &id in ids.iter().skip(row * cols).take(cols) {
-                            let Some(i) = self.sheets.iter().position(|n| n.id == id) else {
-                                continue;
-                            };
+                        for (i, page) in pages.iter().enumerate().skip(row * cols).take(cols) {
                             let (r, hit) =
                                 ui.allocate_exact_size(vec2(cell_w, cell_h), egui::Sense::click());
                             let label = r.center_bottom() - vec2(0., 15.);
-                            if hit.hovered() || i == self.active {
+                            if hit.hovered() || i == active {
                                 ui.painter().rect_stroke(
                                     r.shrink(4.),
                                     6.,
@@ -580,17 +660,16 @@ impl Panel {
                             }
                             let mut paper = r.shrink(13.);
                             paper.max.y -= 19.;
-                            self.draw(ui, m, id, paper, true);
+                            self.draw(ui, m, page, paper, true);
                             ui.painter().text(
                                 label,
                                 egui::Align2::CENTER_CENTER,
-                                &self.sheets[i].code,
+                                self.paper_title(page, false),
                                 bold_font(13.),
                                 palette().ink,
                             );
-                            if hit.on_hover_text(&self.sheets[i].name).clicked() {
-                                self.active = i;
-                                self.scroll = true;
+                            if hit.on_hover_text(self.paper_title(page, true)).clicked() {
+                                self.select_page(page);
                                 self.mode = Mode::Fit;
                             }
                         }
@@ -598,11 +677,11 @@ impl Panel {
                 }
             });
     }
-    fn draw(&mut self, ui: &Ui, m: &Model, id: Id, available: egui::Rect, small: bool) {
+    fn draw(&mut self, ui: &Ui, m: &Model, page: &PrintedPage, available: egui::Rect, small: bool) {
         if !ui.is_rect_visible(available) || ui.is_sizing_pass() {
             return;
         }
-        let image = match self.image(ui.ctx(), m, id, small) {
+        let image = match self.image(ui.ctx(), m, page, small) {
             Ok(img) => img,
             Err(e) => {
                 ui.painter().text(
@@ -633,15 +712,22 @@ impl Panel {
             Color::WHITE,
         );
     }
-    fn image(&mut self, ctx: &Context, m: &Model, id: Id, small: bool) -> Result<TextureHandle> {
+    fn image(
+        &mut self,
+        ctx: &Context,
+        m: &Model,
+        page: &PrintedPage,
+        small: bool,
+    ) -> Result<TextureHandle> {
         if let Some((_, _, handle)) = self
             .cache
             .iter()
-            .find(|(k, grid, _)| *k == id && *grid == small)
+            .find(|(k, grid, _)| k == page && *grid == small)
         {
             return Ok(handle.clone());
         }
-        let svg = self.options.preview(m, id)?;
+        let svg = page.preview(m)?;
+        let id = page.parts()[0].sheet;
         let limit = (ctx.input(|i| i.max_texture_side) as u32).min(if small { 530 } else { 1850 });
         let raster = render::pixmap_bounded(&svg, 3., limit)?;
         let img = egui::ColorImage::from_rgba_premultiplied(
@@ -660,7 +746,7 @@ impl Panel {
         {
             self.cache.remove(i);
         }
-        self.cache.push_back((id, small, handle.clone()));
+        self.cache.push_back((page.clone(), small, handle.clone()));
         Ok(handle)
     }
 }
@@ -677,6 +763,51 @@ fn margin(ui: &mut Ui, v: &mut f32) -> egui::Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview() {
+        let mut p = Project::demo();
+        let root = p.models[0].root;
+        p.page_mut(root).unwrap().resize_paper("A4x3");
+        let m = &p.models[0];
+        let mut panel = Panel::open(m, root);
+        let ctx = Context::default();
+        theme::install(&ctx);
+        panel.pagination = Pagination::Split;
+        let pages = panel.previews(m).unwrap();
+        assert_eq!(pages.len(), 4);
+        assert_eq!(panel.validate(m).unwrap(), 4);
+        let before = panel.image(&ctx, m, &pages[0], true).unwrap().id();
+        let after = panel.image(&ctx, m, &pages[1], true).unwrap().id();
+        assert_ne!(before, after);
+        assert_eq!(panel.image(&ctx, m, &pages[0], true).unwrap().id(), before);
+        panel.select_page(&pages[2]);
+        assert_eq!(panel.active, 0);
+        assert_eq!(panel.part, 2);
+        panel.pagination = Pagination::TwoUp;
+        let paired = panel.previews(m).unwrap();
+        assert_eq!(paired.len(), 2);
+        assert_eq!(panel.selected_page(&paired), 1);
+        assert_ne!(panel.image(&ctx, m, &paired[0], true).unwrap().id(), before);
+        let child = paired[1].parts()[1].sheet;
+        panel.marked.remove(&child);
+        let last = panel.previews(m).unwrap().pop().unwrap();
+        assert_eq!(last.parts().len(), 1);
+        assert_ne!(
+            panel.image(&ctx, m, &last, true).unwrap().id(),
+            panel.image(&ctx, m, &paired[1], true).unwrap().id()
+        );
+        panel.active = 1;
+        panel.part = 0;
+        assert_eq!(panel.previews(m).unwrap()[0].parts()[0].sheet, child);
+        panel.mode = Mode::Grid;
+        assert!(
+            panel
+                .previews(m)
+                .unwrap()
+                .iter()
+                .all(|p| p.parts().iter().all(|piece| piece.sheet != child))
+        );
+    }
     #[test]
     fn marks_start_in_tree_order_and_invalid_margins_block_output() {
         let p = Project::demo();
