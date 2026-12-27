@@ -167,11 +167,12 @@ impl List {
             ui.selectable_value(&mut self.history, true, "Все периоды");
             ui.separator();
             ui.add_enabled_ui(!self.history, |ui| {
-                ui.add(
+                let field = ui.add(
                     TextEdit::singleline(&mut self.date)
                         .desired_width(100.)
                         .hint_text("ДД.ММ.ГГГГ"),
                 );
+                calendar::button(ui, &field, &mut self.date);
                 if ui.button("Сегодня").clicked() {
                     self.date = today();
                 }

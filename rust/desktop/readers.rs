@@ -143,7 +143,7 @@ impl Editor {
         ui.label(subtle(
             "В рамке видны три последние записи по дате. В списке сохраняются все.",
         ));
-        let name_w = width - 290.;
+        let name_w = width - 324.;
         ui.horizontal(|ui| {
             ui.add_space(28.);
             ui.add_sized([name_w + 6., 18.], egui::Label::new(bold("Читатель", 13.)));
@@ -195,6 +195,7 @@ impl Editor {
                             f.focus = None;
                         }
                         f.changed |= name.changed() || day.changed();
+                        f.changed |= calendar::button(ui, &day, &mut reader.date);
                         if ui.button("Сегодня").clicked() {
                             reader.date = today();
                             f.changed = true;

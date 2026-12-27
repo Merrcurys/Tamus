@@ -192,11 +192,12 @@ impl Draft {
             .on_hover_text(last);
             ui.separator();
             ui.label(subtle("Цена на"));
-            ui.add(
+            let lookup = ui.add(
                 TextEdit::singleline(&mut self.lookup)
                     .desired_width(96.)
                     .hint_text("ДД.ММ.ГГГГ"),
             );
+            calendar::button(ui, &lookup, &mut self.lookup);
             if ui.button("Сегодня").clicked() {
                 self.lookup = today();
             }
@@ -243,6 +244,7 @@ impl Draft {
                     .desired_width(100.)
                     .hint_text("ДД.ММ.ГГГГ"),
             );
+            let picked = calendar::button(ui, &d, &mut self.fields.day);
             ui.label(subtle("Цена"));
             let v = ui.add(
                 TextEdit::singleline(&mut self.fields.amount)
@@ -253,7 +255,7 @@ impl Draft {
                 v.request_focus();
                 self.focus = false;
             }
-            if d.changed() || v.changed() {
+            if picked || d.changed() || v.changed() {
                 self.error.clear();
             }
             if self.modified() {

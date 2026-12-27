@@ -218,6 +218,39 @@ impl Database {
         }
     }
 
+    /// A calendar selection changes the local day while keeping any time,
+    /// offset and fractional precision from the original RSF.
+    pub fn set_calendar_day(&mut self, id: Id, attr: Id, day: NaiveDate) -> Result<()> {
+        let q = self.element(id).context("Элемент не найден")?.qualifier();
+        ensure!(
+            self.kind(attr) == "Date" && self.columns(q).iter().any(|a| a.attr() == attr),
+            "Поле даты не входит в этот классификатор"
+        );
+        ensure!(
+            crate::dates::day(&day.to_string()) == Some(day),
+            "Год должен быть в диапазоне от 1 до 9999"
+        );
+        let cells = self.cell_rows("dates", id, attr);
+        ensure!(
+            cells.len() <= 1,
+            "У даты несколько значений. Проверьте проект в исходном редакторе."
+        );
+        let previous = if let Some(row) = cells.first() {
+            check_branch(row, "dates")?;
+            row.get("VALUE")
+        } else {
+            ""
+        };
+        let stamp = crate::dates::with_day(previous, day);
+        if stamp == previous {
+            return Ok(());
+        }
+        self.update_sources(&[(id, attr)], |db| {
+            db.put_value("dates", id, attr, row! {"VALUE":stamp});
+            Ok(())
+        })
+    }
+
     pub fn set_cell(&mut self, id: Id, attr: Id, text: &str) -> Result<()> {
         self.update_sources(&[(id, attr)], |db| db.set_cell_raw(id, attr, text))
     }
@@ -887,5 +920,56 @@ impl Project {
         self.db = db;
         self.original = std::sync::Arc::new(self.models.clone());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod date_tests {
+    use super::*;
+    fn sample() -> (Project, Id, Id) {
+        let mut p = Project::demo();
+        let q = p.add_catalog("Заказы").unwrap();
+        let a = p.add_column(q, "Доставка", "Date", -1).unwrap();
+        let item = p.add_item(q, -1, "Монтаж").unwrap();
+        (p, item, a)
+    }
+    #[test]
+    fn changing_just_the_day_keeps_the_local_clock_precision_and_zone_on_disk() {
+        let (mut p, item, a) = sample();
+        let original = "2024-01-31T23:59:59.125+05:30";
+        p.db.put_value("dates", item, a, row! {"VALUE":original});
+        let mut p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+        assert_eq!(p.db.cell(item, a), original);
+        let saved = p.rsf().unwrap();
+        p.db.set_calendar_day(item, a, crate::dates::day("31.01.2024").unwrap())
+            .unwrap();
+        assert_eq!(p.rsf().unwrap(), saved);
+        p.db.set_calendar_day(item, a, crate::dates::day("29.02.2024").unwrap())
+            .unwrap();
+        let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+        assert_eq!(p.db.cell(item, a), "2024-02-29T23:59:59.125+05:30");
+    }
+    #[test]
+    fn calendar_refuses_wrong_fields_ambiguous_values_and_branch_history() {
+        let (mut p, item, a) = sample();
+        let day = crate::dates::day("29.02.2024").unwrap();
+        let other = p.add_catalog("Поставщики").unwrap();
+        let b = p.add_column(other, "Срок", "Date", -1).unwrap();
+        assert!(p.db.set_calendar_day(item, b, day).is_err());
+        assert!(p.db.set_calendar_day(item, a, NaiveDate::MIN).is_err());
+        p.db.set_calendar_day(item, a, day).unwrap();
+        assert_eq!(p.db.cell(item, a), "2024-02-29");
+        let mut record = p.db.cell_rows("dates", item, a)[0].clone();
+        p.db.edit("dates").push(record.clone());
+        let next = day.succ_opt().unwrap();
+        assert!(p.db.set_calendar_day(item, a, next).is_err());
+        p.db.edit("dates").pop();
+        record.set("VALUE_BRANCH_ID", 3);
+        p.db.put_value("dates", item, a, record);
+        assert!(p.db.set_calendar_day(item, a, next).is_err());
+        assert_eq!(
+            p.db.cell_rows("dates", item, a)[0].get("VALUE"),
+            "2024-02-29T00:00:00.000Z"
+        );
     }
 }

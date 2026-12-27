@@ -341,7 +341,11 @@ impl Editor {
                 self.dialog = Some(Dialog::Data(Form::Cell {
                     id,
                     a,
-                    text: db.cell(id, a),
+                    text: if db.kind(a) == "Date" {
+                        tamus::dates::display(&db.cell(id, a))
+                    } else {
+                        db.cell(id, a)
+                    },
                 }))
             }
         }
@@ -355,6 +359,7 @@ impl Editor {
         let mut close = false;
         let mut enter = true;
         let mut allowed = true;
+        let mut valid = true;
         match form {
             Form::Catalog { q, name } => {
                 ui.heading(if q.is_some() {
@@ -524,18 +529,43 @@ impl Editor {
                         )
                         .request_focus();
                     }
-                    t => {
-                        let hint = if t == "Date" {
-                            "Дата (ГГГГ-ММ-ДД)"
+                    "Date" => {
+                        ui.label(subtle("Дата"));
+                        ui.horizontal(|ui| {
+                            let input = ui.add(
+                                TextEdit::singleline(text)
+                                    .desired_width(168.)
+                                    .hint_text("ДД.ММ.ГГГГ"),
+                            );
+                            if !egui::Popup::is_any_open(ui.ctx()) {
+                                input.request_focus();
+                            }
+                            calendar::button(ui, &input, text);
+                            if ui.button("Сегодня").clicked() {
+                                *text = chrono::Local::now().format("%d.%m.%Y").to_string();
+                            }
+                            if ui.button("Очистить").clicked() {
+                                text.clear();
+                            }
+                        });
+                        valid = text.trim().is_empty()
+                            || tamus::dates::day(text).is_some()
+                            || chrono::DateTime::parse_from_rfc3339(text.trim()).is_ok();
+                        if !valid {
+                            ui.label(
+                                RichText::new("Проверьте дату. Пример — 29.02.2028.")
+                                    .color(palette().danger),
+                            );
                         } else {
-                            "Значение"
-                        };
-                        input(ui, hint, text).request_focus();
+                            ui.label(subtle("ДД.ММ.ГГГГ или ГГГГ-ММ-ДД. Выбор дня сохраняет время исходной записи."));
+                        }
+                    }
+                    _ => {
+                        input(ui, "Значение", text).request_focus();
                     }
                 }
             }
         }
-        let mut valid = true;
         if let Some(draft) = form.variants() {
             enter = false;
             (valid, submit) = draft.show(ui);
@@ -555,7 +585,7 @@ impl Editor {
                     ui.add_enabled_ui(valid, |ui| primary(ui, "Применить").clicked())
                         .inner
                         || (submit && valid)
-                        || (enter && ui.input(|i| i.key_pressed(Key::Enter)))
+                        || (valid && enter && ui.input(|i| i.key_pressed(Key::Enter)))
                 };
             }
             close = ui
@@ -721,8 +751,21 @@ impl Editor {
                 }
             }
             Form::Cell { id, a, text } => {
+                let db = &self.project().db;
+                let date = db.kind(*a) == "Date";
+                let value = if date { text.trim() } else { text.as_str() };
+                let previous = db.cell(*id, *a);
+                if previous == value || date && tamus::dates::display(&previous) == value {
+                    return;
+                }
                 self.edit("Значение атрибута", |p| {
-                    p.set_user_cell(*id, *a, text)
+                    if date && let Some(d) = tamus::dates::day(value) {
+                        p.db.set_calendar_day(*id, *a, d)?;
+                        p.refresh_titles();
+                        Ok(())
+                    } else {
+                        p.set_user_cell(*id, *a, value)
+                    }
                 });
             }
         }

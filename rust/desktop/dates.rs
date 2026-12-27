@@ -129,6 +129,7 @@ impl Form {
                     date.request_focus();
                     self.focus = None;
                 }
+                calendar::button(ui, &date, &mut self.fields[i]);
                 if ui.button("Сегодня").clicked() {
                     self.fields[i] = Local::now().format("%d.%m.%Y").to_string();
                 }
@@ -155,7 +156,7 @@ impl Editor {
         }
     }
     pub(super) fn date_dialog(&mut self, ui: &mut Ui, f: &mut Form) -> bool {
-        ui.set_width(505.);
+        ui.set_width(541.);
         ui.horizontal(|ui| {
             ui.heading("Даты модели и листа");
             ui.label(bold(&f.code, 15.).color(palette().accent));

@@ -3,6 +3,7 @@
 #[cfg(target_os = "linux")]
 mod appearance;
 mod autosave;
+mod calendar;
 mod canvas;
 mod catalog;
 mod charts;
@@ -1095,6 +1096,56 @@ mod tests {
                 mods,
             );
         }
+    }
+    #[test]
+    fn calendar_keys_confirm_day_then_apply_one_undoable_change_to_the_project() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        let mut p = Project::demo();
+        let q = p.add_catalog("Заявки").unwrap();
+        let attr = p.add_column(q, "Срок", "Date", -1).unwrap();
+        let item = p.add_item(q, -1, "Монтаж").unwrap();
+        p.db.set_cell(item, attr, "2024-01-31").unwrap();
+        let start = p.rsf().unwrap();
+        app.doc = Session::new(p, true);
+        app.switch(View::Catalog);
+        app.select_data_source(q);
+        app.edit_cell(item, attr);
+        let draft = |app: &Editor| match &app.dialog {
+            Some(Dialog::Data(catalog::Form::Cell { text, .. })) => text.clone(),
+            _ => panic!("Ожидается редактирование даты"),
+        };
+        let plain = Modifiers::NONE;
+        for _ in 0..3 {
+            run(&ctx, &mut app, vec![], plain);
+        }
+        assert_eq!(draft(&app), "31.01.2024");
+        key(&ctx, &mut app, Key::ArrowDown, Modifiers::ALT);
+        assert!(egui::Popup::is_any_open(&ctx));
+        key(&ctx, &mut app, Key::PageDown, plain);
+        key(&ctx, &mut app, Key::Escape, plain);
+        assert!(!egui::Popup::is_any_open(&ctx));
+        assert_eq!(draft(&app), "31.01.2024");
+        key(&ctx, &mut app, Key::ArrowDown, Modifiers::ALT);
+        assert!(egui::Popup::is_any_open(&ctx));
+        key(&ctx, &mut app, Key::PageDown, plain);
+        key(&ctx, &mut app, Key::Enter, plain);
+        assert_eq!(draft(&app), "29.02.2024");
+        assert_eq!(app.project().rsf().unwrap(), start);
+        key(&ctx, &mut app, Key::Enter, plain);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.project().db.cell(item, attr), "2024-02-29");
+        assert!(app.doc.undo());
+        assert_eq!(app.project().rsf().unwrap(), start);
+        assert!(app.doc.redo());
+        app.edit_cell(item, attr);
+        if let Some(Dialog::Data(catalog::Form::Cell { text, .. })) = &mut app.dialog {
+            *text = "29.02.2025".into();
+        }
+        key(&ctx, &mut app, Key::Enter, plain);
+        assert_eq!(draft(&app), "29.02.2025");
+        assert_eq!(app.project().db.cell(item, attr), "2024-02-29");
     }
     fn click(ctx: &Context, app: &mut Editor, pos: Pos2) {
         let modifiers = Modifiers::default();
