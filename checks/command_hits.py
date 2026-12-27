@@ -91,3 +91,11 @@ if __name__ == "__main__":
     saved = json.loads(args.report.read_text(encoding="utf-8"))
     require(saved.get("command_lines"), "В этом файле нет замера по ссылкам")
     display(saved["command_lines"], saved["test_names"], args.missing)
+    if "command_tests" in saved:
+        from command_traces import linked_results
+
+        by_test = linked_results(saved["command_lines"], saved["test_names"], saved["command_tests"])
+        if args.missing:
+            for status in ("other", "neither", "isolated"):
+                for name in by_test[status]:
+                    print(status, name)

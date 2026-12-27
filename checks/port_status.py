@@ -92,7 +92,7 @@ FUNCTION_REMOVE_LEVEL|+|/hierarchy|fn remove_level(|Убрать промежу�
 OPEN_TAB|+|hierarchy|Открыть в новой вкладке|Новая вкладка
 OPEN_IN_INNER_TAB|+|tabs|fn show_destination(|Внутренние вкладки группы с независимым масштабом и выбором листа при декомпозиции
 CREATE_PARALEL|+|hierarchy|self.copy_dialog(id);|Копия ветви в RSF
-LOAD_FROM_PARALEL|+|hierarchy|self.file_task(FileTask::Import(Some(id)));|Импорт ветви из RSF
+LOAD_FROM_PARALEL|+|hierarchy|self.pick_task(ui, FileTask::Import(Some(id)));|Импорт ветви из RSF
 GO_NEXT|+|browser/mod|fn forward(|Следующая страница из памяти
 GO_BACK|+|browser/mod|fn back(|К предыдущей странице с прокруткой и фильтром
 GO_TO_URL|+|browser/mod|fn go_to_url(|Встроенное чтение HTML и текста по HTTP или HTTPS без скриптов и форм

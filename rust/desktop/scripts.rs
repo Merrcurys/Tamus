@@ -2,7 +2,7 @@
 //! A parse error or failed recalculation keeps the editor and draft intact.
 use super::*;
 use egui::{ComboBox, ScrollArea, TextEdit};
-use tamus::{script, storage::read_file};
+use tamus::script;
 const MODULE: &str = "function sum(a, b) {\n    return a.doubleValue() + b.doubleValue();\n}\n";
 const TEMPLATE: &str = r#"<h1>Список элементов</h1>
 <table>
@@ -43,6 +43,7 @@ pub(super) struct Draft {
     names: Vec<script::ModuleInfo>,
     initial_focus: bool,
     export: Option<files::Export>,
+    source: Option<files::Source>,
 }
 impl Draft {
     fn module(p: &Project, name: Option<&str>) -> Result<Self> {
@@ -119,7 +120,7 @@ impl Draft {
         if self.report { "jssp" } else { "js" }
     }
     pub(super) fn guard(&mut self) -> bool {
-        if self.export.take().is_some() {
+        if self.export.take().is_some() || self.source.take().is_some() {
             return true;
         }
         if self.dirty {
@@ -177,27 +178,25 @@ impl Draft {
             Ok(format!("{}   =   {}", self.expr, value.as_text()))
         }
     }
-    fn import(&mut self) {
-        let ext = self.ext();
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter(ext.to_uppercase(), &[ext])
-            .pick_file()
-        {
-            let result = (|| -> Result<String> {
-                let text = String::from_utf8(read_file(&path)?).context("Нужна кодировка UTF-8")?;
-                ensure!(text.len() <= 256 * 1024, "Файл больше 256 КиБ");
-                self.body = text;
-                self.changed();
-                if self.new
-                    && let Some(s) = path.file_stem()
-                {
-                    self.name = s.to_string_lossy().to_string();
-                }
-                self.expr.clear();
-                Ok("Текст загружен. Сначала проверьте его.".into())
-            })();
-            self.feedback(result);
+    fn import(&mut self, manual: bool) {
+        if !self.dirty && self.confirm == Confirm::None {
+            let kind = if self.report {
+                files::SourceKind::Jssp
+            } else {
+                files::SourceKind::Module
+            };
+            self.source = files::Source::pick(kind, manual);
         }
+    }
+
+    fn import_text(&mut self, name: String, text: String) {
+        if self.new && !name.is_empty() {
+            self.name = name;
+        }
+        self.body = text;
+        self.expr.clear();
+        self.changed();
+        self.feedback(Ok("Текст загружен. Сначала проверьте его.".into()));
     }
     fn format_markup(&mut self) {
         if !self.report || self.confirm != Confirm::None {
@@ -303,10 +302,10 @@ impl Draft {
                 }
                 if ui
                     .add_enabled(!self.dirty, egui::Button::new("Из файла…"))
-                    .on_hover_text("Заменить текст файлом UTF-8")
+                    .on_hover_text("Файл UTF-8. С Shift можно ввести путь вручную.")
                     .clicked()
                 {
-                    self.import();
+                    self.import(ui.input(|i| i.modifiers.shift));
                 }
             });
         });
@@ -567,6 +566,24 @@ impl Editor {
     }
 
     pub(super) fn script_dialog(&mut self, ui: &mut Ui, d: &mut Draft) -> bool {
+        if let Some(source) = &mut d.source {
+            let loaded = source.show(ui, |bytes| {
+                let mut text = String::from_utf8(bytes).context("Нужна кодировка UTF-8")?;
+                if text.starts_with('\u{feff}') {
+                    text.remove(0);
+                }
+                Ok(text)
+            });
+            match loaded {
+                files::Opening::Pending => {}
+                files::Opening::Cancelled => d.source = None,
+                files::Opening::Ready(name, text) => {
+                    d.source = None;
+                    d.import_text(name, text);
+                }
+            }
+            return true;
+        }
         if let Some(output) = &mut d.export {
             match output.show(ui) {
                 files::Saved::Pending => {}

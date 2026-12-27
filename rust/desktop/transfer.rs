@@ -80,7 +80,7 @@ impl Editor {
         true
     }
 
-    fn accept_transfer(&mut self, form: &Form) {
+    fn accept_transfer(&mut self, form: &Form, manual: bool) {
         if form.revision != self.doc.revision() {
             self.dialog = Some(Dialog::Error(
                 "Проект изменился. Откройте окно переноса ещё раз.".into(),
@@ -105,7 +105,12 @@ impl Editor {
                 ));
             }
         } else {
-            self.file_task(FileTask::Branch(form.id, form.options));
+            let task = FileTask::Branch(form.id, form.options);
+            if manual {
+                self.path_dialog(task);
+            } else {
+                self.file_task(task);
+            }
         }
     }
 
@@ -215,7 +220,7 @@ impl Editor {
                 .inner
                 .clicked()
             {
-                self.accept_transfer(form);
+                self.accept_transfer(form, ui.input(|i| i.modifiers.shift));
                 keep = false;
             }
             if ui.button("Отмена").clicked() {
@@ -246,7 +251,7 @@ mod tests {
             panic!()
         };
         let root = form.preview.as_ref().unwrap().1.root;
-        editor.accept_transfer(&form);
+        editor.accept_transfer(&form, false);
         assert_eq!(editor.doc.page_id(), root);
         assert_eq!(editor.project().models.len(), 2);
         assert!(editor.doc.undo());

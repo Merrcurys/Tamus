@@ -156,7 +156,7 @@ def prepare(work):
     return files
 
 
-def run_tests(objects, raw):
+def run_tests(objects, raw, inventory):
     names = []
     for name in sorted(set(objects) - {"tamus"}):
         print(f"Проверяется {name}", file=sys.stderr, flush=True)
@@ -173,6 +173,7 @@ def run_tests(objects, raw):
             raise RuntimeError(f"Не все тесты прошли · {name}")
         passed = re.findall(r"^test (\S+) \.\.\. ok$", result.stdout, re.M)
         require(len(passed) == int(done[1]), f"Неполный список тестов · {name}")
+        inventory[name] = passed
         names.extend(passed)
     print(f"Тестов Tamus · {len(names)}")
     return sorted(names)
@@ -263,7 +264,10 @@ def main():
     parser.add_argument("--json", type=Path, help="сохранить список файлов и количество строк в новый JSON")
     parser.add_argument("--profiles", type=Path, help="обработать уже собранные локально профили этого дерева")
     parser.add_argument("--log", type=Path, action="append", help="журнал тестов для --profiles, можно повторять")
+    parser.add_argument("--trace-actions", action="store_true",
+                        help="повторить тесты по одному и сверить точные строки команд")
     args = parser.parse_args()
+    require(not (args.profiles and args.trace_actions), "Для --trace-actions нужен новый прогон")
     require(bool(args.log) == bool(args.profiles), "Используйте --profiles вместе с --log")
     require(sys.platform.startswith("linux"), "Сценарий измерения проверен на Linux")
     require((ROOT / "tests/data/models/ru/Пример модели.rsf").is_file(), "Не найдены учебные модели")
@@ -280,10 +284,17 @@ def main():
         else:
             files = prepare(work)
             raw = work / "raw"
-            names = run_tests(files, raw)
+            inventory = {}
+            names = run_tests(files, raw, inventory)
         lines = combine(raw, files, work / "tamus.profdata")
         stats = report(lines)
         sites = command_lines(lines, names)
+        records = None
+        if args.trace_actions:
+            from command_traces import linked_results, trace
+
+            records = trace(work, ROOT, llvm_tools(), counters, files, sites, inventory)
+            linked_results(sites, names, records)
         if args.json:
             result = {
                 "revision": command("git", "rev-parse", "HEAD").strip(),
@@ -297,6 +308,8 @@ def main():
                     name: {"covered": n, "total": total} for name, (n, total) in sorted(stats.items())
                 },
             }
+            if records is not None:
+                result["command_tests"] = records
             with args.json.open("x", encoding="utf-8") as file:
                 json.dump(result, file, indent=2, ensure_ascii=False)
                 file.write("\n")

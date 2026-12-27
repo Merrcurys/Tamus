@@ -1,7 +1,9 @@
 use super::*;
 mod export;
+mod source;
 use directories::ProjectDirs;
 pub(super) use export::{Export, Saved, filename, native_available};
+pub(super) use source::{Opening, Source, SourceKind};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use tamus::{storage::write_file, templates::Example, working::WorkingCopy};
@@ -142,9 +144,11 @@ pub(super) enum Dialog {
     Formula(formulas::FormulaEditor),
     Console(Box<console::Console>),
     Script(Box<scripts::Draft>),
+    ReportSource(Source),
     Report(Box<reports::ReportDialog>),
     ReportLinks(Box<reports::LinkDialog>),
     ReportTable(Box<reports::TablePicker>),
+    ChartSource(Source),
     Chart(Box<charts::ChartAction>),
     Levels(hierarchy::Action),
     Transfer(Box<transfer::Form>),
@@ -565,11 +569,18 @@ impl Editor {
             self.open_versions();
         }
     }
+    pub(super) fn pick_task(&mut self, ui: &Ui, task: FileTask) {
+        if ui.input(|i| i.modifiers.shift) {
+            self.path_dialog(task);
+        } else {
+            self.file_task(task);
+        }
+    }
+
     pub(super) fn file_task(&mut self, task: FileTask) -> bool {
         // XDG portals need a desktop bus. Headless/minimal desktops still
         // get a usable path entry, also available via Ctrl+L.
-        #[cfg(target_os = "linux")]
-        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+        if !native_available() {
             self.path_dialog(task);
             return false;
         }
@@ -873,8 +884,8 @@ impl Editor {
                     });
                     ui.label("Ramus читает IDL в Windows-1251. Для символов других алфавитов выберите UTF-8.");
                     ui.horizontal(|ui|{
-                        if primary(ui,"Сохранить IDL…").clicked(){
-                            self.file_task(FileTask::Idl(*encoding));
+                        if primary(ui,"Сохранить IDL…").on_hover_text("С Shift можно ввести путь вручную").clicked(){
+                            self.pick_task(ui,FileTask::Idl(*encoding));
                             keep=false;
                         }
                         if ui.button("Отмена").clicked(){keep=false;}
@@ -888,8 +899,8 @@ impl Editor {
                     ui.checkbox(attachments,"Добавить вложения для скачивания");
                     if *attachments{ui.colored_label(palette().danger,"Получатель сможет скачать прикреплённые документы.");}
                     ui.horizontal(|ui|{
-                        if primary(ui,"Сохранить HTML…").clicked(){
-                            self.file_task(FileTask::Export("html",*attachments));
+                        if primary(ui,"Сохранить HTML…").on_hover_text("С Shift можно ввести путь вручную").clicked(){
+                            self.pick_task(ui,FileTask::Export("html",*attachments));
                             keep=false;
                         }
                         if ui.button("Отмена").clicked(){keep=false;}
@@ -940,9 +951,11 @@ impl Editor {
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }
+                Dialog::ReportSource(source)=>{keep=self.report_source_dialog(ui,source);}
                 Dialog::Report(action)=>{keep=self.report_dialog(ui,action);}
                 Dialog::ReportLinks(d)=>{keep=self.report_links_dialog(ui,d);}
                 Dialog::ReportTable(d)=>{keep=self.report_table_dialog(ui,d);}
+                Dialog::ChartSource(source)=>{keep=self.chart_source_dialog(ui,source);}
                 Dialog::Chart(action)=>{keep=self.chart_dialog(ui,action);}
                 Dialog::Organize(action)=>{keep=self.organize_dialog(ui,action);}
                 Dialog::Transfer(form)=>{keep=self.transfer_dialog(ui,form);}

@@ -61,6 +61,9 @@ impl Form {
             Ok(value) => value,
         };
         let job = self.job.take().unwrap();
+        // Re-anchor the resized dialog on the same frame when possible.
+        // Consume the finished job first, so a second pass cannot launch twice.
+        ctx.request_discard("Локальная копия готова, размер окна изменился");
         let updating = app.preview.is_some();
         let result = snapshot.and_then(|snapshot| app.apply_preview(snapshot, job.revision));
         match result {

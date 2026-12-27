@@ -50,7 +50,7 @@ impl Editor {
             }
         });
         if menu(ui, "Открыть…", "Ctrl+O", true) {
-            self.file_task(FileTask::Open);
+            self.pick_task(ui, FileTask::Open);
         }
         if self.view != View::Home && menu(ui, "Данные в новом окне", "Ctrl+Shift+N", true)
         {
@@ -90,7 +90,7 @@ impl Editor {
             self.open_versions();
         }
         if menu(ui, "Сравнить с файлом…", "", true) {
-            self.file_task(FileTask::Compare);
+            self.pick_task(ui, FileTask::Compare);
         }
         if menu(ui, "Просмотр страниц…", "", true) {
             self.open_browser();
@@ -104,7 +104,7 @@ impl Editor {
             self.open_preview();
         }
         if menu(ui, "Импорт классификаторов…", "", true) {
-            self.file_task(FileTask::ImportCatalogs);
+            self.pick_task(ui, FileTask::ImportCatalogs);
         }
         if menu(ui, "Перенести проект из H2…", "", true) {
             self.open_h2();
@@ -175,7 +175,7 @@ impl Editor {
             ("Каталог проекта · Ramus", "ramus", false),
         ] {
             if menu(ui, name, "", ext == "ramus" || self.doc.page().is_some()) {
-                self.file_task(FileTask::Export(ext, all));
+                self.pick_task(ui, FileTask::Export(ext, all));
             }
         }
     }
@@ -325,7 +325,7 @@ impl Editor {
                         }));
                     }
                     if menu(ui, "Вставить модель из файла…", "", true) {
-                        self.file_task(FileTask::Import(None));
+                        self.pick_task(ui, FileTask::Import(None));
                     }
                     if let Some(root) = self.doc.model().map(|m| m.root) {
                         if menu(ui, "Параметры проекта…", "", true) {
@@ -472,7 +472,7 @@ impl Editor {
                         self.save(false);
                     }
                     if tool(ui, Glyph::Folder, "Открыть  ·  Ctrl+O", false).clicked() {
-                        self.file_task(FileTask::Open);
+                        self.pick_task(ui, FileTask::Open);
                     }
                     let label = format!(
                         "{}{}",

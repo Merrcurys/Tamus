@@ -185,7 +185,7 @@ impl Editor {
             .on_disabled_hover_text("Выберите процесс с пустой декомпозицией")
             .clicked()
         {
-            self.file_task(FileTask::Import(Some(id)));
+            self.pick_task(ui, FileTask::Import(Some(id)));
             ui.close();
         }
         if ui.button("Добавить уровень…").clicked() {

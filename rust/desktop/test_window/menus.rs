@@ -81,6 +81,27 @@ fn export_dialogs_explain_the_result_before_asking_for_a_destination() {
     assert_eq!(app.project().rsf().unwrap(), before);
 }
 
+// The asynchronous result can arrive on the final pass of a redraw.
+// A centered modal may move after that pass. Wait for the painted button
+// to settle, then submit exactly one press and release.
+fn wait_preview(w: &mut Window, app: &mut Editor, message: &str) {
+    let start = Instant::now();
+    let mut previous = None;
+    loop {
+        w.redraw(app);
+        let current = w
+            .visible
+            .iter()
+            .find(|(t, _)| t == "Скрыть")
+            .map(|(_, rect)| *rect);
+        if app.preview.is_some() && w.shows(message) && current.is_some() && current == previous {
+            return;
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "{message}");
+        previous = current;
+    }
+}
+
 #[test]
 fn temporary_browser_copy_requires_an_explicit_start_and_stops_after_reopening_the_menu() {
     let dir = tempfile::tempdir().unwrap();
@@ -93,11 +114,9 @@ fn temporary_browser_copy_requires_an_explicit_start_and_stops_after_reopening_t
     assert!(app.preview.is_none() && app.dialog.is_none());
     w.menu(&mut app, "Файл", command);
     w.click(&mut app, "Только запустить");
-    let start = Instant::now();
-    while w.shows("Подготовка копии") && start.elapsed() < Duration::from_secs(30) {
-        w.redraw(&mut app);
-    }
+    wait_preview(&mut w, &mut app, "Сервер работает на 127.0.0.1");
     assert!(app.preview.is_some() && w.shows("Сервер работает на 127.0.0.1"));
+    assert!(w.opened.is_empty());
     w.click(&mut app, "Скрыть");
     assert!(app.dialog.is_none() && app.preview.is_some());
     w.menu(&mut app, "Файл", "Локальный сервер · работает…");
@@ -164,4 +183,33 @@ fn block_menu_copies_only_the_chosen_styles_and_switches_to_the_inner_sheet() {
     assert!(app.dialog.is_none() && !app.doc.dirty());
     assert_eq!(app.doc.page_id(), id);
     assert_eq!(app.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn refreshing_a_browser_copy_keeps_its_address_and_emits_only_one_open_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, mut w) = demo(dir.path());
+    app.prefs.options.port = 0;
+    w.menu(&mut app, "Файл", "Локальный просмотр в браузере…");
+    w.click(&mut app, "Запустить и открыть");
+    wait_preview(&mut w, &mut app, "Сервер работает на 127.0.0.1");
+    assert_eq!(w.opened.len(), 1);
+    assert!(w.opened[0].starts_with("http://127.0.0.1:"));
+    w.click(&mut app, "Скрыть");
+    assert!(app.dialog.is_none() && app.preview.is_some());
+    app.edit_page("Изменить подпись", |p| {
+        p.blocks[0].name.push_str(" · правка");
+    });
+    let updated = app.project().rsf().unwrap();
+    w.redraw(&mut app);
+    w.menu(&mut app, "Файл", "Локальный сервер · работает…");
+    assert!(w.shows("Браузер показывает предыдущую копию"));
+    w.click(&mut app, "Обновить копию");
+    wait_preview(&mut w, &mut app, "Копия обновлена");
+    w.click(&mut app, "Скопировать ссылку");
+    assert_eq!(w.copied, w.opened);
+    assert_eq!(w.opened.len(), 1);
+    w.click(&mut app, "Остановить сервер");
+    assert!(app.preview.is_none() && app.doc.dirty());
+    assert_eq!(app.project().rsf().unwrap(), updated);
 }

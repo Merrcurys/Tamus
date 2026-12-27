@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 use tamus::{
     Database,
     chart::{self, Chart, Kind, Placement, Source},
-    storage::read_file,
     tabular::Grid,
 };
 
@@ -578,25 +577,24 @@ impl Editor {
         }
     }
 
-    fn import_chart(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
-            .set_title("Настройки графика Ramus")
-            .add_filter("XML", &["xml"])
-            .pick_file()
-        {
-            let result = read_file(&path).and_then(|b| Chart::parse(&b));
-            if let Some(chart) = self.result(result) {
-                let name = path
-                    .file_stem()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_string();
+    fn import_chart(&mut self, manual: bool) {
+        if let Some(source) = files::Source::pick(files::SourceKind::Chart, manual) {
+            self.dialog = Some(Dialog::ChartSource(source));
+        }
+    }
+
+    pub(super) fn chart_source_dialog(&mut self, ui: &mut Ui, source: &mut files::Source) -> bool {
+        match source.show(ui, |bytes| Chart::parse(&bytes)) {
+            files::Opening::Pending => true,
+            files::Opening::Cancelled => false,
+            files::Opening::Ready(name, chart) => {
                 self.dialog = Some(Dialog::Chart(Box::new(ChartAction::Change {
                     id: -1,
                     name,
                     chart,
                     filter: String::new(),
                 })));
+                false
             }
         }
     }
@@ -650,10 +648,10 @@ impl Editor {
             }
             if ui
                 .button("Импорт XML…")
-                .on_hover_text("Загрузить настройки графика для текущего проекта")
+                .on_hover_text("Настройки графика. С Shift можно ввести путь вручную.")
                 .clicked()
             {
-                self.import_chart();
+                self.import_chart(ui.input(|i| i.modifiers.shift));
             }
         });
         if list.is_empty() {

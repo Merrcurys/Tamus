@@ -323,17 +323,27 @@ jobs:
       - name: Measure Rust line coverage
         if: matrix.label == 'linux-x86_64' && github.event_name == 'push' && contains(github.event.head_commit.message, '[coverage]')
         shell: bash
+        env:
+          CHECK_LINKS: ${{ contains(github.event.head_commit.message, '[trace-actions]') }}
         run: |
           set -euo pipefail
           rustup component add llvm-tools-preview
-          python3 -B checks/rust_coverage.py --json target/coverage.json | tee -a "$GITHUB_STEP_SUMMARY"
+          opts=()
+          if [[ "$CHECK_LINKS" == "true" ]]; then
+            python3 -B checks/test_command_traces.py
+            opts+=(--trace-actions)
+          fi
+          python3 -B checks/rust_coverage.py --json target/coverage.json "${opts[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           python3 - <<'PY'
           import json, os
           from pathlib import Path
           stats = json.loads(Path("target/coverage.json").read_text(encoding="utf-8"))
           if stats["revision"] != os.environ["GITHUB_SHA"]:
               raise SystemExit("Отчёт собран для другой версии")
-          for key in ("test_names", "files", "command_lines"):
+          keys = ["test_names", "files", "command_lines"]
+          if os.environ["CHECK_LINKS"] == "true":
+              keys.append("command_tests")
+          for key in keys:
               values = stats.pop(key)
               if isinstance(values, dict):
                   values = list(values.items())

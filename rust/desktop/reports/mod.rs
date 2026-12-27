@@ -13,7 +13,6 @@ use super::*;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use std::collections::BTreeSet;
 use tamus::report::{self, Template};
-use tamus::storage::read_file;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -322,24 +321,28 @@ impl Editor {
             self.export_bytes(&name, ext, data, manual);
         }
     }
-    fn import_report(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
-            .set_title("Открыть шаблон Ramus")
-            .add_filter("XML", &["xml"])
-            .pick_file()
-        {
-            let result = read_file(&path).and_then(|b| Template::parse(&b));
-            if let Some(t) = self.result(result) {
+    fn import_report(&mut self, manual: bool) {
+        if let Some(source) = files::Source::pick(files::SourceKind::Report, manual) {
+            self.dialog = Some(Dialog::ReportSource(source));
+        }
+    }
+
+    pub(in crate::desktop) fn report_source_dialog(
+        &mut self,
+        ui: &mut Ui,
+        source: &mut files::Source,
+    ) -> bool {
+        match source.show(ui, |bytes| Template::parse(&bytes)) {
+            files::Opening::Pending => true,
+            files::Opening::Cancelled => false,
+            files::Opening::Ready(name, template) => {
                 self.ask_report(ReportAction::Create {
-                    name: path
-                        .file_stem()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_string(),
+                    name,
                     q: -1,
                     parent: -1,
-                    template: Some(t),
+                    template: Some(template),
                 });
+                false
             }
         }
     }
@@ -375,8 +378,12 @@ impl Editor {
             {
                 self.open_passport(model.qualifier);
             }
-            if ui.button("Импорт XML…").clicked() {
-                self.import_report();
+            if ui
+                .button("Импорт XML…")
+                .on_hover_text("Шаблон Ramus. С Shift можно ввести путь вручную.")
+                .clicked()
+            {
+                self.import_report(ui.input(|i| i.modifiers.shift));
             }
             if !list.is_empty() {
                 if narrow {

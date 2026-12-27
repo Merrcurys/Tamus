@@ -6,12 +6,14 @@ use eframe::egui::{
 };
 
 mod menus;
+mod report_files;
 
 pub(super) struct Window {
     ctx: Context,
     size: Vec2,
     visible: Vec<(String, Rect)>,
     pub(super) copied: Vec<String>,
+    opened: Vec<String>,
 }
 
 pub(super) fn text_positions(shape: &Shape, clip: Rect, labels: &mut Vec<(String, Rect)>) {
@@ -43,6 +45,7 @@ impl Window {
             size,
             visible: vec![],
             copied: vec![],
+            opened: vec![],
         };
         window.redraw(app);
         window
@@ -60,8 +63,11 @@ impl Window {
         eframe::App::raw_input_hook(app, &self.ctx, &mut input);
         let frame = self.ctx.run(input, |ctx| app.frame(ctx));
         for output in frame.platform_output.commands {
-            if let eframe::egui::OutputCommand::CopyText(text) = output {
-                self.copied.push(text);
+            use eframe::egui::OutputCommand;
+            match output {
+                OutputCommand::CopyText(text) => self.copied.push(text),
+                OutputCommand::OpenUrl(target) => self.opened.push(target.url),
+                _ => {}
             }
         }
         self.visible.clear();
@@ -114,7 +120,10 @@ impl Window {
         self.click(app, action);
     }
     pub(super) fn click_at(&mut self, app: &mut Editor, pos: Pos2) {
-        self.input(app, vec![Event::PointerMoved(pos)], Modifiers::NONE);
+        self.pointer(app, pos, Modifiers::NONE);
+    }
+    fn pointer(&mut self, app: &mut Editor, pos: Pos2, modifiers: Modifiers) {
+        self.input(app, vec![Event::PointerMoved(pos)], modifiers);
         for pressed in [true, false] {
             self.input(
                 app,
@@ -122,9 +131,9 @@ impl Window {
                     pos,
                     button: PointerButton::Primary,
                     pressed,
-                    modifiers: Modifiers::NONE,
+                    modifiers,
                 }],
-                Modifiers::NONE,
+                modifiers,
             );
         }
         self.redraw(app);
