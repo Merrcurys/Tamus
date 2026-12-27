@@ -499,13 +499,7 @@ impl Editor {
     // Keep the side list in the same context as the active workspace.
     fn data_tree(&mut self, ui: &mut Ui, filter: &str) {
         let (selected, rows): (Id, Vec<(Id, String, usize)>) = match self.view {
-            View::Catalog => (
-                self.catalog.q,
-                catalog::groups(self.project())
-                    .into_iter()
-                    .map(|(q, name)| (q, name, 0))
-                    .collect(),
-            ),
+            View::Catalog => return self.catalog_sidebar(ui, filter),
             View::Matrix => (
                 self.catalog.projection,
                 self.projections()

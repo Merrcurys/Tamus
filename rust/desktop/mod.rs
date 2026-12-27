@@ -182,6 +182,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "model-table" => app.open_model_table(app.doc.page_id(), -1),
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
+                        "groups"|"group-move" =>app.test_groups(&view),
                         "icons"|"icons-default" =>app.test_icons(&view),
                         "combine" | "combine-preview" => app.test_combine(&view),
                         "relocate" | "relocate-preview" | "relocate-shared" => app.test_relocate(&view),
@@ -979,6 +980,8 @@ impl eframe::App for Editor {
                     Ok("icons" | "icons-default")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::CatalogIcons(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("group-move") {
+                    assert!(matches!(self.dialog, Some(Dialog::CatalogGroup(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("chart-edit") {
                     assert!(
                         matches!(self.dialog, Some(Dialog::Chart(_))),

@@ -87,6 +87,7 @@ pub(super) enum Dialog {
     CombineItems(Box<catalog::Combine>),
     RelocateItems(Box<catalog::Relocation>),
     CatalogIcons(Box<catalog::IconDraft>),
+    CatalogGroup(Box<catalog::GroupDraft>),
     Formula(formulas::FormulaEditor),
     Script(Box<scripts::Draft>),
     Report(Box<reports::ReportAction>),
@@ -815,6 +816,7 @@ impl Editor {
                 Dialog::CombineItems(form)=>{keep=self.combine_dialog(ui,form);}
                 Dialog::RelocateItems(form)=>{keep=self.relocate_dialog(ui,form);}
                 Dialog::CatalogIcons(form)=>{keep=self.icons_dialog(ui,form);}
+                Dialog::CatalogGroup(form)=>{keep=self.catalog_group_dialog(ui,form);}
                 Dialog::Formula(f)=>{ui.set_width(490.);keep=self.formula_dialog(ui,f);}
                 Dialog::Error(e)=>{
                     ui.heading(RichText::new("Не удалось выполнить действие").color(palette().danger));

@@ -6,6 +6,8 @@ use tamus::tabular::Grid;
 
 mod combine;
 pub(super) use combine::Draft as Combine;
+mod groups;
+pub(super) use groups::Draft as GroupDraft;
 mod icons;
 pub(super) use icons::Draft as IconDraft;
 mod pairing;
@@ -36,6 +38,7 @@ pub(super) struct CatalogUi {
     rows: Option<table::Rows>,
     tree: tree::Tree,
     icons: icons::CatalogIcons,
+    groups: groups::Groups,
     review: review::Review,
     matrix: Option<table::Projection>,
 }
@@ -190,6 +193,7 @@ impl Editor {
             self.catalog.projection = id;
         } else {
             self.catalog.q = id;
+            self.catalog.groups.reveal(id);
             self.catalog.item = -1;
             self.catalog.filter.clear();
             self.catalog.review = Default::default();
@@ -808,6 +812,9 @@ impl Editor {
                     sheet: 1,
                 }));
             }
+            if self.catalog.nested.is_none() {
+                self.group_menu(ui);
+            }
         });
         let groups = groups(self.project());
         if groups.is_empty() {
@@ -881,6 +888,9 @@ impl Editor {
         }
         let q = nested.map_or(self.catalog.q, |(_, a)| self.project().db.table_group(a));
         let model = self.project().models.iter().any(|m| m.qualifier == q);
+        if nested.is_none() && !model && self.group_page(ui, q) {
+            return;
+        }
         if nested.is_none() && !model {
             self.catalog
                 .review

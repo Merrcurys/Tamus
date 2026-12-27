@@ -11,7 +11,7 @@ mod presets;
 use presets::PRESETS;
 
 #[derive(Default)]
-struct Textures(BTreeMap<Id, Option<TextureHandle>>);
+pub(super) struct Textures(BTreeMap<Id, Option<TextureHandle>>);
 fn upload(ctx: &Context, image: image::RgbaImage) -> TextureHandle {
     let source = egui::ColorImage::from_rgba_unmultiplied(
         [image.width() as usize, image.height() as usize],
@@ -20,7 +20,7 @@ fn upload(ctx: &Context, image: image::RgbaImage) -> TextureHandle {
     ctx.load_texture("Значок", source, egui::TextureOptions::LINEAR)
 }
 impl Textures {
-    fn get(&mut self, ctx: &Context, db: &Database, id: Id) -> Option<TextureId> {
+    pub(super) fn get(&mut self, ctx: &Context, db: &Database, id: Id) -> Option<TextureId> {
         self.0
             .entry(id)
             .or_insert_with(|| db.icon_image(id).ok().map(|pixels| upload(ctx, pixels)))
