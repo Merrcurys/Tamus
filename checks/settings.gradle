@@ -1,5 +1,5 @@
 rootProject.name='verify'
-['common','core','database-storage','core-simple-attributes','data-framework-common','idef0-core','report-core','chart-core','ramus-core-demo','chart-common','gui-framework-common','gui-framework-core','gui-qualifier','report-common','idef0-common'].each{ n ->
+['common','core','database-storage','core-simple-attributes','data-framework-common','idef0-core','idef0-report-core','report-core','chart-core','ramus-core-demo','chart-common','gui-framework-common','gui-framework-core','gui-qualifier','report-common','idef0-common'].each{ n ->
  include n
  project(":"+n).projectDir=file("../../ramus/"+n)
 }
