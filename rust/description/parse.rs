@@ -10,7 +10,7 @@ struct Parser {
     exact: bool,
     pre: bool,
     paragraph: bool,
-    space: bool,
+    space: Option<u8>,
     lists: Vec<Option<u32>>,
 }
 
@@ -74,26 +74,26 @@ impl Parser {
     fn text(&mut self, s: &str) {
         for c in s.chars() {
             if !self.pre && !self.exact && c.is_ascii_whitespace() {
-                self.space = true;
+                self.space.get_or_insert(self.style);
                 continue;
             }
             if self.paragraph && !self.view.text.is_empty() && !self.view.text.ends_with('\n') {
                 self.push('\n', 0);
-            } else if self.space
+            } else if let Some(style) = self.space
                 && !self.view.text.is_empty()
                 && !self.view.text.ends_with([' ', '\n', '\t'])
             {
-                self.push(' ', self.style);
+                self.push(' ', style);
             }
             self.paragraph = false;
-            self.space = false;
+            self.space = None;
             self.push(c, self.style);
         }
     }
     fn enter(&mut self, name: &str, flags: u8, start: Option<u32>) -> Result<()> {
         if block(name) {
             self.paragraph = true;
-            self.space = false;
+            self.space = None;
         }
         if !matches!(
             name,
@@ -117,7 +117,7 @@ impl Parser {
             "br" => {
                 self.push('\n', self.style);
                 self.paragraph = false;
-                self.space = false;
+                self.space = None;
             }
             "pre" => self.pre = true,
             "ol" | "ul" => {
@@ -135,7 +135,7 @@ impl Parser {
                 }
             }
             "td" | "th" if !self.paragraph && !self.view.text.is_empty() => {
-                self.space = false;
+                self.space = None;
                 self.push('\t', 0);
             }
             _ => {}
@@ -163,7 +163,7 @@ impl Parser {
         }
         if block(name) {
             self.paragraph = true;
-            self.space = false;
+            self.space = None;
         }
         if name == "pre" {
             self.pre = false;

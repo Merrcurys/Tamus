@@ -149,7 +149,7 @@ fn initial(view: View) -> &'static str {
     }
 }
 
-fn present(text: &str, mac: bool) -> String {
+pub(super) fn present(text: &str, mac: bool) -> String {
     if mac {
         text.replace("Ctrl+", "Cmd+").replace("Alt+", "Option+")
     } else {

@@ -60,7 +60,7 @@ fn filename(title: &str, ext: &str) -> String {
         format!("{stem}.{ext}")
     }
 }
-fn native_available() -> bool {
+pub(in crate::desktop) fn native_available() -> bool {
     !cfg!(target_os = "linux")
         || std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|s| !s.is_empty())
 }

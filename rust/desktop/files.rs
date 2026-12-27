@@ -1,7 +1,7 @@
 use super::*;
 mod export;
 use directories::ProjectDirs;
-pub(super) use export::{Export, Saved};
+pub(super) use export::{Export, Saved, native_available};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use tamus::{storage::write_file, templates::Example, working::WorkingCopy};
@@ -92,6 +92,7 @@ pub(super) enum Dialog {
     CatalogIcons(Box<catalog::IconDraft>),
     CatalogGroup(Box<catalog::GroupDraft>),
     ImportWorkbook(Box<catalog::WorkbookDraft>),
+    Description(Box<catalog::DescriptionDraft>),
     Prices(Box<catalog::PriceDraft>),
     PriceList(Box<catalog::PriceList>),
     Formula(formulas::FormulaEditor),
@@ -115,6 +116,7 @@ impl Dialog {
             Dialog::Script(d) => d.guard(),
             Dialog::Readers(f) => f.guard(),
             Dialog::Dates(f) => f.guard(),
+            Dialog::Description(f) => f.guard(),
             Dialog::Prices(f) => f.guard(),
             _ => false,
         }
@@ -825,6 +827,7 @@ impl Editor {
                 Dialog::CatalogIcons(form)=>{keep=self.icons_dialog(ui,form);}
                 Dialog::CatalogGroup(form)=>{keep=self.catalog_group_dialog(ui,form);}
                 Dialog::ImportWorkbook(form)=>{keep=self.workbook_dialog(ui,form);}
+                Dialog::Description(form)=>{keep=self.description_dialog(ui,form);}
                 Dialog::Prices(form)=>{keep=self.price_dialog(ui,form);}
                 Dialog::PriceList(form)=>{keep=self.price_list_dialog(ui,form);}
                 Dialog::Formula(f)=>{ui.set_width(490.);keep=self.formula_dialog(ui,f);}

@@ -182,6 +182,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "model-table" => app.open_model_table(app.doc.page_id(), -1),
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
+                        view@("description"|"description-source"|"description-preview")=>app.test_description(view),
                         "prices" => app.test_prices(),
                         "price-list" => app.test_price_list(false),
                         "price-periods" => app.test_price_list(true),
@@ -989,6 +990,11 @@ impl eframe::App for Editor {
                     Ok("import-workbook" | "workbook-selection")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::ImportWorkbook(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("description" | "description-source" | "description-preview")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::Description(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("prices") {
                     assert!(matches!(self.dialog, Some(Dialog::Prices(_))));
                 } else if matches!(

@@ -173,6 +173,24 @@ impl Properties {
     }
 }
 impl Document {
+    /// An editable page with the same fonts, line breaks and inline styles
+    /// as reports, without importing HTML markup or active links.
+    pub fn from_description(title: &str, page: &crate::description::Description) -> Self {
+        let mut marks = Marks::default();
+        let mut offset = 0;
+        for (flags, text) in page.runs() {
+            marks.add(offset, text.len(), flags);
+            offset += text.len();
+        }
+        Self {
+            title: title.to_owned(),
+            blocks: vec![Block::Line(Line {
+                text: page.text().to_owned(),
+                marks,
+                props: Properties::default(),
+            })],
+        }
+    }
     pub fn html(&self) -> String {
         let mut html = format!(
             "<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><title>{}</title>",

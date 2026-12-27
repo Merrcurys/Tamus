@@ -6,6 +6,8 @@ use tamus::tabular::Grid;
 
 mod combine;
 pub(super) use combine::Draft as Combine;
+mod description;
+pub(super) use description::Draft as DescriptionDraft;
 mod groups;
 pub(super) use groups::Draft as GroupDraft;
 mod icons;
@@ -276,6 +278,7 @@ impl Editor {
     pub(super) fn edit_cell(&mut self, id: Id, a: Id) {
         let db = &self.project().db;
         match db.kind(a) {
+            "HTMLText" => self.open_description(id, a),
             "Price" => self.open_prices(id, a),
             "ElementList" => {
                 self.catalog.projection = a;
@@ -539,11 +542,11 @@ impl Editor {
                             }
                         });
                     }
-                    "HTMLText" | "Text" => {
+                    "Text" => {
                         enter = false;
                         ui.add(
                             TextEdit::multiline(text)
-                                .desired_rows(if db.kind(*a) == "HTMLText" { 10 } else { 3 })
+                                .desired_rows(3)
                                 .desired_width(f32::INFINITY),
                         )
                         .request_focus();

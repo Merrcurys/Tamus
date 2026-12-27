@@ -82,6 +82,17 @@ fn handle_legacy_pages_without_replacing_unknown_octets() {
     let (page, _, err) = encoding_rs::WINDOWS_1251.encode(source);
     assert!(!err);
     assert_eq!(visible(&decode(&page).unwrap()), "Кириллица");
+    assert_eq!(
+        decode(&page).unwrap(),
+        source.replace("windows-1251", "utf-8")
+    );
+    assert_eq!(decode(source.as_bytes()).unwrap(), source);
+    let nested = "<META name='value'><meta CHARSET = 'UTF-16LE'><p>utf-16le</p>";
+    let bytes = ("\u{feff}".to_owned() + nested)
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>();
+    assert_eq!(decode(&bytes).unwrap(), nested.replace("UTF-16LE", "utf-8"));
     let wide = "\u{FEFF}<p>Срок</p>"
         .encode_utf16()
         .flat_map(u16::to_le_bytes)

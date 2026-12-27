@@ -145,7 +145,44 @@ pub fn decode(bytes: &[u8]) -> Result<String> {
         !error,
         "Ошибки в кодировке описания. Используйте HTML в UTF-8."
     );
-    Ok(s.into_owned())
+    let mut decoded = s.into_owned();
+    // When this draft is modified it will be written as UTF-8. Keep
+    // the declaration of a transcoded HTML page consistent with its bytes.
+    // The original archive is untouched when only previewing it.
+    if let Some(range) = declared_charset(&decoded) {
+        decoded.replace_range(range, "utf-8");
+    }
+    Ok(decoded)
+}
+
+fn declared_charset(text: &str) -> Option<Range<usize>> {
+    let head = text[..text.floor_char_boundary(text.len().min(4096))].to_ascii_lowercase();
+    let mut cursor = 0;
+    while let Some(pos) = head[cursor..].find("<meta") {
+        let start = cursor + pos + 5;
+        let end = start + head[start..].find('>')?;
+        cursor = end + 1;
+        let tag = &head[start..end];
+        let Some((_, tail)) = tag.split_once("charset") else {
+            continue;
+        };
+        let Some(value) = tail.trim_start().strip_prefix('=') else {
+            continue;
+        };
+        let value =
+            value.trim_start_matches(|c: char| c.is_ascii_whitespace() || matches!(c, '"' | '\''));
+        let name = value
+            .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+            .next()?;
+        if matches!(
+            name,
+            "cp1251" | "windows1251" | "windows-1251" | "utf-16" | "utf-16le" | "utf-16be"
+        ) {
+            let offset = end - value.len();
+            return Some(offset..offset + name.len());
+        }
+    }
+    None
 }
 
 pub(crate) fn address(path: &str) -> Option<(crate::Id, crate::Id)> {
