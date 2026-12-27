@@ -10,6 +10,8 @@ mod currency;
 pub(super) use combine::Draft as Combine;
 mod description;
 pub(super) use description::Draft as DescriptionDraft;
+mod grouping;
+pub(super) use grouping::Draft as HierarchyDraft;
 mod groups;
 pub(super) use groups::Draft as GroupDraft;
 mod icons;
@@ -55,6 +57,7 @@ pub(super) struct CatalogUi {
     tree: tree::Tree,
     icons: icons::CatalogIcons,
     groups: groups::Groups,
+    grouping: grouping::Panel,
     review: review::Review,
     matrix: Option<table::Projection>,
 }
@@ -1121,7 +1124,9 @@ impl Editor {
                     self.start_icons(q, item);
                 }
             }
-            self.catalog.view_menu(ui, &self.doc.project().db, q);
+            if self.catalog.view_menu(ui, &self.doc.project().db, q) {
+                self.open_grouping(q);
+            }
             if nested.is_none() && !model {
                 self.catalog.review_menu(ui);
             }
@@ -1149,10 +1154,15 @@ impl Editor {
         let columns = self.catalog.tree.columns(q, &all_columns);
         let rows = self.catalog.filtered(db, self.doc.revision(), q, &columns);
         let item = self.catalog.item;
-        ui.label(subtle(format!(
-            "Строк {}     Нажмите на ячейку для редактирования или на заголовок для настройки",
-            rows.len()
-        )));
+        let grouped = self.catalog.grouping.display(q, &rows);
+        let setup =
+            nested.is_none() && self.catalog.grouping.summary(ui, db, q, grouped.as_deref());
+        if grouped.is_none() {
+            ui.label(subtle(format!(
+                "Строк {}     Нажмите на ячейку для редактирования или на заголовок для настройки",
+                rows.len()
+            )));
+        }
         ui.separator();
         let mut select = None;
         let formulas = db
@@ -1183,7 +1193,10 @@ impl Editor {
             .auto_shrink([false, false]);
         if (nested.is_none() || self.catalog.nested.is_some())
             && std::mem::take(&mut self.catalog.reveal_item)
-            && let Some(n) = rows.iter().position(|(id, _)| *id == item)
+            && let Some(n) = grouped.as_ref().map_or_else(
+                || rows.iter().position(|(id, _)| *id == item),
+                |d| d.position(item),
+            )
         {
             scroll = scroll.vertical_scroll_offset(
                 (30. * (n + 1) as f32 - ui.available_height() / 2.).max(0.),
@@ -1194,13 +1207,41 @@ impl Editor {
         if nested.is_some() {
             widths.push(38.);
         }
-        table::grid(ui, scroll, &widths, 2, rows.len(), |ui, n, col, w| {
+        let total = grouped.as_ref().map_or(rows.len(), |d| d.len());
+        let mut toggle = None;
+        table::grid(ui, scroll, &widths, 2, total, |ui, n, col, w| {
+            let item_row = if n == 0 {
+                None
+            } else if let Some(d) = &grouped {
+                match d.slot(n - 1) {
+                    slot @ grouping::Slot::Section { index, .. } => {
+                        if d.heading(ui, db, slot, col, w) {
+                            toggle = Some(index);
+                        }
+                        return;
+                    }
+                    grouping::Slot::Item {
+                        element,
+                        depth,
+                        number,
+                    } => Some((element, depth, number)),
+                }
+            } else {
+                Some((rows[n - 1].0, rows[n - 1].1, n))
+            };
             if col == 0 {
                 if n == 0 {
                     cell(ui, "№", w, 0, false, true);
                 } else {
-                    let id = rows[n - 1].0;
-                    let number = cell(ui, &n.to_string(), w, 0, id == self.catalog.item, false);
+                    let (id, _, ordinal) = item_row.unwrap();
+                    let number = cell(
+                        ui,
+                        &ordinal.to_string(),
+                        w,
+                        0,
+                        id == self.catalog.item,
+                        false,
+                    );
                     if nested.is_none() {
                         if number.double_clicked() {
                             record = Some(id);
@@ -1216,7 +1257,7 @@ impl Editor {
             let Some(a) = columns.get(k) else {
                 if n > 0 && tool(ui, Glyph::Remove, "Удалить строку", false).clicked()
                 {
-                    delete = Some(rows[n - 1].0);
+                    delete = Some(item_row.unwrap().0);
                 }
                 return;
             };
@@ -1243,7 +1284,7 @@ impl Editor {
                     });
                 }
             } else {
-                let (id, _) = rows[n - 1];
+                let (id, depth, _) = item_row.unwrap();
                 let data = db.display_cell(id, a.attr());
                 let data = if formulas.contains(&tamus::formula::Target::Cell {
                     element: id,
@@ -1255,7 +1296,12 @@ impl Editor {
                 };
                 let visible = if data.is_empty() { "—" } else { &data };
                 let clicked = if k == 0 && nested.is_none() {
-                    self.catalog.name_cell(ui, db, &rows, n - 1, visible, w)
+                    if grouped.is_some() {
+                        self.catalog
+                            .name_cell(ui, db, &[(id, depth)], 0, visible, w)
+                    } else {
+                        self.catalog.name_cell(ui, db, &rows, n - 1, visible, w)
+                    }
                 } else {
                     cell(ui, visible, w, 0, id == self.catalog.item, false).clicked()
                 };
@@ -1265,6 +1311,12 @@ impl Editor {
             }
         });
         ui.spacing_mut().item_spacing = original_spacing;
+        if let Some(index) = toggle {
+            self.catalog.grouping.toggle(index);
+        }
+        if setup {
+            self.open_grouping(q);
+        }
         if let Some(id) = record {
             self.open_card(id);
         }

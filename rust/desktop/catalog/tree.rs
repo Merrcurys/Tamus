@@ -148,7 +148,9 @@ impl Tree {
 impl CatalogUi {
     pub(super) fn active_item(&self, db: &Database) -> Id {
         // Preserve the selection when searching but never act on an invisible row.
-        if !self.review.accepts(self.item) {
+        if !self.review.accepts(self.item)
+            || self.nested.is_none() && !self.grouping.accepts(self.q, self.item)
+        {
             return -1;
         }
         let filter = self.filter.trim();
@@ -163,27 +165,49 @@ impl CatalogUi {
         }
     }
 
-    pub(super) fn view_menu(&mut self, ui: &mut Ui, db: &Database, q: Id) {
+    pub(super) fn view_menu(&mut self, ui: &mut Ui, db: &Database, q: Id) -> bool {
+        let mut open = false;
         let columns = db.columns(q);
         let mut reset = false;
         ui.menu_button("Вид таблицы", |ui| {
             if self.nested.is_none() {
-                if ui.button("Свернуть дерево").clicked() {
-                    self.tree.close_all(&db.item_tree(q), &mut self.item);
-                    self.filter.clear();
-                    self.review = Default::default();
-                    self.reveal_item = true;
+                if ui
+                    .button("Иерархия по полям…")
+                    .on_hover_text("Сгруппировать записи по значениям одного или нескольких полей")
+                    .clicked()
+                {
+                    open = true;
                     ui.close();
                 }
-                if ui.button("Развернуть дерево").clicked() {
-                    self.review = Default::default();
-                    self.filter.clear();
-                    for (id, _) in db.item_tree(q) {
-                        self.tree.closed.remove(&id);
+                ui.separator();
+                if self.grouping.active(q) {
+                    if ui.button("Свернуть группы").clicked() {
+                        self.grouping.fold(q, true);
+                        self.item = -1;
+                        ui.close();
                     }
-                    self.tree.shown = None;
-                    self.reveal_item = true;
-                    ui.close();
+                    if ui.button("Развернуть группы").clicked() {
+                        self.grouping.fold(q, false);
+                        ui.close();
+                    }
+                } else {
+                    if ui.button("Свернуть дерево").clicked() {
+                        self.tree.close_all(&db.item_tree(q), &mut self.item);
+                        self.filter.clear();
+                        self.review = Default::default();
+                        self.reveal_item = true;
+                        ui.close();
+                    }
+                    if ui.button("Развернуть дерево").clicked() {
+                        self.review = Default::default();
+                        self.filter.clear();
+                        for (id, _) in db.item_tree(q) {
+                            self.tree.closed.remove(&id);
+                        }
+                        self.tree.shown = None;
+                        self.reveal_item = true;
+                        ui.close();
+                    }
                 }
                 ui.separator();
             }
@@ -222,6 +246,7 @@ impl CatalogUi {
         if reset {
             self.rows = None;
         }
+        open
     }
 
     pub(super) fn filtered(
@@ -243,8 +268,22 @@ impl CatalogUi {
         if self.nested.is_some() {
             return rows;
         }
+        let rows = if self.review.enabled() {
+            self.review.visible(rows)
+        } else {
+            rows
+        };
+        if let Some(ordered) = self.grouping.visible(
+            db,
+            revision,
+            q,
+            &rows,
+            self.reveal_item.then_some(self.item),
+        ) {
+            return ordered;
+        }
         if self.review.enabled() {
-            return self.review.visible(rows);
+            return rows;
         }
         self.tree.visible(
             rows,
@@ -265,8 +304,9 @@ impl CatalogUi {
         width: f32,
     ) -> bool {
         let (id, depth) = rows[index];
-        let closed = self.tree.closed.contains(&id);
-        let can_fold = !self.review.enabled()
+        let closed = !self.grouping.active(self.q) && self.tree.closed.contains(&id);
+        let can_fold = !self.grouping.active(self.q)
+            && !self.review.enabled()
             && self.filter.trim().is_empty()
             && (closed || branch(rows, index));
         let active = id == self.item;
@@ -395,7 +435,9 @@ impl Editor {
             key,
             &rows,
             id,
-            self.catalog.review.enabled() || !self.catalog.filter.trim().is_empty(),
+            self.catalog.grouping.active(q)
+                || self.catalog.review.enabled()
+                || !self.catalog.filter.trim().is_empty(),
         ) {
             self.catalog.item = item;
             self.catalog.reveal_item = true;
