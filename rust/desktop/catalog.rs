@@ -5,6 +5,7 @@ use tamus::storage::{read_file, write_file};
 use tamus::tabular::Grid;
 
 mod pairing;
+mod tree;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 enum ProjectionMode {
@@ -26,6 +27,7 @@ pub(super) struct CatalogUi {
     pair: pairing::Panel,
     pub(super) nested: Option<(Id, Id)>,
     rows: Option<table::Rows>,
+    tree: tree::Tree,
     matrix: Option<table::Projection>,
 }
 
@@ -278,6 +280,7 @@ impl Editor {
             }
             "Table" => {
                 self.catalog.nested = Some((id, a));
+                self.catalog.filter.clear();
                 self.switch(View::Catalog);
             }
             _ => {
@@ -661,6 +664,7 @@ impl Editor {
                 }) {
                     self.catalog.item = id;
                     self.catalog.filter.clear();
+                    self.catalog.reveal_item = true;
                 }
             }
             Form::Attribute {
@@ -706,6 +710,7 @@ impl Editor {
                 self.edit("Перемещение элемента", |p| {
                     p.db.move_item(*id, *parent, usize::MAX)
                 });
+                self.catalog.reveal_item = true;
             }
             Form::Remove(id) => {
                 self.edit("Удаление элемента", |p| p.delete_item(*id));
@@ -741,6 +746,7 @@ impl Editor {
                     self.catalog.q = q;
                     self.catalog.item = -1;
                     self.catalog.nested = None;
+                    self.catalog.filter.clear();
                 }
             }
         }
@@ -785,6 +791,9 @@ impl Editor {
             ui.horizontal_wrapped(|ui| {
                 if ui.button("←  К классификатору").clicked() {
                     self.catalog.nested = None;
+                    self.catalog.filter.clear();
+                    self.catalog.item = id;
+                    self.catalog.reveal_item = true;
                 }
                 ui.label(bold(
                     format!(
@@ -837,7 +846,7 @@ impl Editor {
             });
         }
         let q = nested.map_or(self.catalog.q, |(_, a)| self.project().db.table_group(a));
-        let item = self.catalog.item;
+        let item = self.catalog.active_item(&self.project().db);
         let model = self.project().models.iter().any(|m| m.qualifier == q);
         ui.horizontal_wrapped(|ui| {
             if let Some((id, a)) = nested {
@@ -916,23 +925,26 @@ impl Editor {
                     self.dialog = Some(Dialog::Data(Form::Remove(item)));
                 }
             }
-            ui.add(
-                TextEdit::singleline(&mut self.catalog.filter)
-                    .hint_text("Фильтр")
-                    .desired_width(140.),
-            );
+            self.catalog.view_menu(ui, &self.doc.project().db, q);
+            let filtering = !self.catalog.filter.is_empty();
+            if ui
+                .add(
+                    TextEdit::singleline(&mut self.catalog.filter)
+                        .hint_text("Фильтр")
+                        .desired_width(140.),
+                )
+                .changed()
+                && filtering
+                && self.catalog.filter.is_empty()
+            {
+                self.catalog.reveal_item = true;
+            }
         });
         let db = &self.doc.project().db;
-        let columns = db.columns(q);
-        let rows = table::Rows::get(
-            &mut self.catalog.rows,
-            db,
-            self.doc.revision(),
-            q,
-            nested,
-            &self.catalog.filter,
-            &columns,
-        );
+        let all_columns = db.columns(q);
+        let columns = self.catalog.tree.columns(q, &all_columns);
+        let rows = self.catalog.filtered(db, self.doc.revision(), q, &columns);
+        let item = self.catalog.item;
         ui.label(subtle(format!(
             "Строк {}     Нажмите на ячейку для редактирования или на заголовок для настройки",
             rows.len()
@@ -964,7 +976,8 @@ impl Editor {
         let mut scroll = ScrollArea::both()
             .id_salt(("items", q))
             .auto_shrink([false, false]);
-        if std::mem::take(&mut self.catalog.reveal_item)
+        if (nested.is_none() || self.catalog.nested.is_some())
+            && std::mem::take(&mut self.catalog.reveal_item)
             && let Some(n) = rows.iter().position(|(id, _)| *id == item)
         {
             scroll = scroll.vertical_scroll_offset(
@@ -1010,11 +1023,15 @@ impl Editor {
                         attr: a.attr(),
                         name: title.into(),
                         q,
-                        rank: k + 1,
+                        rank: all_columns
+                            .iter()
+                            .position(|col| col.attr() == a.attr())
+                            .unwrap_or(k)
+                            + 1,
                     });
                 }
             } else {
-                let (id, depth) = rows[n - 1];
+                let (id, _) = rows[n - 1];
                 let data = db.display_cell(id, a.attr());
                 let data = if formulas.contains(&tamus::formula::Target::Cell {
                     element: id,
@@ -1025,16 +1042,12 @@ impl Editor {
                     data
                 };
                 let visible = if data.is_empty() { "—" } else { &data };
-                if cell(
-                    ui,
-                    visible,
-                    w,
-                    if k == 0 { depth } else { 0 },
-                    id == self.catalog.item,
-                    false,
-                )
-                .clicked()
-                {
+                let clicked = if k == 0 && nested.is_none() {
+                    self.catalog.name_cell(ui, &rows, n - 1, visible, w)
+                } else {
+                    cell(ui, visible, w, 0, id == self.catalog.item, false).clicked()
+                };
+                if clicked {
                     select = Some((id, a.attr()));
                 }
             }

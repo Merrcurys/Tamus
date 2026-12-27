@@ -17,6 +17,14 @@ pub(super) struct Rows {
     matched: String,
 }
 impl Rows {
+    pub(super) fn matches(db: &Database, columns: &[&Row], id: Id, needle: &str) -> bool {
+        needle.is_empty()
+            || columns.iter().any(|c| {
+                db.display_cell(id, c.attr())
+                    .to_lowercase()
+                    .contains(needle)
+            })
+    }
     pub(super) fn get(
         cache: &mut Option<Self>,
         db: &Database,
@@ -59,13 +67,7 @@ impl Rows {
                     source
                         .iter()
                         .copied()
-                        .filter(|(id, _)| {
-                            columns.iter().any(|c| {
-                                db.display_cell(*id, c.attr())
-                                    .to_lowercase()
-                                    .contains(&needle)
-                            })
-                        })
+                        .filter(|(id, _)| Self::matches(db, columns, *id, &needle))
                         .collect(),
                 )
             };
