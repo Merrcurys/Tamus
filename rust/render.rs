@@ -277,6 +277,38 @@ impl Svg {
         }
     }
 
+    /// Keep long titles in the central footer cell and away from the label.
+    fn frame_title(&mut self, sx: f64, y: f64, title: &str) {
+        let label = "Название:";
+        let left = 163. * sx;
+        self.field(left, y + 18., 72. * sx, "start", label);
+        let start = left + measure(label, 9.35, 0) + 6.;
+        let width = 636. * sx - start;
+        let mut size = 10.;
+        let mut lines = wrap(title, width, size, 0);
+        if lines.len() > 3 {
+            size = 8.;
+            lines = wrap(title, width, size, 0);
+        }
+        if lines.len() > 4 {
+            lines.truncate(4);
+            let last = &mut lines[3];
+            let ellipsis = measure("…", size, 0);
+            let mut used = measure(last, size, 0);
+            while used + ellipsis > width {
+                let Some(c) = last.pop() else { break };
+                used -= measure(&c.to_string(), size, 0);
+            }
+            last.push('…');
+        }
+        let step = size * 1.25;
+        let top = y + BOTTOM / 2. + size * 0.34 - step * (lines.len() as f64 - 1.) / 2.;
+        for (i, line) in lines.iter().enumerate() {
+            let at = Point::new(start + width / 2., top + i as f64 * step);
+            self.text(at, "middle", line, size, 0, 0);
+        }
+    }
+
     fn frame(
         &mut self,
         m: &Model,
@@ -419,8 +451,14 @@ impl Svg {
             "start",
             &format!("Ветка: {}", node.code),
         );
-        self.field(163. * sx, y + 18., 72. * sx, "start", "Название:");
-        self.field(414. * sx, y + 30., 426. * sx, "middle", &node.name);
+        // Ramus ArrowPainter uses the first child of the context sheet.
+        // On DFD this can also be an external entity or a data store.
+        let title = if p.id == m.root && p.notation != Notation::Dfds {
+            p.blocks.first().map_or(&node.name, |b| &b.name)
+        } else {
+            &node.name
+        };
+        self.frame_title(sx, y, title);
         self.field(
             644. * sx,
             y + 18.,

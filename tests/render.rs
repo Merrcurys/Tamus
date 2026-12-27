@@ -551,3 +551,81 @@ fn horizontal_panels_extend_paper_without_stretching_objects_or_losing_border_ar
     assert!(page.area().contains(last.max()));
     assert_eq!(last.h, height);
 }
+
+fn footer(m: &tamus::Model, page: tamus::Id, style: render::SheetStyle) -> Vec<String> {
+    let (svg, _) = render::display_sheet(m, &m.pages[&page], style).unwrap();
+    let doc = roxmltree::Document::parse(&svg).unwrap();
+    let base = m.pages[&page].area().h + tamus::model::TOP;
+    doc.root_element()
+        .children()
+        .filter(|n| n.has_tag_name("text") && n.attribute("text-anchor") == Some("middle"))
+        .filter_map(|n| {
+            let y = n.attribute("y")?.parse::<f64>().ok()?;
+            if y <= base {
+                return None;
+            }
+            let size = n.attribute("font-size")?.parse::<f64>().ok()?;
+            assert!(
+                y - size >= base && y + 0.3 * size < base + tamus::model::BOTTOM,
+                "{y}"
+            );
+            Some(n.text().unwrap_or_default().to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn footer_follows_ramus_context_object_and_not_the_first_nested_object() {
+    use render::SheetStyle::*;
+    for n in [Notation::Idef0, Notation::Dfd, Notation::Dfds] {
+        let mut p = Project::new("Название модели", n);
+        let root = p.models[0].root;
+        assert_eq!(footer(&p.models[0], root, Original), ["Название модели"]);
+        if n == Notation::Dfd {
+            p.add_block(root, Point::new(115., 160.), "Партнёр", 1001)
+                .unwrap();
+        }
+        let b = p
+            .add_block(root, Point::new(390., 150.), "Принять заказ", 3)
+            .unwrap();
+        p.add_block(root, Point::new(680., 250.), "Подтвердить", 3)
+            .unwrap();
+        p.decompose(root, b, n).unwrap();
+        p.add_block(b, Point::new(340., 140.), "Ввести данные", 3)
+            .unwrap();
+        let wanted = match n {
+            Notation::Idef0 => "Принять заказ",
+            Notation::Dfd => "Партнёр",
+            Notation::Dfds => "Название модели",
+        };
+        let m = &p.models[0];
+        for style in [Original, Dark, Paper, Monochrome] {
+            assert_eq!(footer(m, root, style), [wanted]);
+            assert_eq!(footer(m, b, style), ["Принять заказ"]);
+        }
+        assert_eq!(m.tree()[0].name, "Название модели");
+        assert!(
+            render::svg(m, root)
+                .unwrap()
+                .contains("<title>Название модели</title>")
+        );
+    }
+}
+
+#[test]
+fn footer_wraps_titles_and_keeps_all_baselines_inside_the_frame() {
+    let mut p = Project::new("Исполнение заказа", Notation::Idef0);
+    let id = p.models[0].root;
+    let title = "Согласовать заявку на поставку и организовать повторную проверку заказов для доставки\nс выездом на склад";
+    p.add_block(id, Point::new(395., 180.), title, 3).unwrap();
+    let read = |p: &Project| footer(&p.models[0], id, render::SheetStyle::Paper);
+    let lines = read(&p);
+    assert!((2..=3).contains(&lines.len()));
+    assert_eq!(lines.join(" "), title.replace('\n', " "));
+    let long = "Производство".repeat(90);
+    p.page_mut(id).unwrap().blocks[0].name = long.clone();
+    let lines = read(&p);
+    assert!(lines.len() <= 4 && lines.last().unwrap().ends_with('…'));
+    p.page_mut(id).unwrap().resize_sheet("A3x10");
+    assert_eq!(read(&p).concat(), long);
+}
