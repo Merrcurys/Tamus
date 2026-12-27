@@ -986,24 +986,23 @@ impl Database {
             return;
         }
         for (key, t) in &mut self.tables {
-            if t.fields.iter().any(|f| f == "ELEMENT_ID") {
-                t.edit().retain(|r| !ids.contains(&r.element()));
-            }
-            match key.as_str() {
-                "other_elements" | "any_to_any_elements" => {
-                    t.edit().retain(|r| !ids.contains(&r.id("OTHER_ELEMENT")))
-                }
-                "element_lists" => t.edit().retain(|r| {
-                    !ids.contains(&r.id("ELEMENT1_ID")) && !ids.contains(&r.id("ELEMENT2_ID"))
-                }),
-                "formula_dependences" => t
-                    .edit()
-                    .retain(|r| !ids.contains(&r.id("SOURCE_ELEMENT_ID"))),
-                "function_ouners" => t.edit().retain(|r| !ids.contains(&r.id("OUNER_ID"))),
-                "chart_links" | "table_charts" => t
-                    .edit()
-                    .retain(|r| !ids.contains(&r.id("OTHER_ELEMENT_ID"))),
-                _ => {}
+            let own = t.fields.iter().any(|f| f == "ELEMENT_ID");
+            let refs: &[&str] = match key.as_str() {
+                "other_elements" | "any_to_any_elements" => &["OTHER_ELEMENT"],
+                "element_lists" => &["ELEMENT1_ID", "ELEMENT2_ID"],
+                "formula_dependences" => &["SOURCE_ELEMENT_ID"],
+                "function_ouners" => &["OUNER_ID"],
+                "chart_links" | "table_charts" => &["OTHER_ELEMENT_ID"],
+                _ => &[],
+            };
+            // Editing an untouched table would copy the whole snapshot and
+            // discard the original XML representation, even for plugin data.
+            let remove = |r: &Row| {
+                (own && ids.contains(&r.element()))
+                    || refs.iter().any(|field| ids.contains(&r.id(field)))
+            };
+            if (own || !refs.is_empty()) && t.rows().iter().any(remove) {
+                t.edit().retain(|r| !remove(r));
             }
         }
         let belongs = |name: &str| {
@@ -1013,8 +1012,14 @@ impl Database {
                 .is_some_and(|id: Id| ids.contains(&id))
         };
         self.streams.retain(|name, _| !belongs(name));
-        self.edit("streams")
-            .retain(|r| !belongs(r.get("STREAM_ID")));
+        if self
+            .rows("streams")
+            .iter()
+            .any(|r| belongs(r.get("STREAM_ID")))
+        {
+            self.edit("streams")
+                .retain(|r| !belongs(r.get("STREAM_ID")));
+        }
     }
 }
 
@@ -1037,6 +1042,36 @@ mod tests {
         assert!(db.encode_with_node_limit(count - 1).is_err());
         assert_eq!(db.encode_with_node_limit(count).unwrap(), bytes);
         assert_eq!(saved.encode_with_node_limit(count).unwrap(), bytes);
+    }
+
+    #[test]
+    fn remove_only_copies_tables_with_affected_rows_and_references() {
+        let mut db = BASE.clone();
+        let id = db.next_element() + 15;
+        db.put_value("texts", id, 42, row! {"VALUE":"Строка"});
+        db.put_value("doubles", id + 1, 43, row! {"VALUE":1.5});
+        db.push(
+            "element_lists",
+            row! {"ELEMENT1_ID":id+1,"ELEMENT2_ID":id,"ATTRIBUTE_ID":11},
+        );
+        db.put_file(&format!("elements/{}/44/Core/file", id + 1), vec![1, 23])
+            .unwrap();
+        let before = Database::decode(&db.encode().unwrap()).unwrap();
+        let mut after = before.clone();
+        after.remove_elements(&BTreeSet::from([id]));
+        for (key, t) in &after.tables {
+            let touched = matches!(key.as_str(), "texts" | "element_lists");
+            assert_eq!(t.dirty, touched, "{key}");
+            assert_eq!(
+                Arc::ptr_eq(&t.rows, &before.tables[key].rows),
+                !touched,
+                "{key}"
+            );
+        }
+        assert!(after.value("texts", id, 42).is_none());
+        assert!(before.value("texts", id, 42).is_some());
+        assert!(after.connected(11, id + 1).is_empty());
+        assert_eq!(before.connected(11, id + 1), [id]);
     }
 
     #[test]

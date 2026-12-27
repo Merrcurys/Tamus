@@ -150,7 +150,7 @@ impl Database {
         );
         Ok(())
     }
-    fn chart_path(&self, id: Id) -> String {
+    pub(crate) fn chart_path(&self, id: Id) -> String {
         format!("elements/{id}/{}/chart.xml", self.attr(NAME))
     }
     pub fn chart_name(&self, id: Id) -> &str {

@@ -641,6 +641,9 @@ impl Records {
                     "other_elements" => id(row.id("OTHER_ELEMENT")),
                     "attached_files" => row.get("NAME").into(),
                     "dates" => crate::dates::comparable(row.get("VALUE")),
+                    "doubles" | "prices" | "currencies" => {
+                        crate::catalog::numeric::comparable(row.get("VALUE"))
+                    }
                     "booleans" => flag(row.flag("VALUE")).into(),
                     "variants" => variants
                         .get(&(a, row.id("VARIANT_ID")))

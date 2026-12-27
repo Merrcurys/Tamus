@@ -4,7 +4,10 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod combine;
+pub(crate) mod numeric;
 mod usage;
+pub use combine::{ItemMerge, MergeField, MergeValue};
 pub use usage::{CatalogUsage, ItemUsage};
 
 pub const KINDS: [(&str, &str); 13] = [
