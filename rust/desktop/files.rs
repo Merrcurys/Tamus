@@ -104,18 +104,14 @@ pub(super) enum Dialog {
     Levels(hierarchy::Action),
     Transfer(Box<transfer::Form>),
     Organize(organize::Form),
-    Stream {
-        stream: Id,
-        items: Vec<(Id, String)>,
-        automatic: bool,
-        filter: String,
-    },
+    Stream(Box<streams::Draft>),
 }
 
 impl Dialog {
     pub(super) fn guard_draft(&mut self) -> bool {
         match self {
             Dialog::Script(d) => d.guard(),
+            Dialog::Stream(d) => d.guard(),
             Dialog::Readers(f) => f.guard(),
             Dialog::Dates(f) => f.guard(),
             Dialog::Description(f) => f.guard(),
@@ -855,35 +851,7 @@ impl Editor {
                     ui.label("GNU GPL v3 · Golos Text и Liberation Sans, SIL OFL 1.1");
                     if primary(ui,"Закрыть").clicked(){keep=false;}
                 }
-                Dialog::Stream{stream,items,automatic,filter}=>{
-                    ui.heading("Состав потока");
-                    ui.checkbox(automatic,"Собирать название из элементов");
-                    let mut remove=None;
-                    egui::ScrollArea::vertical().id_salt("attached").max_height(160.).show(ui,|ui|{
-                        for (i,(id,value)) in items.iter_mut().enumerate(){
-                            ui.horizontal(|ui|{
-                                ui.label(self.project().db.label(*id));
-                                ui.add(egui::TextEdit::singleline(value).hint_text("Статус").desired_width(110.));
-                                if ui.small_button("×").clicked(){remove=Some(i);}
-                            });
-                        }
-                    });
-                    if let Some(i)=remove{items.remove(i);}
-                    ui.separator();ui.add(egui::TextEdit::singleline(filter).hint_text("Найти элемент").desired_width(f32::INFINITY));
-                    egui::ScrollArea::vertical().id_salt("available").max_height(205.).show(ui,|ui|{
-                        for q in self.project().catalogs(){
-                            ui.label(bold(q.get("QUALIFIER_NAME"),13.).color(palette().muted));
-                            for e in self.project().db.items(q.qualifier()){
-                                if !items.iter().any(|i|i.0==e.element())&&e.get("ELEMENT_NAME").to_lowercase().contains(&filter.to_lowercase())
-                                    &&ui.selectable_label(false,format!("+  {}",e.get("ELEMENT_NAME"))).clicked(){items.push((e.element(),String::new()));}
-                            }
-                        }
-                    });
-                    ui.horizontal(|ui|{
-                        if primary(ui,"Применить").clicked(){self.edit("Состав потока",|p|p.set_stream_items(*stream,items,*automatic));keep=false;}
-                        if ui.button("Отмена").clicked(){keep=false;}
-                    });
-                }
+                Dialog::Stream(d)=>{keep=self.stream_dialog(ui,d);}
             }
         });
         if keep

@@ -31,6 +31,7 @@ mod reports;
 mod scripts;
 mod spool;
 mod start;
+mod streams;
 mod table;
 mod tabs;
 mod team;
@@ -164,6 +165,11 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "search" => app.test_search(),
                         "tabs" => app.test_tabs(),
                         "trace" => app.test_trace(),
+                        "stream" => {
+                            if let Some(id) = app.doc.page().and_then(|d| d.arrows.iter().find(|a| a.stream >= 0)).map(|a|a.id){
+                                app.open_stream(id);
+                            }
+                        }
                         "versions" | "diff" => app.test_versions(view == "diff"),
                         "map" | "path" | "map-tree" => {
                             app.prefs.tree = view == "map-tree";
@@ -977,6 +983,8 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::Owners(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("readers") {
                     assert!(matches!(self.dialog, Some(Dialog::Readers(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("stream") {
+                    assert!(matches!(self.dialog, Some(Dialog::Stream(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("dates") {
                     assert!(matches!(self.dialog, Some(Dialog::Dates(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("decompose") {

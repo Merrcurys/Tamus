@@ -478,12 +478,8 @@ impl Editor {
             return;
         }
         if a.stream >= 0 && ui.button("Состав потока…").clicked() {
-            self.dialog = Some(Dialog::Stream {
-                stream: a.stream,
-                items: self.project().db.stream_items(a.stream),
-                automatic: a.derived,
-                filter: String::new(),
-            });
+            self.open_stream(id);
+            return;
         }
         section(ui, "Подпись");
         let mut visible = !a.hidden;

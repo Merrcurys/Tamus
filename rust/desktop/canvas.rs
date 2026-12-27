@@ -1307,6 +1307,16 @@ impl Editor {
                         self.trace_arrow(id);
                         ui.close();
                     }
+                    if self
+                        .doc
+                        .page()
+                        .and_then(|d| d.arrow(id))
+                        .is_some_and(|a| a.stream >= 0)
+                        && ui.button("Состав потока…").clicked()
+                    {
+                        self.open_stream(id);
+                        ui.close();
+                    }
                     ui.menu_button("Связи с листами", |ui| {
                         self.port_actions(ui, id)
                     });
