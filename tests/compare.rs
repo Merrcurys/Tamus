@@ -264,3 +264,84 @@ fn a_changed_order_of_automatic_terms_is_visible_without_an_explicit_rename() {
         assert_eq!(field.after.as_deref(), Some("План (одобрен);\nФакт"));
     }
 }
+
+#[test]
+fn free_attribute_and_first_binding_are_separate_changes() {
+    let mut p = Project::demo();
+    let q = p.add_catalog("Реестр").unwrap();
+    let mut between = p.clone();
+    let id = between.add_attribute("Единица", "Variant", -1).unwrap();
+    between
+        .db
+        .set_variant_options(id, &[tamus::catalog::VariantOption::new("кг")])
+        .unwrap();
+    let diff = p.compare(&between).unwrap();
+    assert_eq!((diff.added, diff.edited), (1, 0));
+    let field = &diff.changes[0];
+    assert_eq!(field.kind, Kind::Column);
+    assert_eq!(field.context, "Набор атрибутов");
+    assert!(
+        field
+            .fields
+            .iter()
+            .any(|f| f.after.as_deref() == Some("кг"))
+    );
+    let mut linked = between.clone();
+    linked.db.share_attributes(&[id], &[q]).unwrap();
+    let diff = between.compare(&linked).unwrap();
+    assert_eq!((diff.added, diff.edited), (0, 1));
+    let field = &diff.changes[0];
+    assert_eq!(field.kind, Kind::Column);
+    assert_eq!(field.after, Some(Target::Catalog { qualifier: q }));
+    assert_eq!(field.fields.len(), 1);
+    let restored = Project::from_rsf(&linked.rsf().unwrap()).unwrap();
+    assert!(linked.compare(&restored).unwrap().changes.is_empty());
+    assert_eq!(between.compare(&p).unwrap().removed, 1);
+}
+
+#[test]
+fn saved_view_comparison_tracks_order_selection_and_children_without_touching_records() {
+    use tamus::catalog::{Hierarchies, Hierarchy};
+    let mut p = Project::demo();
+    let q = p.add_catalog("Договоры").unwrap();
+    let key = p.add_column(q, "Тип", "Text", -1).unwrap();
+    let stage = p.add_column(q, "Статус", "Text", -1).unwrap();
+    p.add_item(q, -1, "Тест").unwrap();
+    let mut b = p.clone();
+    let mut settings = Hierarchies {
+        active: None,
+        views: vec![Hierarchy {
+            fields: vec![key, stage],
+            show_base: false,
+        }],
+    };
+    b.db.set_table_hierarchies(q, &settings).unwrap();
+    let diff = p.compare(&b).unwrap();
+    assert_eq!(diff.changes.len(), 1);
+    assert_eq!(diff.changes[0].kind, Kind::Catalog);
+    assert_eq!(diff.changes[0].fields.len(), 2);
+    let mut c = b.clone();
+    settings.views[0].fields.reverse();
+    settings.views[0].show_base = true;
+    settings.active = Some(0);
+    c.db.set_table_hierarchies(q, &settings).unwrap();
+    let restored = Project::from_rsf(&c.rsf().unwrap()).unwrap();
+    assert!(c.compare(&restored).unwrap().changes.is_empty());
+    let diff = b.compare(&restored).unwrap();
+    assert_eq!(diff.changes.len(), 1);
+    let fields = &diff.changes[0].fields;
+    assert_eq!(fields.len(), 3);
+    assert!(
+        fields
+            .iter()
+            .any(|f| f.name == "Выбранный вид" && f.after.as_deref() == Some("1"))
+    );
+    assert!(
+        fields
+            .iter()
+            .any(|f| f.after == Some(format!("#{stage} → #{key}")))
+    );
+    settings.active = None;
+    c.db.set_table_hierarchies(q, &settings).unwrap();
+    assert_eq!(c.compare(&restored).unwrap().changes[0].fields.len(), 1);
+}

@@ -82,7 +82,7 @@ fn path(q: Id) -> String {
 type Settings = BTreeMap<String, String>;
 fn read(db: &Database, q: Id) -> Result<Settings> {
     db.qualifier(q).context("Классификатор не найден")?;
-    let Some(data) = db.file(&path(q)) else {
+    let Some(data) = db.table_view_bytes(q) else {
         return Ok(Settings::new());
     };
     ensure!(
@@ -138,6 +138,9 @@ fn parse(properties: &Settings) -> Result<Hierarchies> {
     })
 }
 impl Database {
+    pub(crate) fn table_view_bytes(&self, q: Id) -> Option<&[u8]> {
+        self.file(&path(q))
+    }
     pub fn table_hierarchies(&self, q: Id) -> Result<Hierarchies> {
         parse(&read(self, q)?)
     }

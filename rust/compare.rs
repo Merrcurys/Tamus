@@ -570,6 +570,37 @@ impl Records {
             self.objects.insert(item, key.clone());
             self.all.insert(key, r);
         }
+        // A saved view belongs to the table, including model tables. Read
+        // meaningful properties only, independently of XML order/formatting.
+        for (&q, key) in &self.sources {
+            let Some(data) = db.table_view_bytes(q) else {
+                continue;
+            };
+            let Some(r) = self.all.get_mut(key) else {
+                continue;
+            };
+            match db.table_hierarchies(q) {
+                Ok(settings) => {
+                    if let Some(active) = settings.active {
+                        r.put("Выбранный вид", active + 1);
+                    }
+                    for (n, h) in settings.views.iter().enumerate() {
+                        let fields = h
+                            .fields
+                            .iter()
+                            .map(|&a| id(a))
+                            .collect::<Vec<_>>()
+                            .join(" → ");
+                        r.put(format!("Вид {} · уровни", n + 1), fields);
+                        r.put(
+                            format!("Вид {} · дочерние записи", n + 1),
+                            flag(h.show_base),
+                        );
+                    }
+                }
+                Err(_) => r.put("Непрочитанные настройки таблицы", file_summary(data)),
+            }
+        }
         for relation in db
             .rows("qualifiers_attributes")
             .iter()
@@ -605,6 +636,28 @@ impl Records {
                 format!("Порядок в #{q}"),
                 relation.id("ATTRIBUTE_POSITION").saturating_add(1),
             );
+        }
+        // A definition can exist before it is added to any table. Adding a
+        // binding changes the same field, independent of its first owner.
+        for attr in db
+            .rows("attributes")
+            .iter()
+            .filter(|r| r.live() && !r.flag("ATTRIBUTE_SYSTEM"))
+        {
+            let a = attr.attr();
+            let kind = if db.kind(a) == "ElementList" {
+                Kind::Matrix
+            } else {
+                Kind::Column
+            };
+            let r = self.all.entry((kind, a.to_string())).or_insert_with(|| {
+                Record::named(attr.get("ATTRIBUTE_NAME"), "Набор атрибутов", None)
+            });
+            r.put("Тип", db.kind(a));
+            let plugin = attr.get("ATTRIBUTE_TYPE_PLUGIN_NAME");
+            if !plugin.is_empty() && plugin != "Core" {
+                r.put("Модуль", plugin);
+            }
         }
         for row in db
             .rows("other_element_properties")
