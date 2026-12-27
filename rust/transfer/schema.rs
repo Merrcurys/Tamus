@@ -213,6 +213,7 @@ impl Copy<'_> {
                 let default = r.id("ATTRIBUTE_FOR_NAME");
                 r.set("ATTRIBUTE_FOR_NAME", mapped);
                 if default >= 0 && !order.contains(&default) && mapped != default {
+                    self.dst.db.unlink_field_node(dst_q, default)?;
                     self.dst
                         .db
                         .edit("qualifiers_attributes")

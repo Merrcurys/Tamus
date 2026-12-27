@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod attachments;
 mod attributes;
-pub use attributes::AttributeUse;
+pub use attributes::{AttributeUse, NamePlan, NameRow};
 mod combine;
 pub mod currency;
 mod groups;
@@ -513,6 +513,7 @@ impl Project {
         self.db
             .associate(q, self.db.attr("HierarchicalAttribute"), true);
         self.tree_entry("QualifiersQualifier", q, name, parent);
+        self.bind_catalog_fields(q)?;
         Ok(q)
     }
     pub fn add_item(&mut self, q: Id, parent: Id, name: &str) -> Result<Id> {
@@ -638,13 +639,7 @@ impl Project {
                 .push("currency_properties", row! {"ATTRIBUTE":attr,"CODE":"RUB"}),
             _ => {}
         }
-        let aid = self.allocate();
-        let group = self.db.system("AttributesQualifier");
-        let prev = self.db.children(group, -1).last().copied().unwrap_or(-1);
-        self.db.put_element(aid, group, name, -1, prev);
-        self.db.set_simple("longs", aid, "AttributeId", attr);
-        self.db
-            .set_simple("texts", aid, "AttributeTypeName", format!("Core.{kind}"));
+        let aid = self.new_attribute_node(attr)?;
         let matrix = self.db.attr("QualifierAttributes");
         for id in owner
             .into_iter()

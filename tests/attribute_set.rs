@@ -51,7 +51,7 @@ fn independent_definitions_are_shared_by_number_and_keep_selection_order() {
             .iter()
             .filter(|r| r.attr() == links)
             .count(),
-        5
+        7
     );
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("Общие поля.ramus");

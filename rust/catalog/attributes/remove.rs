@@ -183,23 +183,7 @@ impl Database {
         copy.edit("qualifiers_attributes")
             .retain(|r| r.qualifier() != q || r.attr() != a);
         copy.set_column_order(q, &order)?;
-        if let Some(node) = self.qualifier_node("QualifiersQualifier", q)
-            && let Some(&field) = self
-                .attribute_tree_index("AttributesQualifier", "AttributeId")
-                .get(&a)
-        {
-            let link = self.attr("QualifierAttributes");
-            let mut found = false;
-            for r in self.rows("element_lists").iter().filter(|r| {
-                r.attr() == link && r.id("ELEMENT1_ID") == node && r.id("ELEMENT2_ID") == field
-            }) {
-                check_branch(r, "element_lists")?;
-                found = true;
-            }
-            if found {
-                copy.link(link, node, field, None)?;
-            }
-        }
+        copy.unlink_field_node(q, a)?;
         *self = copy;
         Ok(())
     }
