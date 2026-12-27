@@ -92,18 +92,21 @@ CONTROL
         "$executable" check "$app/Contents/Resources/Example.rsf"
         ln -s /Applications "$work/Applications"
         image="$out/Tamus-$version-macos-$arch.dmg"
-        # hdiutil may fail to detach its temporary image on a busy runner.
-        # Use a fresh staging directory, surface diagnostics and only ship
-        # a verified UDZO image. Do not mount or eject unrelated volumes.
+        # ULMO is readable since macOS 10.15, earlier than our 11.0
+        # deployment target. Retain the existing zlib fallback. A busy
+        # runner may take a few seconds to detach its staging image.
         for attempt in 1 2 3; do
-            if hdiutil create -fs HFS+ -volname Tamus -srcfolder "$work" -format UDZO -ov "$image"; then
+            format=ULMO
+            if [[ "$attempt" == 3 ]]; then format=UDZO; fi
+            if hdiutil create -fs HFS+ -volname Tamus -srcfolder "$work" -format "$format" -ov "$image" \
+                && hdiutil verify "$image"; then
+                echo "Verified $format image: $image"
                 break
             fi
             if [[ "$attempt" == 3 ]]; then exit 1; fi
             echo "Retrying DMG packaging (attempt $((attempt+1)))" >&2
             sleep "$((attempt*3))"
         done
-        hdiutil verify "$image"
         ;;
     *) echo "Use package.ps1 for Windows" >&2; exit 1 ;;
 esac
