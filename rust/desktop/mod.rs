@@ -138,6 +138,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.open_test_chart(&view);
                         }
                         "admin" | "admin-member" | "admin-group" | "admin-key" | "admin-confirm" =>app.test_admin(&view),
+                        "personal-key"=>{app.test_team("team");app.test_key_form();}
                         "join" | "team" | "team-publish" | "team-conflict" | "team-merge"
                         | "team-review" | "team-groups" | "team-order" | "team-add" => app.test_team(&view),
                         "print" | "print-grid" | "print-column" | "print-column-pair" | "print-portrait" | "print-printer" | "print-split" | "print-pair" | "print-pair-grid" => {
@@ -609,6 +610,10 @@ impl Editor {
             }
         }
         if mods.command {
+            if mods.shift && pressed(Key::R) && !mods.alt && self.team.connected() {
+                self.reload_shared(ctx);
+                return;
+            }
             if mods.shift && pressed(Key::J) {
                 self.open_team();
                 return;
@@ -1107,6 +1112,7 @@ impl eframe::App for Editor {
                 if matches!(
                     std::env::var("TAMUS_TEST_VIEW").as_deref(),
                     Ok("join"
+                        | "personal-key"
                         | "team"
                         | "team-publish"
                         | "team-groups"

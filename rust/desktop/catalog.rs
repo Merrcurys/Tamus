@@ -281,6 +281,12 @@ impl Editor {
         }
     }
 
+    pub(super) fn invalidate_tables(&mut self) {
+        self.catalog.rows = None;
+        self.catalog.icons = Default::default();
+        self.catalog.matrix = None;
+        self.sync_catalog();
+    }
     pub(super) fn sync_catalog(&mut self) {
         let list = groups(self.project());
         if !list.iter().any(|r| r.0 == self.catalog.q) {

@@ -20,6 +20,10 @@ pub(super) struct ChartUi {
 }
 
 impl ChartUi {
+    pub(super) fn invalidate(&mut self) {
+        self.preview = None;
+        self.grid = None;
+    }
     pub(super) fn select(&mut self, id: Id) {
         *self = Self {
             id,

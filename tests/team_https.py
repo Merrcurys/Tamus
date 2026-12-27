@@ -157,6 +157,19 @@ def run_test(binary: Path, folder: Path) -> None:
                 command(*team, "download", "copy.rsf")
                 assert (folder / "copy.rsf").read_bytes() == (folder / "local.rsf").read_bytes()
                 assert json.loads(command(*team, "log"))[0]["number"] == 3
+                # A participant replaces only their own key. The server
+                # requires no permission to edit models for this operation.
+                old = team.copy()
+                replacement = "updated.tamus-key"
+                unchanged = json.loads(command(*team, "status"))
+                assert json.loads(command(*team, "change-key", replacement)) == unchanged
+                command(*old, "status", expect_failure=True)
+                team[team.index("--key") + 1] = replacement
+                assert json.loads(command(*team, "status")) == unchanged
+                assert json.loads(command(*second, "status"))["head"]["number"] == 3
+                command(*team, "change-key", replacement, expect_failure=True)
+                assert json.loads(command(*team, "status")) == unchanged
+                assert paths.count("/design/v1/key") == 1
                 cli("server", "backup", repo, "backup.tamus-server")
                 cli("server", "verify", "backup.tamus-server")
                 assert len(list((folder / repo / "revisions").glob("*.tmd"))) == 2
@@ -172,7 +185,7 @@ def run_test(binary: Path, folder: Path) -> None:
                 cli("server", "revoke", repo, "1")
                 command(*team, "status", expect_failure=True)
                 assert json.loads(command(*second, "status"))["head"]["number"] == 3
-                print("HTTPS two clients, stale publication, model and catalog groups, download, compact and full backup, host, trust and revocation checks passed")
+                print("HTTPS two clients, key change, stale publication, model and catalog groups, download, compact and full backup, host, trust and revocation checks passed")
             finally:
                 proxy.shutdown()
                 server.join(timeout=5)

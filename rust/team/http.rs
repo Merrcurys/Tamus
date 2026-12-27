@@ -14,6 +14,8 @@ use std::{convert::Infallible, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, runtime::Runtime, sync::Semaphore, task::JoinHandle};
 
 const INFO: &str = "/v1/info";
+const PERSONAL_KEY: &str = "/v1/key";
+pub(super) const KEY_KIND: &str = "application/vnd.tamus.key-digest";
 const HISTORY: &str = "/v1/history";
 const RSF: &str = "/v1/rsf";
 const MAX_CONNECTIONS: usize = 8;
@@ -191,6 +193,23 @@ async fn process(repo: Repository, request: Request<Incoming>) -> Result<Reply> 
     let path = meta.uri.path().to_string();
     if meta.method == hyper::Method::GET {
         return tokio::task::spawn_blocking(move || read(repo, key, &path)).await?;
+    }
+    if meta.method == hyper::Method::PUT && path == PERSONAL_KEY {
+        ensure!(
+            get("content-type") == Some(KEY_KIND) && get("content-length") == Some("64"),
+            Problem::Invalid
+        );
+        let data = Limited::new(body, 64)
+            .collect()
+            .await
+            .map_err(|_| Problem::Invalid)?
+            .to_bytes();
+        return tokio::task::spawn_blocking(move || {
+            let replacement = std::str::from_utf8(&data).map_err(|_| Problem::Invalid)?;
+            repo.replace_personal_key(&key, replacement)?;
+            json(&true)
+        })
+        .await?;
     }
     ensure!(
         meta.method == hyper::Method::PUT && path == RSF,

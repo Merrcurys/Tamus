@@ -274,6 +274,9 @@ impl Editor {
                         }
                     }
                     ui.separator();
+                    if self.team.connected()&&menu(ui,"Обновить с сервера","Ctrl+Shift+R",!self.team.writing()){
+                        self.reload_shared(ui.ctx());
+                    }
                     if menu(ui,"Обновить лист","F5",self.view==View::Diagram && self.doc.page().is_some()){
                         self.reload_sheet();
                     }

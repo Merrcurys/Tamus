@@ -37,11 +37,11 @@ WindowsControl.simple WindowsControl.classic|panels/docking|fn window_modes(|sim
 RegisterApplication|||-|Коммерческая регистрация старого продукта отсутствует
 OpenInNewWindows|companion|fn open_table_window(|second_table_window_shares_live_data_and_undo_but_keeps_its_own_selection|Новое окно классификаторов и матриц с общим документом и отменой
 Совместная работа и версии
-Action.ChangePassword|||-|Нет смены пароля старого клиента. Tamus использует ключи участников
+Action.ChangePassword|team/personal|fn personal_form(|changing_my_key_reconnects_without_losing_local_changes_or_authority|Самостоятельная смена секрета для входа. У Tamus это персональный ключ, смены пароля старого сервера Java нет
 Action.EditUsers|admin/mod|fn open_admin(|administrator_changes_permissions_only_after_review_and_waits_for_the_host|Пользователи, роли, группы и права на компьютере сервера Tamus. Отзыв и замена личных ключей. Подключение к базе Java не поддерживается
 Action.AddBranchChild Action.ActivateBranch Action.EditBranchComment|||-|Нет веток старой серверной базы. История локальных копий не засчитана
 Action.ShowHistory|catalog/history|fn cell_history_dialog(|history_picker_finds_earlier_values_and_restores_as_a_new_undoable_change|Посмотреть журнал ячейки из RSF. Включить запись простых полей и восстановить сохранённое значение. В части старых событий нет значений
-Refresh|team|fn open_team(|~|Получение версии и обновление отчёта. Нет сеанса сервера Java
+Refresh|team/refresh|fn reload_shared(|refresh_downloads_a_verified_version_once_and_keeps_edits_for_review|Обновить общий проект Tamus с сервера, пересчитать представления и сохранить свои правки до выбора версии
 Графики
 Action.CreateChart|charts|fn new_chart(|chart_set_and_files_roundtrip|Новый график по данным
 Action.CreateChartSet|charts|"+  Набор"|chart_set_and_files_roundtrip|Набор с расположением нескольких графиков

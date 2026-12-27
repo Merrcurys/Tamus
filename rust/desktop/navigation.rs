@@ -73,6 +73,21 @@ impl Editor {
             view => Location::Panel(view),
         }
     }
+    /// After receiving a newer snapshot of the same project, only revisit
+    /// objects that survived it. Never revive deleted selections or drafts.
+    pub(super) fn keep_location(&mut self, update: impl FnOnce(&mut Self)) {
+        let location = self.location();
+        let tabs = std::mem::take(&mut self.tabs);
+        let before = self.visited.restoring;
+        self.visited.restoring = true;
+        update(self);
+        self.tabs = tabs;
+        if !matches!(location, Location::Panel(View::Versions | View::Home)) {
+            self.visit(location);
+        }
+        self.visited.restoring = before;
+    }
+
     pub(super) fn remember_location(&mut self) {
         if self.view != View::Home && !self.visited.restoring {
             self.visited.push(false, self.location());

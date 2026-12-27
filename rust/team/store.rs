@@ -514,6 +514,24 @@ impl Repository {
         );
         self.write(&idx)
     }
+    // The owner of a valid key can only replace that same credential.
+    // The final authorization is serialized with revocation, granting,
+    // publication and other key changes.
+    pub(super) fn replace_personal_key(&self, key: &Key, replacement: &str) -> Result<()> {
+        let (_guard, mut index) = self.acquire()?;
+        let id = index.authorize(key, false)?.id;
+        ensure!(
+            is_hash(replacement) && !replacement.bytes().any(|b| b.is_ascii_uppercase()),
+            Problem::Invalid
+        );
+        let account = &mut index.users[slot(id)?];
+        ensure!(
+            account.digest.as_deref() != Some(replacement),
+            Problem::Invalid
+        );
+        account.digest = Some(replacement.to_owned());
+        self.write(&index)
+    }
     pub fn info(&self, key: &Key) -> Result<Info> {
         let (_guard, idx) = self.acquire()?;
         let member = idx.authorize(key, false)?.clone();

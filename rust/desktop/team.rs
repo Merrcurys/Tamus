@@ -2,6 +2,7 @@
 //! connection only. All network and archive operations run off the UI thread.
 use super::*;
 use egui::{Align, Frame, Layout, ScrollArea, TextEdit};
+mod personal;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use tamus::merge::{self, Choices, Conflict, Outcome, Pick};
 use tamus::{
@@ -9,6 +10,7 @@ use tamus::{
     team::{Client, Info, Key as AccessKey, Problem, Revision, Role},
 };
 
+mod refresh;
 struct Link {
     client: Client,
     info: Info,
@@ -107,12 +109,14 @@ impl Proposal {
     }
 }
 enum Reply {
+    Reloaded(Box<refresh::Received>),
     Combined(Box<Proposal>),
     Join(Box<Link>),
     Updated(Info, Option<Vec<Revision>>),
     Older(Vec<Revision>),
     Fetched(Revision, Box<Project>, bool),
     Prepared(Box<Outgoing>),
+    ChangedKey(Box<(Client, Info)>),
     Sent(Revision, Box<Project>, u64),
 }
 struct Task {
@@ -125,6 +129,7 @@ pub(super) struct Desk {
     address: String,
     key_file: String,
     ca_file: String,
+    personal: Option<personal::Form>,
     error: Option<String>,
     task: Option<Task>,
     staged: Option<Box<Link>>,
@@ -548,6 +553,7 @@ impl Editor {
             self.team.proposal = None;
             self.team.incoming = None;
             self.team.outgoing = None;
+            self.team.personal = None;
             self.team.key_file.clear();
             self.team.ca_file.clear();
         }
@@ -614,6 +620,7 @@ impl Editor {
         self.team.proposal = None;
         self.team.disconnect = false;
         self.team.reconnect = false;
+        self.team.personal = None;
         if self.team.address.is_empty() {
             self.team.address = format!("http://{}", tamus::team::DEFAULT_ADDRESS);
         }
@@ -633,6 +640,7 @@ impl Editor {
             }
         };
         match reply {
+            Reply::Reloaded(received) => return self.received(*received),
             Reply::Combined(plan) => self.team.proposal = Some(plan),
             Reply::Join(link) => {
                 self.team.staged = Some(link);
@@ -651,6 +659,9 @@ impl Editor {
                     }
                     link.info = info;
                 }
+            }
+            Reply::ChangedKey(pair) => {
+                return self.changed_key(ctx, *pair);
             }
             Reply::Older(mut rows) => {
                 if let Some(link) = self.team.live.as_mut() {
@@ -694,9 +705,7 @@ impl Editor {
             return false;
         };
         let updated = (*p).clone();
-        if !self.replace_document(*p, "Получить версию с сервера") {
-            return false;
-        }
+        self.keep_location(|e| e.replace_document(*p, "Получить версию с сервера"));
         if let Some(link) = self.team.live.as_mut() {
             link.base = r.clone();
             link.original = updated;
@@ -741,6 +750,7 @@ impl Editor {
             if self.team.live.is_none() || self.team.reconnect {
                 return self.connect_form(ui);
             }
+            if self.team.personal.is_some(){ return self.personal_form(ui); }
             if self.team.disconnect {
                 ui.heading("Отключиться от общего проекта?");
                 ui.label("Текущая модель останется в редакторе. Для повторного подключения понадобится ключ.");
@@ -966,9 +976,7 @@ impl Editor {
             return false;
         };
         let page = plan.reassigned.get(&self.doc.page_id()).copied();
-        if !self.replace_document(*merged, "Объединить версии") {
-            return false;
-        }
+        self.replace_document(*merged, "Объединить версии");
         if let Some(page) = page {
             self.doc.navigate(page);
         }
@@ -1132,6 +1140,7 @@ impl Editor {
             return false;
         };
         let mut refresh = false;
+        let mut reload = false;
         let mut publish = false;
         let mut fetch = None;
         let mut older = false;
@@ -1141,7 +1150,11 @@ impl Editor {
         ui.horizontal(|ui| {
             ui.heading("Совместная работа");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                refresh = ui.button("Обновить").clicked();
+                reload = ui
+                    .button("Получить изменения")
+                    .on_hover_text("Обновить данные с сервера  ·  Ctrl+Shift+R")
+                    .clicked();
+                refresh = ui.button("Обновить журнал").clicked();
             });
         });
         line(ui, bold(&link.info.title, 18.));
@@ -1266,6 +1279,10 @@ impl Editor {
                 if ui.link("Отключиться").clicked() {
                     self.team.disconnect = true;
                 }
+                if ui.link("Сменить мой ключ…").clicked() {
+                    self.team.personal = Some(personal::Form::default());
+                    self.team.error = None;
+                }
                 if ui.link("Другой проект").clicked() {
                     self.team.reconnect = true;
                 }
@@ -1283,6 +1300,9 @@ impl Editor {
         }
         if refresh {
             self.team.refresh(ui.ctx());
+        }
+        if reload {
+            self.reload_shared(ui.ctx());
         }
         if older {
             self.team.older(ui.ctx());

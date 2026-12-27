@@ -295,6 +295,14 @@ impl Session {
         Ok(count)
     }
 
+    /// Replace the document as one undoable step. A stored version already
+    /// contains its own table history. Recording the difference as new user
+    /// edits would duplicate events on download and on version restoration.
+    pub fn replace_snapshot(&mut self, label: &'static str, project: Project) {
+        self.commit_edit(label, None, project);
+        self.select(None);
+    }
+
     fn commit_edit(&mut self, label: &'static str, group: Option<u64>, mut next: Project) {
         next.refresh_display();
         let merge = group.is_some()

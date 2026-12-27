@@ -362,6 +362,8 @@ enum Action {
         #[arg(long, value_enum)]
         prefer: Option<Preference>,
     },
+    /// Заменить свой ключ и сохранить его в новый файл .tamus-key
+    ChangeKey { output: PathBuf },
     /// Текущая версия проекта и мои права
     Status,
     /// До ста последних версий
@@ -419,6 +421,18 @@ impl Team {
             }
         };
         let r = match self.action {
+            Action::ChangeKey { output } => {
+                let (_, info) = client.replace_key(&output)?;
+                if self.json {
+                    return json(out, &info);
+                }
+                writeln!(
+                    out,
+                    "Новый ключ подтверждён  ·  {}  ·  {}",
+                    info.member.name, info.title
+                )?;
+                return Ok(());
+            }
             Action::Status => {
                 let info = client.info()?;
                 if self.json {

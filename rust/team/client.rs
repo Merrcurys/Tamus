@@ -188,6 +188,63 @@ impl Client {
     pub fn open(&self, r: &Revision) -> Result<crate::Project> {
         crate::Project::from_rsf(&self.download(r)?)
     }
+    /// Persist a new key before the server can revoke the current one.
+    /// No raw replacement secret is sent by the rotation request, written
+    /// into the project or returned to the caller as text.
+    pub fn replace_key(&self, output: &Path) -> Result<(Self, Info)> {
+        ensure!(
+            output.extension().is_some_and(|s| s == "tamus-key"),
+            "Нужен новый файл с расширением .tamus-key"
+        );
+        self.info()?;
+        let next = Key::generate(self.key.id, &self.key.project)?;
+        let digest = hash(next.text.as_bytes());
+        next.save(output)?;
+        #[cfg(unix)]
+        {
+            let folder = output
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            std::fs::File::open(folder)?
+                .sync_all()
+                .context("Файл создан, но запись не подтверждена. Старый ключ остался в силе.")?;
+        }
+        let stored = Key::read(output)
+            .context("Не удалось прочитать новый файл. Ключ на сервере не изменён.")?;
+        ensure!(
+            stored.text == next.text,
+            "Файл изменился. Ключ на сервере не изменён."
+        );
+        let changed = (|| -> Result<()> {
+            let response = self
+                .agent
+                .put(format!("{}/v1/key", self.endpoint))
+                .header("authorization", self.authorization()?)
+                .header("content-type", super::http::KEY_KIND)
+                .send(digest.as_bytes())
+                .context("Нет ответа на запрос замены ключа")?;
+            ensure!(read_body(response, 32)? == b"true", Problem::Corrupt);
+            Ok(())
+        })();
+        // A dropped reply does not tell us whether the server committed.
+        // Confirm by opening a new authenticated session before reporting
+        // success. Never retry a write with an obsolete key.
+        let client = Self {
+            key: next,
+            ..self.clone()
+        };
+        match client.info() {
+            Ok(info) => Ok((client, info)),
+            Err(e) => {
+                if self.info().is_ok() {
+                    return Err(changed.err().unwrap_or(e)).context("Старый ключ действует. Новый файл не подтверждён сервером. Проверьте версию сервера.");
+                }
+                Err(e).context("Не удалось подтвердить замену. Сохраните оба файла. После восстановления связи откройте проект новым ключом, затем при необходимости прежним.")
+            }
+        }
+    }
+
     pub fn publish(&self, base: u64, message: &str, data: &[u8]) -> Result<Revision> {
         let text = comment(message)?;
         ensure!(data.len() as u64 <= MAX_BYTES, Problem::TooLarge);

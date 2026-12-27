@@ -73,7 +73,7 @@ impl ReportUi {
             ..Default::default()
         };
     }
-    fn clear(&mut self) {
+    pub(in crate::desktop) fn clear(&mut self) {
         self.cache = None;
         self.source = None;
         self.page = 0;
