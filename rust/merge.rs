@@ -3,6 +3,7 @@
 //! never by row number. A route, a list of notes or an attachment is one unit.
 //! Preflight can separate new objects whose IDs overlap. It never interprets
 //! an opaque plugin field, nor does it renumber a previously shared object.
+mod order;
 mod promoted;
 mod renumber;
 use crate::{Database, Id, Project, Row, storage::Table};
@@ -23,6 +24,16 @@ pub struct Conflict {
     pub original: String,
     pub local: String,
     pub remote: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order: Option<OrderReview>,
+}
+
+/// Positions among the original siblings, before newly inserted records.
+/// Each row is [original, local, server] and refers to the same base labels.
+#[derive(Clone, Debug, Serialize)]
+pub struct OrderReview {
+    pub first: usize,
+    pub rows: Vec<[Id; 3]>,
 }
 
 pub type Choices = Map<String, Pick>;
@@ -320,6 +331,7 @@ fn files(
                     original: file_label(b),
                     local: file_label(l),
                     remote: file_label(s),
+                    order: None,
                 })
             });
         if side == Pick::Local {
@@ -459,10 +471,19 @@ fn combine(
             b.fields == l.fields && b.fields == s.fields && b.path == l.path && b.path == s.path,
             "Изменилась схема таблицы {table}"
         );
+        let ordered = if table == "hierarchicals" {
+            order::views(base, local, remote, &mut resolver)?
+        } else {
+            None
+        };
+        let [br, lr, sr] = ordered
+            .as_ref()
+            .map(|lists| lists.each_ref().map(Vec::as_slice))
+            .unwrap_or([b.rows(), l.rows(), s.rows()]);
         let (bg, lg, sg) = (
-            groups(table, b.rows(), fields)?,
-            groups(table, l.rows(), fields)?,
-            groups(table, s.rows(), fields)?,
+            groups(table, br, fields)?,
+            groups(table, lr, fields)?,
+            groups(table, sr, fields)?,
         );
         let routes = if table == "sector_points" {
             promoted::routes(base, local, remote)?
@@ -506,6 +527,7 @@ fn combine(
                     original: desc(bv),
                     local: desc(lv),
                     remote: desc(sv),
+                    order: None,
                 })
             };
             let picked = if side == Pick::Local { lv } else { sv };
@@ -535,7 +557,6 @@ fn combine(
     if !resolver.pending.is_empty() {
         return Ok(Outcome::Review(resolver.pending.into_values().collect()));
     }
-    renumber::order(base, local, remote, &mut out)?;
     validate_hierarchy(base, &out)?;
     if !calculated.is_empty() {
         let inputs = changed_inputs(base, &out)?;
@@ -605,6 +626,7 @@ fn attachments(
                 original,
                 local,
                 remote,
+                order: None,
             })
         });
         resolver.attachments.insert(path, pick);

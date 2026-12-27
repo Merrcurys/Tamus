@@ -312,11 +312,14 @@ fn changes_to_sibling_order_are_never_silently_discarded() {
     remote.add_item(q, -1, "Г").unwrap();
     local.db.move_item(b, -1, 0).unwrap();
     assert_eq!(local.db.children(q, -1)[..2], [b, a]);
-    let e = prepare(&base, &local, &remote, &Choices::default())
-        .err()
-        .unwrap()
-        .to_string();
-    assert!(e.contains("порядок"), "{e}");
+    let (merged, _) = merge(&base, &local, &remote);
+    let list = merged.db.children(q, -1);
+    let names = list
+        .iter()
+        .map(|id| merged.db.label(*id))
+        .collect::<Vec<_>>();
+    // Both authors appended, but only one changed the old order.
+    assert_eq!(names, ["Б", "А", "Г", "В"]);
 }
 
 #[test]
@@ -396,4 +399,124 @@ fn simultaneous_decompositions_cannot_duplicate_inherited_ports() {
         .unwrap()
         .to_string();
     assert!(err.contains("подключения"), "{err}");
+}
+
+fn registry<const N: usize>() -> (Project, Id, [Id; N], Id) {
+    let mut p = Project::empty();
+    let q = p.add_catalog("Этапы").unwrap();
+    let note = p.add_column(q, "Примечание", "Text", -1).unwrap();
+    let ids = std::array::from_fn(|i| p.add_item(q, -1, &format!("Шаг {}", i + 1)).unwrap());
+    (saved(&p), q, ids, note)
+}
+
+#[test]
+fn adjacent_swaps_choose_a_sequence_without_losing_independent_cell_edits() {
+    let (base, q, [a, b, c], note) = registry();
+    let (mut me, mut other) = (base.clone(), base.clone());
+    me.db.move_item(b, -1, 0).unwrap();
+    other.db.move_item(c, -1, 1).unwrap();
+    me.db.set_cell(a, note, "Срок").unwrap();
+    other.db.set_cell(c, note, "Цена").unwrap();
+    let Outcome::Review(items) = prepare(&base, &me, &other, &Choices::new())
+        .unwrap()
+        .outcome
+    else {
+        panic!()
+    };
+    assert_eq!(items.len(), 1);
+    let issue = &items[0];
+    assert!(issue.key.starts_with("order/"));
+    assert!(issue.title.contains("Этапы"));
+    assert!(issue.local.starts_with("Шаг 2"));
+    assert!(issue.remote.starts_with("Шаг 1"));
+    assert!(issue.original.contains("Шаг 3"));
+    let review = issue.order.as_ref().unwrap();
+    assert_eq!(review.first, 1);
+    assert_eq!(review.rows, [[a, b, a], [b, a, c], [c, c, b]]);
+    for (pick, order) in [(Pick::Local, [b, a, c]), (Pick::Remote, [a, c, b])] {
+        let choices = Choices::from([(issue.key.clone(), pick)]);
+        let Outcome::Ready(p) = prepare(&base, &me, &other, &choices).unwrap().outcome else {
+            panic!()
+        };
+        let p = saved(&p);
+        assert_eq!(p.db.children(q, -1), order);
+        assert_eq!(p.db.cell(a, note), "Срок");
+        assert_eq!(p.db.cell(c, note), "Цена");
+    }
+}
+
+#[test]
+fn independent_swaps_and_parallel_insertions_are_composed_at_their_anchors() {
+    let (base, q, [a, b, c, d, e, f], _) = registry();
+    let (mut me, mut other) = (base.clone(), base.clone());
+    me.db.move_item(b, -1, 0).unwrap();
+    other.db.move_item(f, -1, 4).unwrap();
+    let mine = me.add_item(q, -1, "У меня").unwrap();
+    let server = other.add_item(q, -1, "На сервере").unwrap();
+    me.db.move_item(mine, -1, 3).unwrap();
+    other.db.move_item(server, -1, 3).unwrap();
+    let (p, reassigned) = merge(&base, &me, &other);
+    let ordered = [b, a, c, server, reassigned[&mine], d, f, e];
+    assert_eq!(p.db.children(q, -1), ordered);
+    let h = p.db.attr("HierarchicalAttribute");
+    for (id, previous) in ordered.into_iter().zip(std::iter::once(-1).chain(ordered)) {
+        assert_eq!(
+            p.db.value("hierarchicals", id, h)
+                .unwrap()
+                .id("PREVIOUS_ELEMENT_ID"),
+            previous
+        );
+    }
+}
+
+#[test]
+fn two_neighbor_disputes_in_a_nested_catalog_can_be_decided_separately() {
+    let (mut p, q, [group], _) = registry();
+    let [a, b, c, d, e, f]: [Id; 6] =
+        std::array::from_fn(|i| p.add_item(q, group, &format!("Документ {i}")).unwrap());
+    let base = saved(&p);
+    let (mut me, mut other) = (base.clone(), base.clone());
+    me.db.move_item(b, group, 0).unwrap();
+    me.db.move_item(e, group, 3).unwrap();
+    other.db.move_item(c, group, 1).unwrap();
+    other.db.move_item(f, group, 4).unwrap();
+    let Outcome::Review(items) = prepare(&base, &me, &other, &Choices::new())
+        .unwrap()
+        .outcome
+    else {
+        panic!()
+    };
+    assert_eq!(items.len(), 2);
+    let mut choices = Choices::new();
+    for issue in &items {
+        assert!(issue.title.contains("Шаг 1"));
+        choices.insert(
+            issue.key.clone(),
+            if issue.title.contains("1–3") {
+                Pick::Local
+            } else {
+                Pick::Remote
+            },
+        );
+    }
+    let Outcome::Ready(project) = prepare(&base, &me, &other, &choices).unwrap().outcome else {
+        panic!()
+    };
+    let p = saved(&project);
+    assert_eq!(p.db.children(q, -1), [group]);
+    assert_eq!(p.db.children(q, group), [b, a, c, d, f, e]);
+    assert_eq!(p.db.children(q, group).len(), 6);
+}
+
+#[test]
+fn moving_an_existing_member_and_changing_the_same_list_requires_parent_review() {
+    let (base, _, [a, b, c], _) = registry();
+    let (mut me, mut other) = (base.clone(), base.clone());
+    me.db.move_item(a, b, 0).unwrap();
+    other.db.move_item(c, -1, 1).unwrap();
+    let err = prepare(&base, &me, &other, &Choices::new())
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(err.contains("переносы"), "{err}");
 }

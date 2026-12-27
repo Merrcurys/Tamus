@@ -344,6 +344,132 @@ fn card(ui: &mut Ui, color: Color, contents: impl FnOnce(&mut Ui)) {
             contents(ui);
         });
 }
+fn pick_button(ui: &mut Ui, title: &str, chosen: bool) -> bool {
+    let resp = ui.add_sized(
+        [ui.available_width(), ui.spacing().interact_size.y],
+        egui::Button::new(title).selected(chosen),
+    );
+    if chosen {
+        let center = resp.rect.left_center() + vec2(16., 0.);
+        glyph(
+            ui.painter(),
+            egui::Rect::from_center_size(center, Vec2::splat(16.)),
+            palette().accent,
+            Glyph::Check,
+        );
+    }
+    resp.clicked()
+}
+
+fn order_choices(
+    ui: &mut Ui,
+    db: &tamus::Database,
+    key: &str,
+    order: &merge::OrderReview,
+    choices: &mut Choices,
+) {
+    let per_page = if ui.ctx().screen_rect().height() < 660. {
+        4
+    } else {
+        6
+    };
+    let count = order.rows.len();
+    let pages = count.div_ceil(per_page);
+    let id = ui.make_persistent_id(("order-review", key));
+    let mut page = ui
+        .data(|d| d.get_temp::<usize>(id))
+        .unwrap_or_else(|| {
+            order
+                .rows
+                .iter()
+                .position(|row| row[1] != row[2])
+                .unwrap_or(0)
+                / per_page
+        })
+        .min(pages.saturating_sub(1));
+    if pages > 1 {
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(page > 0, egui::Button::new("Назад").small())
+                .clicked()
+            {
+                page -= 1;
+            }
+            if ui
+                .add_enabled(page + 1 < pages, egui::Button::new("Далее").small())
+                .clicked()
+            {
+                page += 1;
+            }
+            ui.label(subtle(format!("Страница {} из {pages}", page + 1)));
+        });
+        ui.data_mut(|d| d.insert_temp(id, page));
+    }
+    let from = page * per_page;
+    let visible = &order.rows[from..(from + per_page).min(count)];
+    let mut selection = None;
+    ui.columns(3, |columns| {
+        for (i, (side, title)) in [
+            (None, "Было"),
+            (Some(Pick::Local), "У меня"),
+            (Some(Pick::Remote), "На сервере"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let ui = &mut columns[i];
+            let width = ui.available_width();
+            ui.spacing_mut().item_spacing.y = 2.;
+            let row_height = ui.spacing().interact_size.y;
+            let chosen = side.is_some() && choices.get(key).copied() == side;
+            if let Some(side) = side {
+                if pick_button(ui, title, chosen) {
+                    selection = Some(side);
+                }
+            } else {
+                ui.add_sized([width, row_height], egui::Label::new(subtle(title)));
+            }
+            for (offset, row) in visible.iter().enumerate() {
+                let name = db.label(row[i]).replace(['\r', '\n', '\t'], " ");
+                let pos = order.first + from + offset;
+                let caption = if name.trim().is_empty() {
+                    format!("#{}", row[i])
+                } else {
+                    name
+                };
+                let full = format!("{pos}. {caption}  ·  #{}", row[i]);
+                let label = format!("{pos}. {caption}");
+                let changed = row[i] != row[0];
+                if let Some(side) = side {
+                    let text = RichText::new(label).size(13.).color(if changed {
+                        palette().accent
+                    } else {
+                        palette().ink
+                    });
+                    let resp = ui
+                        .add_sized(
+                            [width, row_height],
+                            egui::Button::selectable(chosen, text).truncate(),
+                        )
+                        .on_hover_text(full);
+                    if resp.clicked() {
+                        selection = Some(side);
+                    }
+                } else {
+                    ui.add_sized(
+                        [width, row_height],
+                        egui::Label::new(subtle(label)).truncate(),
+                    )
+                    .on_hover_text(full);
+                }
+            }
+        }
+    });
+    if let Some(pick) = selection {
+        choices.insert(key.to_owned(), pick);
+    }
+}
+
 fn revision_row(ui: &mut Ui, r: &Revision, base: bool) -> bool {
     let mut compare = false;
     card(
@@ -883,7 +1009,18 @@ impl Editor {
                 cancel = ui.button("Отмена").clicked();
             });
         } else {
-            ui.label("Поля изменены с обеих сторон. Выберите значение для каждого совпадения.");
+            let db = &self
+                .team
+                .live
+                .as_ref()
+                .map_or(&plan.remote, |link| &link.original)
+                .db;
+            let order = plan.conflicts.iter().any(|c| c.order.is_some());
+            ui.label(if order {
+                "Выберите порядок строк. Правки полей сохраняются отдельно."
+            } else {
+                "Поля изменены с обеих сторон. Выберите значение для каждого совпадения."
+            });
             let height = (ui.ctx().screen_rect().height() - 287.).clamp(145., 360.);
             ScrollArea::vertical()
                 .id_salt("resolve-fields")
@@ -893,6 +1030,10 @@ impl Editor {
                     for c in &plan.conflicts {
                         card(ui, palette().base, |ui| {
                             line(ui, bold(&c.title, 15.));
+                            if let Some(order) = &c.order {
+                                order_choices(ui, db, &c.key, order, &mut plan.choices);
+                                return;
+                            }
                             line(ui, subtle(format!("Было    ·    {}", c.original)));
                             ui.columns(2, |cols| {
                                 for (i, (side, title, value)) in [
@@ -904,16 +1045,7 @@ impl Editor {
                                 {
                                     let ui = &mut cols[i];
                                     let chosen = plan.choices.get(&c.key) == Some(&side);
-                                    let label = if chosen {
-                                        format!("✓  {title}")
-                                    } else {
-                                        title.to_owned()
-                                    };
-                                    let resp = ui.add_sized(
-                                        [ui.available_width(), 26.],
-                                        egui::Button::selectable(chosen, label),
-                                    );
-                                    if resp.clicked() {
+                                    if pick_button(ui, title, chosen) {
                                         plan.choices.insert(c.key.clone(), side);
                                     }
                                     ui.add(egui::Label::new(value).wrap());
@@ -1101,6 +1233,17 @@ impl Editor {
             return;
         }
         let tmp = tempfile::tempdir().unwrap();
+        let order = if view == "team-order" {
+            self.edit("Создать список", |p| {
+                let q = p.add_catalog("Этапы")?;
+                p.add_item(q, -1, "Проверка")?;
+                let b = p.add_item(q, -1, "Оплата")?;
+                let c = p.add_item(q, -1, "Доставка")?;
+                Ok((b, c))
+            })
+        } else {
+            None
+        };
         let p = self.project().clone();
         let repo = tamus::team::Repository::init(
             &tmp.path().join("team"),
@@ -1135,7 +1278,7 @@ impl Editor {
         });
         if matches!(
             view,
-            "team-conflict" | "team-merge" | "team-review" | "team-add"
+            "team-conflict" | "team-merge" | "team-review" | "team-order" | "team-add"
         ) {
             let mut other = p.clone();
             other.models[0].author = "Илья".into();
@@ -1147,6 +1290,12 @@ impl Editor {
                 other
                     .add_block(root, Point::new(420., 332.), "Проверка", 3)
                     .unwrap();
+            }
+            if let Some((b, c)) = order {
+                self.edit("Переставить этапы", |p| {
+                    p.db.move_item(b, -1, 0)
+                });
+                other.db.move_item(c, -1, 1).unwrap();
             }
             if view == "team-review" {
                 other.page_mut(self.doc.page_id()).unwrap().blocks[0].name =
