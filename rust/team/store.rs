@@ -2,11 +2,13 @@
 //! Immutable RSF objects land before the atomic index update. One OS lock
 //! serializes grants, revocations and the final compare-and-swap.
 use super::*;
+mod compact;
 mod groups;
 use crate::{
     Project,
     storage::{read_file, write_file},
 };
+use compact::Delta;
 use std::{fs, path::PathBuf};
 use subtle::ConstantTimeEq;
 
@@ -15,6 +17,7 @@ const OBJECTS: &str = "revisions";
 const LOCK: &str = "team.lock";
 const VERSION: u32 = 1;
 const GROUP_VERSION: u32 = 2;
+const COMPACT_VERSION: u32 = 3;
 const MIB: u64 = 1024 * 1024;
 const DEFAULT_QUOTA: u64 = 2 * 1024 * MIB;
 
@@ -27,14 +30,18 @@ pub struct Repository {
 pub struct Audit {
     pub versions: usize,
     pub objects: usize,
+    /// Storage occupied by distinct RSFs and deltas, excluding journal metadata.
     pub bytes: u64,
+    pub deltas: usize,
+    /// Total size of the same distinct RSFs in standalone form.
+    pub original_bytes: u64,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Account {
     member: Member,
     digest: Option<String>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Index {
     format: u32,
     project: String,
@@ -44,6 +51,8 @@ struct Index {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     groups: Vec<Group>,
     revisions: Vec<Revision>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    packed: std::collections::BTreeMap<String, Delta>,
 }
 
 fn ordinary(path: &Path, directory: bool) -> Result<()> {
@@ -83,10 +92,11 @@ fn slot(n: u64) -> Result<usize> {
 impl Index {
     fn validate(&self) -> Result<()> {
         ensure!(
-            matches!(self.format, VERSION | GROUP_VERSION),
+            matches!(self.format, VERSION | GROUP_VERSION | COMPACT_VERSION),
             "Неизвестный формат сервера Tamus"
         );
         self.validate_groups()?;
+        self.validate_deltas()?;
         ensure!(
             self.project.len() == 22
                 && line(&self.title, 120)
@@ -137,7 +147,7 @@ impl Index {
         self.revisions
             .iter()
             .filter(|v| seen.insert(&v.sha256))
-            .map(|v| v.bytes)
+            .map(|v| self.size(v))
             .sum()
     }
     fn check_base(&self, base: u64) -> Result<()> {
@@ -148,6 +158,13 @@ impl Index {
 impl Repository {
     /// Initialize from exactly these bytes to preserve original Ramus extensions.
     pub fn init(root: &Path, title: &str, data: &[u8]) -> Result<Self> {
+        Self::create(root, title, data, VERSION)
+    }
+    /// Opt in to server journal v3. Wire protocol and project files stay the same.
+    pub fn init_compact(root: &Path, title: &str, data: &[u8]) -> Result<Self> {
+        Self::create(root, title, data, COMPACT_VERSION)
+    }
+    fn create(root: &Path, title: &str, data: &[u8], format: u32) -> Result<Self> {
         ensure!(line(title, 120), "Введите название проекта до 120 символов");
         Project::from_rsf(data).context("Исходный проект не читается")?;
         let initial = Revision {
@@ -160,13 +177,14 @@ impl Repository {
             message: "Первая версия".into(),
         };
         let index = Index {
-            format: VERSION,
+            format,
             project: fresh::<16>()?,
             title: title.trim().into(),
             quota: DEFAULT_QUOTA,
             users: vec![],
             groups: vec![],
             revisions: vec![initial],
+            packed: Default::default(),
         };
         make_directory(root)?;
         make_directory(&root.join(OBJECTS))?;
@@ -174,7 +192,7 @@ impl Repository {
         let repo = Self {
             root: root.canonicalize()?,
         };
-        repo.store(index.head(), data)?;
+        repo.put(&index, index.head(), data)?;
         repo.write(&index)?;
         Ok(repo)
     }
@@ -184,7 +202,7 @@ impl Repository {
             root: root.canonicalize()?,
         };
         let (_guard, idx) = repo.acquire()?;
-        repo.contents(idx.head())?;
+        repo.contents(&idx, idx.head())?;
         Ok(repo)
     }
     pub fn path(&self) -> &Path {
@@ -215,32 +233,76 @@ impl Repository {
         write_file(&self.root.join(INDEX), &body)?;
         sync_directory(&self.root)
     }
-    fn object(&self, r: &Revision) -> Result<PathBuf> {
+    fn object(&self, index: &Index, r: &Revision) -> Result<PathBuf> {
         ensure!(r.valid(), Problem::Corrupt);
         let folder = self.root.join(OBJECTS);
         ordinary(&folder, true)?;
-        Ok(folder.join(format!("{}.rsf", r.sha256)))
+        Ok(folder.join(match index.packed.get(&r.sha256) {
+            Some(delta) => format!("{}.{}.tmd", r.sha256, delta.base),
+            None => format!("{}.rsf", r.sha256),
+        }))
     }
-    fn contents(&self, r: &Revision) -> Result<Vec<u8>> {
-        let path = self.object(r)?;
+    fn raw(&self, index: &Index, r: &Revision) -> Result<Vec<u8>> {
+        let path = self.object(index, r)?;
         ordinary(&path, false)?;
-        let data = read_file(&path)?;
+        ensure!(
+            fs::metadata(&path)?.len() == index.size(r),
+            Problem::Corrupt
+        );
+        read_file(&path)
+    }
+    fn contents(&self, index: &Index, r: &Revision) -> Result<Vec<u8>> {
+        let raw = self.raw(index, r)?;
+        let data = if let Some(delta) = index.packed.get(&r.sha256) {
+            let full = index
+                .revisions
+                .get(slot(delta.base)?)
+                .context(Problem::Corrupt)?;
+            ensure!(!index.packed.contains_key(&full.sha256), Problem::Corrupt);
+            let base = self.raw(index, full)?;
+            full.verify(&base)?;
+            compact::decode(&base, &raw, r.bytes)?
+        } else {
+            raw
+        };
         r.verify(&data)?;
         Ok(data)
     }
-    fn store(&self, r: &Revision, data: &[u8]) -> Result<()> {
-        let path = self.object(r)?;
+
+    fn prepare(&self, index: &Index, n: u64, data: &[u8]) -> Result<Option<(Delta, Vec<u8>)>> {
+        let Some(reference) = index.checkpoint(n) else {
+            return Ok(None);
+        };
+        let base = self.contents(index, reference)?;
+        let Some(encoded) = compact::encode(&base, data) else {
+            return Ok(None);
+        };
+        // Check the lossless round trip before the journal can reference it.
+        ensure!(
+            compact::decode(&base, &encoded, data.len() as u64)? == data,
+            Problem::Corrupt
+        );
+        Ok(Some((
+            Delta {
+                base: reference.number,
+                bytes: encoded.len() as u64,
+            },
+            encoded,
+        )))
+    }
+    fn put(&self, index: &Index, r: &Revision, stored: &[u8]) -> Result<()> {
+        let path = self.object(index, r)?;
         if path.try_exists()? {
-            self.contents(r)?;
+            self.contents(index, r)?;
         } else {
-            write_file(&path, data)?;
+            write_file(&path, stored)?;
             sync_directory(&self.root.join(OBJECTS))?;
         }
         Ok(())
     }
-    // Objects are immutable. Read a consistent journal under the lock and
-    // release it before the potentially long scan, so publications can continue.
-    fn scan(&self, index: &Index, copy: Option<&Repository>) -> Result<Audit> {
+    // Read a consistent journal under the lock and release it before the
+    // potentially long scan. Objects referenced by a snapshot are immutable.
+    fn scan(&self, index: &Index, mut copy: Option<(&Repository, &mut Index)>) -> Result<Audit> {
         let mut objects = std::collections::BTreeMap::new();
         let mut bytes = 0u64;
         for revision in &index.revisions {
@@ -249,16 +311,32 @@ impl Repository {
                 continue;
             }
             let data = self
-                .contents(revision)
+                .contents(index, revision)
                 .with_context(|| format!("Нарушена целостность версии №{}", revision.number))?;
             Project::from_rsf(&data)
                 .with_context(|| format!("Не удалось прочитать версию №{}", revision.number))?;
-            bytes = bytes
-                .checked_add(revision.bytes)
-                .context(Problem::TooLarge)?;
-            if let Some(dest) = copy {
-                dest.store(revision, &data)?;
-                dest.contents(revision)?;
+            if let Some((dest, target)) = &mut copy {
+                let storage = dest.prepare(target, revision.number, &data)?;
+                let payload = match storage {
+                    Some((info, bytes)) => {
+                        target.packed.insert(revision.sha256.clone(), info);
+                        bytes
+                    }
+                    None => data,
+                };
+                bytes = bytes
+                    .checked_add(payload.len() as u64)
+                    .context(Problem::TooLarge)?;
+                ensure!(
+                    bytes <= target.quota,
+                    "Копия превышает квоту проекта. Выберите компактный формат или увеличьте квоту."
+                );
+                dest.put(target, revision, &payload)?;
+                dest.contents(target, revision)?;
+            } else {
+                bytes = bytes
+                    .checked_add(index.size(revision))
+                    .context(Problem::TooLarge)?;
             }
         }
         ensure!(bytes <= index.quota, Problem::Quota);
@@ -266,6 +344,8 @@ impl Repository {
             versions: index.revisions.len(),
             objects: objects.len(),
             bytes,
+            deltas: copy.map_or(index.packed.len(), |(_, target)| target.packed.len()),
+            original_bytes: objects.values().sum(),
         })
     }
     /// Validate every distinct model, including snapshots older than the head.
@@ -277,6 +357,14 @@ impl Repository {
     /// Create an independent, directly restorable repository. Never restore
     /// access from a potentially outdated list of grants. Keep historical IDs.
     pub fn backup(&self, destination: &Path) -> Result<Audit> {
+        self.copy_to(destination, None)
+    }
+    /// Repack in a new directory without mutating the live data or returning
+    /// active credentials. Full copies work with servers before journal v3.
+    pub fn backup_as(&self, destination: &Path, compact: bool) -> Result<Audit> {
+        self.copy_to(destination, Some(compact))
+    }
+    fn copy_to(&self, destination: &Path, compact: Option<bool>) -> Result<Audit> {
         ensure!(
             !destination.try_exists()?,
             "Выберите новый каталог для копии"
@@ -291,8 +379,19 @@ impl Repository {
             "Сохраните копию вне каталога сервера"
         );
         let target = parent.join(destination.file_name().context("Укажите имя каталога")?);
-        let (guard, mut index) = self.acquire()?;
+        let (guard, original) = self.acquire()?;
         drop(guard);
+        let mut index = original.clone();
+        index.packed.clear();
+        if let Some(compact) = compact {
+            index.format = if compact {
+                COMPACT_VERSION
+            } else if index.groups.is_empty() {
+                VERSION
+            } else {
+                GROUP_VERSION
+            };
+        }
         index.project = fresh::<16>()?;
         for account in &mut index.users {
             account.digest = None;
@@ -307,7 +406,7 @@ impl Repository {
         make_directory(&dest.root)?;
         make_directory(&dest.root.join(OBJECTS))?;
         fs::File::create_new(dest.root.join(LOCK))?;
-        let verified = self.scan(&index, Some(&dest))?;
+        let verified = self.scan(&original, Some((&dest, &mut index)))?;
         dest.write(&index)?;
         Self::open(&dest.root)?;
         ensure!(!target.try_exists()?, "Каталог уже занят");
@@ -414,7 +513,7 @@ impl Repository {
             .get(slot(number)?)
             .context(Problem::NotFound)?;
         drop(guard);
-        self.contents(r)
+        self.contents(&idx, r)
     }
     pub(super) fn preflight(&self, key: &Key, base: u64) -> Result<()> {
         let (_guard, idx) = self.acquire()?;
@@ -438,29 +537,39 @@ impl Repository {
         ensure!(data.len() as u64 <= MAX_BYTES, Problem::TooLarge);
         let incoming = Project::from_rsf(data).map_err(|_| Problem::Invalid)?;
         let digest = hash(data);
-        let (groups, head) = {
-            let (_guard, idx) = self.acquire()?;
-            let member = idx.authorize(key, true)?;
-            idx.check_base(base)?;
-            (idx.for_member(member), idx.head().clone())
-        };
-        if !groups.is_empty() && digest != head.sha256 {
-            let original =
-                Project::from_rsf(&self.contents(&head)?).map_err(|_| Problem::Corrupt)?;
+        let (guard, snapshot) = self.acquire()?;
+        let member = snapshot.authorize(key, true)?;
+        snapshot.check_base(base)?;
+        let groups = snapshot.for_member(member);
+        drop(guard);
+        if !groups.is_empty() && digest != snapshot.head().sha256 {
+            let original = Project::from_rsf(&self.contents(&snapshot, snapshot.head())?)
+                .map_err(|_| Problem::Corrupt)?;
             access::verify(&groups, &original, &incoming, data)?;
         }
+        let existing = snapshot.revisions.iter().find(|r| r.sha256 == digest);
+        let storage = if let Some(r) = existing {
+            self.contents(&snapshot, r)?;
+            None
+        } else {
+            self.prepare(&snapshot, base + 1, data)?
+        };
+        let duplicate = existing.is_some();
+        drop(snapshot);
         let (_guard, mut idx) = self.acquire()?;
         let member = idx.authorize(key, true)?;
         ensure!(idx.for_member(member) == groups, Problem::Scope);
         let author = member.name.clone();
         idx.check_base(base)?;
         if digest == idx.head().sha256 {
-            self.contents(idx.head())?;
             return Ok(idx.head().clone());
         }
-        if !idx.revisions.iter().any(|r| r.sha256 == digest) {
+        let required = storage
+            .as_ref()
+            .map_or(data.len() as u64, |(info, _)| info.bytes);
+        if !duplicate {
             ensure!(
-                idx.used().saturating_add(data.len() as u64) <= idx.quota,
+                idx.used().saturating_add(required) <= idx.quota,
                 Problem::Quota
             );
         }
@@ -473,7 +582,13 @@ impl Repository {
             member: key.id,
             message: message.into(),
         };
-        self.store(&r, data)?;
+        if !duplicate {
+            let encoded = storage.map(|(delta, bytes)| {
+                idx.packed.insert(r.sha256.clone(), delta);
+                bytes
+            });
+            self.put(&idx, &r, encoded.as_deref().unwrap_or(data))?;
+        }
         idx.revisions.push(r.clone());
         // Retiring a model withdraws its assignment atomically. An older
         // snapshot restored later must not revive obsolete permissions.

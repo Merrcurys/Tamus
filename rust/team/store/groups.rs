@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 impl Index {
     pub(super) fn validate_groups(&self) -> Result<()> {
         ensure!(
-            self.format == GROUP_VERSION || self.groups.is_empty(),
+            self.format >= GROUP_VERSION || self.groups.is_empty(),
             "Группы требуют журнала Tamus 2"
         );
         let mut names = BTreeSet::new();
@@ -57,11 +57,9 @@ impl Repository {
     /// All available model roots in the current head. Qualifier/root pairs
     /// are resolved from that same snapshot when saving the group.
     pub fn models(&self) -> Result<Vec<(ModelAccess, String)>> {
-        let head = {
-            let (_guard, idx) = self.acquire()?;
-            idx.head().clone()
-        };
-        let project = Project::from_rsf(&self.contents(&head)?)?;
+        let (guard, idx) = self.acquire()?;
+        drop(guard);
+        let project = Project::from_rsf(&self.contents(&idx, idx.head())?)?;
         Ok(project
             .models
             .iter()
@@ -93,7 +91,7 @@ impl Repository {
                 .any(|g| g.id != key && g.name.to_lowercase() == name.to_lowercase()),
             "Группа с этим названием уже существует"
         );
-        let project = Project::from_rsf(&self.contents(index.head())?)?;
+        let project = Project::from_rsf(&self.contents(&index, index.head())?)?;
         let mut models = project
             .models
             .iter()
@@ -115,7 +113,7 @@ impl Repository {
         } else {
             index.groups[slot(key)?] = group.clone();
         }
-        index.format = GROUP_VERSION;
+        index.format = index.format.max(GROUP_VERSION);
         self.write(&index)?;
         Ok(group)
     }

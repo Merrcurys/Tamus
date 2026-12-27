@@ -56,7 +56,7 @@ def run_test(binary: Path, folder: Path) -> None:
     key = "test.tamus-key"
     cli("demo", "base.rsf")
     cli("organize", "folder", "base.rsf", "local.rsf", "--name", "Отдел")
-    cli("server", "init", repo, "base.rsf", "--name", "Команда")
+    cli("server", "init", repo, "base.rsf", "--name", "Команда", "--compact")
     cli("server", "grant", repo, "--name", "Лидия", "--role", "editor", "--key", key)
     backend = subprocess.Popen(
         [str(binary), "server", "serve", repo, "--listen", "127.0.0.1:0"],
@@ -131,9 +131,19 @@ def run_test(binary: Path, folder: Path) -> None:
                 assert json.loads(command(*team, "log"))[0]["number"] == 2
                 cli("server", "backup", repo, "backup.tamus-server")
                 cli("server", "verify", "backup.tamus-server")
+                assert len(list((folder / repo / "revisions").glob("*.tmd"))) == 1
+                cli("server", "backup", repo, "standalone", "--full")
+                cli("server", "verify", "standalone")
+                snapshots = folder / "standalone" / "revisions"
+                assert {p.read_bytes() for p in snapshots.glob("*.rsf")} == {
+                    (folder / name).read_bytes() for name in ("local.rsf", "base.rsf")
+                }
+                cli("server", "backup", "standalone", "compact", "--compact")
+                cli("server", "verify", "compact")
+                assert len(list((folder / "compact" / "revisions").glob("*.tmd"))) == 1
                 cli("server", "revoke", repo, "1")
                 command(*team, "status", expect_failure=True)
-                print("HTTPS publish, model groups, download, backup, host, trust and revocation checks passed")
+                print("HTTPS publish, model groups, download, compact and full backup, host, trust and revocation checks passed")
             finally:
                 proxy.shutdown()
                 server.join(timeout=5)

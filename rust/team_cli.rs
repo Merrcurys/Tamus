@@ -33,6 +33,9 @@ pub(super) enum Admin {
         input: PathBuf,
         #[arg(long)]
         name: String,
+        /// Журнал v3 с повторным использованием неизменившихся частей RSF
+        #[arg(long)]
+        compact: bool,
     },
     /// Выдать участнику персональный ключ в новый файл
     Grant {
@@ -93,6 +96,12 @@ pub(super) enum Admin {
     Backup {
         folder: PathBuf,
         destination: PathBuf,
+        /// Перенести версии в компактный журнал v3
+        #[arg(long, conflicts_with = "full")]
+        compact: bool,
+        /// Развернуть каждую версию в отдельный RSF для старого сервера
+        #[arg(long)]
+        full: bool,
     },
     /// Запустить сервер на локальном адресе
     Serve {
@@ -141,6 +150,24 @@ fn membership(member: &Member) -> String {
         .join(", ");
     format!("{} · группы {ids}", member.role.label())
 }
+fn audit_size(out: &mut impl Write, audit: Audit) -> Result<()> {
+    writeln!(
+        out,
+        "Полных RSF · {} · компактных версий · {} · занято {:.2} МиБ",
+        audit.objects - audit.deltas,
+        audit.deltas,
+        audit.bytes as f64 / 1048576.
+    )?;
+    if audit.deltas > 0 {
+        writeln!(
+            out,
+            "Отдельные файлы заняли бы {:.2} МиБ · сэкономлено {:.1}%",
+            audit.original_bytes as f64 / 1048576.,
+            (audit.original_bytes - audit.bytes) as f64 * 100. / audit.original_bytes as f64
+        )?;
+    }
+    Ok(())
+}
 impl Admin {
     pub fn run(self, out: &mut impl Write) -> Result<()> {
         match self {
@@ -148,8 +175,14 @@ impl Admin {
                 folder,
                 input,
                 name,
+                compact,
             } => {
-                let repo = Repository::init(&folder, &name, &data(&input)?)?;
+                let create = if compact {
+                    Repository::init_compact
+                } else {
+                    Repository::init
+                };
+                let repo = create(&folder, &name, &data(&input)?)?;
                 writeln!(out, "Создан проект «{name}» · {}", repo.path().display())?;
             }
             Self::Serve { folder, listen } => {
@@ -225,19 +258,22 @@ impl Admin {
             }
             Self::Verify { folder } => {
                 let audit = Repository::open(&folder)?.verify()?;
-                writeln!(
-                    out,
-                    "Проверено версий · {} · файлов RSF · {} · {:.1} МиБ",
-                    audit.versions,
-                    audit.objects,
-                    audit.bytes as f64 / 1048576.
-                )?;
+                writeln!(out, "Проверено версий · {}", audit.versions)?;
+                audit_size(out, audit)?;
             }
             Self::Backup {
                 folder,
                 destination,
+                compact,
+                full,
             } => {
-                let audit = Repository::open(&folder)?.backup(&destination)?;
+                let repo = Repository::open(&folder)?;
+                let audit = if compact || full {
+                    repo.backup_as(&destination, compact)?
+                } else {
+                    repo.backup(&destination)?
+                };
+                audit_size(out, audit)?;
                 writeln!(
                     out,
                     "Сохранено версий · {} · {}. Для работы с копией выдайте новые ключи.",
