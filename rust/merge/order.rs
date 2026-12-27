@@ -1,6 +1,7 @@
 //! Three-way merge for Ramus' singly linked lists of siblings. Picking
 //! individual predecessor pointers can create a cycle even when BOTH input
 //! lists are valid. Decide the sequence first, then write one chain.
+pub(super) mod streams;
 use super::{Conflict, Database, Id, Map, Pick, Resolver, Row, Set, automatic, ids, short};
 use anyhow::{Context, Result, ensure};
 
@@ -67,13 +68,22 @@ impl Members {
 
 // Existing members must still belong to this parent on both sides. Insertions
 // retain their order after the same anchor, with appends staying at the end.
-#[derive(Default)]
+#[derive(Default, Eq, PartialEq)]
 struct Insertions {
     after: Map<Id, Vec<Id>>,
     tail: Vec<Id>,
 }
 impl Insertions {
     fn take(&mut self, sequence: &[Id], original: &Members, existing: &Set<Id>) -> Result<Vec<Id>> {
+        let old = self.separate(sequence, existing);
+        ensure!(
+            old.len() == original.previous.len()
+                && old.iter().all(|id| original.previous.contains_key(id)),
+            "Изменились порядок и состав группы. Сравните переносы между родителями вручную."
+        );
+        Ok(old)
+    }
+    fn separate(&mut self, sequence: &[Id], existing: &Set<Id>) -> Vec<Id> {
         let mut old = Vec::new();
         let mut anchor = -1;
         let mut pending = Vec::new();
@@ -89,42 +99,65 @@ impl Insertions {
             }
         }
         self.tail.append(&mut pending);
-        ensure!(
-            old.len() == original.previous.len()
-                && old.iter().all(|id| original.previous.contains_key(id)),
-            "Изменились порядок и состав группы. Сравните переносы между родителями вручную."
-        );
-        Ok(old)
+        old
     }
 
-    fn link(mut self, order: Vec<Id>, links: &mut Map<Id, Id>) -> Result<()> {
+    fn link(self, order: Vec<Id>, links: &mut Map<Id, Id>) -> Result<()> {
         let mut last = -1;
-        let mut append = |id| {
+        for id in self.expand(order)? {
             ensure!(
                 links.insert(id, last).is_none(),
                 "У объекта #{id} несколько мест в дереве"
             );
             last = id;
-            Ok(())
-        };
+        }
+        Ok(())
+    }
+
+    fn expand(mut self, order: Vec<Id>) -> Result<Vec<Id>> {
+        let mut result = Vec::new();
         for anchor in std::iter::once(-1).chain(order) {
-            if anchor > 0 {
-                append(anchor)?;
+            if anchor >= 0 {
+                result.push(anchor);
             }
             if let Some(items) = self.after.remove(&anchor) {
-                for id in items {
-                    append(id)?;
-                }
+                result.extend(items);
             }
         }
         ensure!(
             self.after.is_empty(),
             "Не удалось найти место для новых объектов"
         );
-        for id in self.tail {
-            append(id)?;
-        }
-        Ok(())
+        result.extend(self.tail);
+        Ok(result)
+    }
+}
+
+enum Target {
+    Siblings(Group),
+    Stream(Id),
+}
+impl Target {
+    fn description(&self, db: &Database, start: usize, end: usize) -> (String, String) {
+        let (key, title) = match *self {
+            Self::Siblings((qualifier, parent)) => {
+                let name = if parent > 0 {
+                    db.label(parent)
+                } else {
+                    db.qualifier(qualifier)
+                        .map_or("", |q| q.get("QUALIFIER_NAME"))
+                };
+                (
+                    format!("order/{qualifier}/{parent}"),
+                    format!("Порядок · {}", short(name)),
+                )
+            }
+            Self::Stream(id) => (format!("stream-order/{id}"), format!("Состав потока #{id}")),
+        };
+        (
+            format!("{key}/{start}-{end}"),
+            format!("{title} · позиции {}–{}", start + 1, end + 1),
+        )
     }
 }
 
@@ -155,7 +188,7 @@ fn describe(db: &Database, ids: &[Id], focus: usize) -> String {
 // A disagreement in one interval never discards changes in another.
 fn combine(
     db: &Database,
-    (qualifier, parent): Group,
+    target: Target,
     original: &[Id],
     local: &[Id],
     remote: &[Id],
@@ -185,20 +218,10 @@ fn combine(
                 .zip(theirs)
                 .position(|(a, b)| a != b)
                 .unwrap_or(0);
-            let name = if parent > 0 {
-                db.label(parent)
-            } else {
-                db.qualifier(qualifier)
-                    .map_or("", |q| q.get("QUALIFIER_NAME"))
-            };
+            let (key, title) = target.description(db, start, i);
             resolver.choose(Conflict {
-                key: format!("order/{qualifier}/{parent}/{start}-{i}"),
-                title: format!(
-                    "Порядок · {} · позиции {}–{}",
-                    short(name),
-                    start + 1,
-                    i + 1
-                ),
+                key,
+                title,
                 original: describe(db, old, first),
                 local: describe(db, mine, first),
                 remote: describe(db, theirs, first),
@@ -246,7 +269,14 @@ pub(super) fn views(
         // Objects already on the server precede local additions at the same gap.
         let right = added.take(&r.sequence()?, b, &existing)?;
         let left = added.take(&l.sequence()?, b, &existing)?;
-        let ordered = combine(base, group, &previous, &left, &right, resolver);
+        let ordered = combine(
+            base,
+            Target::Siblings(group),
+            &previous,
+            &left,
+            &right,
+            resolver,
+        );
         added
             .link(ordered, &mut links)
             .context("Не удалось задать порядок объектов")?;
@@ -297,7 +327,14 @@ mod tests {
                 attachments: Map::new(),
                 pending: Map::new(),
             };
-            let result = combine(&db, (14, -1), &base, local, remote, &mut resolver);
+            let result = combine(
+                &db,
+                Target::Siblings((14, -1)),
+                &base,
+                local,
+                remote,
+                &mut resolver,
+            );
             let mut ids = result.clone();
             ids.sort_unstable();
             assert_eq!(ids, base);

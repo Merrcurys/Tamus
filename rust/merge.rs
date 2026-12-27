@@ -3,6 +3,7 @@
 //! never by row number. A route, a list of notes or an attachment is one unit.
 //! Preflight can separate new objects whose IDs overlap. It never interprets
 //! an opaque plugin field, nor does it renumber a previously shared object.
+mod captions;
 mod icons;
 mod order;
 #[cfg(test)]
@@ -33,7 +34,7 @@ pub struct Conflict {
     pub order: Option<OrderReview>,
 }
 
-/// Positions among the original siblings, before newly inserted records.
+/// Positions among original siblings or stream members, before insertions.
 /// Each row is [original, local, server] and refers to the same base labels.
 #[derive(Clone, Debug, Serialize)]
 pub struct OrderReview {
@@ -247,7 +248,13 @@ fn name(db: &Database, table: &str, key: &[Id]) -> (String, String) {
         .map(|a| a.get("ATTRIBUTE_NAME"))
         .filter(|v| !v.is_empty())
         .unwrap_or(table);
-    let title = if table == "element_lists" {
+    let title = if table == "any_to_any_elements" && attribute == db.attr("F_STREAM_ADDED") {
+        format!(
+            "Состав потока #{element} · {} (#{})",
+            short(db.label(key[2])),
+            key[2]
+        )
+    } else if table == "element_lists" {
         format!(
             "{}  →  {} · {}",
             caption,
@@ -444,6 +451,9 @@ fn combine(
     remote: &Database,
     choices: &Choices,
 ) -> Result<Outcome> {
+    let (mut mine, mut theirs) = (local.clone(), remote.clone());
+    let generated = captions::normalize(base, &mut mine, &mut theirs)?;
+    let (local, remote) = (&mine, &theirs);
     let mut out = remote.clone();
     let mut resolver = Resolver {
         choices,
@@ -518,7 +528,14 @@ fn combine(
                 lg.get(&key).map(Vec::as_slice).unwrap_or_default(),
                 sg.get(&key).map(Vec::as_slice).unwrap_or_default(),
             );
-            let side = if let Some(side) = automatic(bv, lv, sv) {
+            let agreed = automatic(bv, lv, sv).or_else(|| {
+                if table == "any_to_any_elements" && key[1] == base.attr("F_STREAM_ADDED") {
+                    order::streams::status_pick([bv, lv, sv])
+                } else {
+                    None
+                }
+            });
+            let side = if let Some(side) = agreed {
                 side
             } else if bv.is_empty()
                 && let Some(route) = routes.get(&key[0])
@@ -541,17 +558,35 @@ fn combine(
                 continue;
             } else {
                 let (id, title) = name(base, table, &key);
+                let describe = |rows: &[&Row]| {
+                    if table == "any_to_any_elements"
+                        && key[1] == base.attr("F_STREAM_ADDED")
+                        && let [r] = rows
+                    {
+                        let status = crate::catalog::stream_status(r.get("ELEMENT_STATUS"));
+                        if status.trim().is_empty() {
+                            "Без статуса".to_owned()
+                        } else {
+                            short(status)
+                        }
+                    } else {
+                        desc(rows)
+                    }
+                };
                 resolver.choose(Conflict {
                     key: id,
                     title,
-                    original: desc(bv),
-                    local: desc(lv),
-                    remote: desc(sv),
+                    original: describe(bv),
+                    local: describe(lv),
+                    remote: describe(sv),
                     order: None,
                 })
             };
             let picked = if side == Pick::Local { lv } else { sv };
             rows.extend(picked.iter().copied().cloned());
+        }
+        if table == "any_to_any_elements" {
+            order::streams::apply(base, local, remote, &mut rows, &mut resolver)?;
         }
         *out.edit(table) = rows;
     }
@@ -585,6 +620,7 @@ fn combine(
             out.update_sources(&inputs, |_| Ok(()))?;
         }
     }
+    captions::reflow(&mut out, &generated)?;
     let merged = Project::from_rsf(&out.encode()?).context("Объединённый проект не читается")?;
     for model in &merged.models {
         model.ensure_consistent()?;
