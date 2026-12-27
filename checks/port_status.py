@@ -27,7 +27,7 @@ EXIT|+|panels|Request::Quit|Выход с проверкой несохранё�
 OPEN_WEB_SERVER|~|panels|Проект для браузера|Есть автономный HTML. Нет встроенной публикации через Java-сервер
 EXPORT_REPORT_TO_XML|+|reports/mod|db.report_xml(|Сохранить XML шаблона
 IMPORT_REPORT_FROM_XML|+|reports/mod|fn import_report(|Открыть XML шаблона
-USER_TEMPLATES|~|panels|Request::Example(|Встроенные примеры без библиотеки своих шаблонов диаграмм
+USER_TEMPLATES|+|templates|fn templates_form(|Личная библиотека, поиск, переименование, удаление и вставка при декомпозиции. Без чтения двоичных настроек Java
 ADD|+|catalog|fn new_item(|Добавить запись
 EDIT|+|catalog|fn edit_cell(|Изменить значение записи
 BRAKE_DFDSROLE_CONNECTION|+|hierarchy|Отвязать роль от процесса|Снять связь с процессом, сохранить поток и статусы
@@ -71,7 +71,7 @@ IDEF0_REDO|+|panels|self.doc.can_redo()|Повтор
 IDEF0_NET|+|panels|Показать сетку|Сетка
 RENAME|+|mod|if pressed(Key::F2)|Переименование выделенного объекта или модели с клавиатуры
 CENTER_ALL_SECTORS|+|panels|Центрировать все стрелки|Расставить порты на всём листе
-ADD_MODEL_TO_TEMPLATE|-|||Сохранить модель в личную библиотеку шаблонов
+ADD_MODEL_TO_TEMPLATE|+|templates|fn save_sheet_dialog(|Сохранить рисунок текущего листа с оформлением и по выбору с составом потоков
 SET_LOOK_FOR_CHILDRENS|+|hierarchy|Применить стиль к потомкам|Передать потомкам шрифт, фон и цвет текста
 SET_LOOK_FOR_CHILDRENS_FONT|+|hierarchy|Только шрифт|Передать только шрифт дочерним процессам
 SET_LOOK_FOR_CHILDRENS_BACKGROUND|+|hierarchy|Только заливка|Передать только фон дочерним процессам
@@ -154,6 +154,8 @@ def percent(n, d):
 # Tests are behavioral examples of the mapped action, not complete
 # specifications of the corresponding Java class. Require exact test IDs.
 COMMAND_TESTS = """NEW_PROJECT OPEN_PROJECT SAVE_PROJECT SAVE_PROJECT_AS|new_project_save_as_open_and_save_preserve_all_three_notations
+ADD_MODEL_TO_TEMPLATE|save_only_the_active_drawing_and_optionally_include_referenced_names
+USER_TEMPLATES|personal_library_persists_renames_and_deletion_without_overwriting_other_windows
 PAGE_SETUP|marks_start_in_tree_order_and_invalid_margins_block_output
 PRINT_PREVIEW|printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview
 PRINT|sends_pdf_and_exact_options_to_a_local_test_double_without_submitting_real_jobs

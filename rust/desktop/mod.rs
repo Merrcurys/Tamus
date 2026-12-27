@@ -38,6 +38,7 @@ mod style_copy;
 mod table;
 mod tabs;
 mod team;
+mod templates;
 mod theme;
 mod transfer;
 mod trees;
@@ -202,6 +203,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             }
                         }
                         "wrap-sheet" => app.open_wrap(),
+                        "templates" | "save-sheet" => app.test_templates(&view),
                         "stream-index" => app.open_register(),
                         "stream" => {
                             if let Some(id) = app.doc.page().and_then(|d| d.arrows.iter().find(|a| a.stream >= 0)).map(|a|a.id){

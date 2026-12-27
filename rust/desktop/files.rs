@@ -71,6 +71,8 @@ pub(super) enum Dialog {
     DiscardCopy(autosave::Candidate),
     DeleteTree,
     Decompose(decompose::Form),
+    Templates(Box<templates::Browse>),
+    SaveSheet(Box<templates::Save>),
     Processes(Box<processes::Form>),
     Readers(readers::Form),
     Dates(Box<dates::Form>),
@@ -135,6 +137,7 @@ impl Dialog {
             Dialog::MatrixManager(d) => d.guard(),
             Dialog::MatrixLabels(d) => d.guard(),
             Dialog::Script(d) => d.guard(),
+            Dialog::Templates(f) => f.guard(),
             Dialog::Stream(d) => d.guard(),
             Dialog::Grouping(d) => d.guard(),
             Dialog::Attributes(d) => d.guard(),
@@ -840,6 +843,8 @@ impl Editor {
                 Dialog::Script(d)=>{keep=self.script_dialog(ui,d);}
                 Dialog::Processes(f)=>{keep=self.process_dialog(ui,f);}
                 Dialog::Decompose(f)=>{keep=self.decomposition_dialog(ui,f);}
+                Dialog::Templates(f)=>{keep=self.templates_form(ui,f);}
+                Dialog::SaveSheet(f)=>{keep=self.save_sheet_form(ui,f);}
                 Dialog::Team=>{keep=self.team_dialog(ui);}
                 Dialog::Version(action)=>{keep=self.version_dialog(ui,*action);}
                 Dialog::DeleteTree=>{
@@ -924,6 +929,11 @@ impl Editor {
             && self.dialog.is_none()
         {
             self.dialog = Some(dialog);
+        } else if keep
+            && self.dialog.is_none()
+            && let Dialog::Templates(f) = &mut dialog
+        {
+            self.dialog = f.previous();
         }
         if !matches!(
             self.dialog,

@@ -327,6 +327,13 @@ impl Editor {
                     if menu(ui, "Добавить уровень для всего листа…", "", self.view==View::Diagram && self.doc.page().is_some_and(Page::has_content)) {
                         self.open_wrap();
                     }
+                    if menu(ui, "Сохранить лист как шаблон…", "", self.view==View::Diagram && self.doc.page().is_some_and(Page::has_content)) {
+                        self.save_sheet_dialog();
+                    }
+                    if menu(ui, "Мои шаблоны…", "", true) {
+                        let result = self.open_templates(None);
+                        self.result(result);
+                    }
                     if menu(ui, "Потоки проекта…", "", true) {
                         self.open_register();
                     }

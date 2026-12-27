@@ -2,16 +2,17 @@ use super::*;
 mod list;
 use tamus::decomposition::{self as plan, Layout};
 
+#[derive(Clone)]
 pub(super) struct Form {
     parent: Id,
-    block: Id,
-    notation: Notation,
+    pub(super) block: Id,
+    pub(super) notation: Notation,
     layout: Layout,
     order: plan::Order,
     focus: Option<usize>,
     paste_until: Option<f64>,
     feedback: Option<(String, bool)>,
-    keep: bool,
+    pub(super) keep: bool,
     pub count: usize,
     names: Vec<String>,
     fresh: bool,
@@ -270,9 +271,19 @@ impl Editor {
         let mut cancel = false;
         ui.horizontal(|ui| {
             ui.checkbox(&mut f.keep, "В новой вкладке");
+            if ui
+                .button("Из шаблона…")
+                .on_hover_text("Выбрать готовый рисунок для этого типа диаграммы")
+                .clicked()
+            {
+                match self.open_templates(Some(f.clone())) {
+                    Ok(()) => cancel = true,
+                    Err(e) => f.feedback = Some((format!("{e:#}"), true)),
+                }
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 create = primary(ui, "Создать").clicked() || enter;
-                cancel = ui.button("Отмена").clicked();
+                cancel |= ui.button("Отмена").clicked();
                 blank = ui
                     .button("Пустой лист")
                     .on_hover_text("Перенести только граничные стрелки")

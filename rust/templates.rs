@@ -1,5 +1,10 @@
 //! Small, editable starter projects. They use the ordinary model, catalog,
 //! formula and report APIs, just like a project created in the editor.
+mod library;
+mod sheet;
+pub use library::{Entry, Library};
+pub use sheet::Sheet;
+
 use crate::{
     End, Id, Notation, Point, Project,
     Side::{self, *},
