@@ -183,6 +183,8 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
                         "prices" => app.test_prices(),
+                        "price-list" => app.test_price_list(false),
+                        "price-periods" => app.test_price_list(true),
                         "import-workbook" | "workbook-selection" => app.test_import_workbook(&view),
                         "groups"|"group-move" =>app.test_groups(&view),
                         "icons"|"icons-default" =>app.test_icons(&view),
@@ -989,6 +991,11 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::ImportWorkbook(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("prices") {
                     assert!(matches!(self.dialog, Some(Dialog::Prices(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("price-list" | "price-periods")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::PriceList(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("group-move") {
                     assert!(matches!(self.dialog, Some(Dialog::CatalogGroup(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("chart-edit") {

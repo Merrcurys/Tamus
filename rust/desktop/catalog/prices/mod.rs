@@ -8,6 +8,8 @@ use tamus::{
     dates,
 };
 mod history;
+mod list;
+pub(in crate::desktop) use list::List;
 #[cfg(test)]
 mod tests;
 

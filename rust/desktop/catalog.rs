@@ -12,7 +12,7 @@ mod icons;
 pub(super) use icons::Draft as IconDraft;
 mod pairing;
 mod prices;
-pub(super) use prices::Draft as PriceDraft;
+pub(super) use prices::{Draft as PriceDraft, List as PriceList};
 mod relocate;
 pub(super) use relocate::Draft as Relocation;
 mod review;
@@ -825,6 +825,20 @@ impl Editor {
                         .clicked()
                 {
                     self.export_workbook(Some(group.qualifier), &group.name);
+                }
+                if (group.is_some()
+                    || self
+                        .project()
+                        .db
+                        .columns(self.catalog.q)
+                        .iter()
+                        .any(|c| self.project().db.kind(c.attr()) == "Price"))
+                    && ui
+                        .button("Цены…")
+                        .on_hover_text("Выгрузить на дату или за все периоды")
+                        .clicked()
+                {
+                    self.open_price_list(self.catalog.q);
                 }
                 if group.is_none_or(|e| e.records > 0) {
                     ui.menu_button(

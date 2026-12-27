@@ -90,6 +90,7 @@ pub(super) enum Dialog {
     CatalogGroup(Box<catalog::GroupDraft>),
     ImportWorkbook(Box<catalog::WorkbookDraft>),
     Prices(Box<catalog::PriceDraft>),
+    PriceList(Box<catalog::PriceList>),
     Formula(formulas::FormulaEditor),
     Script(Box<scripts::Draft>),
     Report(Box<reports::ReportAction>),
@@ -822,6 +823,7 @@ impl Editor {
                 Dialog::CatalogGroup(form)=>{keep=self.catalog_group_dialog(ui,form);}
                 Dialog::ImportWorkbook(form)=>{keep=self.workbook_dialog(ui,form);}
                 Dialog::Prices(form)=>{keep=self.price_dialog(ui,form);}
+                Dialog::PriceList(form)=>{keep=self.price_list_dialog(ui,form);}
                 Dialog::Formula(f)=>{ui.set_width(490.);keep=self.formula_dialog(ui,f);}
                 Dialog::Error(e)=>{
                     ui.heading(RichText::new("Не удалось выполнить действие").color(palette().danger));
