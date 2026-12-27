@@ -505,6 +505,12 @@ impl Editor {
             self.dialog = Some(Dialog::Script(Box::new(draft)));
         }
     }
+    pub(super) fn new_nested_jssp(&mut self, parent: Id) {
+        if let Some(mut draft) = self.result(Draft::report(self.project(), None, false)) {
+            draft.parent = Some(parent);
+            self.dialog = Some(Dialog::Script(Box::new(draft)));
+        }
+    }
     pub(super) fn open_jssp(&mut self, id: Option<Id>, copy: bool) {
         if let Some(draft) = self.result(Draft::report(self.project(), id, copy)) {
             self.dialog = Some(Dialog::Script(Box::new(draft)));
@@ -789,6 +795,31 @@ mod tests {
         assert_eq!(editor.project().db.jssp(id).unwrap(), TEMPLATE);
         assert!(editor.doc.undo() && !editor.doc.dirty());
         assert!(editor.project().db.reports().is_empty());
+    }
+    #[test]
+    fn nested_jssp_is_created_only_on_apply_and_keeps_parent() {
+        let mut editor = Editor::new(Preferences::default());
+        editor.request(Request::Demo);
+        let id = editor
+            .doc
+            .edit("Создать", |p| {
+                p.add_jssp(-1, "Раздел", "<p/>", None, false)
+            })
+            .unwrap();
+        editor.new_nested_jssp(id);
+        let Some(Dialog::Script(draft)) = editor.dialog.take() else {
+            panic!()
+        };
+        assert_eq!(draft.parent, Some(id));
+        assert_eq!(editor.project().db.reports().len(), 1);
+        let child = editor
+            .doc
+            .edit("Создать", |p| draft.apply(p))
+            .unwrap()
+            .unwrap();
+        assert_eq!(editor.project().db.parent(child), id);
+        assert!(editor.doc.undo());
+        assert_eq!(editor.project().db.reports().len(), 1);
     }
     #[test]
     fn verify_shortcut_inside_the_code_does_not_insert_a_newline_or_commit() {

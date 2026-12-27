@@ -4,6 +4,7 @@ mod form;
 mod links;
 pub(in crate::desktop) use links::ReportDialog;
 mod source;
+mod tree;
 use super::*;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use std::collections::BTreeSet;
@@ -28,6 +29,7 @@ struct Preview {
 
 #[derive(Default)]
 pub(in crate::desktop) struct ReportUi {
+    tree: tree::ReportTree,
     pub(in crate::desktop) id: Id,
     tab: Tab,
     selected: BTreeSet<Id>,
@@ -57,7 +59,10 @@ impl ReportUi {
         self.select(id, Tab::Preview)
     }
     fn select(&mut self, id: Id, tab: Tab) {
+        let mut tree = std::mem::take(&mut self.tree);
+        tree.reveal = Some(id);
         *self = Self {
+            tree,
             id,
             tab,
             ..Default::default()
@@ -332,7 +337,7 @@ impl Editor {
         }
     }
     pub(in crate::desktop) fn reports(&mut self, ui: &mut Ui) {
-        let list = self.project().db.reports();
+        let list = self.report_list();
         if !list.iter().any(|r| r.id == self.report.id) {
             let id = list.first().map_or(-1, |r| r.id);
             let mode = self.report.tab;
@@ -343,18 +348,7 @@ impl Editor {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Отчёты");
             if primary(ui, "+ Создать").clicked() {
-                let q = self
-                    .doc
-                    .model()
-                    .map(|m| m.qualifier)
-                    .or_else(|| self.project().catalogs().first().map(|r| r.qualifier()))
-                    .unwrap_or(-1);
-                self.ask_report(ReportAction::Create {
-                    name: String::new(),
-                    q,
-                    parent: -1,
-                    template: None,
-                });
+                self.create_report(-1);
             }
             if ui
                 .button("+ JSSP")
@@ -386,7 +380,7 @@ impl Editor {
                     .truncate()
                     .selected_text(self.project().db.label(current))
                     .show_ui(ui, |ui| {
-                        for r in &list {
+                        for r in list.iter() {
                             let prefix = if r.kind != "XML" {
                                 format!("{} · ", r.kind)
                             } else {
@@ -403,27 +397,11 @@ impl Editor {
                     self.report.select(current, Tab::Preview);
                 }
                 if ui.button("Параметры…").clicked() {
-                    let db = &self.project().db;
-                    self.ask_report(ReportAction::Rename {
-                        id: current,
-                        name: db.label(current).to_string(),
-                        parent: db.parent(current),
-                    });
+                    self.report_settings(current);
                 }
                 if tool(ui, Glyph::Copy, "Создать копию отчёта", false).clicked()
                 {
-                    if matches!(self.project().db.report_type(current), "JSSP" | "DOC_BOOK") {
-                        self.open_jssp(Some(current), true);
-                    } else if let Some(t) = self.result(self.project().db.report_template(current))
-                    {
-                        let db = &self.project().db;
-                        self.ask_report(ReportAction::Create {
-                            name: format!("{} · копия", db.label(current)),
-                            q: -1,
-                            parent: db.parent(current),
-                            template: Some(t),
-                        });
-                    }
+                    self.copy_report(current);
                 }
                 if tool(ui, Glyph::Remove, "Удалить отчёт", false).clicked() {
                     self.ask_report(ReportAction::Delete(current));

@@ -14,7 +14,7 @@ mod grouping;
 pub(super) use grouping::Draft as HierarchyDraft;
 mod groups;
 pub(super) use groups::Draft as GroupDraft;
-mod icons;
+pub(super) mod icons;
 pub(super) use icons::Draft as IconDraft;
 mod library;
 pub(super) use library::Draft as AttributeLibrary;

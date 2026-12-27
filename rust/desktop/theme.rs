@@ -253,6 +253,8 @@ pub enum Glyph {
     Chart,
     Expand,
     Collapse,
+    ExpandAll,
+    CollapseAll,
     Remove,
     Plus,
     Copy,
@@ -472,6 +474,14 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
             for (i, h) in [(8., 5.), (12., 12.), (16., 8.)] {
                 line(&[(i, 18.), (i, 18. - h)]);
             }
+        }
+        ExpandAll => {
+            line(&[(6., 6.), (12., 11.), (18., 6.)]);
+            line(&[(6., 13.), (12., 18.), (18., 13.)]);
+        }
+        CollapseAll => {
+            line(&[(6., 11.), (12., 6.), (18., 11.)]);
+            line(&[(6., 18.), (12., 13.), (18., 18.)]);
         }
         Expand => line(&[(8., 5.), (15., 12.), (8., 19.)]),
         Collapse => line(&[(5., 9.), (12., 16.), (19., 9.)]),

@@ -535,15 +535,7 @@ impl Editor {
                     })
                     .collect(),
             ),
-            View::Reports => (
-                self.report.id,
-                self.project()
-                    .db
-                    .reports()
-                    .into_iter()
-                    .map(|r| (r.id, r.name, r.depth))
-                    .collect(),
-            ),
+            View::Reports => return self.report_sidebar(ui, filter),
             _ => return,
         };
         let mut count = 0;
@@ -595,9 +587,7 @@ impl Editor {
                 .on_hover_text(&name)
                 .clicked()
             {
-                if self.view == View::Reports {
-                    self.report.preview(id);
-                } else if self.view == View::Charts {
+                if self.view == View::Charts {
                     self.charts.select(id);
                 } else {
                     self.select_data_source(id);
@@ -658,6 +648,9 @@ impl Editor {
                 .hint_text("Фильтр по дереву")
                 .desired_width(f32::INFINITY),
         );
+        if self.view == View::Reports {
+            self.report_tree_header(ui);
+        }
         let query = self.tree_filter.to_lowercase();
         ui.add_space(4.);
         ScrollArea::vertical()

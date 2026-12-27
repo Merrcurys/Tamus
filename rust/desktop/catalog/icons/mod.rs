@@ -30,14 +30,14 @@ impl Textures {
 }
 
 #[derive(Default)]
-pub(super) struct CatalogIcons {
+pub(in crate::desktop) struct CatalogIcons {
     key: Option<(u64, Id)>,
     defaults: Defaults,
     parents: BTreeSet<Id>,
     textures: Textures,
 }
 impl CatalogIcons {
-    pub(super) fn refresh(&mut self, db: &Database, revision: u64, q: Id) {
+    pub(in crate::desktop) fn refresh(&mut self, db: &Database, revision: u64, q: Id) {
         if self.key == Some((revision, q)) {
             return;
         }
@@ -61,7 +61,7 @@ impl CatalogIcons {
         }
     }
 
-    pub(super) fn texture(
+    pub(in crate::desktop) fn texture(
         &mut self,
         ctx: &Context,
         db: &Database,
@@ -136,6 +136,7 @@ impl Import {
     }
 }
 pub(in crate::desktop) struct Draft {
+    reports: bool,
     revision: u64,
     q: Id,
     title: String,
@@ -155,10 +156,13 @@ pub(in crate::desktop) struct Draft {
 
 impl Draft {
     fn new(db: &Database, revision: u64, q: Id, item: Id) -> Self {
-        let title = db
-            .qualifier(q)
-            .map_or("", |r| r.get("QUALIFIER_NAME"))
-            .to_owned();
+        let reports = q >= 0 && q == db.report_group();
+        let title = if reports {
+            "Отчёты"
+        } else {
+            db.qualifier(q).map_or("", |r| r.get("QUALIFIER_NAME"))
+        }
+        .to_owned();
         let items: Vec<_> = db
             .item_tree(q)
             .into_iter()
@@ -186,6 +190,7 @@ impl Draft {
         Self {
             revision,
             q,
+            reports,
             title,
             defaults: db.icon_defaults(q),
             overrides: db
@@ -226,7 +231,7 @@ impl Draft {
             && self.current() != self.selection
     }
     fn apply(&self, p: &mut Project) -> Result<()> {
-        ensure!(self.can_apply(), "Выберите значок и записи");
+        ensure!(self.can_apply(), "Выберите значок и строки");
         let icon = match self.selection.context("Не выбран значок")? {
             Choice::Reset => None,
             Choice::Existing(id) => Some(id),
@@ -249,15 +254,22 @@ impl Draft {
 }
 
 impl Draft {
+    fn heading(&self) -> &'static str {
+        if self.reports {
+            "Значки отчётов"
+        } else {
+            "Значки классификатора"
+        }
+    }
     fn targets(&mut self, ui: &mut Ui, height: f32) {
         ui.label(subtle("Где показывать"));
         ComboBox::from_id_salt("icon-target")
             .width(ui.available_width())
-            .selected_text(target_name(self.kind))
+            .selected_text(target_name(self.kind, self.reports))
             .show_ui(ui, |ui| {
                 for kind in [None, Some(Kind::Leaf), Some(Kind::Closed), Some(Kind::Open)] {
                     if ui
-                        .selectable_value(&mut self.kind, kind, target_name(kind))
+                        .selectable_value(&mut self.kind, kind, target_name(kind, self.reports))
                         .changed()
                     {
                         self.error.clear();
@@ -267,20 +279,29 @@ impl Draft {
             });
         if self.kind.is_some() {
             ui.add_space(8.);
-            ui.label("Для всего классификатора");
+            ui.label(if self.reports {
+                "Для всего дерева отчётов"
+            } else {
+                "Для всего классификатора"
+            });
             ui.label(subtle(
-                "У записей со своим значком он сохранится. Остальные получат выбранный значок.",
+                "Собственные значки сохранятся. Остальные строки получат выбранный значок.",
             ));
             ui.add_space(6.);
-            ui.label(subtle(
-                "Чтобы изменить отдельные строки, выберите «Отмеченные записи».",
-            ));
+            ui.label(subtle(format!(
+                "Чтобы изменить отдельные строки, выберите «{}».",
+                target_name(None, self.reports)
+            )));
             return;
         }
         let changed = ui
             .add(
                 TextEdit::singleline(&mut self.query)
-                    .hint_text("Найти запись или #номер")
+                    .hint_text(if self.reports {
+                        "Найти отчёт или #номер"
+                    } else {
+                        "Найти запись или #номер"
+                    })
                     .desired_width(f32::INFINITY),
             )
             .changed();
@@ -504,8 +525,10 @@ fn category(choice: Choice) -> &'static str {
         Choice::Reset => "По умолчанию",
     }
 }
-fn target_name(kind: Option<Kind>) -> &'static str {
+fn target_name(kind: Option<Kind>, reports: bool) -> &'static str {
     match kind {
+        None if reports => "Отмеченные отчёты",
+        Some(Kind::Leaf) if reports => "Отчёты без потомков",
         None => "Отмеченные записи",
         Some(Kind::Leaf) => "Записи без потомков",
         Some(Kind::Closed) => "Свёрнутые ветки",
@@ -514,7 +537,7 @@ fn target_name(kind: Option<Kind>) -> &'static str {
 }
 
 impl Editor {
-    pub(super) fn start_icons(&mut self, q: Id, item: Id) {
+    pub(in crate::desktop) fn start_icons(&mut self, q: Id, item: Id) {
         let draft = Draft::new(&self.project().db, self.doc.revision(), q, item);
         self.dialog = Some(Dialog::CatalogIcons(Box::new(draft)));
     }
@@ -523,9 +546,9 @@ impl Editor {
             f.error = "Проект изменился. Откройте окно заново.".into();
             return false;
         }
-        match self.doc.edit("Значки классификатора", |p| f.apply(p)) {
+        match self.doc.edit(f.heading(), |p| f.apply(p)) {
             Ok(()) => {
-                if f.kind.is_none() && !f.selected.contains(&self.catalog.item) {
+                if !f.reports && f.kind.is_none() && !f.selected.contains(&self.catalog.item) {
                     self.catalog.item = f.selected.first().copied().unwrap_or(-1);
                     self.catalog.reveal_item = true;
                 }
@@ -542,7 +565,7 @@ impl Editor {
         let size = ui.ctx().screen_rect().size();
         let height = (size.y - 245. - if f.error.is_empty() { 0. } else { 60. }).clamp(170., 354.);
         ui.set_width((size.x - 88.).clamp(468., 700.));
-        ui.heading("Значки классификатора");
+        ui.heading(f.heading());
         ui.add(egui::Label::new(subtle(&f.title)).truncate());
         ui.separator();
         ui.columns(2, |cols| {

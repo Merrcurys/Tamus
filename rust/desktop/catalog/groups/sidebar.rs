@@ -28,35 +28,15 @@ pub(super) fn destination(
 }
 
 fn hint(ui: &Ui, r: egui::Rect, place: Option<CatalogDrop>) {
-    let p = ui.painter();
-    match place {
-        Some(Inside(_)) | Some(Root) => {
-            p.rect_stroke(
-                r,
-                5.,
-                Stroke::new(1.7_f32, palette().accent),
-                StrokeKind::Inside,
-            );
-        }
-        Some(Before(_)) | Some(After(_)) => {
-            let y = if matches!(place, Some(Before(_))) {
-                r.top()
-            } else {
-                r.bottom()
-            };
-            let start = pos2(r.left() + 6., y);
-            p.line_segment(
-                [start, pos2(r.right(), y)],
-                Stroke::new(2_f32, palette().accent),
-            );
-            p.circle_filled(start, 3.3, palette().accent);
-        }
-        None => {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
-            return;
-        }
-    }
-    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    trees::hint(
+        ui,
+        r,
+        place.map(|dest| match dest {
+            Inside(_) | Root => trees::DropZone::Inside,
+            Before(_) => trees::DropZone::Before,
+            After(_) => trees::DropZone::After,
+        }),
+    );
 }
 
 impl Editor {
@@ -73,7 +53,6 @@ impl Editor {
         let drag = egui::DragAndDrop::payload::<Branch>(ui.ctx())
             .filter(|d| d.revision == rev && d.at < entries.len() && !filtering);
         let pointer = ui.input(|i| i.pointer.interact_pos());
-        let visible = ui.clip_rect();
         let gap = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = 0.;
         let mut count = 0;
@@ -118,23 +97,7 @@ impl Editor {
             let inside_arrow =
                 folder && !filtering && pointer.is_some_and(|p| p.x <= cursor.x + 10.);
             if folder {
-                let link = if closed {
-                    [vec2(-2., -4.), vec2(2., 0.), vec2(-2., 4.)]
-                } else {
-                    [vec2(-4., -2.), vec2(0., 2.), vec2(4., -2.)]
-                };
-                let pen = Stroke::new(
-                    1.65_f32,
-                    if inside_arrow && hit.hovered() {
-                        pal.accent
-                    } else {
-                        pal.muted
-                    },
-                );
-                ui.painter()
-                    .line_segment([cursor + link[0], cursor + link[1]], pen);
-                ui.painter()
-                    .line_segment([cursor + link[1], cursor + link[2]], pen);
+                trees::caret(ui, cursor, closed, inside_arrow && hit.hovered());
                 cursor.x += 18.;
             }
 
@@ -235,21 +198,7 @@ impl Editor {
                     action = Some(Command::Move(entries[d.at].qualifier, Root));
                 }
             }
-            if let Some(p) = pointer
-                && visible.contains(p)
-            {
-                let dy = if p.y < visible.top() + 24. {
-                    7.
-                } else if p.y > visible.bottom() - 24. {
-                    -7.
-                } else {
-                    0.
-                };
-                if dy != 0. {
-                    ui.scroll_with_delta(vec2(0., dy));
-                    ui.ctx().request_repaint();
-                }
-            }
+            trees::scroll(ui, pointer);
         }
         ui.spacing_mut().item_spacing.y = gap;
         for m in &self.project().models {

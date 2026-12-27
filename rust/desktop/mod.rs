@@ -37,6 +37,7 @@ mod tabs;
 mod team;
 mod theme;
 mod transfer;
+mod trees;
 mod versions;
 mod window;
 
