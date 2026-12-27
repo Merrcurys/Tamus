@@ -326,6 +326,11 @@ impl Block {
     pub fn process(&self) -> bool {
         self.kind < 1001
     }
+    /// Unlike a normal process, a DFDS role points to a process in OWNER
+    /// and to a stream of responsible classifier records in F_LINK.
+    pub fn dfds_role(&self) -> bool {
+        self.kind == 1003
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

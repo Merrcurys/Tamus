@@ -30,7 +30,7 @@ IMPORT_REPORT_FROM_XML|+|reports/mod|fn import_report(|Открыть XML шаб
 USER_TEMPLATES|~|panels|Request::Example(|Встроенные примеры без библиотеки своих шаблонов диаграмм
 ADD|+|catalog|fn new_item(|Добавить запись
 EDIT|+|catalog|fn edit_cell(|Изменить значение записи
-BRAKE_DFDSROLE_CONNECTION|-|||Отвязать роль DFDS от функции отдельной командой. Общее поле ответственного показывается только при наличии классификаторов
+BRAKE_DFDSROLE_CONNECTION|+|hierarchy|Отвязать роль от процесса|Снять связь с процессом, сохранить поток и статусы
 INSERT|~|catalog|fn new_item(|Запись можно добавить и переместить. Нет вставки строк в произвольное место одной командой
 ADD_CHILD|+|catalog|+  Дочерний|Добавить дочернюю запись
 LEVEL_UP|+|catalog|Другой родитель|Поднять запись с выбором нового родителя
@@ -46,7 +46,7 @@ MOVE_DOWN|+|catalog|Ниже|Сдвиг строки вниз
 GENARATE|+|reports/mod|По классификатору или модели|Создание формы по источнику
 FUNCTION_TOOL|+|canvas|Tool::Block|Блок
 EXTERNAL_REFERENCE_TOOL|+|canvas|1001 =>|Внешняя сущность DFD
-DFDS_ROLE_TOOL|~|canvas|1003 =>|Роль DFDS без отдельной команды разрыва связи
+DFDS_ROLE_TOOL|+|properties|fn role_properties(|Роль DFDS со связанным процессом и составом исполнителей
 DFDS_ROLE_COPY_VISUAL|-|||Скопировать графические свойства роли
 ARROW_COPY_VISUAL|-|||Скопировать графические свойства стрелки
 DATA_STORE_TOOL|+|canvas|1002 =>|Хранилище DFD

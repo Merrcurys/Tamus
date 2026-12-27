@@ -72,6 +72,8 @@ impl Editor {
         let Some(d) = self.doc.page() else { return };
         let Some(block) = d.block(id) else { return };
         let process = block.process();
+        let role = block.dfds_role();
+        let owner = block.owner;
         let sheet = d.id;
         let child = self.project().page(id);
         let has_child = child.is_some_and(Page::has_content);
@@ -87,6 +89,28 @@ impl Editor {
         {
             self.center_connections(Some(id));
             ui.close();
+        }
+        if role {
+            if ui.button("Состав роли…").clicked() {
+                self.open_role_stream(id);
+                ui.close();
+            }
+            if ui
+                .add_enabled(owner >= 0, egui::Button::new("Отвязать роль от процесса"))
+                .on_hover_text("Список исполнителей, подпись и стрелки сохранятся")
+                .on_disabled_hover_text(
+                    "Процесс не назначен. Выбрать процесс можно в свойствах роли.",
+                )
+                .clicked()
+            {
+                let result = self.doc.edit_counted("Отвязка роли", |p| {
+                    p.set_role_process(sheet, id, None)
+                });
+                if self.result(result).is_some() {
+                    self.notify("Роль отвязана от процесса");
+                }
+                ui.close();
+            }
         }
         if !process {
             return;

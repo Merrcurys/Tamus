@@ -159,3 +159,42 @@ fn hiding_a_picker_column_preserves_search_and_does_not_change_the_document() {
             .contains("АВ-73")
     );
 }
+
+#[test]
+fn role_picker_cancel_and_undo_preserve_link_and_stream_allocation() {
+    let mut p = Project::new("Счета", Notation::Dfds);
+    let root = p.models[0].root;
+    let process = p
+        .add_block(root, Point::new(220., 150.), "Проверка", 1)
+        .unwrap();
+    let role = p
+        .add_block(root, Point::new(430., 250.), "Автор", 1003)
+        .unwrap();
+    p.set_role_process(root, role, Some(process)).unwrap();
+    let q = p.add_catalog("Роли").unwrap();
+    let who = p.add_item(q, -1, "Инженер").unwrap();
+    let mut doc = Session::new(p, true);
+    let mut draft = Draft::for_target(&doc, Target::Role(role)).unwrap();
+    assert!(draft.automatic());
+    assert_eq!(
+        search(&mut draft, "Инженер"),
+        vec![StreamSource::Record(who)]
+    );
+    draft.toggle(draft.visible[0]);
+    assert!(draft.guard());
+    assert!(!doc.dirty());
+    assert_eq!(doc.page().unwrap().block(role).unwrap().link, -1);
+    draft.apply(&mut doc).unwrap();
+    let link = doc.page().unwrap().block(role).unwrap().link;
+    assert!(link >= 0);
+    assert_eq!(doc.project().db.stream_items(link), [(who, String::new())]);
+    assert!(draft.apply(&mut doc).is_err());
+    let saved = Draft::for_target(&doc, Target::Role(role)).unwrap();
+    assert_eq!(saved.preview(), "Инженер");
+    assert!(!saved.changed());
+    assert!(doc.undo());
+    assert!(!doc.dirty());
+    assert_eq!(doc.page().unwrap().block(role).unwrap().owner, process);
+    assert_eq!(doc.page().unwrap().block(role).unwrap().link, -1);
+    assert!(doc.project().db.element(link).is_none());
+}

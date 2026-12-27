@@ -148,6 +148,78 @@ impl Project {
             "Стрелка больше не относится к выбранному потоку"
         );
         let mut next = self.clone();
+        let rows = next.resolve_members(stream, sector, members)?;
+        next.set_stream_items(stream, &rows, automatic)?;
+        *self = next;
+        Ok(())
+    }
+
+    /// The role's process assignment and its stream are independent. Delay
+    /// allocating the stream until the user actually accepts a composition.
+    pub fn apply_role_members(
+        &mut self,
+        page: Id,
+        role: Id,
+        members: &[StreamMember],
+        automatic: bool,
+    ) -> Result<()> {
+        let linked = self
+            .page(page)
+            .and_then(|d| d.block(role))
+            .filter(|b| b.dfds_role())
+            .context("Выберите роль DFDS")?
+            .link;
+        let mut next = self.clone();
+        let q = next.db.system("F_STREAMS");
+        ensure!(q >= 0, "В проекте нет таблицы потоков");
+        let stream = if linked < 0 {
+            if members.is_empty() {
+                return Ok(());
+            }
+            let stream = next.allocate();
+            next.db.put_element(stream, q, "", -1, -1);
+            next.page_mut(page)
+                .unwrap()
+                .blocks
+                .iter_mut()
+                .find(|b| b.id == role)
+                .unwrap()
+                .link = stream;
+            stream
+        } else {
+            ensure!(
+                next.db
+                    .element(linked)
+                    .is_some_and(|r| r.live() && r.qualifier() == q),
+                "Ссылка роли ведёт не к потоку. Сначала проверьте связь в свойствах."
+            );
+            linked
+        };
+        let rows = next.resolve_members(stream, role, members)?;
+        if next
+            .models
+            .iter()
+            .flat_map(|m| m.pages.values())
+            .any(|d| d.arrows.iter().any(|a| a.stream == stream))
+        {
+            next.set_stream_items(stream, &rows, automatic)?;
+        } else {
+            next.db.write_stream_items(stream, &rows)?;
+        }
+        if automatic && !next.db.label(stream).is_empty() {
+            next.db.rename_element(stream, "");
+        }
+        next.refresh_display();
+        *self = next;
+        Ok(())
+    }
+
+    fn resolve_members(
+        &mut self,
+        stream: Id,
+        sector: Id,
+        members: &[StreamMember],
+    ) -> Result<Vec<(Id, String)>> {
         let original = self
             .db
             .stream_items(stream)
@@ -157,19 +229,17 @@ impl Project {
         for member in members {
             let id = match &member.source {
                 StreamSource::Record(id) => *id,
-                StreamSource::Catalog(q) => next.stream_catalog_node(*q)?,
+                StreamSource::Catalog(q) => self.stream_catalog_node(*q)?,
                 StreamSource::New {
                     catalog,
                     parent,
                     name,
-                } => next.add_item(*catalog, *parent, name.trim())?,
+                } => self.add_item(*catalog, *parent, name.trim())?,
             };
             let old = original.get(&id).map_or("", String::as_str);
             rows.push((id, stored_status(old, &member.status, sector)));
         }
-        next.set_stream_items(stream, &rows, automatic)?;
-        *self = next;
-        Ok(())
+        Ok(rows)
     }
 }
 

@@ -112,7 +112,10 @@ impl Model {
             }
             for (i, b) in d.blocks.iter().enumerate() {
                 let id = Some(b.id);
-                if b.name.trim().is_empty() {
+                let linked_role = d.notation == Notation::Dfds
+                    && b.dfds_role()
+                    && d.block(b.owner).is_some_and(|p| p.process());
+                if self.role_title(b).trim().is_empty() {
                     add(BlockName, id, None, "Не задано название блока");
                 }
                 if !d.area().contains(b.rect.min()) || !d.area().contains(b.rect.max()) {
@@ -136,12 +139,18 @@ impl Model {
                             add(if side==Side::Top{MissingControl}else{MissingOutput},id,None,&format!("Нет {name} у блока «{}»",b.name));
                         }
                     }
-                } else if !d
-                    .arrows
-                    .iter()
-                    .any(|a| a.ends().iter().any(|p| p.block() == id))
+                } else if !linked_role
+                    && !d
+                        .arrows
+                        .iter()
+                        .any(|a| a.ends().iter().any(|p| p.block() == id))
                 {
-                    add(IsolatedObject, id, None, "Изолированный объект DFD");
+                    let msg = if b.dfds_role() {
+                        "Роль DFDS без процесса и стрелок"
+                    } else {
+                        "Изолированный объект DFD"
+                    };
+                    add(IsolatedObject, id, None, msg);
                 }
             }
             for a in &d.arrows {

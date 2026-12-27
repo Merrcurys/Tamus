@@ -274,6 +274,11 @@ impl Project {
         let d = m.pages.get_mut(&parent).unwrap();
         d.block(id).context("Нет блока")?;
         d.blocks.retain(|b| b.id != id);
+        for b in &mut d.blocks {
+            if b.dfds_role() && b.owner == id {
+                b.owner = -1;
+            }
+        }
         d.arrows
             .retain(|a| a.a.block() != Some(id) && a.b.block() != Some(id));
         let mut to_remove = vec![id];

@@ -253,3 +253,135 @@ fn dfds_labels_are_derived_without_rewriting_source_fields() {
     assert_eq!(m.dfds_text(b, &b.long_name), r"Новая \term — до 15 мая");
     assert_eq!(m.dfds_text(b, r"\unrelated"), r"\unrelated");
 }
+
+fn member(id: Id) -> tamus::catalog::StreamMember {
+    tamus::catalog::StreamMember {
+        source: tamus::catalog::StreamSource::Record(id),
+        status: "На смене".into(),
+    }
+}
+
+#[test]
+fn dfds_role_detach_is_independent_of_stream_data_and_explicit_owner() {
+    let mut p = Project::new("Рассмотрение", Notation::Dfds);
+    let root = p.models[0].root;
+    let id = p
+        .add_block(root, Point::new(240., 150.), r"\role", 1)
+        .unwrap();
+    let role = p.add_block(root, Point::new(425., 245.), "", 1003).unwrap();
+    assert!(p.set_role_process(root, id, Some(role)).is_err());
+    assert!(p.set_role_process(root, role, Some(role)).is_err());
+    assert_eq!(p.set_role_process(root, role, Some(id)).unwrap(), 1);
+    assert_eq!(p.set_role_process(root, role, None).unwrap(), 1);
+    assert_eq!(p.set_role_process(root, role, None).unwrap(), 0);
+    p.set_role_process(root, role, Some(id)).unwrap();
+    let q = p.add_catalog("Исполнители").unwrap();
+    let who = p.add_item(q, -1, "Инженер").unwrap();
+    let old = p.rsf().unwrap();
+    assert!(
+        p.apply_role_members(root, role, &[member(who), member(who)], true)
+            .is_err()
+    );
+    assert_eq!(old, p.rsf().unwrap());
+    assert!(
+        p.apply_role_members(root, id, &[member(who)], true)
+            .is_err()
+    );
+    p.apply_role_members(root, role, &[member(who)], true)
+        .unwrap();
+    let p = reopen(&p);
+    let m = &p.models[0];
+    let b = p.page(root).unwrap().block(id).unwrap();
+    assert_eq!(b.owner, -1);
+    assert_eq!(m.dfds_text(b, &b.name), "Инженер");
+    assert_eq!(p.responsibilities().unwrap().get(b), &[who]);
+    let r = p.page(root).unwrap().block(role).unwrap();
+    assert_eq!(r.owner, id);
+    assert_eq!(m.role_title(r), "Инженер (На смене)");
+    assert!(!m.issues().iter().any(|issue| issue.object == Some(role)));
+    assert!(render::svg(m, root).unwrap().contains("Инженер"));
+    let link = r.link;
+    assert_eq!(p.db.stream_members(link), [member(who)]);
+    let mut doc = Session::new(p, true);
+    assert_eq!(
+        doc.edit_counted("Отвязать", |p| p.set_role_process(root, role, None))
+            .unwrap(),
+        1
+    );
+    let detached = reopen(doc.project());
+    let b = detached.page(root).unwrap().block(id).unwrap();
+    assert!(detached.responsibilities().unwrap().get(b).is_empty());
+    assert_eq!(detached.models[0].dfds_text(b, &b.name), "");
+    let r = detached.page(root).unwrap().block(role).unwrap();
+    assert_eq!((r.owner, r.link), (-1, link));
+    assert_eq!(detached.db.stream_members(link), [member(who)]);
+    let warnings = detached.models[0].issues();
+    let role_warnings = warnings
+        .iter()
+        .filter(|issue| issue.object == Some(role))
+        .collect::<Vec<_>>();
+    assert_eq!(role_warnings.len(), 1);
+    assert_eq!(role_warnings[0].rule, tamus::validate::Rule::IsolatedObject);
+    assert!(doc.undo());
+    assert!(!doc.dirty());
+    assert_eq!(doc.page().unwrap().block(role).unwrap().owner, id);
+}
+
+#[test]
+fn dfds_roles_distinguish_ambiguous_names_and_follow_references_after_copy() {
+    let mut p = Project::new("Контроль", Notation::Dfds);
+    let root = p.models[0].root;
+    let id = p
+        .add_block(root, Point::new(200., 100.), r"\role", 1)
+        .unwrap();
+    let role = p
+        .add_block(root, Point::new(475., 220.), "Приёмка", 1003)
+        .unwrap();
+    let q = p.add_catalog("Участники").unwrap();
+    let one = p.add_item(q, -1, "Яна").unwrap();
+    let two = p.add_item(q, -1, "Антон").unwrap();
+    p.set_role_process(root, role, Some(id)).unwrap();
+    p.apply_role_members(root, role, &[member(one), member(two)], true)
+        .unwrap();
+    let p = reopen(&p);
+    let b = p.page(root).unwrap().block(id).unwrap();
+    assert_eq!(p.responsibilities().unwrap().get(b), &[two, one]);
+    assert_eq!(p.models[0].dfds_text(b, &b.name), "");
+    let saved_link = p.page(root).unwrap().block(role).unwrap().link;
+    let mut other = Project::demo();
+    let info = other
+        .import_model(&p, root, None, Options::default())
+        .unwrap();
+    let other = reopen(&other);
+    let d = other.page(info.root).unwrap();
+    let r = d.blocks.iter().find(|b| b.dfds_role()).unwrap();
+    assert!(d.block(r.owner).unwrap().process());
+    assert_eq!(other.db.stream_members(r.link).len(), 2);
+    let mut doc = Session::new(p, true);
+    doc.select_many(vec![Selection::Block(id), Selection::Block(role)]);
+    let f = doc.copy().unwrap();
+    doc.paste(&f, Point::new(72., 92.)).unwrap();
+    let mut p = reopen(doc.project());
+    let d = p.page(root).unwrap();
+    let r = d
+        .blocks
+        .iter()
+        .find(|b| b.dfds_role() && b.id != role)
+        .unwrap();
+    assert_ne!(r.link, saved_link);
+    assert_ne!(r.owner, id);
+    assert!(d.block(r.owner).unwrap().process());
+    assert_eq!(p.db.stream_members(r.link), [member(one), member(two)]);
+    let (copy, process) = (r.id, r.owner);
+    p.apply_role_members(root, copy, &[member(one)], true)
+        .unwrap();
+    p.delete_block(root, process).unwrap();
+    let p = reopen(&p);
+    let d = p.page(root).unwrap();
+    assert_eq!(d.block(copy).unwrap().owner, -1);
+    assert_eq!(p.db.stream_members(saved_link), [member(one), member(two)]);
+    assert_eq!(
+        p.db.stream_members(d.block(copy).unwrap().link),
+        [member(one)]
+    );
+}

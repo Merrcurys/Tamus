@@ -30,8 +30,13 @@ impl Cache {
             .map(|&id| doc.project().db.label(id))
             .collect::<Vec<_>>()
             .join(", ");
-        ui.add(egui::Label::new(subtle(format!("По механизму · {names}"))).truncate())
-            .on_hover_text(format!("{names}\nМодель → Ответственные по механизмам"));
+        let source = if doc.page().is_some_and(|p| p.notation == Notation::Dfds) {
+            "По ролям DFDS"
+        } else {
+            "По механизму"
+        };
+        ui.add(egui::Label::new(subtle(format!("{source} · {names}"))).truncate())
+            .on_hover_text(names);
         false
     }
 }
@@ -73,7 +78,7 @@ impl Form {
         let owners = p.responsibilities_for(groups)?;
         let mut result = Summary::default();
         for page in p.models.iter().flat_map(|m| m.pages.values()) {
-            for b in &page.blocks {
+            for b in page.blocks.iter().filter(|b| !b.dfds_role()) {
                 if b.owner >= 0 {
                     result.direct += 1;
                     if owners.review_manual_owner(p, b) {
@@ -98,7 +103,7 @@ impl Editor {
         ui.heading("Ответственные по механизмам");
         ui.label("Выберите классификаторы ролей или сотрудников. Если у блока не указан ответственный, Tamus возьмёт их элементы из стрелок, входящих в блок снизу.");
         ui.label(subtle(
-            "Явное назначение в свойствах блока имеет приоритет.",
+            "На DFDS учитываются связанные роли. Ручное назначение имеет приоритет.",
         ));
         ui.separator();
         let mut changed = false;

@@ -239,7 +239,20 @@ impl Viewer<'_> {
             if !self.owners.get(block).is_empty() {
                 row(out, "Ответственный", &self.owner_names(block));
             }
-            if block.link >= 0 {
+            if block.dfds_role() {
+                if block.owner >= 0 {
+                    row(out, "Связанный процесс", &self.item(block.owner));
+                }
+                let members = self
+                    .db
+                    .stream_items(block.link)
+                    .into_iter()
+                    .map(|(item, _)| self.item(item))
+                    .collect::<Vec<_>>();
+                if !members.is_empty() {
+                    row(out, "Состав роли", &members.join(", "));
+                }
+            } else if block.link >= 0 {
                 row(out, "Связанный элемент", &self.item(block.link));
             }
         }

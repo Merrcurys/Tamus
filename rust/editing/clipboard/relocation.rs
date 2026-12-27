@@ -94,6 +94,13 @@ impl PendingMove {
             to.notation != Notation::Idef0 || self.objects.blocks.iter().all(Block::process),
             "На лист IDEF0 можно перенести только процессы, стрелки и надписи"
         );
+        for b in from.blocks.iter().filter(|b| b.dfds_role() && b.owner >= 0) {
+            ensure!(
+                ids.contains(&b.id) == ids.contains(&b.owner),
+                "Выделите процесс вместе с ролью «{}» или сначала отвяжите роль",
+                b.name
+            );
+        }
         let way = if from.block(dest).is_some() {
             Way::Down
         } else if to.block(from.id).is_some() {

@@ -20,6 +20,7 @@ pub struct Fragment {
     notes: Vec<Note>,
     terms: BTreeMap<Id, Term>,
     items: BTreeMap<Id, Vec<(Id, String)>>,
+    role_streams: BTreeMap<Id, String>,
 }
 
 #[derive(Clone)]
@@ -64,6 +65,20 @@ impl Session {
             if selection.contains(&Selection::Block(b.id)) {
                 blocks.insert(b.id);
                 f.blocks.push(b.clone());
+                let db = &self.project().db;
+                if b.dfds_role()
+                    && b.link >= 0
+                    && db
+                        .element(b.link)
+                        .is_some_and(|r| r.live() && r.qualifier() == db.system("F_STREAMS"))
+                {
+                    f.role_streams
+                        .entry(b.link)
+                        .or_insert_with(|| db.label(b.link).to_owned());
+                    f.items
+                        .entry(b.link)
+                        .or_insert_with(|| db.stream_items(b.link));
+                }
                 if let Some(model) = self.model()
                     && model.term_attribute >= 0
                 {
@@ -166,6 +181,14 @@ impl Fragment {
             .map(|b| (b.id, p.allocate()))
             .collect::<BTreeMap<_, _>>();
         let mut moved = BTreeMap::new();
+        let mut streams = BTreeMap::new();
+        if same {
+            for (&old, title) in &self.role_streams {
+                let stream = p.allocate();
+                p.db.put_element(stream, p.db.system("F_STREAMS"), title, -1, -1);
+                streams.insert(old, stream);
+            }
+        }
         for original in &self.blocks {
             let mut b = original.clone();
             b.id = remap[&b.id];
@@ -183,6 +206,20 @@ impl Fragment {
                             .all(|m| m.pages.values().all(|d| d.block(*reference).is_none())))
                 {
                     *reference = -1;
+                }
+            }
+            if b.dfds_role() {
+                if let Some(&stream) = streams.get(&original.link) {
+                    b.link = stream;
+                }
+                if !remap.contains_key(&original.owner)
+                    && !p
+                        .page(page)
+                        .unwrap()
+                        .block(b.owner)
+                        .is_some_and(Block::process)
+                {
+                    b.owner = -1;
                 }
             }
             moved.insert(b.id, b.rect);
@@ -212,7 +249,6 @@ impl Fragment {
             }
         }
         let mut joints = BTreeMap::new();
-        let mut streams = BTreeMap::new();
         let mut bound = BTreeSet::new();
         if same {
             for (&old, items) in &self.items {

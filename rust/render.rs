@@ -500,7 +500,16 @@ impl Svg {
                     b.ink,
                 );
             }
-            1003 => self.rect(r, &fill, &ink, 2.),
+            1003 => {
+                self.rect(r, &fill, &ink, 2.);
+                if b.owner >= 0 && r.w > 8. && r.h > 8. {
+                    self.rect(r.expand(-3.), "none", &ink, 0.);
+                    name_rect = r.expand(-4.);
+                }
+                self.paragraph(name_rect, m.role_title(b), &b.font, b.ink, true);
+                self.0.push_str("</g>");
+                return;
+            }
             _ if notation == Notation::Dfds => {
                 self.rect(r, &fill, &ink, 0.);
                 if leaf {

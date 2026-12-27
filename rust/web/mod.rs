@@ -245,7 +245,9 @@ impl<'a> Viewer<'a> {
             .map(|&id| self.item(id))
             .collect::<Vec<_>>()
             .join(", ");
-        if block.owner < 0 {
+        if block.owner < 0 && self.owners.from_roles(block.id) {
+            format!("{names} <span class=\"muted\">по ролям DFDS</span>")
+        } else if block.owner < 0 {
             format!("{names} <span class=\"muted\">по механизму</span>")
         } else {
             names

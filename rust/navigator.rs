@@ -250,13 +250,33 @@ impl Navigator {
                         if let Some(&owner) = items.get(id) {
                             let name = if b.owner >= 0 {
                                 "Ответственный"
+                            } else if owners.from_roles(b.id) {
+                                "Ответственный по роли DFDS"
                             } else {
                                 "Ответственный по механизму"
                             };
                             self.pair(block, owner, Owner, name, "Отвечает за блок");
                         }
                     }
-                    if let Some(&linked) = items.get(&b.link) {
+                    if b.dfds_role() {
+                        if b.owner >= 0 {
+                            self.pair(
+                                block,
+                                Block {
+                                    page,
+                                    block: b.owner,
+                                },
+                                Owner,
+                                "Связанный процесс",
+                                "Роль процесса",
+                            );
+                        }
+                        for (id, _) in p.db.stream_items(b.link) {
+                            if let Some(&entry) = items.get(&id) {
+                                self.pair(block, entry, Owner, "Состав роли", "Участник роли");
+                            }
+                        }
+                    } else if let Some(&linked) = items.get(&b.link) {
                         self.pair(
                             block,
                             linked,

@@ -112,6 +112,9 @@ impl Project {
             for d in m.pages.values() {
                 for b in &d.blocks {
                     ensure!(seen.insert(b.id), "Повтор блока {}", b.id);
+                    if b.link >= 0 {
+                        still_used.insert(b.link);
+                    }
                 }
                 for a in &d.arrows {
                     ensure!(seen.insert(a.id), "Повтор стрелки {}", a.id);

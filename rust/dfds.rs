@@ -51,6 +51,30 @@ impl Database {
     }
 }
 impl Project {
+    /// Ramus stores the process link of a role separately from its stream.
+    /// Detaching an imported role must work even when its old owner is gone.
+    pub fn set_role_process(&mut self, page: Id, role: Id, process: Option<Id>) -> Result<usize> {
+        let d = self.page_mut(page).context("Нет листа")?;
+        if let Some(id) = process {
+            ensure!(
+                d.notation == Notation::Dfds && d.block(id).is_some_and(Block::process),
+                "Выберите процесс на этом же листе DFDS"
+            );
+        }
+        let b = d
+            .blocks
+            .iter_mut()
+            .find(|b| b.id == role && b.dfds_role())
+            .context("Выберите роль DFDS")?;
+        let owner = process.unwrap_or(-1);
+        if b.owner == owner {
+            return Ok(0);
+        }
+        b.owner = owner;
+        self.refresh_display();
+        Ok(1)
+    }
+
     pub fn refresh_display(&mut self) {
         for model in &mut self.models {
             model.refresh_display(&self.db);
@@ -164,10 +188,31 @@ impl Project {
 pub(crate) struct Labels {
     terms: BTreeMap<Id, String>,
     roles: BTreeMap<Id, String>,
+    assigned: BTreeMap<Id, Id>,
+    role_titles: BTreeMap<Id, String>,
 }
 impl Model {
     pub(crate) fn refresh_display(&mut self, db: &Database) {
         let mut labels = Labels::default();
+        // A single member in one attached role supplies \\role. Multiple
+        // candidates remain ambiguous even when their labels coincide.
+        let mut members = BTreeMap::<Id, Id>::new();
+        let mut titles = None;
+        if self.pages.values().any(|d| {
+            d.notation == Notation::Dfds && d.blocks.iter().any(|b| b.dfds_role() && b.link >= 0)
+        }) {
+            let a = db.attr("F_STREAM_ADDED");
+            for r in db
+                .rows("any_to_any_elements")
+                .iter()
+                .filter(|r| r.live() && r.attr() == a)
+            {
+                members
+                    .entry(r.element())
+                    .and_modify(|id| *id = -1)
+                    .or_insert(r.id("OTHER_ELEMENT"));
+            }
+        }
         for p in self.pages.values().filter(|p| p.notation == Notation::Dfds) {
             for b in &p.blocks {
                 if self.term_attribute >= 0 {
@@ -176,7 +221,36 @@ impl Model {
                         labels.terms.insert(b.id, term);
                     }
                 }
-                if b.owner >= 0 {
+                if b.dfds_role() {
+                    if b.link >= 0 && b.name.trim().is_empty() {
+                        let name = db.label(b.link);
+                        let title = if name.trim().is_empty() {
+                            titles
+                                .get_or_insert_with(|| db.stream_titles())
+                                .get(&b.link)
+                                .cloned()
+                                .unwrap_or_default()
+                        } else {
+                            name.to_owned()
+                        };
+                        labels.role_titles.insert(b.id, title);
+                    }
+                    if b.owner >= 0
+                        && let Some(&member) = members.get(&b.link)
+                    {
+                        labels
+                            .assigned
+                            .entry(b.owner)
+                            .and_modify(|id| *id = -1)
+                            .or_insert(member);
+                        if member >= 0 {
+                            labels
+                                .roles
+                                .entry(member)
+                                .or_insert_with(|| db.label(member).to_owned());
+                        }
+                    }
+                } else if b.owner >= 0 {
                     labels
                         .roles
                         .entry(b.owner)
@@ -189,13 +263,25 @@ impl Model {
         }
     }
 
+    pub fn role_title<'a>(&'a self, block: &'a Block) -> &'a str {
+        self.display
+            .role_titles
+            .get(&block.id)
+            .map_or(&block.name, String::as_str)
+    }
+
     pub fn term(&self, block: Id) -> &str {
         self.display.terms.get(&block).map_or("", String::as_str)
     }
 
     pub fn dfds_text<'a>(&self, b: &Block, source: &'a str) -> std::borrow::Cow<'a, str> {
         let term = self.term(b.id);
-        let role = self.display.roles.get(&b.owner).map_or("", String::as_str);
+        let owner = if b.owner >= 0 {
+            b.owner
+        } else {
+            self.display.assigned.get(&b.id).copied().unwrap_or(-1)
+        };
+        let role = self.display.roles.get(&owner).map_or("", String::as_str);
         if !source.contains('\\') {
             return source.into();
         }

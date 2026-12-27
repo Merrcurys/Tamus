@@ -37,9 +37,15 @@ struct Create {
     focus: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Target {
+    Arrow(Id),
+    Role(Id),
+}
+
 pub(super) struct Draft {
     page: Id,
-    sector: Id,
+    target: Target,
     stream: Id,
     revision: u64,
     location: String,
@@ -79,19 +85,53 @@ fn short(s: &str) -> String {
 
 impl Draft {
     fn new(doc: &Session, sector: Id) -> Result<Self> {
+        Self::for_target(doc, Target::Arrow(sector))
+    }
+
+    fn for_target(doc: &Session, target: Target) -> Result<Self> {
         let p = doc.project();
         let db = &p.db;
-        let arrow = doc
-            .page()
-            .and_then(|d| d.arrow(sector))
-            .context("Стрелка не найдена")?;
-        let stream = arrow.stream;
-        ensure!(stream >= 0, "У стрелки нет потока");
+        let page = doc.page().context("Нет листа")?;
+        let (stream, local) = match target {
+            Target::Arrow(id) => {
+                let arrow = page.arrow(id).context("Стрелка не найдена")?;
+                ensure!(arrow.stream >= 0, "У стрелки нет потока");
+                (arrow.stream, arrow.alternative)
+            }
+            Target::Role(id) => {
+                let role = page
+                    .block(id)
+                    .filter(|b| b.dfds_role())
+                    .context("Выберите роль DFDS")?;
+                ensure!(
+                    role.link < 0
+                        || db
+                            .element(role.link)
+                            .is_some_and(|r| r.live() && r.qualifier() == db.system("F_STREAMS")),
+                    "В свойствах роли проверьте ссылку на поток"
+                );
+                (role.link, !role.name.trim().is_empty())
+            }
+        };
         let mut pages = BTreeSet::new();
         let mut parts = 0;
         let mut common = None;
         let mut auto = false;
-        for page in p.models.iter().flat_map(|m| m.pages.values()) {
+        let mut roles = 0;
+        for page in p
+            .models
+            .iter()
+            .flat_map(|m| m.pages.values())
+            .filter(|_| stream >= 0)
+        {
+            for _ in page
+                .blocks
+                .iter()
+                .filter(|b| b.dfds_role() && b.link == stream)
+            {
+                roles += 1;
+                pages.insert(page.id);
+            }
             for a in page.arrows.iter().filter(|a| a.stream == stream) {
                 parts += 1;
                 pages.insert(page.id);
@@ -100,6 +140,11 @@ impl Draft {
                     auto = a.derived || a.name.trim().is_empty();
                 }
             }
+        }
+        if matches!(target, Target::Role(_)) && common.is_none() {
+            let name = db.label(stream);
+            auto = name.trim().is_empty();
+            common = Some(name.to_owned());
         }
         let catalogs = p.catalog_tree();
         let mut columns = BTreeMap::new();
@@ -207,11 +252,20 @@ impl Draft {
         }
         let mut draft = Self {
             page: doc.page_id(),
-            sector,
+            target,
             stream,
             revision: doc.revision(),
-            location: format!("Сегментов  {parts}    ·    Листов  {}", pages.len()),
-            local: arrow.alternative,
+            location: if stream < 0 {
+                "Новый поток роли".into()
+            } else if roles > 0 {
+                format!(
+                    "Ролей  {roles}    ·    Стрелок  {parts}    ·    Листов  {}",
+                    pages.len()
+                )
+            } else {
+                format!("Сегментов  {parts}    ·    Листов  {}", pages.len())
+            },
+            local,
             common,
             auto_before: auto,
             auto,
@@ -397,8 +451,11 @@ impl Draft {
                 status: line.status.clone(),
             })
             .collect::<Vec<_>>();
-        doc.edit("Состав потока", |p| {
-            p.apply_stream_members(self.stream, self.sector, &members, self.automatic())
+        doc.edit("Состав потока", |p| match self.target {
+            Target::Arrow(sector) => {
+                p.apply_stream_members(self.stream, sector, &members, self.automatic())
+            }
+            Target::Role(role) => p.apply_role_members(self.page, role, &members, self.automatic()),
         })
     }
 }
@@ -406,6 +463,15 @@ impl Draft {
 impl Editor {
     pub(super) fn open_stream(&mut self, sector: Id) {
         let draft = Draft::new(&self.doc, sector);
+        self.show_composition(draft);
+    }
+
+    pub(super) fn open_role_stream(&mut self, id: Id) {
+        let draft = Draft::for_target(&self.doc, Target::Role(id));
+        self.show_composition(draft);
+    }
+
+    fn show_composition(&mut self, draft: Result<Draft>) {
         if let Some(d) = self.result(draft) {
             self.canvas.stop();
             self.dialog = Some(Dialog::Stream(Box::new(d)));

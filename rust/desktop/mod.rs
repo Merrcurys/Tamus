@@ -133,6 +133,16 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             app.switch(View::Reports);
                             app.open_passport(q);
                         }
+                        "role" | "role-members" => {
+                            if let Some(id) = app.doc.page().and_then(|d| d.blocks.iter().find(|b| b.dfds_role())).map(|b| b.id) {
+                                app.doc.select(Some(Selection::Block(id)));
+                                app.prefs.inspector = true;
+                                app.prefs.tree = false;
+                                if view == "role-members" {
+                                    app.open_role_stream(id);
+                                }
+                            }
+                        }
                         "dfds" => {
                             if let Some(b) = app
                                 .doc
@@ -1020,7 +1030,10 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::Owners(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("readers") {
                     assert!(matches!(self.dialog, Some(Dialog::Readers(_))));
-                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("stream") {
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("stream" | "role-members")
+                ) {
                     assert!(matches!(self.dialog, Some(Dialog::Stream(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("dates") {
                     assert!(matches!(self.dialog, Some(Dialog::Dates(_))));

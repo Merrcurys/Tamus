@@ -412,7 +412,7 @@ impl Draft {
             ui.add_enabled(self.common.as_deref().is_some_and(|s|!s.trim().is_empty()),
                 egui::Checkbox::new(&mut self.auto,"Название по составу"))
                 .on_hover_text("Собирать общую подпись из названий и статусов. Если выключить, сохранится текущее название.");
-            let label=if self.local{"Локальная подпись этого сегмента сохранится"}else if self.auto_before && !self.auto{"Сохраняется прежнее название"}else{"Общая подпись всех сегментов"};
+            let label=if matches!(self.target, Target::Role(_)) { if self.local {"Своё название роли сохранится"} else {"Название роли по потоку"} } else if self.local{"Локальная подпись этого сегмента сохранится"}else if self.auto_before && !self.auto{"Сохраняется прежнее название"}else{"Общая подпись всех сегментов"};
             one(ui,label);
         });
         let full = self.preview();
@@ -434,7 +434,11 @@ impl Editor {
         ui.spacing_mut().item_spacing = vec2(10., 8.);
         let mut keep = true;
         ui.horizontal(|ui| {
-            ui.heading("Состав потока");
+            ui.heading(if matches!(d.target, Target::Role(_)) {
+                "Состав роли"
+            } else {
+                "Состав потока"
+            });
             one(ui, &d.location);
         });
         if d.discard {

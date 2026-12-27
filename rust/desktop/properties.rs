@@ -291,6 +291,15 @@ fn focus_caption(
     }
 }
 
+fn replace_block(page: &mut Page, mut b: tamus::Block, from: usize, to: usize) {
+    // Let place() see the old bounds, even if the same edit reordered blocks.
+    let id = b.id;
+    let rect = b.rect;
+    b.rect = page.blocks.remove(from).rect;
+    page.blocks.insert(to, b);
+    page.place(id, rect);
+}
+
 fn property_group(ui: &Ui) -> Option<u64> {
     ui.memory(|m| m.focused())
         .map(|id| id.value())
@@ -325,6 +334,67 @@ impl Editor {
                 }
             });
     }
+    fn role_properties(&mut self, ui: &mut Ui, b: &mut tamus::Block) {
+        let Some(d) = self.doc.page() else { return };
+        ui.label(subtle("Связанный процесс"));
+        let selected = match d.block(b.owner).filter(|v| v.process()) {
+            Some(p) => format!("{} · #{}", p.name, p.id),
+            None if b.owner >= 0 => format!("Не найден · #{}", b.owner),
+            _ => "Не назначен".to_owned(),
+        };
+        egui::ComboBox::from_id_salt(("role-process", b.id))
+            .width(ui.available_width())
+            .selected_text(selected)
+            .truncate()
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut b.owner, -1, "Не назначен");
+                if d.notation == Notation::Dfds {
+                    for entry in d.blocks.iter().filter(|v| v.process() && v.id != b.id) {
+                        ui.selectable_value(
+                            &mut b.owner,
+                            entry.id,
+                            format!("{} · #{}", entry.name, entry.id),
+                        );
+                    }
+                }
+            });
+        let db = &self.project().db;
+        let valid = b.link < 0
+            || db
+                .element(b.link)
+                .is_some_and(|r| r.live() && r.qualifier() == db.system("F_STREAMS"));
+        if !valid {
+            ui.label(
+                RichText::new(format!("Ссылка #{} ведёт не к потоку", b.link))
+                    .color(palette().danger),
+            );
+            if ui.button("Убрать ссылку").clicked() {
+                b.link = -1;
+            }
+        } else {
+            let n = if b.link >= 0 {
+                db.stream_items(b.link).len()
+            } else {
+                0
+            };
+            if ui
+                .button(format!("Состав роли…  ·  {n}"))
+                .on_hover_text("Выбрать исполнителей из классификаторов")
+                .clicked()
+            {
+                self.open_role_stream(b.id);
+            }
+            if b.link >= 0
+                && ui
+                    .link("Отсоединить поток роли")
+                    .on_hover_text("Сама роль, процесс, поток и его записи останутся в проекте")
+                    .clicked()
+            {
+                b.link = -1;
+            }
+        }
+    }
+
     fn block_props(&mut self, ui: &mut Ui, id: Id) {
         let Some(d) = self.doc.page() else { return };
         let Some(old) = d.block(id).cloned() else {
@@ -369,7 +439,16 @@ impl Editor {
                         || n == old.kind
                         || !has_child && notation.objects().iter().any(|(id, _)| *id == n)
                     {
-                        ui.selectable_value(&mut b.kind, n, title);
+                        let conflicts = (n == 1003) != old.dfds_role()
+                            && (old.owner >= 0 || old.link >= 0)
+                            || n >= 1001
+                                && old.process()
+                                && d.blocks.iter().any(|r| r.dfds_role() && r.owner == id);
+                        ui.add_enabled_ui(!conflicts, |ui| {
+                            ui.selectable_value(&mut b.kind, n, title)
+                        })
+                        .inner
+                        .on_disabled_hover_text("Сначала проверьте связи с ролями и исполнителями");
                     }
                 }
             });
@@ -383,7 +462,9 @@ impl Editor {
         font(ui, &mut b.font, &mut b.ink);
         color(ui, "Заливка", &mut b.fill);
         ui.separator();
-        if !self.project().catalogs().is_empty() {
+        if b.dfds_role() {
+            self.role_properties(ui, &mut b);
+        } else if !self.project().catalogs().is_empty() {
             self.relation(ui, "Ответственный", &mut b.owner);
             let review_owners = self.owners.preview(ui, &self.doc, &b);
             self.relation(ui, "Связанный элемент", &mut b.link);
@@ -395,13 +476,8 @@ impl Editor {
             let result =
                 self.doc
                     .edit_group("Свойства блока", property_group(ui), |p| {
-                        let d = p.page_mut(sheet).unwrap();
-                        let rect = b.rect;
-                        d.blocks.remove(pos);
-                        d.blocks.insert(rank - 1, b);
-                        if old.rect != rect {
-                            d.place(id, rect);
-                        }
+                        let d = p.page_mut(sheet).context("Нет листа")?;
+                        replace_block(d, b, pos, rank - 1);
                         Ok(())
                     });
             self.result(result);
@@ -834,5 +910,41 @@ impl Editor {
                 });
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn typed_coordinates_update_materialized_routes_and_reorder_once() {
+        let project = Project::demo();
+        let mut p = Project::from_rsf(&project.rsf().unwrap()).unwrap();
+        let child = p.page(p.models[0].root).unwrap().blocks[0].id;
+        let d = p.page_mut(child).unwrap();
+        let mut b = d.blocks[0].clone();
+        let id = b.id;
+        let old = d.clone();
+        let mut expected = old.clone();
+        b.rect.w += 18.;
+        b.rect.y += 28.;
+        b.ink = 0xff9900;
+        expected.place(id, b.rect);
+        assert!(
+            old.arrows
+                .iter()
+                .any(|a| a.ends().iter().any(|e| e.block() == Some(id)) && !a.points.is_empty())
+        );
+        replace_block(d, b, 0, 1);
+        assert_eq!(d.blocks[1].id, id);
+        assert_eq!(d.blocks[1].ink, 0xff9900);
+        assert_eq!(d.block(id).unwrap().rect, expected.block(id).unwrap().rect);
+        assert_ne!(d.arrows, old.arrows);
+        assert_eq!(d.arrows, expected.arrows);
+        for a in &d.arrows {
+            let route = d.route(a);
+            assert_eq!(route.first(), Some(&d.pos(a.a)));
+            assert_eq!(route.last(), Some(&d.pos(a.b)));
+        }
     }
 }
