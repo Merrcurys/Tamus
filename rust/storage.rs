@@ -127,12 +127,14 @@ impl By {
 struct Positions {
     by: By,
     first: HashMap<RowKey, usize>,
+    repeated: HashMap<RowKey, Vec<usize>>,
 }
 impl Positions {
     fn build(by: By, rows: &[Row]) -> Self {
         let mut map = Self {
             by,
             first: HashMap::with_capacity(rows.len()),
+            repeated: HashMap::new(),
         };
         for (i, r) in rows.iter().enumerate() {
             map.record(i, r);
@@ -140,8 +142,10 @@ impl Positions {
         map
     }
     fn record(&mut self, i: usize, r: &Row) {
-        if let Some(key) = self.by.key(r) {
-            self.first.entry(key).or_insert(i);
+        let Some(key) = self.by.key(r) else { return };
+        let first = *self.first.entry(key).or_insert(i);
+        if first != i && self.by == By::Cell {
+            self.repeated.entry(key).or_default().push(i);
         }
     }
 }
@@ -726,6 +730,30 @@ impl Database {
 
     pub fn value(&self, table: &str, element: Id, attribute: Id) -> Option<&Row> {
         self.tables.get(table)?.find(By::Cell, (element, attribute))
+    }
+
+    // A one-to-many attribute can have several records per cell. Use the
+    // normal lookup index and save additional positions only for repeats.
+    pub(crate) fn cell_rows(&self, table: &str, element: Id, attribute: Id) -> Vec<&Row> {
+        let Some(table) = self.tables.get(table) else {
+            return Vec::new();
+        };
+        let key = (element, attribute);
+        let Some(first) = table.position(By::Cell, key) else {
+            return Vec::new();
+        };
+        if let Some(idx) = table.index.get()
+            && idx.by == By::Cell
+        {
+            return std::iter::once(first)
+                .chain(idx.repeated.get(&key).into_iter().flatten().copied())
+                .map(|n| &table.rows[n])
+                .collect();
+        }
+        table.rows[first..]
+            .iter()
+            .filter(|r| By::Cell.key(r) == Some(key))
+            .collect()
     }
 
     pub fn sequence(&mut self, name: &str) -> Result<Id> {

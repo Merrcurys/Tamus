@@ -9,6 +9,8 @@ mod groups;
 pub use groups::{CatalogDrop, CatalogEntry};
 pub mod icons;
 pub(crate) mod numeric;
+mod prices;
+pub use prices::PriceHistory;
 mod relocate;
 mod usage;
 pub use combine::{ItemMerge, MergeField, MergeValue};
@@ -163,6 +165,9 @@ impl Database {
                 .collect::<Vec<_>>()
                 .join(", ");
         }
+        if kind == "Price" {
+            return self.latest_price(id, attr).to_owned();
+        }
         let Some(table) = scalar(kind) else {
             return String::new();
         };
@@ -185,13 +190,6 @@ impl Database {
                 .map_or("", |v| v.get("VALUE"))
                 .into(),
             "File" => r.get("NAME").into(),
-            "Price" => self
-                .rows("prices")
-                .iter()
-                .filter(|r| r.element() == id && r.attr() == attr)
-                .max_by_key(|r| r.get("START_DATE"))
-                .map_or("", |r| r.get("VALUE"))
-                .into(),
             "Date" => r
                 .get("VALUE")
                 .strip_suffix("T00:00:00.000Z")
@@ -228,6 +226,13 @@ impl Database {
         }
         let table = scalar(&kind).context("У этого атрибута специальный редактор")?;
         if text.is_empty() {
+            if kind == "Price" {
+                ensure!(
+                    self.cell_rows(table, id, attr).is_empty(),
+                    "Выберите в истории строку цены, которую хотите удалить."
+                );
+                return Ok(());
+            }
             self.edit(table)
                 .retain(|r| r.element() != id || r.attr() != attr);
             if kind == "File" {
@@ -309,31 +314,6 @@ impl Database {
             _ => bail!("Используйте специальный редактор атрибута"),
         };
         self.put_value(table, id, attr, row);
-        Ok(())
-    }
-
-    pub fn set_price(&mut self, id: Id, attr: Id, date: &str, value: f64) -> Result<()> {
-        self.update_sources(&[(id, attr)], |db| db.set_price_raw(id, attr, date, value))
-    }
-    fn set_price_raw(&mut self, id: Id, attr: Id, date: &str, value: f64) -> Result<()> {
-        ensure!(
-            self.kind(attr) == "Price" && value.is_finite(),
-            "Некорректная цена"
-        );
-        let day = NaiveDate::parse_from_str(date, "%Y-%m-%d")?;
-        let key = format!("{day}T00:00:00.000Z");
-        let pos = self
-            .rows("prices")
-            .iter()
-            .filter(|r| r.element() == id && r.attr() == attr)
-            .count();
-        let pos = self
-            .rows("prices")
-            .iter()
-            .find(|r| r.element() == id && r.attr() == attr && r.get("START_DATE") == key)
-            .map_or(pos as Id, |r| r.id("POSITION"));
-        self.upsert("prices",&["ELEMENT_ID","ATTRIBUTE_ID","START_DATE"],
-            row!{"ELEMENT_ID":id,"ATTRIBUTE_ID":attr,"START_DATE":key,"VALUE":value,"POSITION":pos});
         Ok(())
     }
 
