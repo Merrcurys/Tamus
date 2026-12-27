@@ -1,9 +1,10 @@
 use super::*;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use tamus::catalog::KINDS;
-use tamus::storage::{read_file, write_file};
 use tamus::tabular::Grid;
 
+mod attachment;
+pub(super) use attachment::Draft as Attachment;
 mod combine;
 pub(super) use combine::Draft as Combine;
 mod description;
@@ -319,6 +320,11 @@ impl Editor {
                     self.dialog = Some(Dialog::Reference(Box::new(form)));
                 }
             }
+            "File" => {
+                self.dialog = Some(Dialog::Attachment(Box::new(attachment::Draft::new(
+                    &self.doc, id, a,
+                ))))
+            }
             "HTMLText" => self.open_description(id, a),
             "Price" => self.open_prices(id, a),
             "ElementList" => {
@@ -503,48 +509,6 @@ impl Editor {
                             }
                         });
                     }
-                    "File" => {
-                        ui.label(if text.is_empty() {
-                            "Нет вложения"
-                        } else {
-                            text.as_str()
-                        });
-                        ui.horizontal(|ui| {
-                            if ui.button("Прикрепить…").clicked()
-                                && let Some(path) = rfd::FileDialog::new().pick_file()
-                            {
-                                close = self
-                                    .edit("Вложение", |p| {
-                                        p.db.attach_file(
-                                            *id,
-                                            *a,
-                                            &path.file_name().unwrap_or_default().to_string_lossy(),
-                                            read_file(&path)?,
-                                        )
-                                    })
-                                    .is_some();
-                            }
-                            if !text.is_empty() && ui.button("Сохранить копию…").clicked()
-                            {
-                                if let Some(path) = rfd::FileDialog::new()
-                                    .set_file_name(text.as_str())
-                                    .save_file()
-                                {
-                                    let result = self
-                                        .project()
-                                        .db
-                                        .file(&format!("elements/{id}/{a}/Core/file"))
-                                        .context("Вложение не найдено")
-                                        .and_then(|data| write_file(&path, data));
-                                    self.result(result);
-                                }
-                                close = true;
-                            }
-                            if !text.is_empty() && ui.button("Убрать").clicked() {
-                                text.clear();
-                            }
-                        });
-                    }
                     "Variant" => {
                         submit = variants::cell(ui, db, *a, text);
                     }
@@ -570,9 +534,6 @@ impl Editor {
                     }
                 }
             }
-        }
-        if close {
-            return false;
         }
         let mut valid = true;
         if let Some(draft) = form.variants() {
@@ -761,9 +722,6 @@ impl Editor {
             }
             Form::Cell { id, a, text } => {
                 self.edit("Значение атрибута", |p| {
-                    if p.db.kind(*a) == "File" && !text.is_empty() {
-                        return Ok(());
-                    }
                     p.set_user_cell(*id, *a, text)
                 });
             }

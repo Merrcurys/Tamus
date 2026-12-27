@@ -13,6 +13,7 @@ pub(in crate::desktop) struct Export {
     text: String,
     ext: String,
     data: Vec<u8>,
+    project: Option<PathBuf>,
     confirm: Option<PathBuf>,
     error: String,
     focus: bool,
@@ -54,10 +55,11 @@ fn filename(title: &str, ext: &str) -> String {
             )
         })
     });
-    if reserved {
-        format!("_{stem}.{ext}")
+    let prefix = if reserved { "_" } else { "" };
+    if ext.is_empty() {
+        format!("{prefix}{stem}")
     } else {
-        format!("{stem}.{ext}")
+        format!("{prefix}{stem}.{ext}")
     }
 }
 pub(in crate::desktop) fn native_available() -> bool {
@@ -82,11 +84,49 @@ impl Export {
         Self {
             text: dir.join(filename(title, ext)).to_string_lossy().into(),
             ext: ext.to_owned(),
+            project: None,
             data,
             confirm: None,
             error: String::new(),
             focus: true,
         }
+    }
+    // An attachment has its own file name and may have no extension.
+    // Even an absolute name from a foreign archive is only a suggested leaf.
+    pub(in crate::desktop) fn attachment(name: &str, data: &[u8], project: Option<&Path>) -> Self {
+        let name = name.rsplit(['/', '\\']).next().unwrap_or("").trim();
+        let name = if name.trim_matches('.').is_empty() {
+            "Вложение"
+        } else {
+            name
+        };
+        let mut file = Self::new(name, "", data.to_vec(), project.and_then(Path::parent));
+        file.project = project.map(Path::to_owned);
+        file
+    }
+    fn check_destination(&self, path: &Path) -> Result<()> {
+        let Some(source) = self.project.as_deref() else {
+            return Ok(());
+        };
+        let resolved = |path: &Path| -> Result<PathBuf> {
+            if path.try_exists()? {
+                return Ok(path.canonicalize()?);
+            }
+            let parent = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            Ok(parent
+                .canonicalize()?
+                .join(path.file_name().context("Укажите имя файла")?))
+        };
+        let source = resolved(source)?;
+        let dest = resolved(path)?;
+        ensure!(
+            dest != source && !(source.is_dir() && dest.starts_with(&source)),
+            "Выберите путь вне открытого проекта"
+        );
+        Ok(())
     }
     pub(in crate::desktop) fn pick(&mut self, manual: bool) -> Saved {
         if manual || !native_available() {
@@ -96,9 +136,13 @@ impl Export {
     }
     fn browse(&mut self) -> Saved {
         let initial = Path::new(&self.text);
-        let mut picker = rfd::FileDialog::new()
-            .set_title("Экспорт")
-            .add_filter(self.ext.to_uppercase(), &[&self.ext]);
+        let mut picker = if self.ext.is_empty() {
+            rfd::FileDialog::new().set_title("Сохранить копию вложения")
+        } else {
+            rfd::FileDialog::new()
+                .set_title("Экспорт")
+                .add_filter(self.ext.to_uppercase(), &[&self.ext])
+        };
         if let Some(dir) = initial.parent().filter(|d| d.is_dir()) {
             picker = picker.set_directory(dir);
         }
@@ -118,13 +162,16 @@ impl Export {
                 path.file_name().is_some() && !path.is_dir(),
                 "Укажите путь и имя файла"
             );
-            let added = path.extension().is_none();
+            self.check_destination(&path)?;
+            let added = !self.ext.is_empty() && path.extension().is_none();
             if added {
                 path.set_extension(&self.ext);
             }
             ensure!(
-                path.extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case(&self.ext)),
+                self.ext.is_empty()
+                    || path
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case(&self.ext)),
                 "Укажите расширение .{}",
                 self.ext
             );
@@ -171,7 +218,11 @@ impl Export {
             });
             return action;
         }
-        ui.heading(format!("Экспорт в {}", self.ext.to_uppercase()));
+        if self.ext.is_empty() {
+            ui.heading("Сохранить копию вложения");
+        } else {
+            ui.heading(format!("Экспорт в {}", self.ext.to_uppercase()));
+        }
         ui.label("Путь к файлу");
         let text = ui.add(egui::TextEdit::singleline(&mut self.text).desired_width(f32::INFINITY));
         if self.focus {
@@ -238,6 +289,44 @@ mod tests {
         assert_eq!(filename("...", "xlsx"), "Таблица.xlsx");
         let text = filename(&"受信箱".repeat(90), "xlsx");
         assert!(text.len() <= 210 && text.ends_with(".xlsx"));
+    }
+    #[test]
+    fn copying_an_attachment_keeps_the_extension_optional_and_protects_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Модель.rsf");
+        fs::write(&project, b"old").unwrap();
+        let mut file = Export::attachment(r"..\..\README", b"data", Some(&project));
+        let out = dir.path().join("README");
+        assert_eq!(Path::new(&file.text), out);
+        assert!(matches!(
+            file.commit(project.clone(), true, true),
+            Saved::Pending
+        ));
+        assert!(file.error.contains("вне открытого проекта"));
+        assert_eq!(fs::read(&project).unwrap(), b"old");
+        assert!(matches!(
+            file.commit(out.clone(), false, false),
+            Saved::Done(_)
+        ));
+        assert_eq!(fs::read(out).unwrap(), b"data");
+        let project = dir.path().join("Данные.ramus");
+        fs::create_dir(&project).unwrap();
+        let mut file = Export::attachment("../../NUL.csv", b"csv", Some(&project));
+        assert_eq!(Path::new(&file.text), dir.path().join("_NUL.csv"));
+        let bad = project.join("files.yaml");
+        assert!(matches!(
+            file.commit(bad.clone(), false, true),
+            Saved::Pending
+        ));
+        assert!(!bad.exists());
+        let target = dir.path().join("Файл.csv");
+        fs::write(&target, b"keep").unwrap();
+        assert!(matches!(
+            file.commit(target.clone(), false, false),
+            Saved::Pending
+        ));
+        assert_eq!(file.confirm.as_ref(), Some(&target));
+        assert_eq!(fs::read(target).unwrap(), b"keep");
     }
     #[test]
     fn disabled_picker_no_extension_and_overwrite_require_a_separate_choice() {
