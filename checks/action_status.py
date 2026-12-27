@@ -65,7 +65,7 @@ Action.ExportReportToXML|reports/mod|.report_xml_output(id, &self.report.selecti
 Action.ImportReportFromXML|reports/mod|fn import_report(|exchange_a_report_template_as_xml_then_generate_html_on_the_target|Импорт шаблона XML
 Action.ExportReportToFile|/report/jssp/docbook|pub fn report_xml_output(|export_docbook_writes_evaluated_xml_for_selected_rows_and_keeps_source|Выполнить DocBook с отбором и сохранить готовый XML. Вложение стандартного табличного шаблона требует адаптации
 Format.HTML|scripts|fn format_markup(|formatting_a_template_can_be_undone_without_changing_the_project_or_formulas|Расставить отступы в черновике JSSP и вернуть исходник, показать форматированный HTML
-JavaScriptConsole|console|fn open_console(|~|Доступны сценарии на подмножестве JavaScript. Нет отладчика Rhino и вызова Java
+JavaScriptConsole|console/debugger|fn show(|debugger_stops_at_a_function_shows_data_and_preserves_the_unsaved_draft|Отладчик команды JavaScript в Tamus, пошаговое выполнение, точки остановки, стек вызовов, значения и вывод. Ограничен поддерживаемым языком Tamus без Rhino, Java и внешних вызовов
 HTMLEditor.OpenInEditor|catalog/description/external|fn start(|copy_does_not_replace_a_draft_until_review_and_an_explicit_save|Открыть копию исходного текста в выбранном редакторе и проверить изменения до сохранения
 HTMLEditor.Options|catalog/description/external|fn remember(|external_editor_is_an_explicit_local_option_with_a_single_literal_path|Выбрать или забыть внешнюю программу. Имя хранится только в настройках пользователя
 Файлы, настройка и основные команды

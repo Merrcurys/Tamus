@@ -4,6 +4,7 @@ use super::*;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use std::sync::mpsc::{self, TryRecvError};
 use tamus::script;
+mod debugger;
 
 const EXAMPLE: &str = r#"var rows = data.getBaseRows();
 for (var i = 0; i < rows.size(); i++) {
@@ -23,6 +24,8 @@ enum Replace {
 }
 pub(super) struct Console {
     base: Option<Id>,
+    debugger: Option<debugger::Trace>,
+    lines: std::collections::BTreeSet<usize>,
     source: String,
     saved: String,
     message: String,
@@ -41,6 +44,8 @@ impl Console {
         let text = if base.is_some() { EXAMPLE } else { SIMPLE };
         Self {
             base,
+            debugger: None,
+            lines: Default::default(),
             source: text.to_owned(),
             saved: text.to_owned(),
             message: String::new(),
@@ -128,6 +133,7 @@ impl Console {
             }
         };
         self.reset_result();
+        self.lines.clear();
         self.saved.clone_from(&text);
         self.source = text;
         self.message = "Текст загружен. Проверьте его перед запуском.".into();
@@ -143,6 +149,9 @@ impl Console {
         }
     }
     pub(super) fn guard(&mut self) -> bool {
+        if self.debugger.take().is_some() {
+            return true;
+        }
         if self.task.is_some() {
             return true;
         }
@@ -259,6 +268,7 @@ impl Console {
                                 .layouter(&mut layout),
                         );
                         if input.changed() {
+                            self.lines.clear();
                             self.reset_result();
                         }
                         if std::mem::take(&mut self.focus) {
@@ -312,9 +322,19 @@ impl Console {
         let width = (screen.width() - 78.).clamp(580., 900.);
         ui.set_width(width);
         ui.horizontal(|ui| {
-            ui.heading("Выполнить команду");
+            ui.heading(if self.debugger.is_some() {
+                "Отладчик команд"
+            } else {
+                "Выполнить команду"
+            });
             ui.label(subtle("JavaScript · Подмножество Tamus · Только чтение"));
         });
+        if let Some(mut trace) = self.debugger.take() {
+            if trace.show(ui, p, self) {
+                self.debugger = Some(trace);
+            }
+            return true;
+        }
         if self.confirm.is_some() {
             ui.label("Текст изменён. Отбросить несохранённые правки?");
             let mut keep = true;
@@ -384,6 +404,16 @@ impl Console {
             } else {
                 ui.label(subtle(guide::shortcut("Ctrl+Enter")));
             }
+            if ui
+                .add_enabled(
+                    can_run && self.task.is_none(),
+                    egui::Button::new("Отладчик…"),
+                )
+                .on_hover_text("Точки остановки, пошаговое выполнение и просмотр переменных")
+                .clicked()
+            {
+                self.debugger = Some(debugger::Trace::default());
+            }
             if self.source != self.saved {
                 ui.label(subtle("Изменения не сохранены"));
             }
@@ -401,6 +431,13 @@ impl Console {
 }
 
 impl Editor {
+    pub(super) fn open_debugger(&mut self) {
+        self.open_console();
+        if let Some(Dialog::Console(c)) = self.dialog.as_mut() {
+            c.debugger = Some(debugger::Trace::default());
+        }
+    }
+
     pub(super) fn open_console(&mut self) {
         let base = if self.view == View::Catalog
             && self

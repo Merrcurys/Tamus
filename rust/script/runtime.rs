@@ -155,6 +155,9 @@ pub(super) fn numeric(n: f64) -> Result<Val> {
 /// A report can provide read-only handles. Calculation modules always get
 /// the empty host. Handles are integers in a session, never pointers or paths.
 pub(crate) trait Host {
+    fn before(&mut self, _point: super::debug::Point<'_>) -> Result<()> {
+        Ok(())
+    }
     fn global(&mut self, name: &str) -> Result<Val> {
         bail!("Недоступное имя {name}")
     }
@@ -212,6 +215,18 @@ impl Engine<'_> {
         let mut stack = Vec::new();
         let mut i = 0;
         while let Some((line, op)) = f.code.get(i) {
+            if let Some(symbols) = &f.symbols
+                && let Some(&line) = symbols.lines.get(&i)
+            {
+                self.host.before(super::debug::Point {
+                    line,
+                    symbols,
+                    depth,
+                    locals: &locals,
+                    outer,
+                    remaining: self.remaining,
+                })?;
+            }
             self.charge(1)?;
             i += 1;
             let result = self

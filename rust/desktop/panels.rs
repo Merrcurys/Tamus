@@ -442,6 +442,7 @@ impl Editor {
                         self.open_owners();
                     }
                     if menu(ui,"Выполнить команду…","",true){self.open_console();}
+                    if menu(ui,"Отладчик JavaScript…","",true){self.open_debugger();}
                     if menu(ui, "Функции проекта…", "", true) {
                         self.open_module(None);
                     }

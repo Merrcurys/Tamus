@@ -16,6 +16,7 @@ pub(super) struct Module {
 }
 #[derive(Default, Debug)]
 pub(super) struct Function {
+    pub(super) symbols: Option<std::sync::Arc<super::debug::Symbols>>,
     pub params: Vec<String>,
     pub vars: usize,
     pub code: Vec<(usize, Op)>,
@@ -46,6 +47,7 @@ struct Parser {
     i: usize,
     report: bool,
     console: bool,
+    stops: Option<BTreeMap<usize, usize>>,
     locals: BTreeMap<String, usize>,
     outer: BTreeMap<String, (usize, bool)>,
     constants: BTreeSet<usize>,
@@ -66,12 +68,17 @@ enum Mode {
     Normal,
     Collect,
     Console,
+    Debug,
 }
 
 /// The console is the only mode with direct print() calls. Expression
 /// statements at the end of the command display their value in this mode.
-pub(super) fn command(source: &str) -> Result<Module> {
-    let (mut module, _) = compile_with(source, true, Mode::Console)?;
+pub(super) fn command(source: &str, debug: bool) -> Result<Module> {
+    let (mut module, _) = compile_with(
+        source,
+        true,
+        if debug { Mode::Debug } else { Mode::Console },
+    )?;
     if let Some((_, last)) = module.main.code.last_mut()
         && matches!(last, Op::Drop)
     {
@@ -85,7 +92,8 @@ fn compile_with(source: &str, report: bool, mode: Mode) -> Result<(Module, Calls
         t: lexer::tokens(source)?,
         i: 0,
         report,
-        console: matches!(mode, Mode::Console),
+        console: matches!(mode, Mode::Console | Mode::Debug),
+        stops: matches!(mode, Mode::Debug).then(BTreeMap::new),
         locals: Default::default(),
         outer: Default::default(),
         constants: Default::default(),
@@ -210,6 +218,23 @@ fn allowed_member(s: &str, report: bool) -> bool {
     ) || (report && super::report_member(s))
 }
 impl Parser {
+    fn symbols(&mut self, function: &str) -> Option<std::sync::Arc<super::debug::Symbols>> {
+        let lines = self.stops.as_mut()?;
+        let mut names = vec![String::new(); self.locals.len()];
+        for (name, &slot) in &self.locals {
+            names[slot] = name.clone();
+        }
+        Some(std::sync::Arc::new(super::debug::Symbols {
+            function: function.to_owned(),
+            names,
+            lines: std::mem::take(lines),
+        }))
+    }
+    fn mark(&mut self, line: usize) {
+        if let Some(stops) = &mut self.stops {
+            stops.insert(self.code.len(), line);
+        }
+    }
     fn module(&mut self) -> Result<Module> {
         let mut functions = BTreeMap::new();
         if self.t[self.i].kind == Kind::Text && self.text() == "use strict" {
@@ -240,6 +265,7 @@ impl Parser {
                     std::mem::take(&mut self.code),
                     std::mem::take(&mut self.locals),
                     std::mem::take(&mut self.constants),
+                    self.stops.as_mut().map(std::mem::take),
                 );
                 self.expect("(")?;
                 let mut params = vec![];
@@ -257,15 +283,17 @@ impl Parser {
                 }
                 self.expect("{")?;
                 self.block(0)?;
+                let symbols = self.symbols(&name);
                 functions.insert(
                     name,
                     Function {
+                        symbols,
                         params,
                         vars: self.locals.len(),
                         code: std::mem::take(&mut self.code),
                     },
                 );
-                (self.code, self.locals, self.constants) = old;
+                (self.code, self.locals, self.constants, self.stops) = old;
                 self.outer.clear();
             } else if self.report {
                 self.statement(0)?;
@@ -280,6 +308,7 @@ impl Parser {
         Ok(Module {
             functions,
             main: Function {
+                symbols: self.symbols("Команда"),
                 params: vec![],
                 vars: self.locals.len(),
                 code: std::mem::take(&mut self.code),
@@ -392,6 +421,8 @@ impl Parser {
         if self.take("{") {
             return self.block(d);
         }
+        let line = self.line();
+        self.mark(line);
         if self.take("if") {
             self.expect("(")?;
             self.expression(0, 0)?;
@@ -428,6 +459,9 @@ impl Parser {
                 self.expect(";")?;
                 let skip = self.emit(Op::Jump(0));
                 let step = self.code.len();
+                // Revisit the loop header on every increment, also for
+                // continue and loops without an explicit step expression.
+                self.mark(line);
                 if !self.at(")") {
                     self.simple()?;
                 }

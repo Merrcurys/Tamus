@@ -125,6 +125,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                 if let Ok(view) = std::env::var("TAMUS_TEST_VIEW") {
                     match view.as_str() {
                         "console" =>app.test_console(),
+                        "debugger" | "debug-stack" | "debug-start" =>app.test_debugger(&view),
                         "about" => app.dialog=Some(Dialog::About),
                         "report-table" =>app.test_table_picker(),
                         "report-rename" | "report-delete" =>app.test_report_links(&view),
@@ -1341,7 +1342,10 @@ impl eframe::App for Editor {
                     Ok("report-rename" | "report-delete")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Report(_))));
-                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("console") {
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("console" | "debugger" | "debug-stack" | "debug-start")
+                ) {
                     assert!(matches!(self.dialog, Some(Dialog::Console(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("about") {
                     assert!(matches!(self.dialog, Some(Dialog::About)));

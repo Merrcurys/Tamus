@@ -1,6 +1,9 @@
 //! User-defined Ramus calculations are imported as bounded expressions.
 //! A module is one UTF-8 stream under script/js/eval/. Parsing a stream
 //! never invokes its functions. Unsupported files stay intact in a project.
+mod debug;
+pub use debug::{DebugAction, DebugControl, Location, Pause, Variable};
+pub(crate) use debug::{Monitor, Point};
 mod lexer;
 mod markup;
 pub use markup::format_template;
@@ -409,10 +412,14 @@ pub struct Output {
     pub steps: usize,
 }
 
-pub(crate) fn command(source: &str, host: &mut dyn Host) -> Result<(DataValue, usize)> {
+pub(crate) fn command(
+    source: &str,
+    host: &mut dyn Host,
+    debug: bool,
+) -> Result<(DataValue, usize)> {
     ensure!(!source.trim().is_empty(), "Введите команду");
-    let program = syntax::command(source.trim_start_matches('\u{feff}'))?;
-    const STEPS: usize = 1_000_000;
+    let program = syntax::command(source.trim_start_matches('\u{feff}'), debug)?;
+    const STEPS: usize = debug::BUDGET;
     let total = Cell::new(STEPS);
     let mut engine = Engine {
         remaining: STEPS,

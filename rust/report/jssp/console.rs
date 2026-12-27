@@ -5,12 +5,13 @@ use super::*;
 const TEXT: usize = 1024 * 1024;
 const CONSOLE: usize = usize::MAX;
 
-struct Console<'a> {
+struct Console<'a, 'b> {
     view: View<'a>,
+    monitor: Option<script::Monitor<'b>>,
     text: String,
 }
 
-impl Console<'_> {
+impl Console<'_, '_> {
     fn append(&mut self, s: &str) -> Result<()> {
         ensure!(
             s.len() + self.text.len() <= TEXT,
@@ -45,7 +46,13 @@ impl Console<'_> {
     }
 }
 
-impl Host for Console<'_> {
+impl Host for Console<'_, '_> {
+    fn before(&mut self, point: script::Point<'_>) -> Result<()> {
+        if let Some(trace) = &mut self.monitor {
+            trace.visit(point, &self.text)?;
+        }
+        Ok(())
+    }
     fn global(&mut self, name: &str) -> Result<Val> {
         if name == "console" {
             return Ok(Val::Host(CONSOLE));
@@ -95,6 +102,35 @@ impl Project {
         base: Option<Id>,
         selection: &[Id],
     ) -> Result<script::Output> {
+        self.command_with(source, base, selection, None)
+    }
+
+    /// Pause before executable statements. Both the project view and the
+    /// operation budget are identical to run_script. The callback decides
+    /// how to resume the same interpreter, without replay or evaluation.
+    pub fn debug_script(
+        &self,
+        source: &str,
+        base: Option<Id>,
+        selection: &[Id],
+        cancelled: &std::sync::atomic::AtomicBool,
+        mut paused: impl FnMut(script::Pause) -> script::DebugControl,
+    ) -> Result<script::Output> {
+        self.command_with(
+            source,
+            base,
+            selection,
+            Some(script::Monitor::new(cancelled, &mut paused)),
+        )
+    }
+
+    fn command_with(
+        &self,
+        source: &str,
+        base: Option<Id>,
+        selection: &[Id],
+        monitor: Option<script::Monitor<'_>>,
+    ) -> Result<script::Output> {
         if let Some(q) = base {
             ensure!(
                 self.report_sources()
@@ -106,11 +142,13 @@ impl Project {
         let db = self.to_database()?;
         let reports = BTreeMap::new();
         let view = View::for_source(self, &db, base, selection, &reports, (1_000_000, 60_000))?;
+        let debug = monitor.is_some();
         let mut console = Console {
             view,
+            monitor,
             text: String::new(),
         };
-        let (value, steps) = script::command(source, &mut console)?;
+        let (value, steps) = script::command(source, &mut console, debug)?;
         let text = std::mem::take(&mut console.text);
         let result = if matches!(value, Val::Null) {
             None
