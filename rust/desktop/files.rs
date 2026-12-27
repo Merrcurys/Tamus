@@ -83,6 +83,7 @@ pub(super) enum Dialog {
     Team,
     Print,
     Web(bool),
+    Preview(preview::Form),
     Idl(tamus::idl::Encoding),
     Path {
         task: FileTask,
@@ -396,6 +397,7 @@ impl Editor {
             Request::Home => {
                 self.clear_backup();
                 self.prefs.refresh_copies();
+                self.stop_preview();
                 self.doc = Session::new(Project::empty(), true);
                 self.file = None;
                 self.working = None;
@@ -410,6 +412,7 @@ impl Editor {
             }
             Request::Quit => {
                 self.clear_backup();
+                self.stop_preview();
                 self.quitting = true;
                 return;
             }
@@ -418,6 +421,7 @@ impl Editor {
         if !shared {
             self.team = Default::default();
         }
+        self.stop_preview();
         self.doc = Session::new(project, clean);
         if shared {
             self.team.record_version(self.doc.revision());
@@ -824,6 +828,7 @@ impl Editor {
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }
+                Dialog::Preview(form)=>{keep=self.preview_dialog(ui,form);}
                 Dialog::Web(attachments)=>{
                     ui.heading("Копия проекта для браузера");
                     ui.label("В один HTML-файл войдут все модели, таблицы и связи, доступные отчёты и графики. Файл откроется без интернета.");

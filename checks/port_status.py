@@ -24,7 +24,7 @@ PAGE_SETUP|+|print|fn controls(|Выбрать бумагу, масштаб, о�
 PRINT_PREVIEW|+|print|fn previews(|Предпросмотр страниц
 PRINT|+|print|fn start(|Отправка задания Windows или CUPS
 EXIT|+|panels|Request::Quit|Выход с проверкой несохранённых правок
-OPEN_WEB_SERVER|~|panels|Проект для браузера|Есть автономный HTML. Нет встроенной публикации через Java-сервер
+OPEN_WEB_SERVER|+|preview|fn preview_dialog(|Запустить временный сервер проекта на этом компьютере, открыть системный браузер и вручную обновить копию без вложений
 EXPORT_REPORT_TO_XML|+|reports/mod|db.report_xml(|Сохранить XML шаблона
 IMPORT_REPORT_FROM_XML|+|reports/mod|fn import_report(|Открыть XML шаблона
 USER_TEMPLATES|+|templates|fn templates_form(|Личная библиотека, поиск, переименование, удаление и вставка при декомпозиции. Без чтения двоичных настроек Java
@@ -197,6 +197,7 @@ TUNNEL_ARROW|explicit_and_missing_tunnels_and_linked_ports_with_different_names
 CENTER_ADDED_SECTORS|reconnect_and_center_without_scrambling_order
 FUNCTION_MOVE|pointer_motion_reroutes_all_four_sides_before_release_with_one_undo
 FUNCTION_ADD_LEVEL FUNCTION_REMOVE_LEVEL|insert_between_connected_sheets_and_collapse
+OPEN_WEB_SERVER|local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files
 OPEN_IN_INNER_TAB|inner_groups_restore_the_last_sheet_and_camera_without_duplicating_the_document
 OPEN_TAB|opening_a_match_in_a_tab_records_exactly_one_location
 CREATE_PARALEL|branch_is_self_contained_and_keeps_only_reachable_data

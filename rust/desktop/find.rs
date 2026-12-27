@@ -35,6 +35,7 @@ enum Action {
     Print,
     ExportPdf,
     ExportHtml,
+    Preview,
     Appearance(egui::ThemePreference),
     Help,
 }
@@ -251,6 +252,14 @@ impl Command {
             "печать все листы print",
             "",
             Glyph::Report,
+        );
+        add(
+            true,
+            Preview,
+            "Локальный просмотр в браузере",
+            "сервер web сайт открыть localhost просмотр обновить остановить",
+            "",
+            Glyph::Tree,
         );
         add(
             true,
@@ -969,6 +978,7 @@ impl Editor {
                 Action::ExportPdf => {
                     self.file_task(FileTask::Export("pdf", true));
                 }
+                Action::Preview => self.open_preview(),
                 Action::ExportHtml => {
                     self.dialog = Some(Dialog::Web(false));
                 }

@@ -83,6 +83,14 @@ impl Editor {
         if menu(ui, "Сравнить с файлом…", "", true) {
             self.file_task(FileTask::Compare);
         }
+        let view = if self.preview.is_some() {
+            "Локальный сервер · работает…"
+        } else {
+            "Локальный просмотр в браузере…"
+        };
+        if menu(ui, view, "", true) {
+            self.open_preview();
+        }
         ui.menu_button("Экспорт", |ui| self.export_menu(ui));
         if self.view == View::Charts {
             if menu(ui, "Печать графика в PDF…", "Ctrl+P", self.charts.id > 0) {
@@ -971,6 +979,18 @@ impl Editor {
                     self.cancel_move();
                 }
                 return;
+            }
+            if let Some(label) = self.preview_label() {
+                if ui
+                    .link(bold(label, 13.).color(palette().ocean))
+                    .on_hover_text(
+                        "Локальный просмотр работает. Открыть, обновить или остановить сервер",
+                    )
+                    .clicked()
+                {
+                    self.open_preview();
+                }
+                ui.separator();
             }
             if let Some(mut label) = self.team.badge(self.doc.revision()) {
                 let mut hint = String::from("Совместная работа · Ctrl+Shift+J");

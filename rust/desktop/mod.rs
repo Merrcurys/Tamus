@@ -26,6 +26,7 @@ mod navigator;
 mod organize;
 mod owners;
 mod panels;
+mod preview;
 mod print;
 mod processes;
 mod properties;
@@ -205,6 +206,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             }
                         }
                         "wrap-sheet" => app.open_wrap(),
+                        "preview-web" => app.open_preview(),
                         "images" => app.open_images(),
                         "templates" | "save-sheet" => app.test_templates(&view),
                         "stream-index" => app.open_register(),
@@ -292,6 +294,7 @@ struct Editor {
     versions: versions::Browser,
     team: team::Desk,
     printing: print::Panel,
+    preview: Option<preview::Active>,
     view: View,
     canvas: Canvas,
     checks: checks::Sheet,
@@ -335,6 +338,7 @@ impl Editor {
             versions: Default::default(),
             team: Default::default(),
             printing: Default::default(),
+            preview: None,
             view: View::Home,
             canvas: Canvas::default(),
             checks: Default::default(),
@@ -1108,6 +1112,8 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::Templates(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("save-sheet") {
                     assert!(matches!(self.dialog, Some(Dialog::SaveSheet(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("preview-web") {
+                    assert!(matches!(self.dialog, Some(Dialog::Preview(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("images") {
                     assert!(matches!(self.dialog, Some(Dialog::Images(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("stream-index") {

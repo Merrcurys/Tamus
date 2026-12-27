@@ -2,6 +2,7 @@
 //! work from a local file, with scripting and all network requests disabled.
 mod data;
 mod diagrams;
+pub mod preview;
 mod results;
 use crate::{Database, Id, Project, model::*, render, storage::escape};
 use anyhow::{Context, Result, ensure};
