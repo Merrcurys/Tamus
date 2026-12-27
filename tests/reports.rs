@@ -5,6 +5,19 @@ use tamus::{
     report::{Block, Column, Document, Section, Template},
 };
 
+fn word_body(doc: &Document) -> String {
+    use std::io::{Cursor, Read};
+    let mut archive = zip::ZipArchive::new(Cursor::new(doc.docx().unwrap())).unwrap();
+    let mut body = String::new();
+    archive
+        .by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut body)
+        .unwrap();
+    roxmltree::Document::parse(&body).unwrap();
+    body
+}
+
 fn rows(doc: &Document) -> Vec<Vec<String>> {
     doc.blocks
         .iter()
@@ -165,6 +178,10 @@ fn legacy_standard_reports() {
         let data = p.db.reports();
         assert!(data.len() >= 2);
         for report in data {
+            let form = p.generate_report(report.id, &[]).unwrap();
+            let word = word_body(&form);
+            assert!(word.contains("<w:sectPr>"));
+            assert!(word.contains("<w:t xml:space="));
             if report.kind == "JSSP" {
                 assert_eq!(report.name, "Паспорт процессов (JSSP)");
                 assert!(p.db.report_xml(report.id).is_err());
@@ -355,6 +372,21 @@ fn report_font_metrics_alignment_and_colors_survive_storage_and_print() {
     assert!(svg.contains("text-decoration=\"underline\""));
     assert!(svg.contains("stroke-width=\"1.5\""));
     assert!(doc.pdf().unwrap().starts_with(b"%PDF-"));
+    let word = word_body(&doc);
+    for token in [
+        r#"w:ascii="Times New Roman""#,
+        r#"w:ascii="Courier New""#,
+        r#"w:fill="DDEEFF""#,
+        r#"w:fill="275991""#,
+        r#"w:val="274B7D""#,
+        r#"w:val="224433""#,
+        r#"<w:sz w:val="38"/>"#,
+        r#"<w:jc w:val="center"/>"#,
+        r#"<w:u w:val="single"/>"#,
+        r#"w:sz="12""#,
+    ] {
+        assert!(word.contains(token), "{token}");
+    }
     let bad = t.sections[0].props_mut();
     let original = bad.clone();
     assert_eq!(bad.size(), 19.);
@@ -434,4 +466,10 @@ fn template_tags_are_distinct_from_values_and_numbering_survives_sorting() {
     assert!(csv.contains("План проверки отчёта"));
     assert!(!csv.contains("<em>"));
     assert!(csv.contains("<b>Обычные данные</b>"));
+    let word = word_body(&doc);
+    assert!(word.contains("&lt;b&gt;Обычные данные&lt;/b&gt;"));
+    assert!(word.contains("<w:b/><w:i/>"));
+    assert!(word.contains("<w:br/>"));
+    assert_eq!(word.matches("<w:strike/>").count(), 3);
+    assert!(word.contains(r#"<w:u w:val="single"/>"#));
 }

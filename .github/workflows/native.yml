@@ -140,6 +140,8 @@ jobs:
           target/debug/tamus add-report target/sample.rsf target/book.rsf --name Report --catalog "Выполнить заказ"
           target/debug/tamus report target/book.rsf target/report.pdf --name Report
           test -s target/report.pdf
+          target/debug/tamus report target/book.rsf target/report.docx --name Report
+          test -s target/report.docx
           target/debug/tamus add-report target/order.rsf target/passport.rsf --passport --catalog '#14' --name 'Карта работ'
           target/debug/tamus report target/passport.rsf target/passport.html --name 'Карта работ'
           grep -q 'Оператор' target/passport.html
@@ -252,6 +254,7 @@ jobs:
             target/sheets.pdf
             target/selection.pdf
             target/report.pdf
+            target/report.docx
             target/chart.pdf
             target/project.html
           if-no-files-found: error

@@ -433,6 +433,7 @@ impl Editor {
                     for (ext, label) in [
                         ("pdf", "Печать в PDF"),
                         ("html", "Страница HTML"),
+                        ("docx", "Документ Word"),
                         ("xlsx", "Книга Excel"),
                         ("csv", "CSV"),
                         ("tsv", "TSV"),

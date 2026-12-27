@@ -349,7 +349,7 @@ enum ReportsCmd {
         #[arg(long)]
         matrix: Option<i64>,
     },
-    /// Сформировать отчёт в HTML, PDF, Excel или выгрузить его шаблон XML или JSSP
+    /// Сформировать отчёт в HTML, PDF, Word, Excel или выгрузить его шаблон XML или JSSP
     Report {
         input: PathBuf,
         output: PathBuf,

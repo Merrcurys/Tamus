@@ -53,7 +53,7 @@ impl Table {
             .chain(self.rows.iter())
     }
 
-    /// The same sequence drives HTML, PDF and the desktop preview. Each
+    /// The same sequence drives HTML, DOCX, PDF and the desktop preview. Each
     /// cell is yielded only once, at the top left of its region.
     pub(super) fn visible(&self) -> impl Iterator<Item = (bool, Vec<Cell<'_>>)> {
         let mut spans = self.merged.iter().peekable();
@@ -237,6 +237,7 @@ impl Document {
     pub fn export(&self, ext: &str) -> Result<Vec<u8>> {
         match ext {
             "html" | "htm" => Ok(self.html().into_bytes()),
+            "docx" => self.docx(),
             "csv" | "tsv" => self.grid()?.bytes(ext),
             "xlsx" => {
                 let mut ranges = Vec::new();
@@ -268,7 +269,7 @@ impl Document {
                 self.grid()?.report_xlsx(&ranges)
             }
             "pdf" => self.pdf(),
-            _ => bail!("Выберите .html, .pdf, .xlsx, .csv или .tsv"),
+            _ => bail!("Выберите .html, .pdf, .docx, .xlsx, .csv или .tsv"),
         }
     }
 }

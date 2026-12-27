@@ -211,3 +211,81 @@ fn a_mixed_row_is_not_a_column_heading_and_the_table_keeps_its_title() {
     assert_eq!(sheets(&doc)[0].rows.len(), 2);
     assert!(doc.pages().unwrap()[0].contains("Филиалы &amp; склад"));
 }
+
+fn word(doc: &Document) -> String {
+    let data = doc.export("docx").unwrap();
+    let mut zip = zip::ZipArchive::new(Cursor::new(data)).unwrap();
+    for file in [
+        "[Content_Types].xml",
+        "_rels/.rels",
+        "word/_rels/document.xml.rels",
+        "word/styles.xml",
+        "word/header1.xml",
+        "word/footer1.xml",
+        "docProps/core.xml",
+        "word/document.xml",
+    ] {
+        let mut xml = String::new();
+        zip.by_name(file).unwrap().read_to_string(&mut xml).unwrap();
+        let tree = roxmltree::Document::parse(&xml).unwrap();
+        assert!(
+            !tree
+                .descendants()
+                .any(|e| e.attribute("TargetMode") == Some("External"))
+        );
+        if file == "word/footer1.xml" {
+            assert!(xml.contains("> PAGE <"));
+        }
+        if file == "word/document.xml" {
+            return xml;
+        }
+    }
+    unreachable!()
+}
+
+#[test]
+fn word_has_real_repeating_headers_and_restarts_each_merged_group_once() {
+    let xml = word(&sample(SALES));
+    assert_eq!(xml, word(&sample(CALS)));
+    assert_eq!(xml.matches("<w:tblHeader/>").count(), 2);
+    assert_eq!(xml.matches("<w:tr>").count(), 5);
+    assert_eq!(xml.matches("<w:tc>").count(), 16);
+    assert_eq!(xml.matches("<w:gridSpan ").count(), 3);
+    assert_eq!(xml.matches("w:vMerge w:val=\"restart\"").count(), 3);
+    assert_eq!(xml.matches("w:vMerge w:val=\"continue\"").count(), 3);
+    assert_eq!(xml.matches("Север").count(), 1);
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    for row in doc.descendants().filter(|n| n.has_tag_name((w, "tr"))) {
+        let width: u32 = row
+            .descendants()
+            .filter(|n| n.has_tag_name((w, "tcW")))
+            .map(|n| n.attribute((w, "w")).unwrap().parse::<u32>().unwrap())
+            .sum();
+        assert_eq!(width, 10540);
+    }
+}
+
+#[test]
+fn word_preserves_two_dimensional_spans_and_separates_adjacent_tables() {
+    let source = r#"<table><tr><td rowspan="2" colspan="2">Регион А</td><td>12</td></tr>
+    <tr><td>34</td></tr></table><table><tr><td>Итог</td></tr></table>"#;
+    let xml = word(&sample(source));
+    assert_eq!(xml.matches(r#"<w:gridSpan w:val="2"/>"#).count(), 2);
+    assert_eq!(xml.matches("<w:tbl>").count(), 2);
+    assert!(xml.contains("</w:tbl><w:p>"));
+    assert!(!xml.contains("<w:tblHeader/>"));
+    assert_eq!(xml.matches("Регион А").count(), 1);
+}
+
+#[test]
+fn word_rejects_tables_wider_than_the_file_format() {
+    let make = |n| {
+        sample(&format!(
+            "<table><tr>{}</tr></table>",
+            "<td>1</td>".repeat(n)
+        ))
+    };
+    assert_eq!(word(&make(63)).matches("<w:gridCol ").count(), 63);
+    assert!(make(64).docx().unwrap_err().to_string().contains("63"));
+}

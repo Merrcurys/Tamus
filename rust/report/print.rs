@@ -288,7 +288,7 @@ impl WrappedRow {
     }
 }
 impl Table {
-    fn widths(&self) -> Vec<f64> {
+    pub(super) fn widths(&self) -> Vec<f64> {
         let cols = self
             .columns
             .iter()
@@ -301,7 +301,11 @@ impl Table {
             .map(|v| v.unwrap_or(missing))
             .collect::<Vec<_>>();
         let total: f64 = shares.iter().sum();
-        let minimum = 30.;
+        let minimum = if shares.len() <= 16 {
+            30.
+        } else {
+            WIDTH * 0.8 / shares.len() as f64
+        };
         let space = WIDTH - minimum * shares.len() as f64;
         for s in &mut shares {
             *s = minimum + space * *s / total;
