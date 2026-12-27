@@ -78,7 +78,7 @@ const META: &[&str] = &[
     "formula_dependences_data_metadata",
 ];
 
-pub const KINDS: [(&str, &str); 13] = [
+pub const KINDS: [(&str, &str); 15] = [
     ("Text", "Текст"),
     ("Long", "Целое число"),
     ("Double", "Число"),
@@ -92,6 +92,8 @@ pub const KINDS: [(&str, &str); 13] = [
     ("ElementList", "Матричная проекция"),
     ("File", "Файл"),
     ("Table", "Таблица"),
+    ("Link", "Ссылка на график"),
+    ("TableChart", "График по таблице"),
 ];
 
 // Trim only floating point noise within a single representable step.
@@ -133,6 +135,7 @@ pub(crate) fn scalar(kind: &str) -> Option<&'static str> {
         "Price" => Some("prices"),
         "Variant" => Some("variants"),
         "OtherElement" => Some("other_elements"),
+        "Link" => Some("chart_links"),
         "File" => Some("attached_files"),
         _ => None,
     }
@@ -208,6 +211,9 @@ impl Database {
 
     pub fn cell(&self, id: Id, attr: Id) -> String {
         let kind = self.kind(attr);
+        if matches!(kind, "Link" | "TableChart") {
+            return self.chart_caption(id, attr);
+        }
         if kind == "Table" {
             return format!("Строк: {}", self.table_rows(id, attr).len());
         }
@@ -322,6 +328,12 @@ impl Database {
                 return self.remove_file(&path);
             }
             return self.put_file(&path, text.as_bytes().to_vec());
+        }
+        if kind == "Link" {
+            return self.write_chart_link(id, attr, text);
+        }
+        if kind == "TableChart" {
+            anyhow::bail!("График выбирается в параметрах поля сразу для всех записей");
         }
         let table = scalar(&kind).context("У этого атрибута специальный редактор")?;
         if text.is_empty() {
@@ -578,18 +590,27 @@ impl Project {
                 "Укажите второй классификатор"
             );
         }
+        if kind == "TableChart" {
+            self.db.check_chart_ref(target)?;
+        }
+        let plugin = if matches!(kind, "Link" | "TableChart") {
+            "Chart"
+        } else {
+            "Core"
+        };
         self.db.expand_schema()?;
         let attr = self.db.next("attributes", "ATTRIBUTE_ID");
         let comparable = matches!(
             kind,
             "Text" | "Long" | "Double" | "Date" | "Currency" | "Boolean"
         );
-        self.db.push("attributes",row!{"ATTRIBUTE_ID":attr,"ATTRIBUTE_NAME":name,"ATTRIBUTE_TYPE_PLUGIN_NAME":"Core",
+        self.db.push("attributes",row!{"ATTRIBUTE_ID":attr,"ATTRIBUTE_NAME":name,"ATTRIBUTE_TYPE_PLUGIN_NAME":plugin,
             "ATTRIBUTE_TYPE_NAME":kind,"ATTRIBUTE_TYPE_COMPARABLE":if comparable{"TRUE"}else{"FALSE"},"ATTRIBUTE_SYSTEM":"FALSE"});
         if let Some(q) = owner {
             self.db.associate(q, attr, false);
         }
         match kind {
+            "TableChart" => self.db.set_table_chart(attr, target)?,
             "ElementList" => {
                 let q = owner.context("Нужны два классификатора")?;
                 self.db.associate(target, attr, false);

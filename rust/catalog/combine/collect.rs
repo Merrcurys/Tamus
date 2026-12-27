@@ -88,6 +88,11 @@ impl Payload {
                 // Unlike the table, a conflict must show the exact digits of
                 // two distinct values, even when they round to the same text.
                 let mut value = db.cell(id, a);
+                if db.kind(a) == "Link"
+                    && let Some(chart) = db.cell_chart_id(id, a)
+                {
+                    value = format!("{value} (#{chart})");
+                }
                 if db.kind(a) == "OtherElement"
                     && let Some(row) = db.value("other_elements", id, a)
                 {

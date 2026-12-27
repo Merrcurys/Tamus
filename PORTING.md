@@ -1,6 +1,6 @@
 # Что перенесено из Ramus
 
-Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/209dd812c4de75e429e65058ff3479a5eef48c1e). В таблицах четыре независимых показателя. Их нельзя складывать или усреднять. Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.
+Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/209dd812c4de75e429e65058ff3479a5eef48c1e). В таблицах пять независимых показателей. Их нельзя складывать или усреднять. Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.
 
 [Сводка без повторов и команды окон и плагинов Ramus](ACTIONS.md) проверяются по регистрациям Java. Этот список пересекается с командами главного окна и охватывает дополнительные действия, например, операции с матрицами и вложенными таблицами.
 
@@ -16,10 +16,10 @@
 
 | Команда Ramus | Статус | Действие или ограничение | Код Tamus | Пример проверки |
 | --- | --- | --- | --- | --- |
-| [NEW_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L80) | Есть | Создать модель с выбором нотации | [files.rs](rust/desktop/files.rs#L419) | [port_commands.rs](tests/port_commands.rs#L12) |
-| [OPEN_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L82) | Есть | Открыть файл или каталог | [files.rs](rust/desktop/files.rs#L393) | [port_commands.rs](tests/port_commands.rs#L12) |
-| [SAVE_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L84) | Есть | Сохранить с проверкой на внешние изменения | [files.rs](rust/desktop/files.rs#L515) | [port_commands.rs](tests/port_commands.rs#L12) |
-| [SAVE_PROJECT_AS](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L86) | Есть | Записать проект под новым именем | [files.rs](rust/desktop/files.rs#L724) | [port_commands.rs](tests/port_commands.rs#L12) |
+| [NEW_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L80) | Есть | Создать модель с выбором нотации | [files.rs](rust/desktop/files.rs#L420) | [port_commands.rs](tests/port_commands.rs#L12) |
+| [OPEN_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L82) | Есть | Открыть файл или каталог | [files.rs](rust/desktop/files.rs#L394) | [port_commands.rs](tests/port_commands.rs#L12) |
+| [SAVE_PROJECT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L84) | Есть | Сохранить с проверкой на внешние изменения | [files.rs](rust/desktop/files.rs#L516) | [port_commands.rs](tests/port_commands.rs#L12) |
+| [SAVE_PROJECT_AS](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L86) | Есть | Записать проект под новым именем | [files.rs](rust/desktop/files.rs#L725) | [port_commands.rs](tests/port_commands.rs#L12) |
 | [PAGE_SETUP](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L88) | Есть | Выбрать бумагу, масштаб, ориентацию и поля | [print.rs](rust/desktop/print.rs#L323) | [print.rs](rust/desktop/print.rs#L741) |
 | [PRINT_PREVIEW](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L90) | Есть | Предпросмотр страниц | [print.rs](rust/desktop/print.rs#L441) | [print.rs](rust/desktop/print.rs#L696) |
 | [PRINT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L92) | Есть | Отправка задания Windows или CUPS | [print.rs](rust/desktop/print.rs#L205) | [spool.rs](rust/desktop/spool.rs#L150) |
@@ -28,21 +28,21 @@
 | [EXPORT_REPORT_TO_XML](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L98) | Есть | Сохранить XML шаблона | [mod.rs](rust/desktop/reports/mod.rs#L531) | [port_commands.rs](tests/port_commands.rs#L121) |
 | [IMPORT_REPORT_FROM_XML](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L100) | Есть | Открыть XML шаблона | [mod.rs](rust/desktop/reports/mod.rs#L325) | [port_commands.rs](tests/port_commands.rs#L121) |
 | [USER_TEMPLATES](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L102) | Есть | Личная библиотека, поиск, переименование, удаление и вставка при декомпозиции. Без чтения двоичных настроек Java | [templates.rs](rust/desktop/templates.rs#L271) | [personal_templates.rs](tests/personal_templates.rs#L101) |
-| [ADD](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L104) | Есть | Добавить запись | [catalog.rs](rust/desktop/catalog.rs#L336) | [catalog.rs](tests/catalog.rs#L4) |
-| [EDIT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L106) | Есть | Изменить значение записи | [catalog.rs](rust/desktop/catalog.rs#L384) | [catalog.rs](tests/catalog.rs#L4) |
+| [ADD](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L104) | Есть | Добавить запись | [catalog.rs](rust/desktop/catalog.rs#L340) | [catalog.rs](tests/catalog.rs#L4) |
+| [EDIT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L106) | Есть | Изменить значение записи | [catalog.rs](rust/desktop/catalog.rs#L389) | [catalog.rs](tests/catalog.rs#L4) |
 | [BRAKE_DFDSROLE_CONNECTION](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L108) | Есть | Снять связь с процессом, сохранить поток и статусы | [hierarchy.rs](rust/desktop/hierarchy.rs#L105) | [dfds.rs](tests/dfds.rs#L265) |
-| [INSERT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L110) | Есть | Вставить запись сразу перед или после выбранного соседа на том же уровне | [catalog.rs](rust/desktop/catalog.rs#L1251) | [catalog.rs](rust/desktop/catalog.rs#L1847) |
-| [ADD_CHILD](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L112) | Есть | Добавить дочернюю запись | [catalog.rs](rust/desktop/catalog.rs#L1218) | [catalog.rs](tests/catalog.rs#L4) |
-| [LEVEL_UP](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L114) | Есть | Поднять ветвь на уровень выше, поставить после родителя | [catalog.rs](rust/desktop/catalog.rs#L1281) | [position.rs](rust/catalog/position.rs#L89) |
-| [LEVEL_DOWN](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L116) | Есть | Подчинить ветвь предыдущей записи на том же уровне | [catalog.rs](rust/desktop/catalog.rs#L1282) | [position.rs](rust/catalog/position.rs#L89) |
+| [INSERT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L110) | Есть | Вставить запись сразу перед или после выбранного соседа на том же уровне | [catalog.rs](rust/desktop/catalog.rs#L1297) | [catalog.rs](rust/desktop/catalog.rs#L1894) |
+| [ADD_CHILD](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L112) | Есть | Добавить дочернюю запись | [catalog.rs](rust/desktop/catalog.rs#L1264) | [catalog.rs](tests/catalog.rs#L4) |
+| [LEVEL_UP](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L114) | Есть | Поднять ветвь на уровень выше, поставить после родителя | [catalog.rs](rust/desktop/catalog.rs#L1327) | [position.rs](rust/catalog/position.rs#L89) |
+| [LEVEL_DOWN](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L116) | Есть | Подчинить ветвь предыдущей записи на том же уровне | [catalog.rs](rust/desktop/catalog.rs#L1328) | [position.rs](rust/catalog/position.rs#L89) |
 | [CREATE_LEVEL](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L118) | Есть | Перенести содержимое текущего листа под новый процесс и сохранить связи с другими листами | [hierarchy.rs](rust/desktop/hierarchy.rs#L231) | [hierarchy.rs](tests/hierarchy.rs#L639) |
 | [VISUAL_OPTIONS](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L130) | Есть | Панель графических свойств | [properties.rs](rust/desktop/properties.rs#L884) | [port_commands.rs](tests/port_commands.rs#L53) |
-| [REMOVE](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L132) | Есть | Удаление записи | [catalog.rs](rust/desktop/catalog.rs#L1315) | [catalog_usage.rs](tests/catalog_usage.rs#L161) |
-| [JOIN_ROWS](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L134) | Есть | Объединить записи с разрешением разногласий | [catalog.rs](rust/desktop/catalog.rs#L1321) | [catalog_combine.rs](tests/catalog_combine.rs#L30) |
+| [REMOVE](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L132) | Есть | Удаление записи | [catalog.rs](rust/desktop/catalog.rs#L1361) | [catalog_usage.rs](tests/catalog_usage.rs#L161) |
+| [JOIN_ROWS](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L134) | Есть | Объединить записи с разрешением разногласий | [catalog.rs](rust/desktop/catalog.rs#L1367) | [catalog_combine.rs](tests/catalog_combine.rs#L30) |
 | [JOIN_ARROWS](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L136) | Есть | Один маршрут для выбранных стрелок с объединением состава и выбором статусов. Защищены развилки и связи с другими листами | [join.rs](rust/desktop/streams/join.rs#L178) | [join.rs](rust/catalog/join.rs#L278) |
 | [CURSOR_TOOL](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L138) | Есть | Выбор и перемещение | [canvas.rs](rust/desktop/canvas.rs#L241) | [canvas.rs](rust/desktop/canvas.rs#L1489) |
-| [MOVE_UP](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L140) | Есть | Сдвиг строки вверх | [catalog.rs](rust/desktop/catalog.rs#L1267) | [position.rs](rust/catalog/position.rs#L89) |
-| [MOVE_DOWN](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L142) | Есть | Сдвиг строки вниз | [catalog.rs](rust/desktop/catalog.rs#L1268) | [position.rs](rust/catalog/position.rs#L89) |
+| [MOVE_UP](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L140) | Есть | Сдвиг строки вверх | [catalog.rs](rust/desktop/catalog.rs#L1313) | [position.rs](rust/catalog/position.rs#L89) |
+| [MOVE_DOWN](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L142) | Есть | Сдвиг строки вниз | [catalog.rs](rust/desktop/catalog.rs#L1314) | [position.rs](rust/catalog/position.rs#L89) |
 | [GENARATE](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L146) | Есть | Создание формы по источнику | [mod.rs](rust/desktop/reports/mod.rs#L173) | [port_commands.rs](tests/port_commands.rs#L121) |
 | [FUNCTION_TOOL](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L148) | Есть | Блок | [canvas.rs](rust/desktop/canvas.rs#L486) | [mod.rs](rust/desktop/mod.rs#L2240) |
 | [EXTERNAL_REFERENCE_TOOL](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L150) | Есть | Внешняя сущность DFD | [canvas.rs](rust/desktop/canvas.rs#L548) | [port_commands.rs](tests/port_commands.rs#L81) |
@@ -65,7 +65,7 @@
 | [CUT](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L184) | Есть | Вырезать с возможностью отмены | [clipboard.rs](rust/desktop/clipboard.rs#L49) | [relocation.rs](tests/relocation.rs#L99) |
 | [COPY](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L186) | Есть | Копирование фрагмента | [clipboard.rs](rust/desktop/clipboard.rs#L30) | [editing.rs](tests/editing.rs#L31) |
 | [PASTE](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L188) | Есть | Вставка фрагмента | [clipboard.rs](rust/desktop/clipboard.rs#L67) | [editing.rs](tests/editing.rs#L31) |
-| [MOVE_ROWS](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L190) | Есть | Переместить запись с дочерними | [catalog.rs](rust/desktop/catalog.rs#L469) | [catalog_relocate.rs](tests/catalog_relocate.rs#L32) |
+| [MOVE_ROWS](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L190) | Есть | Переместить запись с дочерними | [catalog.rs](rust/desktop/catalog.rs#L483) | [catalog_relocate.rs](tests/catalog_relocate.rs#L32) |
 | [IDEF0_UNDO](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L192) | Есть | Отмена | [panels.rs](rust/desktop/panels.rs#L186) | [mod.rs](rust/desktop/mod.rs#L1684) |
 | [IDEF0_REDO](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L194) | Есть | Повтор | [panels.rs](rust/desktop/panels.rs#L187) | [mod.rs](rust/desktop/mod.rs#L1684) |
 | [IDEF0_NET](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/idef0-common/src/main/java/com/ramussoft/pb/frames/MainFrame.java#L196) | Есть | Сетка | [panels.rs](rust/desktop/panels.rs#L307) | [mod.rs](rust/desktop/mod.rs#L1489) |
@@ -127,6 +127,32 @@
 | StandardFunctions | 9 | 17 | `LENGTH`, `MAX`, `MIN`, `N`, `NOW`, `NUMBER`, `S`, `STRING`, `SUBSTRING` |
 | Math | 37 | 43 | `ABS`, `ACOS`, `ASIN`, `ATAN`, `ATAN2`, `CBRT`, `CEIL`, `CLAMP`, `COPYSIGN`, `COS`, `COSH`, `EXP`, `EXPM1`, `FLOOR`, `FMA`, `GETEXPONENT`, `HYPOT`, `IEEEREMAINDER`, `LOG`, `LOG10`, `LOG1P`, `NEXTAFTER`, `NEXTDOWN`, `NEXTUP`, `POW`, `RANDOM`, `RINT`, `ROUND`, `SIGNUM`, `SIN`, `SINH`, `SQRT`, `TAN`, `TANH`, `TODEGREES`, `TORADIANS`, `ULP` |
 
+## Поля · 15 пользовательских типов с проверкой · 19 системных отдельно
+
+[Признак isSystem()](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/common/src/main/java/com/ramussoft/common/attribute/AttributePlugin.java) взят из реестра пустой базы Ramus. [Список](checks/ramus_fields.tsv) содержит 34 типов. При обычном запуске тест проверяет образец в Rust. При отдельном запуске с Java Ramus читает значения, переносит ссылку на график, меняет общий график и текст. Затем Tamus проверяет новую копию. Сторонние расширения и все комбинации значений в выборку не входят.
+
+[Образец и проверка значений в Rust](tests/field_contract.rs#L170) · [Два заказа и шаблон графика](tests/chart_fields.rs#L62)
+
+| Тип | Проверка Java | Работа с полем в Rust |
+| --- | --- | --- |
+| `Chart.Link` | [FieldContract](checks/FieldContract.java#L106) | [write_chart_link](rust/chart/fields.rs#L61) |
+| `Chart.TableChart` | [FieldContract](checks/FieldContract.java#L110) | [set_table_chart](rust/chart/fields.rs#L84) |
+| `Core.Boolean` | [FieldContract](checks/FieldContract.java#L73) | [set_cell_raw](rust/catalog.rs#L310) |
+| `Core.Currency` | [FieldContract](checks/FieldContract.java#L70) | [set_cell_raw](rust/catalog.rs#L310) |
+| `Core.Date` | [FieldContract](checks/FieldContract.java#L71) | [set_cell_raw](rust/catalog.rs#L310) |
+| `Core.Double` | [FieldContract](checks/FieldContract.java#L69) | [set_cell_raw](rust/catalog.rs#L310) |
+| `Core.File` | [FieldContract](checks/FieldContract.java#L76) | [attach_file](rust/catalog/attachments.rs#L43) |
+| `Core.HTMLText` | [FieldContract](checks/FieldContract.java#L81) | [set_cell_raw](rust/catalog.rs#L310) |
+| `Core.Long` | [FieldContract](checks/FieldContract.java#L68) | [set_cell_raw](rust/catalog.rs#L310) |
+| `Core.OtherElement` | [FieldContract](checks/FieldContract.java#L74) | [set_cell_raw](rust/catalog.rs#L310) |
+| `Core.Price` | [FieldContract](checks/FieldContract.java#L85) | [set_price](rust/catalog/prices.rs#L232) |
+| `Core.Table` | [FieldContract](checks/FieldContract.java#L93) | [add_table_row](rust/catalog.rs#L910) |
+| `Core.Text` | [FieldContract](checks/FieldContract.java#L67) | [set_cell_raw](rust/catalog.rs#L310) |
+| `Core.Variant` | [FieldContract](checks/FieldContract.java#L75) | [set_cell_raw](rust/catalog.rs#L310) |
+| `IDEF0.DFDSName` | [FieldContract](checks/FieldContract.java#L101) | [put_long_name](rust/dfds.rs#L43) |
+
+Системные типы, которые в этот показатель не входят — `Core.ElementList`, `Core.Hierarchical`, `Core.Icon`, `Eval.Function`, `IDEF0.AnyToAny`, `IDEF0.Color`, `IDEF0.DecompositionType`, `IDEF0.FRectangle`, `IDEF0.Font`, `IDEF0.OunerId`, `IDEF0.ProjectPreferences`, `IDEF0.Sector`, `IDEF0.SectorBorder`, `IDEF0.SectorPoint`, `IDEF0.SectorProperties`, `IDEF0.Status`, `IDEF0.TextLabel`, `IDEF0.Type`, `IDEF0.VisualData`.
+
 ## Модули Gradle · в 25 из 27 находится хотя бы один проверяемый сценарий
 
 В [settings.gradle](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/settings.gradle) исключены повторное включение script-framework и тестовый storage-test. Исходники web-service отдельно лежат вне этого перечня. Для каждой области приведён один пример кода и один связанный тест. Это показывает охват областей, не полноту переноса модуля.
@@ -145,12 +171,12 @@
 | excel-import-export | Обмен табличными данными и структурами | [tabular.rs](rust/tabular.rs) | [tabular.rs](tests/tabular.rs#L3) |
 | gui-framework-common | Навигация в нативном редакторе | [navigation.rs](rust/desktop/navigation.rs) | [navigation.rs](rust/desktop/navigation.rs#L248) |
 | gui-framework-core | Окно и вкладки без Swing и JNLP | [tabs.rs](rust/desktop/tabs.rs) | [tabs.rs](rust/desktop/tabs.rs#L662) |
-| gui-qualifier | Редактирование записей классификатора | [catalog.rs](rust/desktop/catalog.rs) | [catalog.rs](rust/desktop/catalog.rs#L1798) |
+| gui-qualifier | Редактирование записей классификатора | [catalog.rs](rust/desktop/catalog.rs) | [catalog.rs](rust/desktop/catalog.rs#L1845) |
 | idef0-common | Редактор и пересчёт геометрии во время движения | [canvas.rs](rust/desktop/canvas.rs) | [canvas.rs](rust/desktop/canvas.rs#L1550) |
 | idef0-core | Листы, декомпозиция, туннели, связь уровней | [hierarchy.rs](rust/hierarchy.rs) | [hierarchy.rs](tests/hierarchy.rs#L79) |
 | idef0-report-core | Запросы к потокам, работам и ответственным | [graph.rs](rust/report/graph.rs) | [reports.rs](tests/reports.rs#L74) |
 | light-server | Нет службы запуска через JNLP | — | — |
-| local-client | Рабочая копия, локальный запуск и восстановление | [files.rs](rust/desktop/files.rs) | [files.rs](rust/desktop/files.rs#L1246) |
+| local-client | Рабочая копия, локальный запуск и восстановление | [files.rs](rust/desktop/files.rs) | [files.rs](rust/desktop/files.rs#L1248) |
 | net-common | Собственный HTTP-протокол Tamus без совместимости с вызовами Java | [http.rs](rust/team/http.rs) | [team.rs](tests/team.rs#L77) |
 | print-to-pdf | Порядок листов и векторный вывод PDF | [output.rs](rust/printing/output.rs) | [printing.rs](tests/printing.rs#L90) |
 | project-navigator | Поиск связей с переходом к объектам | [navigator.rs](rust/navigator.rs) | [navigator.rs](tests/navigator.rs#L107) |
@@ -169,4 +195,6 @@
 
 Чтобы получить значения формул заново, соберите эталон командой `gradle -p checks gui cp` на JDK 21, затем выполните `python3 checks/port_status.py --java-eval`. Обычная проверка читает готовый TSV. Для запуска теста вычислений достаточно `cargo test --locked --test eval_contract`.
 
-Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из четырёх таблиц укажите `--log` с путём к текстовому журналу успешного запуска. Контрольный шаблон отдельно запускается командой `cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. Сценарии ручной проверки платформ и ограничения описаны в [STATUS.md](STATUS.md).
+Для сверки полей в обеих программах после той же подготовки выполните `python3 checks/port_status.py --java-fields`. Тест создаёт образец во временной папке. Для проверки в Rust без Java достаточно `cargo test --locked --test field_contract`.
+
+Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из пяти таблиц укажите `--log` с путём к текстовому журналу успешного запуска. Контрольный шаблон отдельно запускается командой `cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. Сценарии ручной проверки платформ и ограничения описаны в [STATUS.md](STATUS.md).

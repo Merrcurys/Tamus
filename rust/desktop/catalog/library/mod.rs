@@ -250,6 +250,7 @@ impl Draft {
             rank: 1,
             name: f.name.clone(),
             caption: db.reference_setting(attr).map(|v| v.1),
+            chart: db.table_chart_id(attr),
             variants: variants::Draft::read(db, attr),
             currency: currency::Draft::read(db, attr),
         }));

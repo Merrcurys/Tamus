@@ -514,6 +514,7 @@ mod tests {
             q: sales,
             attr: link,
             caption: Some(a),
+            chart: None,
             variants: None,
             currency: None,
         };
@@ -537,6 +538,7 @@ mod tests {
             kind,
             target: team,
             caption: Some(job),
+            chart: None,
             variants: None,
             currency: None,
             existing: -1,

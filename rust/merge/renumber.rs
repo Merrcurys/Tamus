@@ -176,6 +176,7 @@ pub(super) fn elements(
             "element_lists" => &["ELEMENT1_ID", "ELEMENT2_ID"],
             "other_elements" | "any_to_any_elements" => &["ELEMENT_ID", "OTHER_ELEMENT"],
             "chart_links" => &["ELEMENT_ID", "OTHER_ELEMENT_ID"],
+            "table_charts" => &["OTHER_ELEMENT_ID"],
             "sector_borders" => &["ELEMENT_ID", "FUNCTION"],
             "function_ouners" => &["ELEMENT_ID", "OUNER_ID"],
             _ => &["ELEMENT_ID"],

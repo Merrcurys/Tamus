@@ -264,6 +264,7 @@ impl Editor {
                         name: col.get("ATTRIBUTE_NAME").to_owned(),
                         q,
                         caption: db.reference_setting(a).map(|p| p.1),
+                        chart: db.table_chart_id(a),
                         variants: variants::Draft::read(db, a),
                         currency: currency::Draft::read(db, a),
                         rank: db

@@ -325,6 +325,7 @@ mod tests {
             rank: 2,
             name: "Статус".into(),
             caption: None,
+            chart: None,
             variants: Draft::read(&app.project().db, a),
             currency: None,
         };

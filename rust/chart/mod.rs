@@ -1,6 +1,7 @@
 //! Native equivalents of the Ramus Pie and Bar chart plugins. A chart
 //! stores references to project data and chart sets store layout only.
 mod draw;
+mod fields;
 mod source;
 use crate::{Database, Id, Project, Rect, render, tabular::Grid};
 use anyhow::{Context, Result, bail, ensure};
@@ -353,6 +354,7 @@ impl Project {
             (CHARTS, CHART)
         };
         self.db.check_chart_kind(id, group)?;
+        self.db.ensure_chart_unused(id)?;
         ensure!(
             self.db.children(self.db.system(group), id).is_empty(),
             "Переместите дочерние графики"

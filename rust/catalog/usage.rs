@@ -185,6 +185,11 @@ impl CatalogUsage {
         for r in db.rows("attached_files").iter().filter(|r| r.live()) {
             map.entry(r.element()).or_default().files += 1;
         }
+        // A reference *to* a chart belongs to the record. It is not
+        // a chart source and may move together with its owner.
+        for r in db.rows("chart_links").iter().filter(|r| r.live()) {
+            map.entry(r.element()).or_default().references += 1;
+        }
         for r in db.rows("element_lists").iter().filter(|r| r.live()) {
             let a = r.id("ELEMENT1_ID");
             let b = r.id("ELEMENT2_ID");

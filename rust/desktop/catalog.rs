@@ -4,7 +4,9 @@ use tamus::catalog::{ItemPosition, KINDS};
 use tamus::tabular::{Grid, MatrixAxes};
 
 mod attachment;
+mod chart_cell;
 pub(super) use attachment::Draft as Attachment;
+pub(super) use chart_cell::Draft as ChartCell;
 mod combine;
 mod currency;
 pub(super) use combine::Draft as Combine;
@@ -100,6 +102,7 @@ pub(super) enum Form {
         existing: Id,
         table: Option<Box<tables::Draft>>,
         caption: Option<Id>,
+        chart: Option<Id>,
         variants: Option<Box<variants::Draft>>,
         currency: Option<Box<currency::Draft>>,
     },
@@ -109,6 +112,7 @@ pub(super) enum Form {
         name: String,
         rank: usize,
         caption: Option<Id>,
+        chart: Option<Id>,
         variants: Option<Box<variants::Draft>>,
         currency: Option<Box<currency::Draft>>,
     },
@@ -359,6 +363,7 @@ impl Editor {
             table: None,
             currency: None,
             caption: None,
+            chart: None,
             variants: None,
         }));
     }
@@ -384,6 +389,15 @@ impl Editor {
     pub(super) fn edit_cell(&mut self, id: Id, a: Id) {
         let db = &self.project().db;
         match db.kind(a) {
+            "Link" | "TableChart"
+                if db
+                    .attribute(a)
+                    .is_some_and(|r| r.get("ATTRIBUTE_TYPE_PLUGIN_NAME") == "Chart") =>
+            {
+                self.dialog = Some(Dialog::ChartCell(Box::new(ChartCell::new(
+                    &self.doc, id, a,
+                ))));
+            }
             "OtherElement" => {
                 if let Some(form) = self.result(reference::Selector::new(&self.doc, id, a)) {
                     self.dialog = Some(Dialog::Reference(Box::new(form)));
@@ -491,6 +505,7 @@ impl Editor {
                 q,
                 attr,
                 caption,
+                chart,
                 currency,
                 ..
             } => {
@@ -502,6 +517,10 @@ impl Editor {
                 let db = &self.project().db;
                 if let Some(draft) = currency {
                     valid = draft.show(ui);
+                    enter = !egui::Popup::is_any_open(ui.ctx());
+                }
+                if db.kind(*attr) == "TableChart" {
+                    valid = chart_cell::column(ui, db, chart) && !name.trim().is_empty();
                     enter = !egui::Popup::is_any_open(ui.ctx());
                 }
                 if let Some((target, _)) = db.reference_setting(*attr) {
@@ -524,6 +543,7 @@ impl Editor {
                 target,
                 existing,
                 caption,
+                chart,
                 table,
                 currency,
                 ..
@@ -578,6 +598,13 @@ impl Editor {
                                 ui.selectable_value(kind, i, t.1);
                             }
                         });
+                    if KINDS[*kind].0 == "TableChart" {
+                        valid = chart_cell::column(ui, db, chart) && !name.trim().is_empty();
+                        enter = !egui::Popup::is_any_open(ui.ctx());
+                    }
+                    if KINDS[*kind].0 == "Link" {
+                        ui.label(subtle("В каждой записи можно выбрать отдельный график."));
+                    }
                     if KINDS[*kind].0 == "Currency" {
                         valid = currency.get_or_insert_with(Default::default).show(ui)
                             && !name.trim().is_empty();
@@ -844,6 +871,7 @@ impl Editor {
                 q,
                 rank,
                 caption,
+                chart,
                 variants,
                 currency,
             } => {
@@ -864,10 +892,22 @@ impl Editor {
                     .map(|d| d.options())
                     .filter(|list| db.variant_options(*attr) != *list);
                 let unit = currency.as_deref().and_then(currency::Draft::changed);
-                if !rename && !reorder && change.is_none() && options.is_none() && unit.is_none() {
+                let new_chart = chart.filter(|c| {
+                    db.kind(*attr) == "TableChart" && db.table_chart_id(*attr) != Some(*c)
+                });
+                if !rename
+                    && !reorder
+                    && change.is_none()
+                    && options.is_none()
+                    && unit.is_none()
+                    && new_chart.is_none()
+                {
                     return;
                 }
                 self.edit("Настройка атрибута", |p| {
+                    if let Some(id) = new_chart {
+                        p.db.set_table_chart(*attr, id)?;
+                    }
                     if let Some(unit) = unit {
                         p.db.set_currency_code(*attr, unit)?;
                     }
@@ -895,6 +935,7 @@ impl Editor {
                 target,
                 existing,
                 caption,
+                chart,
                 variants,
                 table,
                 currency,
@@ -909,10 +950,15 @@ impl Editor {
                     {
                         p.add_table(*q, name, &draft.selected)
                     } else {
-                        let new = if *q < 0 {
-                            p.add_attribute(name.trim(), KINDS[*kind].0, *target)?
+                        let dest = if KINDS[*kind].0 == "TableChart" {
+                            chart.context("Выберите график для поля")?
                         } else {
-                            p.add_column(*q, name, KINDS[*kind].0, *target)?
+                            *target
+                        };
+                        let new = if *q < 0 {
+                            p.add_attribute(name.trim(), KINDS[*kind].0, dest)?
+                        } else {
+                            p.add_column(*q, name, KINDS[*kind].0, dest)?
                         };
                         if KINDS[*kind].0 == "Currency"
                             && let Some(unit) =
@@ -1515,6 +1561,7 @@ impl Editor {
                         name: title.into(),
                         q,
                         caption: db.reference_setting(a.attr()).map(|r| r.1),
+                        chart: db.table_chart_id(a.attr()),
                         variants: variants::Draft::read(db, a.attr()),
                         currency: currency::Draft::read(db, a.attr()),
                         rank: all_columns

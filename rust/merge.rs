@@ -82,7 +82,10 @@ fn scope(t: &str) -> Option<&'static [&'static str]> {
         "element_list_properties" => &["ATTRIBUTE_ID"],
         "element_lists" => &["ELEMENT1_ID", "ATTRIBUTE_ID", "ELEMENT2_ID"],
         "any_to_any_elements" => &["ELEMENT_ID", "ATTRIBUTE_ID", "OTHER_ELEMENT"],
-        "chart_links" => &["ELEMENT_ID", "ATTRIBUTE_ID", "OTHER_ELEMENT_ID"],
+        // Chart.Link is single-valued per cell. The target is a value,
+        // never part of its identity. TableChart is configured per field.
+        "chart_links" => CELL,
+        "table_charts" => &["ATTRIBUTE_ID"],
         "variant_properties" => &["ATTRIBUTE", "VARIANT_ID"],
         // Keep the entire sequence associated with one object together.
         "attached_files"
@@ -205,6 +208,7 @@ fn desc(rows: &[&Row]) -> String {
         "NAME",
         "TEXT",
         "OTHER_ELEMENT",
+        "OTHER_ELEMENT_ID",
     ] {
         if r.contains(key) {
             return short(r.get(key));
@@ -228,6 +232,14 @@ fn desc(rows: &[&Row]) -> String {
     short(&items.join(" · "))
 }
 fn name(db: &Database, table: &str, key: &[Id]) -> (String, String) {
+    if table == "table_charts" {
+        let attr = key[0];
+        let field = db.attribute(attr).map_or("", |r| r.get("ATTRIBUTE_NAME"));
+        return (
+            format!("{table}/{key:?}"),
+            format!("График поля «{}» (#{attr})", short(field)),
+        );
+    }
     let element = key[0];
     let attribute = key.get(1).copied().unwrap_or(-1);
     let primary = table == "elements"
@@ -558,7 +570,13 @@ fn combine(
                 continue;
             } else {
                 let (id, title) = name(base, table, &key);
-                let describe = |rows: &[&Row]| {
+                let describe = |version: &Database, rows: &[&Row]| {
+                    if matches!(table.as_str(), "chart_links" | "table_charts")
+                        && let [row] = rows
+                    {
+                        let chart = row.id("OTHER_ELEMENT_ID");
+                        return format!("{} (#{chart})", short(version.chart_name(chart)));
+                    }
                     if table == "any_to_any_elements"
                         && key[1] == base.attr("F_STREAM_ADDED")
                         && let [r] = rows
@@ -576,9 +594,9 @@ fn combine(
                 resolver.choose(Conflict {
                     key: id,
                     title,
-                    original: describe(bv),
-                    local: describe(lv),
-                    remote: describe(sv),
+                    original: describe(base, bv),
+                    local: describe(local, lv),
+                    remote: describe(remote, sv),
                     order: None,
                 })
             };

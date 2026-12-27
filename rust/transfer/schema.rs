@@ -239,6 +239,13 @@ impl Copy<'_> {
         let name = attr.get("ATTRIBUTE_NAME");
         let a = attr.attr();
         let kind = self.src.kind(a);
+        // Reusing a name must not skip the module check. A chart ID only
+        // identifies an object in its own project. Never silently omit the
+        // link or bind to a different chart with the same numeric ID.
+        ensure!(
+            attr.get("ATTRIBUTE_TYPE_PLUGIN_NAME") != "Chart",
+            "Поле с графиком требует самого графика и его источников. Для переноса всего проекта используйте «Сохранить как»."
+        );
         let mut left = self.groups[&q];
         let mut target = -1;
         if kind == "ElementList" {

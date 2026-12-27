@@ -23,6 +23,7 @@ const VALUES: &[&str] = &[
     "variants",
     "attached_files",
     "other_elements",
+    "chart_links",
 ];
 
 impl Database {
@@ -184,6 +185,13 @@ impl Project {
                     && let Some(&target) = mapping.get(&r.id("OTHER_ELEMENT"))
                 {
                     value.set("OTHER_ELEMENT", target);
+                }
+                if name == "chart_links" {
+                    ensure!(
+                        src.cell_chart_id(r.element(), r.attr()) == Some(r.id("OTHER_ELEMENT_ID")),
+                        "Проверьте ссылку на график"
+                    );
+                    src.check_chart_ref(r.id("OTHER_ELEMENT_ID"))?;
                 }
                 if name == "attached_files" {
                     ensure!(

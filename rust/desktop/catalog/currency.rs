@@ -221,6 +221,7 @@ mod tests {
             rank: 2,
             name: "Итого".into(),
             caption: None,
+            chart: None,
             variants: None,
             currency: Some(draft),
         });

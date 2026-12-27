@@ -9,6 +9,11 @@ pub(super) fn split_file(path: &str) -> Option<(Id, Id, &str)> {
 fn compatible(db: &Database, from: Id, to: Id) -> bool {
     let kind = db.kind(from);
     kind == db.kind(to)
+        && (kind != "Link"
+            || [from, to].into_iter().all(|attr| {
+                db.attribute(attr)
+                    .is_some_and(|r| r.get("ATTRIBUTE_TYPE_PLUGIN_NAME") == "Chart")
+            }))
         && (kind != "Currency" || db.currency_code(from) == db.currency_code(to))
         && matches!(
             kind,
@@ -21,6 +26,7 @@ fn compatible(db: &Database, from: Id, to: Id) -> bool {
                 | "Price"
                 | "File"
                 | "HTMLText"
+                | "Link"
         )
 }
 

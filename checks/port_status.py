@@ -342,6 +342,73 @@ def signatures(evidence):
         yield f"| {obj} | {len(names)} | {', '.join(names)} | {link} |"
 
 
+def java_cp():
+    import os
+    path = ROOT / "checks"
+    classes = []
+    for suffix in ("classes/java/main", "resources/main"):
+        classes.extend(sorted((path / "build").glob("*/" + suffix)))
+    return os.pathsep.join([str(p) for p in classes] + [
+        read(path / f).strip() for f in ("cp", "gui.cp")
+    ])
+
+
+def field_contract():
+    """Run the JDK on a fresh Rust fixture only. No user files are input."""
+    import os
+    subprocess.run(
+        ["cargo", "test", "--locked", "--test", "field_contract", "--", "--nocapture"],
+        cwd=ROOT, check=True,
+        env={**os.environ, "TAMUS_TEST_JAVA_FIELDS": "1", "CLASSPATH": java_cp()},
+    )
+
+
+def fields(evidence):
+    source = "common/src/main/java/com/ramussoft/common/attribute/AttributePlugin.java"
+    require("boolean isSystem()" in read(RAMUS / source), "Проверьте разделение типов полей")
+    reference = [s.split("\t") for s in read(ROOT / "checks/ramus_fields.tsv").splitlines()]
+    names = {name for _, name in reference}
+    require(len(names) == len(reference) == 34, "Проверьте реестр типов полей")
+    user = sorted(name for flag, name in reference if flag == "user")
+    system = sorted(name for flag, name in reference if flag == "system")
+    require(len(user) == 15 and len(system) == 19, "Изменился состав полей")
+    rust = read(ROOT / "rust/compatibility.rs")
+    require(names == set(re.findall(r'"Attribute\.([\w.]+)"', rust.split("const REGISTERED:")[1].split("];")[0])),
+            "Не совпадают реестр полей и список модулей")
+    java = "checks/FieldContract.java"
+    require(set(user) == set(re.findall(r'case "([\w.]+)" ->', read(ROOT / java))),
+            "Пример должен проверять каждое пользовательское поле ровно по назначению")
+    check = evidence.link("registered_user_fields_exchange_values_with_ramus", "Образец и проверка значений в Rust")
+    preview = evidence.link("one_template_renders_each_invoice_and_links_keep_their_own_source", "Два заказа и шаблон графика")
+    yield f"## Поля · {len(user)} пользовательских типов с проверкой · {len(system)} системных отдельно"
+    yield ""
+    yield (f"[Признак isSystem()]({JAVA}{source}) взят из реестра пустой базы Ramus. "
+           f"[Список](checks/ramus_fields.tsv) содержит {len(reference)} типов. "
+           "При обычном запуске тест проверяет образец в Rust. При отдельном запуске с Java "
+           "Ramus читает значения, переносит ссылку на график, меняет общий график и текст. "
+           "Затем Tamus проверяет новую копию. Сторонние расширения и все комбинации значений в выборку не входят.")
+    yield ""
+    yield f"{check} · {preview}"
+    yield ""
+    yield "| Тип | Проверка Java | Работа с полем в Rust |"
+    yield "| --- | --- | --- |"
+    custom = {
+        "Chart.Link": ("chart/fields", "write_chart_link"),
+        "Chart.TableChart": ("chart/fields", "set_table_chart"),
+        "IDEF0.DFDSName": ("dfds", "put_long_name"),
+        "Core.File": ("catalog/attachments", "attach_file"),
+        "Core.Price": ("catalog/prices", "set_price"),
+        "Core.Table": ("catalog", "add_table_row"),
+    }
+    for name in user:
+        module, symbol = custom.get(name, ("catalog", "set_cell_raw"))
+        check_java = code(java, f'case "{name}"', "FieldContract")
+        handler = code(f"rust/{module}.rs", f"fn {symbol}(", symbol)
+        yield f"| `{name}` | {check_java} | {handler} |"
+    yield ""
+    yield "Системные типы, которые в этот показатель не входят — " + ", ".join(f"`{n}`" for n in system) + "."
+
+
 def eval_contract(check_java=False):
     """Compare the saved sample with a fresh JDK 21 run when requested."""
     path = ROOT / "checks"
@@ -349,14 +416,8 @@ def eval_contract(check_java=False):
     if check_java:
         # Same class path as the Ramus round-trip checks. No project,
         # expression or script supplied by a user is loaded by the JVM.
-        import os
         import tempfile
-        classes = []
-        for suffix in ("classes/java/main", "resources/main"):
-            classes.extend(sorted((path / "build").glob("*/" + suffix)))
-        cp = os.pathsep.join([str(p) for p in classes] + [
-            read(path / f).strip() for f in ("cp", "gui.cp")
-        ])
+        cp = java_cp()
         with tempfile.TemporaryDirectory(prefix="tamus-eval-") as work:
             fresh = subprocess.check_output(
                 ["java", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
@@ -448,7 +509,7 @@ def report(evidence):
     yield "# Что перенесено из Ramus"
     yield ""
     yield ("Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/"
-           f"{VERSION}). В таблицах четыре независимых показателя. Их нельзя складывать или усреднять. "
+           f"{VERSION}). В таблицах пять независимых показателей. Их нельзя складывать или усреднять. "
            "Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.")
     yield ""
     yield ("[Сводка без повторов и команды окон и плагинов Ramus](ACTIONS.md) проверяются по регистрациям Java. "
@@ -460,6 +521,8 @@ def report(evidence):
     yield from signatures(evidence)
     yield ""
     yield from formula_functions(evidence)
+    yield ""
+    yield from fields(evidence)
     yield ""
     yield from modules(evidence)
     yield ""
@@ -474,7 +537,11 @@ def report(evidence):
            "затем выполните `python3 checks/port_status.py --java-eval`. Обычная проверка читает готовый TSV. "
            "Для запуска теста вычислений достаточно `cargo test --locked --test eval_contract`.")
     yield ""
-    yield ("Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из четырёх "
+    yield ("Для сверки полей в обеих программах после той же подготовки выполните "
+           "`python3 checks/port_status.py --java-fields`. Тест создаёт образец во временной папке. "
+           "Для проверки в Rust без Java достаточно `cargo test --locked --test field_contract`.")
+    yield ""
+    yield ("Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из пяти "
            "таблиц укажите `--log` с путём к текстовому журналу успешного запуска. "
            "Контрольный шаблон отдельно запускается командой "
            "`cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. "
@@ -486,9 +553,12 @@ if __name__ == "__main__":
     parser.add_argument("--write", action="store_true", help="перезаписать PORTING.md")
     parser.add_argument("--log", type=Path, help="текстовый журнал cargo test")
     parser.add_argument("--java-eval", action="store_true", help="сверить выражения с Eval на JDK 21")
+    parser.add_argument("--java-fields", action="store_true", help="сверить значения полей с Ramus на JDK 21")
     args = parser.parse_args()
     version = subprocess.check_output(["git", "-C", RAMUS, "rev-parse", "HEAD"], text=True).strip()
     require(version == VERSION, "Проверьте версию соседнего репозитория Ramus")
+    if args.java_fields:
+        field_contract()
     if args.java_eval:
         print(f"Выражений сверено с Eval Ramus · {len(eval_contract(True))}")
     evidence = Evidence(read(args.log) if args.log else None)

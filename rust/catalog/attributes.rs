@@ -37,7 +37,12 @@ pub(super) fn reusable(r: &Row) -> bool {
     let kind = r.get("ATTRIBUTE_TYPE_NAME");
     r.live()
         && !r.flag("ATTRIBUTE_SYSTEM")
-        && r.get("ATTRIBUTE_TYPE_PLUGIN_NAME") == "Core"
+        && r.get("ATTRIBUTE_TYPE_PLUGIN_NAME")
+            == if matches!(kind, "Link" | "TableChart") {
+                "Chart"
+            } else {
+                "Core"
+            }
         && !matches!(kind, "Table" | "ElementList")
         && KINDS.iter().any(|k| k.0 == kind)
 }
