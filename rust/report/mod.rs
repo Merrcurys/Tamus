@@ -5,10 +5,12 @@ mod format;
 mod graph;
 pub(crate) mod inline;
 mod jssp;
+mod links;
 mod markup;
 mod output;
 mod print;
 mod query;
+pub use links::{Caller, ReportUsage};
 pub use query::escape_name;
 pub(crate) use query::rename_qualifier;
 mod template;
@@ -177,6 +179,7 @@ impl Project {
         }
         let group = self.db.system(GROUP);
         ensure!(group >= 0, "Не установлен классификатор отчётов");
+        self.db.check_new_report_name(name.trim(), None)?;
         let prev = self
             .db
             .children(group, parent)
@@ -197,7 +200,7 @@ impl Project {
         let bytes = t.xml()?;
         let mut db = self.db.clone();
         db.put_file(&db.report_path(id), bytes)?;
-        db.rename_element(id, name.trim());
+        db.rename_with_links(id, name.trim())?;
         let model = t.props.get("ReportFunction");
         let mq = self
             .models
@@ -224,7 +227,9 @@ impl Project {
     pub fn rename_report(&mut self, id: Id, name: &str) -> Result<()> {
         self.db.check_report(id)?;
         ensure!(!name.trim().is_empty(), "Укажите название отчёта");
-        self.db.rename_element(id, name.trim());
+        let mut next = self.db.clone();
+        next.rename_with_links(id, name.trim())?;
+        self.db = next;
         Ok(())
     }
     pub fn delete_report(&mut self, id: Id) -> Result<()> {
@@ -234,6 +239,7 @@ impl Project {
             self.db.children(group, id).is_empty(),
             "Сначала переместите дочерние отчёты"
         );
+        self.db.report_usage(id)?.allow_delete(id)?;
         self.db.move_item(id, -1, usize::MAX)?;
         self.db.remove_elements(&[id].into_iter().collect());
         Ok(())

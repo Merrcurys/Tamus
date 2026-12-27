@@ -3,6 +3,7 @@
 //! never invokes its functions. Unsupported files stay intact in a project.
 mod lexer;
 mod methods;
+pub(crate) mod references;
 mod runtime;
 mod syntax;
 
@@ -20,7 +21,7 @@ use std::{
 use syntax::Module;
 
 const PREFIX: &str = "script/js/eval/";
-const MAX_SOURCE: usize = 256 * 1024;
+pub(crate) const MAX_SOURCE: usize = 256 * 1024;
 const MAX_LIBRARY: usize = 2 * 1024 * 1024;
 const MAX_MODULES: usize = 128;
 pub(crate) const TOTAL: usize = 8_000_000;
@@ -341,7 +342,7 @@ fn report_member(s: &str) -> bool {
 
 /// Markup is kept separate from statements, including quotation marks and
 /// line breaks. Dynamic insertions are escaped at the output boundary.
-fn template_program(source: &str) -> Result<Module> {
+fn template_code(source: &str, mut mark: impl FnMut(usize, usize, usize)) -> Result<String> {
     ensure!(source.len() <= MAX_SOURCE, "Шаблон JSSP превышает 256 КиБ");
     let mut program = String::new();
     let mut rest = source;
@@ -361,11 +362,13 @@ fn template_program(source: &str) -> Result<Module> {
         let (statement, after) = tag.split_once("%>").context("Не закрыт фрагмент <% … %>")?;
         if let Some(code) = statement.strip_prefix('=') {
             program.push_str("doc.printText(");
+            mark(program.len(), source.len() - tag.len() + 1, code.len());
             program.push_str(code);
             program.push_str(");");
         } else if statement.starts_with("--") && statement.ends_with("--") {
             program.extend(statement.matches('\n').map(|_| '\n'));
         } else {
+            mark(program.len(), source.len() - tag.len(), statement.len());
             program.push_str(statement);
             program.push('\n');
         }
@@ -375,7 +378,11 @@ fn template_program(source: &str) -> Result<Module> {
             "Слишком много фрагментов в шаблоне"
         );
     }
-    syntax::compile(&program, true)
+    Ok(program)
+}
+
+fn template_program(source: &str) -> Result<Module> {
+    syntax::compile(&template_code(source, |_, _, _| {})?, true)
 }
 pub(crate) fn validate_template(source: &str) -> Result<()> {
     template_program(source).map(|_| ())

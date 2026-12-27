@@ -15,12 +15,15 @@ pub(super) struct Token {
     pub kind: Kind,
     pub text: String,
     pub line: usize,
+    /// Byte range in the original UTF-8 input, including quotes for Text.
+    pub range: std::ops::Range<usize>,
 }
 pub(super) fn tokens(mut s: &str) -> Result<Vec<Token>> {
     ensure!(
         s.len() <= super::MAX_SOURCE,
         "Размер модуля превышает 256 КиБ"
     );
+    let len = s.len();
     let mut list = Vec::new();
     let mut line = 1;
     s = s.trim_start_matches('\u{feff}');
@@ -53,6 +56,7 @@ pub(super) fn tokens(mut s: &str) -> Result<Vec<Token>> {
                 kind: Kind::Text,
                 text: v,
                 line,
+                range: len - start.len()..len - s.len(),
             });
             continue;
         } else if c == '_' || c == '$' || c.is_alphabetic() {
@@ -96,12 +100,14 @@ pub(super) fn tokens(mut s: &str) -> Result<Vec<Token>> {
             kind,
             text: start[..start.len() - s.len()].into(),
             line,
+            range: len - start.len()..len - s.len(),
         });
     }
     list.push(Token {
         kind: Kind::End,
         text: String::new(),
         line,
+        range: len..len,
     });
     Ok(list)
 }

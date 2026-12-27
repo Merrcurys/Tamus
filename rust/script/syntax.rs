@@ -3,6 +3,7 @@
 //! Blocks and short-circuit operands become jumps, never a recursive AST.
 use super::{
     lexer::{self, Kind, Token},
+    references::{Call, Calls},
     runtime::Val,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -50,8 +51,17 @@ struct Parser {
     code: Vec<(usize, Op)>,
     breaks: Vec<Vec<usize>>,
     continues: Vec<usize>,
+    references: Option<Calls>,
 }
 pub(super) fn compile(source: &str, report: bool) -> Result<Module> {
+    compile_with(source, report, false).map(|(module, _)| module)
+}
+
+pub(super) fn report_calls(source: &str) -> Result<Calls> {
+    compile_with(source, true, true).map(|(_, refs)| refs)
+}
+
+fn compile_with(source: &str, report: bool, collect: bool) -> Result<(Module, Calls)> {
     let mut p = Parser {
         t: lexer::tokens(source)?,
         i: 0,
@@ -62,6 +72,7 @@ pub(super) fn compile(source: &str, report: bool) -> Result<Module> {
         code: vec![],
         breaks: vec![],
         continues: vec![],
+        references: collect.then(Calls::default),
     };
     let module = p.module().with_context(|| format!("Строка {}", p.line()))?;
     if !report {
@@ -87,7 +98,7 @@ pub(super) fn compile(source: &str, report: bool) -> Result<Module> {
             }
         }
     }
-    Ok(module)
+    Ok((module, p.references.unwrap_or_default()))
 }
 pub(super) fn builtin(s: &str) -> bool {
     matches!(
@@ -594,6 +605,7 @@ impl Parser {
         Ok(count)
     }
     fn primary(&mut self, d: usize) -> Result<()> {
+        let start = self.code.len();
         let token = &self.t[self.i];
         let kind = token.kind;
         match kind {
@@ -651,7 +663,36 @@ impl Parser {
                     "Недоступное свойство {name}"
                 );
                 if self.take("(") {
+                    let mut arg = self.i;
+                    let receiver_end = self.code.len();
                     let count = self.args(")", d)?;
+                    if name == "getReport"
+                        && let Some(refs) = self.references.as_mut()
+                    {
+                        let mut end = self.i - 1;
+                        // Only the built-in data object with a literal
+                        // argument is safe to rename. Local variables can
+                        // shadow that name inside a user function.
+                        let direct = matches!(&self.code[start..receiver_end], [(_,Op::Global(name))] if name=="data");
+                        while end >= arg + 3
+                            && self.t[arg].kind == Kind::Op
+                            && self.t[arg].text == "("
+                            && self.t[end - 1].kind == Kind::Op
+                            && self.t[end - 1].text == ")"
+                        {
+                            arg += 1;
+                            end -= 1;
+                        }
+                        if direct && count == 1 && end == arg + 1 && self.t[arg].kind == Kind::Text
+                        {
+                            refs.literal.push(Call {
+                                selector: self.t[arg].text.clone(),
+                                range: self.t[arg].range.clone(),
+                            });
+                        } else {
+                            refs.dynamic += 1;
+                        }
+                    }
                     self.emit(Op::Method(name, count));
                 } else {
                     self.emit(Op::Member(name));
