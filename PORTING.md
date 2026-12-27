@@ -1,6 +1,6 @@
 # Что перенесено из Ramus
 
-Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/209dd812c4de75e429e65058ff3479a5eef48c1e). В таблицах три независимых показателя. Их нельзя складывать или усреднять. Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.
+Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/209dd812c4de75e429e65058ff3479a5eef48c1e). В таблицах четыре независимых показателя. Их нельзя складывать или усреднять. Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.
 
 [Сводка без повторов и команды окон и плагинов Ramus](ACTIONS.md) проверяются по регистрациям Java. Этот список пересекается с командами главного окна и охватывает дополнительные действия, например, операции с матрицами и вложенными таблицами.
 
@@ -114,6 +114,19 @@
 | Table | 6 | `getCell(Integer, Integer)`, `getColumnCount()`, `getRowCount()`, `sort(Integer)`, `sort(Integer, String)`, `removeDublicates()` | [table.rs](rust/report/jssp/table.rs#L154) |
 | List | 4 | `get(Integer)`, `indexOf(Object)`, `isEmpty()`, `size()` | [methods.rs](rust/script/methods.rs#L141) |
 
+## Формулы · 46 имён в реестре · 60 контрольных выражений
+
+[FunctionFactory](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/core/src/main/java/com/ramussoft/eval/FunctionFactory.java) регистрирует функции из [StandardFunctions](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/core/src/main/java/com/ramussoft/eval/StandardFunctions.java) и подходящие методы Math. При совпадении имени приоритет имеет StandardFunctions. [Стенд на JDK 21](checks/EvalContract.java) повторяет отбор и вычисляет [контрольные выражения](checks/ramus_eval.tsv) через Eval самого Ramus.
+
+[Вычисление в Rust](rust/formula/value.rs#L214) · [Тест вычислений](tests/eval_contract.rs#L7) · [Тест выбора функций](rust/desktop/formulas/library.rs#L360)
+
+Результаты сравниваются до вывода в ячейку. Для части математических операций допустима разница до четырёх единиц последнего двоичного разряда. Для NOW проверяется интервал времени вызова, для RANDOM — диапазон от нуля включительно до единицы без неё. Проверка не охватывает все аргументы, региональные настройки вывода чисел, внешние модули и функции отдельных проектов.
+
+| Источник | Имён | Выражений | Функции |
+| --- | ---: | ---: | --- |
+| StandardFunctions | 9 | 17 | `LENGTH`, `MAX`, `MIN`, `N`, `NOW`, `NUMBER`, `S`, `STRING`, `SUBSTRING` |
+| Math | 37 | 43 | `ABS`, `ACOS`, `ASIN`, `ATAN`, `ATAN2`, `CBRT`, `CEIL`, `CLAMP`, `COPYSIGN`, `COS`, `COSH`, `EXP`, `EXPM1`, `FLOOR`, `FMA`, `GETEXPONENT`, `HYPOT`, `IEEEREMAINDER`, `LOG`, `LOG10`, `LOG1P`, `NEXTAFTER`, `NEXTDOWN`, `NEXTUP`, `POW`, `RANDOM`, `RINT`, `ROUND`, `SIGNUM`, `SIN`, `SINH`, `SQRT`, `TAN`, `TANH`, `TODEGREES`, `TORADIANS`, `ULP` |
+
 ## Модули Gradle · в 25 из 27 находится хотя бы один проверяемый сценарий
 
 В [settings.gradle](https://github.com/Vitaliy-Yakovchuk/ramus/blob/209dd812c4de75e429e65058ff3479a5eef48c1e/settings.gradle) исключены повторное включение script-framework и тестовый storage-test. Исходники web-service отдельно лежат вне этого перечня. Для каждой области приведён один пример кода и один связанный тест. Это показывает охват областей, не полноту переноса модуля.
@@ -154,4 +167,6 @@
 
 Расположите эталонный репозиторий в соседнем каталоге `../ramus`. Нужны Python 3 и утилита `pdftotext` из Poppler. Команда `python3 checks/port_status.py` проверяет списки, ссылки и наличие реализаций. Сопоставление действий сделано вручную. После проверки новых возможностей обновите его и выполните `python3 checks/port_status.py --write`.
 
-Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из трёх таблиц укажите `--log` с путём к текстовому журналу успешного запуска. Контрольный шаблон отдельно запускается командой `cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. Сценарии ручной проверки платформ и ограничения описаны в [STATUS.md](STATUS.md).
+Чтобы получить значения формул заново, соберите эталон командой `gradle -p checks gui cp` на JDK 21, затем выполните `python3 checks/port_status.py --java-eval`. Обычная проверка читает готовый TSV. Для запуска теста вычислений достаточно `cargo test --locked --test eval_contract`.
+
+Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из четырёх таблиц укажите `--log` с путём к текстовому журналу успешного запуска. Контрольный шаблон отдельно запускается командой `cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. Сценарии ручной проверки платформ и ограничения описаны в [STATUS.md](STATUS.md).

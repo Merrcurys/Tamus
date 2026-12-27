@@ -162,7 +162,7 @@ pub(super) fn accepts(name: &str, n: usize) -> Option<bool> {
         "ABS" | "ROUND" | "CEIL" | "FLOOR" | "LENGTH" | "SQRT" | "SIN" | "COS" | "TAN" | "ASIN"
         | "ACOS" | "ATAN" | "SINH" | "COSH" | "TANH" | "LOG" | "LOG10" | "LOG1P" | "EXP"
         | "EXPM1" | "RINT" | "SIGNUM" | "TODEGREES" | "TORADIANS" | "CBRT" | "NEXTUP"
-        | "NEXTDOWN" | "ULP" => n == 1,
+        | "NEXTDOWN" | "ULP" | "GETEXPONENT" => n == 1,
         "NUMBER" | "N" | "STRING" | "S" => (1..=2).contains(&n),
         "POW" | "HYPOT" | "ATAN2" | "COPYSIGN" | "NEXTAFTER" | "IEEEREMAINDER" => n == 2,
         "SUBSTRING" | "FMA" | "CLAMP" => n == 3,
@@ -176,6 +176,41 @@ pub(super) fn validate_function(name: &str, n: usize) -> Result<()> {
     ensure!(count, "Неверное число параметров {name} ({n})");
     Ok(())
 }
+// StandardFunctions.STRING(number, separator) uses Double.toString,
+// independently of the shorter display format used by STRING(number).
+fn java_double(n: f64) -> String {
+    if n == 0. || (1e-3..1e7).contains(&n.abs()) {
+        return format!("{n:?}");
+    }
+    let short = format!("{n:E}");
+    if short.contains('.') {
+        short
+    } else {
+        format!("{n:.1E}")
+    }
+}
+
+// IEEE remainder uses the nearest integer quotient with ties to even.
+// Forming x/y directly can overflow or lose all of the low bits. Reduce
+// with fmod first. Compare complementary distances without halving a
+// subnormal divisor. At a tie modulo 2*y identifies odd quotients.
+fn ieee_remainder(x: f64, y: f64) -> Result<f64> {
+    let d = y.abs();
+    ensure!(d != 0., "Деление на ноль в IEEEREMAINDER");
+    let r = x.abs() % d;
+    let other = d - r;
+    let result = if r > other || r == other && x.abs() % (d + d) >= d {
+        -other
+    } else {
+        r
+    };
+    Ok(if x.is_sign_negative() {
+        -result
+    } else {
+        result
+    })
+}
+
 pub(super) fn call(name: &str, args: &[Value]) -> Result<Value> {
     validate_function(name, args.len())?;
     let x = || args[0].as_number();
@@ -184,17 +219,19 @@ pub(super) fn call(name: &str, args: &[Value]) -> Result<Value> {
         "NOW" => Value::Date(Utc::now()),
         "RANDOM" => Value::Number(fastrand::f64()),
         "NUMBER" | "N" if args.len() == 2 => {
-            let sep = args[1].as_text();
-            ensure!(sep.chars().count() == 1, "Нужен один разделитель");
+            let Value::Text(sep) = &args[1] else {
+                bail!("Разделитель NUMBER должен быть строкой")
+            };
+            ensure!(sep.encode_utf16().count() == 1, "Нужен один разделитель");
             let separator = sep.chars().next().unwrap();
             let digits = args[0]
                 .as_text()
                 .chars()
                 .filter_map(|c| {
-                    if c == separator {
-                        Some('.')
-                    } else if c.is_ascii_digit() {
+                    if c.is_ascii_digit() {
                         Some(c)
+                    } else if c == separator {
+                        Some('.')
                     } else {
                         None
                     }
@@ -205,7 +242,7 @@ pub(super) fn call(name: &str, args: &[Value]) -> Result<Value> {
         "STRING" | "S" if args.len() == 2 => {
             let s = args[1].as_text();
             let n = x()?;
-            Value::text(format!("{n:?}").replace('.', &s))?
+            Value::text(java_double(n).replace('.', &s))?
         }
         "STRING" | "S" => Value::text(args[0].as_text())?,
         "LENGTH" => Value::Number(args[0].as_text().encode_utf16().count() as f64),
@@ -243,11 +280,13 @@ pub(super) fn call(name: &str, args: &[Value]) -> Result<Value> {
                 "FLOOR" => v.floor(),
                 "SQRT" => v.sqrt(),
                 "ROUND" => {
-                    if v.fract() == -0.5 {
+                    let value = if v.fract() == -0.5 {
                         v.ceil()
                     } else {
                         v.round()
-                    }
+                    };
+                    // java.lang.Math.round returns a long, including saturation.
+                    (value as i64) as f64
                 }
                 "RINT" => v.round_ties_even(),
                 "SIN" => v.sin(),
@@ -304,10 +343,8 @@ pub(super) fn call(name: &str, args: &[Value]) -> Result<Value> {
                         v.abs().next_up() - v.abs()
                     }
                 }
-                "IEEEREMAINDER" => {
-                    let b = y()?;
-                    v - (v / b).round_ties_even() * b
-                }
+                "GETEXPONENT" => f64::from(((v.to_bits() >> 52) & 0x7ff) as i32 - 1023),
+                "IEEEREMAINDER" => ieee_remainder(v, y()?)?,
                 _ => bail!("Неизвестная функция {name}"),
             })?
         }

@@ -1,4 +1,5 @@
 use super::*;
+mod library;
 use tamus::formula::{self, Reference, Target};
 
 pub(super) struct FormulaEditor {
@@ -9,6 +10,7 @@ pub(super) struct FormulaEditor {
     error: Option<String>,
     other_group: Id,
     other_row: Id,
+    filter: Option<String>,
 }
 
 impl Editor {
@@ -38,6 +40,7 @@ impl Editor {
             example: Some(self.catalog.item),
             other_group: self.catalog.q,
             other_row: -1,
+            filter: None,
         }));
     }
     pub(super) fn formula_button(&mut self, ui: &mut Ui, target: Target) {
@@ -100,6 +103,7 @@ impl Editor {
             f.error = None;
         }
         let mut insert = None;
+        let mut takes_value = false;
         ui.horizontal_wrapped(|ui| {
             ui.menu_button("Вставить поле", |ui| {
                 egui::ScrollArea::vertical()
@@ -194,51 +198,18 @@ impl Editor {
                         });
                 }
             });
-            ui.menu_button("Функции", |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(240.)
-                    .show(ui, |ui| {
-                        for (function, help) in [
-                            ("ROUND()", "Округление"),
-                            ("ABS()", "Модуль"),
-                            ("MIN(;)", "Минимум"),
-                            ("MAX(;)", "Максимум"),
-                            ("SQRT()", "Корень"),
-                            ("FLOOR()", "Округлить вниз"),
-                            ("CEIL()", "Округлить вверх"),
-                            ("NUMBER()", "В число"),
-                            ("STRING()", "В текст"),
-                            ("LENGTH()", "Длина"),
-                            ("SUBSTRING(;;)", "Фрагмент строки"),
-                            ("NOW()", "Дата"),
-                            ("RANDOM()", "Случайное число"),
-                            ("()?0:1", "Условие"),
-                        ] {
-                            if ui.button(format!("{function}   {help}")).clicked() {
-                                insert = Some(function.to_owned());
-                                ui.close();
-                            }
-                        }
-                        for m in self.project().db.modules() {
-                            ui.separator();
-                            ui.label(subtle(&m.name));
-                            if let Some(issue) = m.issue {
-                                ui.colored_label(palette().amber, issue);
-                                continue;
-                            }
-                            for f in m.functions {
-                                if ui.button(f.label()).clicked() {
-                                    insert = Some(format!(
-                                        "{}({})",
-                                        f.name,
-                                        ";".repeat(f.arguments.len().saturating_sub(1))
-                                    ));
-                                    ui.close();
-                                }
-                            }
-                        }
-                    });
-            });
+            match ui
+                .menu_button("Функции", |ui| library::pick(ui, db, &mut f.filter))
+                .inner
+            {
+                Some(Some((template, wrap))) => {
+                    insert = Some(template);
+                    takes_value = wrap;
+                    f.filter = None;
+                }
+                Some(None) => {}
+                None => f.filter = None,
+            }
             for op in ["+", "−", "×", "/", "^"] {
                 if ui.small_button(op).clicked() {
                     insert = Some(
@@ -256,19 +227,12 @@ impl Editor {
             // egui's cursor is a character offset, not a byte index.
             let mut state = egui::TextEdit::load_state(ui.ctx(), response.id).unwrap_or_default();
             let offset = state.cursor.char_range().map(|r| r.sorted_cursors());
-            let pos = |n: usize| {
-                f.source
-                    .char_indices()
-                    .nth(n)
-                    .map_or(f.source.len(), |(i, _)| i)
-            };
-            let start = offset.as_ref().map_or(f.source.len(), |r| pos(r[0].index));
-            let end = offset.as_ref().map_or(start, |r| pos(r[1].index));
-            let cursor = f.source[..start].chars().count()
-                + insert
-                    .find('(')
-                    .map_or_else(|| insert.chars().count(), |i| insert[..=i].chars().count());
-            f.source.replace_range(start..end, &insert);
+            let cursor = library::apply(
+                &mut f.source,
+                offset.map(|[a, b]| [a.index, b.index]),
+                &insert,
+                takes_value,
+            );
             state
                 .cursor
                 .set_char_range(Some(egui::text::CCursorRange::one(
@@ -309,7 +273,8 @@ impl Editor {
         let mut keep = true;
         ui.horizontal(|ui| {
             if primary(ui, "Применить").clicked()
-                || ui.input(|i| i.modifiers.command && i.key_pressed(Key::Enter))
+                || (f.filter.is_none()
+                    && ui.input(|i| i.modifiers.command && i.key_pressed(Key::Enter)))
             {
                 match self.doc.edit("Изменение формулы", |p| {
                     p.set_formula(target, &f.source, f.automatic)

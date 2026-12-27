@@ -342,6 +342,79 @@ def signatures(evidence):
         yield f"| {obj} | {len(names)} | {', '.join(names)} | {link} |"
 
 
+def eval_contract(check_java=False):
+    """Compare the saved sample with a fresh JDK 21 run when requested."""
+    path = ROOT / "checks"
+    reference = read(path / "ramus_eval.tsv").splitlines()
+    if check_java:
+        # Same class path as the Ramus round-trip checks. No project,
+        # expression or script supplied by a user is loaded by the JVM.
+        import os
+        import tempfile
+        classes = []
+        for suffix in ("classes/java/main", "resources/main"):
+            classes.extend(sorted((path / "build").glob("*/" + suffix)))
+        cp = os.pathsep.join([str(p) for p in classes] + [
+            read(path / f).strip() for f in ("cp", "gui.cp")
+        ])
+        with tempfile.TemporaryDirectory(prefix="tamus-eval-") as work:
+            fresh = subprocess.check_output(
+                ["java", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
+                 "-Djava.awt.headless=true", f"-Duser.home={work}", "-cp", cp,
+                 str(path / "EvalContract.java")], encoding="utf-8", cwd=work
+            ).splitlines()
+        require(fresh == reference, "Реестр или результаты формул Java изменились. Сверьте JDK и файл ramus_eval.tsv")
+    return reference
+
+
+def formula_functions(evidence):
+    base = "core/src/main/java/com/ramussoft/eval/"
+    factory = read(RAMUS / base / "FunctionFactory.java")
+    require("addFunctionClass(StandardFunctions.class)" in factory and "addNativeClass(Math.class)" in factory,
+            "Изменился реестр функций Ramus")
+    custom = read(RAMUS / base / "StandardFunctions.java")
+    builtin = set(re.findall(r"public static EObject ([A-Z]+)\(", custom))
+    values = "rust/formula/value.rs"
+    evaluator = read(ROOT / values)
+    examples = eval_contract()
+    names = Counter()
+    seen = set()
+    for row in examples:
+        name, expr, kind, expected = row.split("\t")
+        require(expr.startswith(name+"(") and expr not in seen and expected and
+                kind in {"number", "text", "random", "date"}, row)
+        require(f'"{name}"' in evaluator, f"Нет обработчика {name}")
+        seen.add(expr)
+        names[name] += 1
+    require(len(examples) == 60 and len(names) == 46 and len(builtin) == 9 and builtin <= names.keys(),
+            "Уточните состав функций на JDK 21")
+    check = evidence.link("java_eval_contract_covers_every_standard_and_native_function", "Тест вычислений")
+    menu = evidence.link("menu_examples_and_names_cover_the_java_formula_registry", "Тест выбора функций")
+    handler = code(values, "fn call(", "Вычисление в Rust")
+    yield f"## Формулы · {len(names)} имён в реестре · {len(examples)} контрольных выражений"
+    yield ""
+    yield (f"[FunctionFactory]({JAVA}{base}FunctionFactory.java) регистрирует функции из "
+           f"[StandardFunctions]({JAVA}{base}StandardFunctions.java) и подходящие методы Math. "
+           "При совпадении имени приоритет имеет StandardFunctions. "
+           "[Стенд на JDK 21](checks/EvalContract.java) повторяет отбор и вычисляет "
+           "[контрольные выражения](checks/ramus_eval.tsv) через Eval самого Ramus.")
+    yield ""
+    yield f"{handler} · {check} · {menu}"
+    yield ""
+    yield ("Результаты сравниваются до вывода в ячейку. Для части математических операций "
+           "допустима разница до четырёх единиц последнего двоичного разряда. Для NOW "
+           "проверяется интервал времени вызова, для RANDOM — диапазон от нуля включительно "
+           "до единицы без неё. Проверка не охватывает все аргументы, региональные настройки "
+           "вывода чисел, внешние модули и функции отдельных проектов.")
+    yield ""
+    yield "| Источник | Имён | Выражений | Функции |"
+    yield "| --- | ---: | ---: | --- |"
+    for label, group in [("StandardFunctions", builtin), ("Math", names.keys() - builtin)]:
+        count = sum(names[n] for n in group)
+        items = ", ".join(f"`{n}`" for n in sorted(group))
+        yield f"| {label} | {len(group)} | {count} | {items} |"
+
+
 def modules(evidence):
     names = set(re.findall(r"^include ':(.*?)'", read(RAMUS / "settings.gradle"), re.M))
     runtime = sorted(m for m in names if any((RAMUS/m/"src/main/java").rglob("*.java")))
@@ -375,7 +448,7 @@ def report(evidence):
     yield "# Что перенесено из Ramus"
     yield ""
     yield ("Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/"
-           f"{VERSION}). В таблицах три независимых показателя. Их нельзя складывать или усреднять. "
+           f"{VERSION}). В таблицах четыре независимых показателя. Их нельзя складывать или усреднять. "
            "Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.")
     yield ""
     yield ("[Сводка без повторов и команды окон и плагинов Ramus](ACTIONS.md) проверяются по регистрациям Java. "
@@ -386,6 +459,8 @@ def report(evidence):
     yield ""
     yield from signatures(evidence)
     yield ""
+    yield from formula_functions(evidence)
+    yield ""
     yield from modules(evidence)
     yield ""
     yield "## Как повторить"
@@ -395,7 +470,11 @@ def report(evidence):
            "ссылки и наличие реализаций. Сопоставление действий сделано вручную. После проверки новых "
            "возможностей обновите его и выполните `python3 checks/port_status.py --write`.")
     yield ""
-    yield ("Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из трёх "
+    yield ("Чтобы получить значения формул заново, соберите эталон командой `gradle -p checks gui cp` на JDK 21, "
+           "затем выполните `python3 checks/port_status.py --java-eval`. Обычная проверка читает готовый TSV. "
+           "Для запуска теста вычислений достаточно `cargo test --locked --test eval_contract`.")
+    yield ""
+    yield ("Запустите `cargo test --locked --workspace -- --include-ignored`. Для проверки всех тестов из четырёх "
            "таблиц укажите `--log` с путём к текстовому журналу успешного запуска. "
            "Контрольный шаблон отдельно запускается командой "
            "`cargo test --locked --test jssp guide_contract_for_all_34_jssp_signatures`. "
@@ -406,9 +485,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--write", action="store_true", help="перезаписать PORTING.md")
     parser.add_argument("--log", type=Path, help="текстовый журнал cargo test")
+    parser.add_argument("--java-eval", action="store_true", help="сверить выражения с Eval на JDK 21")
     args = parser.parse_args()
     version = subprocess.check_output(["git", "-C", RAMUS, "rev-parse", "HEAD"], text=True).strip()
     require(version == VERSION, "Проверьте версию соседнего репозитория Ramus")
+    if args.java_eval:
+        print(f"Выражений сверено с Eval Ramus · {len(eval_contract(True))}")
     evidence = Evidence(read(args.log) if args.log else None)
     lines = list(report(evidence))
     if args.log:
