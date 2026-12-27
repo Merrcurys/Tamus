@@ -277,7 +277,8 @@ impl End {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Font {
     pub name: String,
     pub size: i32,

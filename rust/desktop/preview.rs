@@ -1,5 +1,6 @@
 //! Read-only browser preview. A worker only renders a snapshot. Binding
-//! the socket and opening a browser require a still-open, confirmed dialog.
+//! the socket requires a still-open dialog. Explicit startup opt-in never
+//! opens the user's browser or attaches to subsequent project switches.
 use super::*;
 use std::sync::mpsc::{self, TryRecvError};
 use tamus::web::preview::{Preview, Snapshot};
@@ -89,6 +90,17 @@ impl Editor {
         }
     }
 
+    pub(super) fn start_preview_if_requested(&mut self) {
+        if self.prefs.options.preview_at_start
+            && self.dialog.is_none()
+            && self.working.as_ref().is_some_and(|w| !w.is_directory())
+        {
+            let mut form = Form::default();
+            form.start(&self.doc, false);
+            self.dialog = Some(Dialog::Preview(form));
+        }
+    }
+
     pub(super) fn open_preview(&mut self) {
         self.dialog = Some(Dialog::Preview(Form::default()));
     }
@@ -115,7 +127,7 @@ impl Editor {
                 active
             }
             slot @ None => slot.insert(Active {
-                server: Preview::start(snapshot)?,
+                server: Preview::on_port(snapshot, self.prefs.options.port)?,
                 revision,
             }),
         };
@@ -161,6 +173,12 @@ impl Editor {
             });
             ui.label("Ссылка доступна всем, у кого она есть на этом компьютере. После остановки уже загруженная страница останется в браузере.");
         } else {
+            if self.prefs.options.port != 0 {
+                ui.label(subtle(format!(
+                    "Порт {} · Изменить можно в настройках Tamus",
+                    self.prefs.options.port
+                )));
+            }
             ui.label("Tamus запустит временный сервер на 127.0.0.1. По отдельной ссылке на этом компьютере можно будет посмотреть диаграммы, таблицы и отчёты, включая несохранённые изменения.");
             ui.label("Вложенные файлы останутся в проекте. В браузере будут видны их имена. Не передавайте ссылку другим пользователям компьютера.");
         }

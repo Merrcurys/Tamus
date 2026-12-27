@@ -25,20 +25,7 @@ pub(super) struct Format {
 }
 
 fn family(value: &str) -> Option<Family> {
-    for font in value.split(',') {
-        let font = font.trim().trim_matches(['\'', '"']);
-        match font.to_ascii_lowercase().as_str() {
-            "times new roman" | "times" | "liberation serif" | "georgia" | "serif" | "cambria" => {
-                return Some(Family::Serif);
-            }
-            "courier" | "courier new" | "monospaced" | "monospace" | "liberation mono"
-            | "consolas" | "menlo" => return Some(Family::Mono),
-            "arial" | "liberation sans" | "helvetica" | "tahoma" | "verdana" | "calibri"
-            | "sans-serif" | "sansserif" => return Some(Family::Sans),
-            _ => {}
-        }
-    }
-    None
+    Family::named(value)
 }
 
 fn alignment(value: &str) -> Option<&'static str> {

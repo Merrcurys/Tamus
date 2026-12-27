@@ -43,11 +43,21 @@ pub struct Preview {
 
 impl Preview {
     pub fn start(snapshot: Snapshot) -> Result<Self> {
+        Self::on_port(snapshot, 0)
+    }
+
+    /// The socket always stays on loopback. A fixed port does not replace
+    /// the secret part of the address and cannot weaken the origin check.
+    pub fn on_port(snapshot: Snapshot, port: u16) -> Result<Self> {
+        ensure!(
+            port == 0 || port >= 1024,
+            "Укажите 0 или порт от 1024 до 65535"
+        );
         let mut random = [0; 24];
         getrandom::fill(&mut random)
             .map_err(|e| anyhow::anyhow!("Не удалось создать приватную ссылку: {e}"))?;
         let path = format!("/{}/", URL_SAFE_NO_PAD.encode(random));
-        let socket = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        let socket = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
             .context("Не удалось открыть сервер просмотра на 127.0.0.1")?;
         socket.set_nonblocking(true)?;
         let address = socket.local_addr()?;

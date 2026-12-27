@@ -50,12 +50,39 @@ pub(crate) enum Family {
     Mono,
 }
 impl Family {
+    pub(crate) fn named(value: &str) -> Option<Family> {
+        for font in value.split(',') {
+            let font = font.trim().trim_matches(['\'', '"']);
+            match font.to_ascii_lowercase().as_str() {
+                "times new roman" | "times" | "liberation serif" | "georgia" | "serif"
+                | "cambria" => {
+                    return Some(Family::Serif);
+                }
+                "courier" | "courier new" | "monospaced" | "monospace" | "liberation mono"
+                | "consolas" | "menlo" => return Some(Family::Mono),
+                "arial" | "liberation sans" | "helvetica" | "tahoma" | "verdana" | "calibri"
+                | "sans-serif" | "sansserif" => return Some(Family::Sans),
+                _ => {}
+            }
+        }
+        None
+    }
     pub(crate) const ALL: [Self; 3] = [Self::Sans, Self::Serif, Self::Mono];
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Sans => "Liberation Sans",
             Self::Serif => "Liberation Serif",
             Self::Mono => "Liberation Mono",
+        }
+    }
+}
+impl Font {
+    pub(crate) fn family(&self) -> Family {
+        match self.name.as_str() {
+            "Tahoma" | "Arial" | "Dialog" | "SansSerif" | "Liberation Sans" | "" => Family::Sans,
+            "Times New Roman" | "Serif" | "Liberation Serif" => Family::Serif,
+            "Courier New" | "Monospaced" | "Liberation Mono" => Family::Mono,
+            _ => Family::named(&self.name).unwrap_or_default(),
         }
     }
 }
@@ -137,6 +164,12 @@ pub enum SheetStyle {
     #[default]
     Original,
     Dark,
+    /// Personal on-screen paper. Never passed to file or print exports.
+    Display {
+        dark: bool,
+        background: u32,
+        secondary: u8,
+    },
     /// White paper, keeping the model's colours.
     Paper,
     /// Black strokes and text with white fills.
@@ -144,43 +177,50 @@ pub enum SheetStyle {
 }
 
 impl SheetStyle {
-    fn sheet(self) -> &'static str {
+    fn sheet(self) -> std::borrow::Cow<'static, str> {
         match self {
-            Self::Original => "#ffffeb",
-            Self::Paper | Self::Monochrome => "#ffffff",
-            Self::Dark => "#1a2738",
+            Self::Original => "#ffffeb".into(),
+            Self::Paper | Self::Monochrome => "#ffffff".into(),
+            Self::Dark => "#1a2738".into(),
+            Self::Display { background, .. } => format!("#{:06x}", background & 0xffffff).into(),
         }
     }
     fn line(self) -> &'static str {
         match self {
-            Self::Original | Self::Paper | Self::Monochrome => "black",
-            Self::Dark => "#aabdd4",
+            Self::Dark | Self::Display { dark: true, .. } => "#aabdd4",
+            _ => "black",
         }
     }
-    fn cutout(self) -> &'static str {
+    fn cutout(self) -> std::borrow::Cow<'static, str> {
         match self {
-            Self::Original | Self::Paper | Self::Monochrome => "white",
-            Self::Dark => self.sheet(),
+            Self::Dark | Self::Display { dark: true, .. } => self.sheet(),
+            _ => "white".into(),
         }
     }
     fn block(self, rgb: u32) -> u32 {
         match self {
-            Self::Original | Self::Paper => return rgb,
+            Self::Original | Self::Paper | Self::Display { dark: false, .. } => return rgb,
             Self::Monochrome => return 0xffffff,
-            Self::Dark => {}
+            Self::Dark | Self::Display { dark: true, .. } => {}
         }
         if matches!(rgb, 0xffffff | 0xffffeb) {
             return 0x2d435f;
         }
         // Keep custom fills visibly distinct and sufficiently dark for labels.
         let [_, r, g, b] = rgb.to_be_bytes();
-        u32::from_be_bytes([0, 17 + r / 4, 25 + g / 4, 34 + b / 4])
+        let (r, g, b) = (17 + r / 4, 25 + g / 4, 34 + b / 4);
+        // Keep saturated accents but limit the brightness of pastel fills
+        // so their text remains legible after the dark-theme conversion.
+        let luma = (54 * u32::from(r) + 183 * u32::from(g) + 19 * u32::from(b)) / 256;
+        let shade = (luma.saturating_sub(65) as u8).min(r.min(g).min(b).saturating_sub(19));
+        let tint = |v: u8| v - shade;
+        u32::from_be_bytes([0, tint(r), tint(g), tint(b)])
     }
     fn ink(self, rgb: u32) -> u32 {
         match self {
-            Self::Original | Self::Paper => return rgb,
+            Self::Original | Self::Paper | Self::Display { dark: false, .. } => return rgb,
             Self::Monochrome => return 0,
-            Self::Dark => {}
+            Self::Dark | Self::Display { dark: true, .. } => {}
         }
         if rgb == 0 {
             return 0xe2edfc;
@@ -219,6 +259,18 @@ impl Svg {
         let slant = if style & 2 != 0 { "italic" } else { "normal" };
         write!(self.0,"<text x=\"{}\" y=\"{}\" text-anchor=\"{anchor}\" font-size=\"{size}\" font-weight=\"{weight}\" font-style=\"{slant}\" stroke=\"none\" fill=\"#{color:06x}\">{}</text>",p.x,p.y,escape(text)).unwrap();
     }
+    /// Only known embedded names can become SVG attributes. The original
+    /// RSF font name stays intact even if the family isn't installed.
+    fn with_font(&mut self, font: &Font, run: impl FnOnce(&mut Self)) {
+        let family = font.family();
+        if family == Family::Sans {
+            run(self);
+            return;
+        }
+        write!(self.0, "<g font-family=\"{}\">", family.name()).unwrap();
+        run(self);
+        self.0.push_str("</g>");
+    }
     fn field(&mut self, x: f64, y: f64, w: f64, anchor: &str, text: &str) {
         let size = 9.35;
         let mut s = String::new();
@@ -242,14 +294,14 @@ impl Svg {
         }
         let mut size = f64::from(font.size.clamp(4, 240));
         let width = (r.w - 3.).max(1.);
-        let mut lines = wrap(text, width, size, font.style);
+        let mut lines = font.family().wrap(text, width, size, font.style);
         if center {
             while lines.len() as f64 * size * (if lines.len() == 1 { 1.08 } else { 1.22 })
                 > r.h + 0.001
                 && size > 6.
             {
                 size = (size * 0.9).max(6.);
-                lines = wrap(text, width, size, font.style);
+                lines = font.family().wrap(text, width, size, font.style);
             }
         }
         let line_h = (size * 1.45)
@@ -322,7 +374,12 @@ impl Svg {
         let w = p.area().w;
         let y = TOP + p.area().h;
         let sx = w / 800.;
-        self.rect(Rect::new(0., 0., w, y + BOTTOM), self.1.sheet(), "none", 0.);
+        self.rect(
+            Rect::new(0., 0., w, y + BOTTOM),
+            &self.1.sheet(),
+            "none",
+            0.,
+        );
         self.rect(
             Rect::new(0.35, 0.35, w - 0.7, y + BOTTOM - 0.7),
             "none",
@@ -720,7 +777,7 @@ impl Svg {
             return;
         }
         if !e.transparent {
-            self.rect(r, self.1.sheet(), "none", 0.);
+            self.rect(r, &self.1.sheet(), "none", 0.);
         }
         if let Some((anchor, edge)) = path.callout() {
             let [_, a, b, _] = crate::layout::squiggle(anchor, edge);
@@ -744,7 +801,11 @@ impl Svg {
             &e.name,
             &e.font,
             e.color,
-            e.name.lines().count() == 1 && measure(&e.name, e.font.size as f64, e.font.style) < r.w,
+            e.name.lines().count() == 1
+                && e.font
+                    .family()
+                    .measure(&e.name, e.font.size as f64, e.font.style)
+                    < r.w,
         );
     }
 }
@@ -842,19 +903,21 @@ fn compose(
             .pages
             .get(&b.id)
             .is_none_or(|d| !d.blocks.iter().any(Block::process));
-        s.block(m, b, p.notation, leaf, &code);
+        s.with_font(&b.font, |s| s.block(m, b, p.notation, leaf, &code));
         if let Some(t) = &mut parts {
             t.breaks.push(s.0.len());
         }
     }
     for (a, path) in p.arrows.iter().zip(&lines) {
-        s.label(a, path);
+        s.with_font(&a.font, |s| s.label(a, path));
         if let Some(t) = &mut parts {
             t.breaks.push(s.0.len());
         }
     }
     for note in &p.notes {
-        s.paragraph(note.rect, &note.text, &note.font, note.color, false);
+        s.with_font(&note.font, |s| {
+            s.paragraph(note.rect, &note.text, &note.font, note.color, false)
+        });
         if let Some(t) = &mut parts {
             t.breaks.push(s.0.len());
         }

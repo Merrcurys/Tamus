@@ -505,7 +505,9 @@ impl Editor {
             && let Some(names) = values
         {
             let r = self.doc.edit("Процессы из списка", |p| {
-                p.insert_processes(f.page, &names, f.layout, f.order)
+                let ids = p.insert_processes(f.page, &names, f.layout, f.order)?;
+                self.prefs.options.new_blocks(p, f.page, &ids);
+                Ok(ids)
             });
             if let Some(ids) = self.result(r) {
                 self.doc

@@ -2,7 +2,7 @@ use super::*;
 mod dfds;
 use egui::{CollapsingHeader, ComboBox, DragValue, TextEdit};
 
-fn color(ui: &mut Ui, label: &str, rgb: &mut u32) {
+pub(super) fn color(ui: &mut Ui, label: &str, rgb: &mut u32) {
     let mut bytes = [(*rgb >> 16) as u8, (*rgb >> 8) as u8, *rgb as u8];
     ui.horizontal(|ui| {
         if ui.color_edit_button_srgb(&mut bytes).changed() {
@@ -12,10 +12,15 @@ fn color(ui: &mut Ui, label: &str, rgb: &mut u32) {
     });
 }
 
-fn font(ui: &mut Ui, font: &mut model::Font, ink: &mut u32) {
+pub(super) fn font(ui: &mut Ui, font: &mut model::Font, ink: &mut u32) {
     section(ui, "Текст");
     ui.horizontal(|ui| {
-        ui.add(DragValue::new(&mut font.size).range(5..=120).suffix(" пт"));
+        ui.add(
+            DragValue::new(&mut font.size)
+                .range(4..=240)
+                .clamp_existing_to_range(false)
+                .suffix(" пт"),
+        );
         if ui
             .selectable_label(font.style & 1 != 0, bold("Ж", 14.))
             .on_hover_text("Полужирный")
@@ -32,6 +37,23 @@ fn font(ui: &mut Ui, font: &mut model::Font, ink: &mut u32) {
         }
         color(ui, "", ink);
     });
+    ComboBox::from_id_salt("family")
+        .width(ui.available_width().min(207.))
+        .truncate()
+        .selected_text(&font.name)
+        .show_ui(ui, |ui| {
+            for name in [
+                "Tahoma",
+                "Liberation Sans",
+                "Liberation Serif",
+                "Liberation Mono",
+                "Arial",
+                "Times New Roman",
+                "Courier New",
+            ] {
+                ui.selectable_value(&mut font.name, name.into(), name);
+            }
+        });
 }
 fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
     use tamus::line::Kind;

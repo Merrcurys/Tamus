@@ -112,8 +112,15 @@ impl Editor {
             self.notify(e.to_string());
             return;
         }
+        let brush = self.prefs.options.arrow().clone();
         if let Some((_, end)) = self.edit("Сквозная стрелка", |p| {
-            p.through_connect(draft.start, sheet, to, "Поток")
+            let pair = p.through_connect(draft.start, sheet, to, "Поток")?;
+            if matches!(draft.start, ThroughStart::New { .. }) {
+                for port in [pair.0, pair.1] {
+                    brush.set_arrow(p, port.page, port.arrow);
+                }
+            }
+            Ok(pair)
         }) {
             self.canvas.select_tool(Tool::Select);
             if matches!(draft.start, ThroughStart::New { .. }) {

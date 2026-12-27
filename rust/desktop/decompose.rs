@@ -316,15 +316,16 @@ impl Editor {
                 if blank {
                     p.decompose(f.parent, f.block, f.notation)
                 } else {
-                    p.decompose_ordered(
+                    let ids = p.decompose_ordered(
                         f.parent,
                         f.block,
                         f.notation,
                         f.layout,
                         f.order,
                         &f.names[..f.count],
-                    )
-                    .map(|_| ())
+                    )?;
+                    self.prefs.options.new_blocks(p, f.block, &ids);
+                    Ok(())
                 }
             });
             if self.result(result).is_some() {

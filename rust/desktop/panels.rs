@@ -263,6 +263,7 @@ impl Editor {
                     {
                         self.set_side(true, inspector)
                     }
+                    if menu(ui,"Настройки Tamus…","Ctrl+,",true){self.open_settings();}
                     ui.menu_button("Тема", |ui| self.theme_menu(ui));
                     let mut keys=self.prefs.ramus_keys;
                     if ui.checkbox(&mut keys,"Клавиши Ramus").on_hover_text("Z · X · C · V · B · N для инструментов и сетки. Ctrl + щелчок для перехода между уровнями.").changed(){self.set_ramus_keys(keys);}

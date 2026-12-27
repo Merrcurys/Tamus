@@ -84,6 +84,7 @@ pub(super) enum Dialog {
     Print,
     Web(bool),
     Preview(preview::Form),
+    Settings(Box<settings::Form>),
     ProjectOptions(Box<project_options::Form>),
     Idl(tamus::idl::Encoding),
     Path {
@@ -141,6 +142,7 @@ impl Dialog {
             Dialog::MatrixLabels(d) => d.guard(),
             Dialog::Script(d) => d.guard(),
             Dialog::Templates(f) => f.guard(),
+            Dialog::Settings(f) => f.guard(),
             Dialog::ProjectOptions(f) => f.guard(),
             Dialog::Images(f) => f.busy(),
             Dialog::Stream(d) => d.guard(),
@@ -171,6 +173,7 @@ impl Dialog {
 #[serde(default)]
 pub(super) struct Preferences {
     pub dark: bool,
+    pub options: settings::Options,
     // Settings saved before this choice existed retain their explicit mode.
     #[serde(default)]
     pub follow_system: bool,
@@ -199,6 +202,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             dark: false,
+            options: Default::default(),
             follow_system: true,
             tree: true,
             inspector: true,
@@ -316,11 +320,17 @@ impl Preferences {
         self.persist();
     }
     pub fn persist(&self) {
-        if let Some(dir) = &self.dir
-            && let Ok(data) = serde_json::to_vec_pretty(self)
-        {
-            let _ = write_file(&dir.join("preferences.json"), &data);
+        let _ = self.try_persist();
+    }
+    pub(super) fn try_persist(&self) -> Result<()> {
+        if let Some(dir) = &self.dir {
+            write_file(
+                &dir.join("preferences.json"),
+                &serde_json::to_vec_pretty(self)?,
+            )
+            .context("Не удалось записать настройки Tamus")?;
         }
+        Ok(())
     }
     pub(super) fn backup(&self) -> Option<PathBuf> {
         self.dir.as_ref().map(|d| {
@@ -854,6 +864,7 @@ impl Editor {
                 Dialog::Decompose(f)=>{keep=self.decomposition_dialog(ui,f);}
                 Dialog::Templates(f)=>{keep=self.templates_form(ui,f);}
                 Dialog::SaveSheet(f)=>{keep=self.save_sheet_form(ui,f);}
+                Dialog::Settings(f)=>{keep=self.settings_dialog(ui,f);}
                 Dialog::ProjectOptions(f)=>{keep=self.project_dialog(ui,f);}
                 Dialog::Images(f)=>{keep=self.images_dialog(ui,f);}
                 Dialog::Team=>{keep=self.team_dialog(ui);}

@@ -141,6 +141,9 @@ pub(super) fn preview(
             .ctx()
             .load_texture("Предпросмотр листа", image, egui::TextureOptions::LINEAR))
     });
+    show_texture(ui, height, image);
+}
+pub(super) fn show_texture(ui: &mut Ui, height: f32, image: &Result<egui::TextureHandle>) {
     let image = match image {
         Ok(image) => image,
         Err(e) => {

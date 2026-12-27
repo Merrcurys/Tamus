@@ -59,11 +59,23 @@ const DARK: Palette = Palette {
 // when switching between two editor contexts hosted by the same thread.
 thread_local! {
     static CURRENT: std::cell::Cell<&'static Palette> = const { std::cell::Cell::new(&LIGHT) };
+    static CUSTOM: std::cell::Cell<Option<render::SheetStyle>> = const { std::cell::Cell::new(None) };
+    static QUALITY: std::cell::Cell<(bool,bool)> = const {std::cell::Cell::new((true,true))};
 }
 pub fn palette() -> &'static Palette {
     CURRENT.get()
 }
+pub(super) fn screen_options(options: &super::settings::Options) {
+    CUSTOM.set(Some(options.style(palette().dark)));
+    QUALITY.set((options.smooth, options.cache));
+}
+pub(super) fn quality() -> (bool, bool) {
+    QUALITY.get()
+}
 pub fn sheet_style() -> render::SheetStyle {
+    if let Some(style) = CUSTOM.get() {
+        return style;
+    }
     if palette().dark {
         render::SheetStyle::Dark
     } else {
@@ -75,6 +87,8 @@ pub fn tone(light: [u8; 3], dark: [u8; 3]) -> Color {
     Color::from_rgb(r, g, b)
 }
 pub fn activate(ctx: &egui::Context, dark: bool) {
+    CUSTOM.set(None);
+    QUALITY.set((true, true));
     CURRENT.set(if dark { &DARK } else { &LIGHT });
     let mode = if dark {
         egui::Theme::Dark
@@ -88,6 +102,8 @@ pub fn activate(ctx: &egui::Context, dark: bool) {
 }
 
 pub fn install(ctx: &egui::Context) {
+    CUSTOM.set(None);
+    QUALITY.set((true, true));
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
         "Tamus".into(),

@@ -394,14 +394,18 @@ impl Editor {
         p.text(
             a + vec2(151., 0.),
             Align2::LEFT_CENTER,
-            "Моделирование процессов",
+            if w > 738. {
+                "Моделирование процессов"
+            } else {
+                ""
+            },
             FontId::proportional(14.),
             palette().muted,
         );
         let b = r.right_center() - vec2(margin, 0.);
         if self.custom_frame {
             let mut grab = r;
-            grab.max.x = b.x - 260.;
+            grab.max.x = b.x - 366.;
             grab.min.y += 4.;
             self.drag_strip(ui, grab);
         }
@@ -411,12 +415,13 @@ impl Editor {
         );
         let p = ui.painter().clone();
         for (x, w, label, dialog) in [
-            (0., 114., "О программе", Dialog::About),
+            (0., 114., "О программе", Some(Dialog::About)),
+            (259., 104., "Настройки", None),
             (
                 125.,
                 83.,
                 "Справка",
-                Dialog::Help(guide::Guide::new(View::Home)),
+                Some(Dialog::Help(guide::Guide::new(View::Home))),
             ),
         ] {
             let rc = BoxRect::from_center_size(b - vec2(x + w / 2., 0.), vec2(w, 34.));
@@ -438,7 +443,11 @@ impl Editor {
                 fg,
             );
             if hit.clicked() {
-                self.dialog = Some(dialog);
+                if let Some(dialog) = dialog {
+                    self.dialog = Some(dialog)
+                } else {
+                    self.open_settings()
+                }
             }
         }
     }

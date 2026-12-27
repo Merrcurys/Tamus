@@ -192,12 +192,26 @@ pub(super) fn cell(
     active: bool,
     header: bool,
 ) -> egui::Response {
+    shaded_cell(ui, text, width, depth, active, header, None)
+}
+
+fn shaded_cell(
+    ui: &mut Ui,
+    text: &str,
+    width: f32,
+    depth: usize,
+    active: bool,
+    header: bool,
+    colors: Option<(Color, Color)>,
+) -> egui::Response {
     let (r, s) = ui.allocate_exact_size(vec2(width, 30.), egui::Sense::click());
     if ui.is_rect_visible(r) {
         ui.painter().rect_filled(
             r,
             0.,
-            if header {
+            if let Some((fill, _)) = colors {
+                fill
+            } else if header {
                 palette().board
             } else if active {
                 palette().select
@@ -227,7 +241,9 @@ pub(super) fn cell(
             text.lines().next().unwrap_or_default(),
             13.5,
             header,
-            if active {
+            if let Some((_, ink)) = colors {
+                ink
+            } else if active {
                 palette().accent
             } else {
                 palette().ink
@@ -1365,18 +1381,26 @@ impl Editor {
             } else {
                 Some((rows[n - 1].0, rows[n - 1].1, n))
             };
+            let shades = item_row.and_then(|(id, _, _)| {
+                if id == self.catalog.item {
+                    None
+                } else {
+                    self.prefs.options.rows().row(n)
+                }
+            });
             if col == 0 {
                 if n == 0 {
                     cell(ui, "№", w, 0, false, true);
                 } else {
                     let (id, _, ordinal) = item_row.unwrap();
-                    let number = cell(
+                    let number = shaded_cell(
                         ui,
                         &ordinal.to_string(),
                         w,
                         0,
                         id == self.catalog.item,
                         false,
+                        shades,
                     );
                     if nested.is_none() {
                         if number.double_clicked() {
@@ -1434,12 +1458,13 @@ impl Editor {
                 let clicked = if k == 0 && nested.is_none() {
                     if grouped.is_some() {
                         self.catalog
-                            .name_cell(ui, db, &[(id, depth)], 0, visible, w)
+                            .name_cell(ui, db, (&[(id, depth)], 0), visible, w, shades)
                     } else {
-                        self.catalog.name_cell(ui, db, &rows, n - 1, visible, w)
+                        self.catalog
+                            .name_cell(ui, db, (&rows, n - 1), visible, w, shades)
                     }
                 } else {
-                    cell(ui, visible, w, 0, id == self.catalog.item, false).clicked()
+                    shaded_cell(ui, visible, w, 0, id == self.catalog.item, false, shades).clicked()
                 };
                 if clicked {
                     select = Some((id, a.attr()));
@@ -1599,7 +1624,7 @@ impl Editor {
                 self.catalog.pair.show(ui, &view)
             } else {
                 self.catalog.pair.cancel_removal();
-                self.catalog.grid.show(ui, &view)
+                self.catalog.grid.show(ui, &view, self.prefs.options.rows())
             };
             if let Some(edit) = edit {
                 self.commit_matrix(a, edit);

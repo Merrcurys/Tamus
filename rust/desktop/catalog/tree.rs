@@ -298,10 +298,10 @@ impl CatalogUi {
         &mut self,
         ui: &mut Ui,
         db: &Database,
-        rows: &[(Id, usize)],
-        index: usize,
+        (rows, index): (&[(Id, usize)], usize),
         label: &str,
         width: f32,
+        colors: Option<(Color, Color)>,
     ) -> bool {
         let (id, depth) = rows[index];
         let closed = !self.grouping.active(self.q) && self.tree.closed.contains(&id);
@@ -325,7 +325,9 @@ impl CatalogUi {
         painter.rect_filled(
             r,
             0.,
-            if active {
+            if let Some((fill, _)) = colors {
+                fill
+            } else if active {
                 palette().select
             } else {
                 palette().paper
@@ -380,7 +382,7 @@ impl CatalogUi {
         } else if icon.is_none() {
             painter.circle_filled(c, 2., palette().muted);
         }
-        cell(ui, label, width - space, 0, active, false).clicked()
+        shaded_cell(ui, label, width - space, 0, active, false, colors).clicked()
     }
 }
 

@@ -629,3 +629,50 @@ fn footer_wraps_titles_and_keeps_all_baselines_inside_the_frame() {
     p.page_mut(id).unwrap().resize_sheet("A3x10");
     assert_eq!(read(&p).concat(), long);
 }
+
+#[test]
+fn diagram_font_families_control_the_same_label_and_glyphs_in_scene_preview_and_export() {
+    let mut p = Project::demo();
+    let m = &mut p.models[0];
+    let id = m.root;
+    let d = m.pages.get_mut(&id).unwrap();
+    d.arrows[0].name = "iiiiiiiiii".into();
+    d.arrows[0].label = None;
+    let before = d.arrow_geometry()[0].label;
+    d.arrows[0].font.name = "Courier New".into();
+    d.blocks[0].font.name = "Times New Roman".into();
+    d.notes.push(tamus::model::Note {
+        text: "Второй пример".into(),
+        rect: tamus::Rect::new(575., 71., 175., 43.),
+        color: 0x154554,
+        font: tamus::model::Font {
+            name: "Liberation Mono".into(),
+            ..Default::default()
+        },
+    });
+    assert!(d.arrow_geometry()[0].label.w > before.w);
+    let svg = render::svg(m, id).unwrap();
+    assert_eq!(svg.matches("font-family=\"Liberation Mono\"").count(), 2);
+    assert_eq!(svg.matches("font-family=\"Liberation Serif\"").count(), 1);
+    let screen = render::display_sheet(
+        m,
+        &m.pages[&id],
+        render::SheetStyle::Display {
+            dark: false,
+            background: 0xdef9ed,
+            secondary: 4,
+        },
+    )
+    .unwrap()
+    .0;
+    assert_eq!(screen.replace("#def9ed", "#ffffeb"), svg);
+    let pdf = render::pdf(m, &[id]).unwrap();
+    for family in ["LiberationSerif", "LiberationMono"] {
+        assert!(String::from_utf8_lossy(&pdf).contains(family), "{family}");
+    }
+    let png = render::export(m, id, "png", 1.).unwrap();
+    m.pages.get_mut(&id).unwrap().notes[0].font.name = "Odd \" onload=\"bad()".into();
+    let safe = render::svg(m, id).unwrap();
+    assert!(!safe.contains("onload"));
+    assert_ne!(png, render::export(m, id, "png", 1.).unwrap());
+}

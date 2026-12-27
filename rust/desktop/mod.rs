@@ -34,6 +34,7 @@ mod properties;
 mod readers;
 mod reports;
 mod scripts;
+mod settings;
 mod sheets;
 mod spool;
 mod start;
@@ -112,8 +113,9 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                 app.prefs.follow_system = false;
                 app.prefs.dark = std::env::var("TAMUS_TEST_DARK").as_deref() == Ok("1");
             }
-            if let Some(path) = file {
+            if let Some(path) = app.launch_path(file) {
                 app.request(Request::Open(path));
+                app.start_preview_if_requested();
                 #[cfg(feature = "screenshot")]
                 if let Ok(view) = std::env::var("TAMUS_TEST_VIEW") {
                     match view.as_str() {
@@ -208,6 +210,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         }
                         "wrap-sheet" => app.open_wrap(),
                         "project" | "paper" | "project-readers" => app.test_project_options(&view),
+                        "settings" | "settings-block" | "settings-tables" | "settings-screen" | "settings-start" =>app.test_settings(&view),
                         "preview-web" => app.open_preview(),
                         "images" => app.open_images(),
                         "templates" | "save-sheet" => app.test_templates(&view),
@@ -552,6 +555,10 @@ impl Editor {
             return;
         }
         let pressed = |k| ctx.input(|i| i.key_pressed(k));
+        if pressed(Key::Comma) && mods.command && !mods.shift && !mods.alt {
+            self.open_settings();
+            return;
+        }
         if pressed(Key::F1) && mods.is_none() {
             self.dialog = Some(Dialog::Help(guide::Guide::new(self.view)));
             return;
@@ -879,6 +886,7 @@ impl Editor {
     }
     fn frame(&mut self, ctx: &Context) {
         theme::activate(ctx, self.effective_dark(ctx));
+        theme::screen_options(&self.prefs.options);
         let compact = ctx.screen_rect().width() < 1170.;
         if compact && !self.compact {
             self.small_side = if self.prefs.tree {
@@ -1119,6 +1127,15 @@ impl eframe::App for Editor {
                     Ok("project" | "paper" | "project-readers")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::ProjectOptions(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("settings"
+                        | "settings-block"
+                        | "settings-tables"
+                        | "settings-screen"
+                        | "settings-start")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::Settings(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("preview-web") {
                     assert!(matches!(self.dialog, Some(Dialog::Preview(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("images") {

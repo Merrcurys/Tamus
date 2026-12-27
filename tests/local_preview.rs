@@ -126,3 +126,23 @@ fn local_preview_rejects_wrong_host_cross_site_guesses_and_every_write() {
     let (ok, _) = fetch(addr, "GET", &host, &path, "");
     assert!(ok.starts_with("http/1.1 200"));
 }
+
+#[test]
+fn preview_accepts_only_unprivileged_ports_and_never_switches_a_busy_one_silently() {
+    let capture = || Snapshot::capture(&Project::demo()).unwrap();
+    assert!(Preview::on_port(capture(), 80).is_err());
+    let first = Preview::start(capture()).unwrap();
+    let (a, path) = address(&first);
+    assert!(Preview::on_port(capture(), a.port()).is_err());
+    drop(first);
+    let next = Preview::on_port(capture(), a.port()).unwrap();
+    let (b, new_path) = address(&next);
+    assert_eq!(a, b);
+    assert_ne!(path, new_path);
+    assert!(fetch(b, "GET", &b.to_string(), &path, "").0.contains("404"));
+    assert!(
+        fetch(b, "GET", &b.to_string(), &new_path, "")
+            .0
+            .contains("200")
+    );
+}

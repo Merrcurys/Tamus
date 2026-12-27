@@ -60,7 +60,7 @@ RUN_JS_SCRIPT|~|scripts|fn open_module(|Ограниченные функции 
 RELOAD_SAVE|+|mod|fn reload_sheet(|Обновить активный лист из текущей версии проекта с сохранением правок и масштаба
 CONTEXT|+|panels|Справка|Справка с поиском
 EXPORT_REPORT_TO_HTML|+|reports/mod|fn export_report(|Экспорт HTML
-PROGRAM_OPTIONS|~|files|struct Preferences|Есть настройки интерфейса и файлов, часть настроек Java не перенесена
+PROGRAM_OPTIONS|+|settings/mod|fn settings_dialog(|Оформление новых объектов, таблицы и матрицы, параметры сервера, повторное открытие и поведение редактора
 SELECT_CLEAN|+|streams/register|Выделить все|Выделить все показанные потоки. Отдельно можно выбрать только свободные
 CUT|+|clipboard|fn cut(|Вырезать с возможностью отмены
 COPY|+|clipboard|fn copy(|Копирование фрагмента
@@ -197,6 +197,7 @@ TUNNEL_ARROW|explicit_and_missing_tunnels_and_linked_ports_with_different_names
 CENTER_ADDED_SECTORS|reconnect_and_center_without_scrambling_order
 FUNCTION_MOVE|pointer_motion_reroutes_all_four_sides_before_release_with_one_undo
 FUNCTION_ADD_LEVEL FUNCTION_REMOVE_LEVEL|insert_between_connected_sheets_and_collapse
+PROGRAM_OPTIONS|application_settings_apply_atomically_and_survive_restart_without_editing_the_model
 PROJECT_OPTIONS|project_options_target_the_base_function_from_a_child_and_undo_every_field_together
 OPEN_WEB_SERVER|local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files
 OPEN_IN_INNER_TAB|inner_groups_restore_the_last_sheet_and_camera_without_duplicating_the_document

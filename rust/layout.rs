@@ -1,9 +1,6 @@
 //! Joint placement of automatic flow captions. Manual rectangles are fixed
 //! and are obstacles even when their sector occurs later in the file.
-use crate::{
-    Arrow, Id, Page, Point, Rect,
-    render::{measure, wrap},
-};
+use crate::{Arrow, Id, Page, Point, Rect};
 #[derive(Clone, Debug)]
 pub struct ArrowGeometry {
     pub id: Id,
@@ -57,10 +54,13 @@ struct Caption {
 }
 impl Caption {
     fn new(a: &Arrow, size: f64, max_width: f64) -> Self {
-        let lines = wrap(&a.name, max_width - 5., size, a.font.style);
+        let lines = a
+            .font
+            .family()
+            .wrap(&a.name, max_width - 5., size, a.font.style);
         let width = lines
             .iter()
-            .map(|s| measure(s, size, a.font.style))
+            .map(|s| a.font.family().measure(s, size, a.font.style))
             .fold(0., f64::max);
         Self {
             // The same rectangle is also consumed by Ramus with Java's
@@ -405,7 +405,7 @@ impl Obstacles {
                 let longest_word = a
                     .name
                     .split_whitespace()
-                    .map(|s| measure(s, size, a.font.style))
+                    .map(|s| a.font.family().measure(s, size, a.font.style))
                     .fold(0., f64::max);
                 let narrower = Caption::new(a, size, (longest_word + 6.).max(66.));
                 if variants.iter().all(|c| narrower.w < c.w - 0.1) {
@@ -552,7 +552,7 @@ impl Page {
         let longest = arrow
             .name
             .split_whitespace()
-            .map(|w| measure(w, size, arrow.font.style))
+            .map(|w| arrow.font.family().measure(w, size, arrow.font.style))
             .fold(0., f64::max);
         for max in [200., 118., (longest + 5.).clamp(54., 104.), 78., 62., 48.] {
             let c = Caption::new(arrow, size, max);

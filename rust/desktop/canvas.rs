@@ -203,6 +203,7 @@ impl Motion {
 }
 struct Raster {
     style: render::SheetStyle,
+    quality: (bool, bool),
     motion: Option<Motion>,
     page: Id,
     revision: u64,
@@ -410,7 +411,10 @@ impl Canvas {
             motion.is_some(),
         );
         let style = sheet_style();
+        let quality = theme::quality();
+        let (smooth, keep_background) = quality;
         if let Some(cache) = &self.raster
+            && cache.quality == quality
             && cache.style == style
             && cache.motion == motion
             && cache.page == id
@@ -420,7 +424,7 @@ impl Canvas {
             return Ok((cache.texture.id(), cache.sampling.bounds(t)));
         }
         let model = doc.model().context("Нет модели")?;
-        let (map, geometry) = if motion.is_some() {
+        let (map, geometry) = if motion.is_some() && keep_background {
             self.live.get_or_insert_default().draw_window(
                 model,
                 sheet,
@@ -442,18 +446,24 @@ impl Canvas {
             [map.width() as usize, map.height() as usize],
             map.data(),
         );
+        let filter = if smooth {
+            egui::TextureOptions::LINEAR
+        } else {
+            egui::TextureOptions::NEAREST
+        };
         let texture = if let Some(mut old) = self
             .raster
             .take()
             .filter(|r| r.motion.is_some() && motion.is_some())
         {
-            old.texture.set(image, egui::TextureOptions::LINEAR);
+            old.texture.set(image, filter);
             old.texture
         } else {
-            ctx.load_texture("Лист", image, egui::TextureOptions::LINEAR)
+            ctx.load_texture("Лист", image, filter)
         };
         let texture_id = texture.id();
         self.raster = Some(Raster {
+            quality,
             style,
             motion,
             page: id,
@@ -497,6 +507,7 @@ fn scaled(r: Rect, delta: Point, area: Rect) -> Rect {
 impl Editor {
     fn connect(&mut self, from: Target, to: Target) {
         let page = self.doc.page_id();
+        let brush = self.prefs.options.arrow().clone();
         let id = self.edit("Новая стрелка", |p| {
             ensure!(
                 !matches!((from,to),(Target::Split(a,_),Target::Split(b,_)) if a==b),
@@ -504,7 +515,9 @@ impl Editor {
             );
             let a = from.resolve(p, page)?;
             let b = to.resolve(p, page)?;
-            p.connect(page, a, b, "Поток")
+            let id = p.connect(page, a, b, "Поток")?;
+            brush.set_arrow(p, page, id);
+            Ok(id)
         });
         self.canvas.stop();
         if let Some(id) = id {
@@ -527,21 +540,29 @@ impl Editor {
                 1003 => "Роль",
                 _ => "Новый процесс",
             };
+            let brush = self.prefs.options.block(kind).clone();
             if let Some(id) = self.edit("Добавление блока", |p| {
-                p.add_block_sized(page, at, title, kind, size)
+                let id = p.add_block_sized(page, at, title, kind, size)?;
+                let b = p
+                    .page_mut(page)
+                    .and_then(|d| d.blocks.iter_mut().find(|b| b.id == id))
+                    .context("Созданный блок не найден")?;
+                brush.set_block(b);
+                Ok(id)
             }) {
                 self.new_object(Selection::Block(id));
             }
         } else if tool == Tool::Note {
             let index = self.doc.page().unwrap().notes.len();
+            let brush = self.prefs.options.note().clone();
             self.edit_page("Надпись", |d| {
                 d.notes.push(Note {
                     rect: size
                         .unwrap_or(Rect::new(at.x, at.y, 132., 28.))
                         .inside(d.area()),
                     text: "Надпись".into(),
-                    font: Default::default(),
-                    color: 0,
+                    font: brush.font,
+                    color: brush.ink & 0xffffff,
                 });
             });
             self.new_object(Selection::Note(index));
@@ -853,7 +874,14 @@ impl Editor {
                         self.doc.select(s);
                     }
                     if repeated {
-                        self.activate();
+                        if self.prefs.options.rename_on_double
+                            && matches!(s, Some(Selection::Block(_)))
+                        {
+                            self.open_properties();
+                            self.focus_name = true;
+                        } else {
+                            self.activate();
+                        }
                     }
                 }
                 Tool::Leader if in_area => {
@@ -1585,6 +1613,49 @@ mod tests {
             assert_eq!(app.doc.page(), Some(&original));
             assert!(!app.doc.dirty() && !app.doc.undo());
         }
+    }
+
+    #[test]
+    fn new_object_defaults_do_not_repaint_existing_objects_or_require_a_second_undo() {
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let old_page = app.doc.page().unwrap().clone();
+        let b = &mut app.prefs.options.brushes[0];
+        b.fill = 0x9addee;
+        b.ink = 0x224466;
+        b.font.size = 17;
+        b.font.name = "Liberation Mono".into();
+        app.prefs.options.brushes[4].ink = 0x2451ac;
+        app.prefs.options.brushes[4].font.name = "Times New Roman".into();
+        app.prefs.options.brushes[5].ink = 0x7744aa;
+        app.place_object(Tool::Block(3), Point::new(620., 108.), None);
+        let page = app.doc.page().unwrap();
+        assert_eq!(page.blocks[0], old_page.blocks[0]);
+        let last = page.blocks.last().unwrap();
+        assert_eq!(
+            (last.fill, last.ink, last.font.size),
+            (0x9addee, 0x224466, 17)
+        );
+        let id = last.id;
+        app.connect(
+            Target::Port(End::Border(Side::Top, 0.76)),
+            Target::Port(End::Block(id, Side::Top, 0.5)),
+        );
+        let last = app.doc.page().unwrap().arrows.last().unwrap();
+        assert_eq!(last.color, 0x2451ac);
+        assert_eq!(last.font.name, "Times New Roman");
+        app.place_object(Tool::Note, Point::new(324., 380.), None);
+        assert_eq!(
+            app.doc.page().unwrap().notes.last().unwrap().color,
+            0x7744aa
+        );
+        let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+        let saved = copy.page(old_page.id).unwrap();
+        assert_eq!(saved.block(id).unwrap().font.name, "Liberation Mono");
+        assert_eq!(saved.notes.last().unwrap().color, 0x7744aa);
+        assert!(app.doc.undo() && app.doc.undo() && app.doc.undo());
+        assert_eq!(app.doc.page().unwrap(), &old_page);
+        assert!(!app.doc.dirty());
     }
 
     #[test]

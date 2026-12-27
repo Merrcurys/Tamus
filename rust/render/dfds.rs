@@ -1,5 +1,5 @@
 //! DFDS process headings, optional deadlines and extended instructions.
-use super::{Block, Model, Point, Svg, measure, wrap};
+use super::{Block, Model, Point, SheetStyle, Svg};
 use std::fmt::Write as _;
 
 struct Section {
@@ -41,10 +41,14 @@ impl Svg {
                 let font = if i == 0 {
                     size
                 } else {
-                    (size - 2.).max(5.).min(size)
+                    let minus = match self.1 {
+                        SheetStyle::Display { secondary, .. } => f64::from(secondary),
+                        _ => 2.,
+                    };
+                    (size - minus).max(5.).min(size)
                 };
                 rows.push(Section {
-                    rows: wrap(text, width, font, style),
+                    rows: b.font.family().wrap(text, width, font, style),
                     size: font,
                     centered: i == 0,
                 });
@@ -86,7 +90,9 @@ impl Svg {
                 let more = row + 1 < section.rows.len() || i + 1 < sections.len();
                 if more && y + size * 2.25 > bounds.max().y {
                     let mut line = line.clone();
-                    while !line.is_empty() && measure(&line, size, style) + size > width {
+                    while !line.is_empty()
+                        && b.font.family().measure(&line, size, style) + size > width
+                    {
                         line.pop();
                     }
                     line.push('…');

@@ -35,6 +35,7 @@ enum Action {
     Print,
     ExportPdf,
     ExportHtml,
+    ProgramOptions,
     ProjectOptions,
     Preview,
     Appearance(egui::ThemePreference),
@@ -253,6 +254,14 @@ impl Command {
             "печать все листы print",
             "",
             Glyph::Report,
+        );
+        add(
+            true,
+            ProgramOptions,
+            "Настройки Tamus",
+            "параметры программы приложение сервер таблицы цвета оформление шрифт блоки",
+            "Ctrl+,",
+            Glyph::Display,
         );
         add(
             diagram,
@@ -987,6 +996,7 @@ impl Editor {
                 Action::ExportPdf => {
                     self.file_task(FileTask::Export("pdf", true));
                 }
+                Action::ProgramOptions => self.open_settings(),
                 Action::ProjectOptions => self.project_options(),
                 Action::Preview => self.open_preview(),
                 Action::ExportHtml => {

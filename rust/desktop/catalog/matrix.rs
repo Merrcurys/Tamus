@@ -101,7 +101,12 @@ impl Cursor {
         None
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, view: &pairing::View<'_>) -> Option<Edit> {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        view: &pairing::View<'_>,
+        colors: settings::Tables,
+    ) -> Option<Edit> {
         let p = view.projection;
         let db = view.db;
         let Some((i, j)) = self.sync(p) else {
@@ -168,28 +173,18 @@ impl Cursor {
                         .clicked();
                 } else if row == 0 {
                     let id = p.columns[col - 1].0;
-                    let r = cell(
-                        ui,
-                        db.label(id),
-                        w,
-                        0,
-                        id == y || area.is_some_and(|s| s.col(col - 1)),
-                        true,
-                    );
+                    let active = id == y || area.is_some_and(|s| s.col(col - 1));
+                    let header = if active { colors.connected(true) } else { None };
+                    let r = shaded_cell(ui, db.label(id), w, 0, active, true, header);
                     if r.clicked() {
                         chosen = Some((x, id));
                     }
                     r.on_hover_text(format!("{} (#{id})", db.label(id)));
                 } else if col == 0 {
                     let (id, depth) = p.rows[row - 1];
-                    let r = cell(
-                        ui,
-                        db.label(id),
-                        w,
-                        depth,
-                        id == x || area.is_some_and(|s| s.row(row - 1)),
-                        true,
-                    );
+                    let active = id == x || area.is_some_and(|s| s.row(row - 1));
+                    let header = if active { colors.connected(true) } else { None };
+                    let r = shaded_cell(ui, db.label(id), w, depth, active, true, header);
                     if r.clicked() {
                         chosen = Some((id, y));
                     }
@@ -203,18 +198,25 @@ impl Cursor {
                         Some(text) => text,
                     };
                     let active = pair == (x, y);
-                    let r = cell(ui, label, w, 0, active || old.is_some(), false);
+                    let paint = if old.is_some() {
+                        colors.connected(false)
+                    } else if active {
+                        None
+                    } else {
+                        colors.row(row)
+                    };
+                    let r = shaded_cell(ui, label, w, 0, active || old.is_some(), false, paint);
                     if old == Some("") {
                         let center = r.rect.center();
                         ui.painter().circle_stroke(
                             center,
                             7.5,
-                            Stroke::new(1.0_f32, palette().accent),
+                            Stroke::new(1.0_f32, colors.marker()),
                         );
                         glyph(
                             ui.painter(),
                             egui::Rect::from_center_size(center, Vec2::splat(13.)),
-                            palette().accent,
+                            colors.marker(),
                             Glyph::Check,
                         );
                     }
@@ -225,7 +227,7 @@ impl Cursor {
                         ui.painter().rect_stroke(
                             r.rect.shrink(1.),
                             2.,
-                            Stroke::new(1.7_f32, palette().accent),
+                            Stroke::new(1.7_f32, colors.marker()),
                             egui::StrokeKind::Inside,
                         );
                     }
