@@ -2,6 +2,7 @@
 //! reader deliberately never instantiates the JVM or executes embedded code.
 mod format;
 mod graph;
+mod inline;
 mod jssp;
 mod markup;
 mod output;

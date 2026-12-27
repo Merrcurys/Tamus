@@ -1,6 +1,7 @@
 use super::{
     Block, Column, Document, Line, Properties, Section, Table, Template,
     graph::{Graph, serial},
+    inline::{self, Marks, Tag, Tags},
 };
 use crate::{Database, Id, Project};
 use anyhow::{Context, Result, bail, ensure};
@@ -48,14 +49,26 @@ pub(super) fn words(input: &str) -> Result<Vec<String>> {
 #[derive(Clone, Debug)]
 enum Part {
     Text(String),
+    Style(u8),
     Field(Vec<String>, String),
 }
 fn parts(input: &str) -> Result<Vec<Part>> {
     let mut result = Vec::new();
     let mut word = String::new();
-    let mut chars = input.chars().peekable();
+    let mut chars = input.chars();
+    let mut tags = Tags::default();
     while let Some(c) = chars.next() {
         match c {
+            '<' => match tags.parse(&mut chars) {
+                Some(Tag::Break) => word.push('\n'),
+                Some(Tag::Set(style)) => {
+                    if !word.is_empty() {
+                        result.push(Part::Text(std::mem::take(&mut word)));
+                    }
+                    result.push(Part::Style(style));
+                }
+                None => word.push('<'),
+            },
             '\\' => word.push(chars.next().unwrap_or('\\')),
             '[' => {
                 if !word.is_empty() {
@@ -94,15 +107,39 @@ fn parts(input: &str) -> Result<Vec<Part>> {
 #[derive(Default, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Cell {
     value: String,
-    serials: Vec<usize>,
+    serials: Vec<(usize, u8)>,
+    marks: Marks,
     ids: Vec<Id>,
 }
 impl Cell {
-    fn number(mut self, n: usize) -> String {
-        for offset in self.serials.into_iter().rev() {
-            self.value.insert_str(offset, &n.to_string());
+    fn append(&mut self, data: &str, style: u8) {
+        self.marks.add(self.value.len(), data.len(), style);
+        self.value.push_str(data);
+    }
+    fn number(self, n: usize) -> (String, Marks) {
+        if self.serials.is_empty() {
+            return (self.value, self.marks);
         }
-        self.value
+        let number = n.to_string();
+        let mut text = String::with_capacity(self.value.len() + number.len() * self.serials.len());
+        let mut marks = Marks::default();
+        let mut p = 0;
+        for (offset, style) in self.serials {
+            marks.add_slice(
+                text.len(),
+                inline::slice(self.marks.as_slice(), p, offset - p),
+            );
+            text.push_str(&self.value[p..offset]);
+            marks.add(text.len(), number.len(), style);
+            text.push_str(&number);
+            p = offset;
+        }
+        marks.add_slice(
+            text.len(),
+            inline::slice(self.marks.as_slice(), p, self.value.len() - p),
+        );
+        text.push_str(&self.value[p..]);
+        (text, marks)
     }
 }
 
@@ -170,18 +207,24 @@ impl Run<'_> {
     }
     fn fill(&mut self, parts: &[Part], row: &ContextRow<'_>) -> Result<Cell> {
         let mut result = Cell::default();
+        let mut style = 0;
         for part in parts {
             match part {
+                Part::Style(s) => {
+                    self.charge(1, 0)?;
+                    style = *s;
+                }
                 Part::Text(text) => {
                     self.charge(1, text.len())?;
-                    result.value.push_str(text);
+                    result.append(text, style);
                 }
                 Part::Field(path, key) if serial(key) => {
                     ensure!(
                         !row.path.is_empty() && path.first() == row.path.first(),
                         "Нумерация доступна только в таблице с тем же источником"
                     );
-                    result.serials.push(result.value.len());
+                    self.charge(1, 8)?;
+                    result.serials.push((result.value.len(), style));
                 }
                 Part::Field(path, key) => {
                     let mut seen = BTreeSet::new();
@@ -194,9 +237,9 @@ impl Run<'_> {
                         let value = self.graph.value(id, key, status)?;
                         self.charge(1, value.len() + 2)?;
                         if seen.len() > 1 {
-                            result.value.push_str("; ");
+                            result.append("; ", style);
                         }
-                        result.value.push_str(&value);
+                        result.append(&value, style);
                         result.ids.push(id);
                     }
                 }
@@ -216,11 +259,16 @@ impl Run<'_> {
         if paths.is_empty() {
             return Ok(None);
         }
+        let mut marks = BTreeMap::new();
         let mut headers = vec![];
         let mut fields = vec![];
         let mut order = vec![];
         for (i, col) in columns.iter().enumerate() {
-            headers.push(self.fill(&parts(col.title.get("Text"))?, base)?.value);
+            let header = self.fill(&parts(col.title.get("Text"))?, base)?;
+            if !header.marks.is_empty() {
+                marks.insert((0, i), header.marks);
+            }
+            headers.push(header.value);
             fields.push(parts(col.body.get("Text"))?);
             let priority = col.title.get("ColumnOrderNumber");
             if !priority.is_empty() {
@@ -279,7 +327,18 @@ impl Run<'_> {
         let rows = rows
             .into_iter()
             .enumerate()
-            .map(|(i, row)| row.into_iter().map(|c| c.number(i + 1)).collect())
+            .map(|(i, row)| {
+                row.into_iter()
+                    .enumerate()
+                    .map(|(col, c)| {
+                        let (text, style) = c.number(i + 1);
+                        if !style.is_empty() {
+                            marks.insert((i + 1, col), style);
+                        }
+                        text
+                    })
+                    .collect()
+            })
             .collect();
         Ok(Some(Table {
             props: props.clone(),
@@ -288,6 +347,7 @@ impl Run<'_> {
             rows,
             header_rows: 1,
             merged: Vec::new(),
+            marks,
         }))
     }
 
@@ -312,13 +372,14 @@ impl Run<'_> {
             match section {
                 Section::Label(props) => {
                     let content = parts(props.get("Text"))?;
-                    let text = self.fill(&content, base)?.value;
-                    if text.trim().is_empty() {
+                    let cell = self.fill(&content, base)?;
+                    if cell.value.trim().is_empty() {
                         continue;
                     }
                     let line = Block::Line(Line {
                         props: props.clone(),
-                        text,
+                        text: cell.value,
+                        marks: cell.marks,
                     });
                     if props.yes("ConnectWithNextTable") {
                         pending.push(line);

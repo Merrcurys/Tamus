@@ -35,6 +35,7 @@ impl Sheet {
                 self.props.set("ListDepth", self.lists.len());
             }
             self.blocks.push(Block::Line(Line {
+                marks: Default::default(),
                 text: label,
                 props: std::mem::take(&mut self.props),
             }));
@@ -159,6 +160,7 @@ impl Sheet {
                         let mut props = Properties::default();
                         props.set("FontType", 1);
                         self.blocks.push(Block::Line(Line {
+                            marks: Default::default(),
                             text: self.text.trim().to_owned(),
                             props,
                         }));

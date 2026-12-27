@@ -1,4 +1,7 @@
-use super::{Column, Properties};
+use super::{
+    Column, Properties,
+    inline::{self, Marks},
+};
 use crate::{storage::escape, tabular::Grid};
 use anyhow::{Result, bail, ensure};
 use std::fmt::Write as _;
@@ -6,6 +9,7 @@ use std::fmt::Write as _;
 #[derive(Clone, Debug)]
 pub struct Line {
     pub text: String,
+    pub(super) marks: Marks,
     pub props: Properties,
 }
 /// Zero-based rectangle in the table, starting at its first real row.
@@ -28,15 +32,20 @@ pub struct Table {
     /// When zero, headers holds empty column names solely for column sizing.
     pub header_rows: usize,
     pub merged: Vec<MergedCell>,
+    pub(super) marks: std::collections::BTreeMap<(usize, usize), Marks>,
 }
 
 pub(super) struct Cell<'a> {
     pub area: MergedCell,
     pub value: &'a str,
     pub props: &'a Properties,
+    pub marks: &'a [u8],
 }
 
 impl Table {
+    pub(super) fn emphasis(&self, row: usize, column: usize) -> &[u8] {
+        self.marks.get(&(row, column)).map_or(&[], Marks::as_slice)
+    }
     pub(super) fn records(&self) -> impl Iterator<Item = &Vec<String>> {
         (self.header_rows != 0)
             .then_some(&self.headers)
@@ -70,7 +79,12 @@ impl Table {
                     covered[column..column + area.columns].fill(row + area.rows);
                 }
                 let props = if header { &c.title } else { &c.body };
-                cells.push(Cell { area, value, props });
+                cells.push(Cell {
+                    area,
+                    value,
+                    props,
+                    marks: self.emphasis(row, column),
+                });
             }
             (header, cells)
         })
@@ -108,7 +122,7 @@ impl Table {
                     out,
                     " style=\"{}\">{}</{tag}>",
                     cell.props.css(),
-                    escape(cell.value)
+                    inline::html(cell.value, cell.marks)
                 )
                 .unwrap();
             }
@@ -176,7 +190,7 @@ impl Document {
                     html,
                     "<p style=\"{}\">{}</p>",
                     line.props.css(),
-                    escape(&line.text)
+                    inline::html(&line.text, line.marks.as_slice())
                 )
                 .unwrap(),
                 Block::Table(t) => t.write_html(html),

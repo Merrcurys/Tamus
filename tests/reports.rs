@@ -368,3 +368,70 @@ fn report_font_metrics_alignment_and_colors_survive_storage_and_print() {
     assert!(!safe.pages().unwrap()[0].contains("bad"));
     assert!(safe.html().contains("color:#eeeeee;"));
 }
+
+#[test]
+fn template_tags_are_distinct_from_values_and_numbering_survives_sorting() {
+    let mut p = Project::empty();
+    let q = p.add_catalog("Этапы").unwrap();
+    for title in ["Январь", "Второй", "<b>Обычные данные</b>"] {
+        p.add_item(q, -1, title).unwrap();
+    }
+    let mut t = p.standard_report(q).unwrap();
+    let title = t.sections[0].props_mut();
+    title.set("FontType", 0);
+    title.set("FontSize", 17);
+    title.set(
+        "Text",
+        r"План <b>проверки <i>отчёта</i></b><br>Дата <u>сдачи</u> и \<b\>пример\</b\>",
+    );
+    let Section::Table { columns, .. } = &mut t.sections[1] else {
+        unreachable!()
+    };
+    columns[0].title.set("Text", "<i>Номер</i>");
+    columns[0]
+        .body
+        .set("Text", "№ <b>[Этапы.НПП]</b> · <i>[Этапы.НПП]</i>");
+    columns[1].title.set("Text", "<u>Описание</u>");
+    columns[1].title.set("ColumnOrderNumber", 1);
+    columns[1]
+        .body
+        .set("Text", "<em>[Этапы.Название]</em> — <s>черновик</s>");
+    let id = p.add_report(-1, "План", &t).unwrap();
+    let p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    let doc = p.generate_report(id, &[]).unwrap();
+    assert_eq!(p.db.report_template(id).unwrap(), t);
+    let Block::Line(line) = &doc.blocks[0] else {
+        panic!()
+    };
+    assert_eq!(
+        line.text,
+        "План проверки отчёта\nДата сдачи и <b>пример</b>"
+    );
+    assert_eq!(
+        rows(&doc)[0],
+        ["№ 1 · 1", "<b>Обычные данные</b> — черновик"]
+    );
+    assert_eq!(rows(&doc)[2], ["№ 3 · 3", "Январь — черновик"]);
+    let html = doc.html();
+    for tag in [
+        "<b>проверки </b><b><i>отчёта</i></b>",
+        "<u>сдачи</u>",
+        "&lt;b&gt;пример&lt;/b&gt;",
+        "<i>&lt;b&gt;Обычные данные&lt;/b&gt;</i>",
+        "№ <b>2</b> · <i>2</i>",
+        "<s>черновик</s>",
+    ] {
+        assert!(html.contains(tag), "{tag} · {html}");
+    }
+    let pdf = doc.pdf().unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    let svg = &doc.pages().unwrap()[0];
+    assert!(svg.contains("text-decoration=\"underline\""));
+    assert!(svg.contains("text-decoration=\"line-through\""));
+    assert!(svg.contains("font-weight=\"bold\" font-style=\"italic\""));
+    assert!(!svg.contains("&lt;u&gt;"));
+    let csv = String::from_utf8(doc.export("csv").unwrap()).unwrap();
+    assert!(csv.contains("План проверки отчёта"));
+    assert!(!csv.contains("<em>"));
+    assert!(csv.contains("<b>Обычные данные</b>"));
+}

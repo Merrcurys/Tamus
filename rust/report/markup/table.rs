@@ -238,6 +238,7 @@ impl PendingTable {
             rows: self.rows,
             header_rows: self.header_rows,
             merged: self.merges,
+            marks: Default::default(),
         }))
     }
 }

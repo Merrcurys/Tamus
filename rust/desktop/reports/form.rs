@@ -99,19 +99,97 @@ fn style(ui: &mut Ui, p: &mut Properties) {
         ));
     });
 }
+use egui::text::{CCursor, CCursorRange};
+
+enum Insert {
+    Format(&'static str),
+    Field(String),
+}
+impl Insert {
+    fn apply(self, value: &mut String, selection: Option<CCursorRange>) -> CCursorRange {
+        let length = value.chars().count();
+        let (mut first, mut last) = selection.map_or((length, length), |s| {
+            let [a, b] = s.sorted_cursors();
+            (a.index.min(length), b.index.min(length))
+        });
+        // A placeholder is atomic: applying a style in the middle of
+        // [Работы.Название] must not alter the field name or query.
+        let mut open = None;
+        let mut escaped = false;
+        for (i, c) in value.chars().enumerate() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match c {
+                '\\' => escaped = true,
+                '[' => open = Some(i),
+                ']' => {
+                    if let Some(start) = open.take()
+                        && first <= i
+                        && last > start
+                    {
+                        first = first.min(start);
+                        last = last.max(i + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let offset = |n| value.char_indices().nth(n).map_or(value.len(), |(i, _)| i);
+        let (a, b) = (offset(first), offset(last));
+        match self {
+            Self::Format(tag) => {
+                let left = format!("<{tag}>");
+                let right = format!("</{tag}>");
+                if value[..a].ends_with(&left) && value[b..].starts_with(&right) {
+                    value.replace_range(b..b + right.len(), "");
+                    value.replace_range(a - left.len()..a, "");
+                    first -= left.len();
+                    last -= left.len();
+                } else {
+                    value.insert_str(b, &right);
+                    value.insert_str(a, &left);
+                    first += left.len();
+                    last += left.len();
+                }
+            }
+            Self::Field(code) => {
+                value.replace_range(a..b, &code);
+                first += code.chars().count();
+                last = first;
+            }
+        }
+        CCursorRange::two(CCursor::new(first), CCursor::new(last))
+    }
+}
 fn text(ui: &mut Ui, p: &mut Properties, label: &str, base: &str, fields: &[String]) {
+    let mut insert = None;
     ui.horizontal_wrapped(|ui| {
         ui.label(subtle(label));
+        for (look, tag, hint) in [
+            (RichText::new("Ж").strong(), "b", "Полужирный"),
+            (RichText::new("К").italics(), "i", "Курсив"),
+            (RichText::new("Ч").underline(), "u", "Подчёркнутый"),
+            (RichText::new("А").strikethrough(), "s", "Зачёркнутый"),
+        ] {
+            if ui
+                .button(look)
+                .on_hover_text(format!(
+                    "{hint} · выделите текст или поставьте курсор внутри поля"
+                ))
+                .clicked()
+            {
+                insert = Some(Insert::Format(tag));
+            }
+        }
         if !base.is_empty() {
             ui.menu_button("+ Поле", |ui| {
                 ScrollArea::vertical().max_height(240.).show(ui, |ui| {
                     for f in fields {
                         if ui.button(f).clicked() {
                             let path = base.trim().trim_start_matches('[').trim_end_matches(']');
-                            p.set(
-                                "Text",
-                                format!("{}[{path}.{}]", p.get("Text"), escape_name(f)),
-                            );
+                            insert = Some(Insert::Field(format!("[{path}.{}]", escape_name(f))));
                             ui.close();
                         }
                     }
@@ -120,14 +198,18 @@ fn text(ui: &mut Ui, p: &mut Properties, label: &str, base: &str, fields: &[Stri
         }
     });
     let mut value = p.get("Text").to_string();
-    if ui
-        .add(
-            TextEdit::multiline(&mut value)
-                .desired_width(f32::INFINITY)
-                .desired_rows(2),
-        )
-        .changed()
-    {
+    let mut output = TextEdit::multiline(&mut value)
+        .id_salt(("report-text", label))
+        .desired_width(f32::INFINITY)
+        .desired_rows(2)
+        .show(ui);
+    if let Some(insert) = insert {
+        let selection = insert.apply(&mut value, output.state.cursor.char_range());
+        output.state.cursor.set_char_range(Some(selection));
+        output.state.store(ui.ctx(), output.response.id);
+        output.response.request_focus();
+        p.set("Text", value);
+    } else if output.response.changed() {
         p.set("Text", value);
     }
 }
@@ -261,7 +343,7 @@ impl Editor {
                         });
                         let col=&mut columns[r.column];
                         ui.push_id(("column",r.column),|ui|{
-                            prop(ui,&mut col.title,"Text","Заголовок",450.);
+                            text(ui,&mut col.title,"Заголовок",&base,&fields);
                             ui.horizontal_wrapped(|ui|{
                                 prop(ui,&mut col.title,"ColumntWidth","Ширина, например 25%",76.);
                                 prop(ui,&mut col.title,"ColumnOrderNumber","Порядок сортировки",54.);
@@ -286,5 +368,29 @@ impl Editor {
             });
             self.result(result);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn report_selection_uses_character_offsets_and_whole_placeholders() {
+        let mut s = "План [Этапы.Название] №1".to_string();
+        let initial = s.clone();
+        let style = Insert::Format("b").apply(&mut s, Some(CCursorRange::one(CCursor::new(9))));
+        assert_eq!(s, "План <b>[Этапы.Название]</b> №1");
+        let restored = Insert::Format("b").apply(&mut s, Some(style));
+        assert_eq!(s, initial);
+        let end = Insert::Field("[Этапы.Код]".into()).apply(&mut s, Some(restored));
+        assert_eq!(s, "План [Этапы.Код] №1");
+        let inner = Insert::Format("i").apply(&mut s, Some(end));
+        assert_eq!(s, "План [Этапы.Код]<i></i> №1");
+        Insert::Field(" ✓".into()).apply(&mut s, Some(inner));
+        assert_eq!(s, "План [Этапы.Код]<i> ✓</i> №1");
+        let mut literal = r"Пример \[слово\]".to_string();
+        let word = CCursorRange::two(CCursor::new(9), CCursor::new(14));
+        Insert::Format("u").apply(&mut literal, Some(word));
+        assert_eq!(literal, r"Пример \[<u>слово</u>\]");
     }
 }

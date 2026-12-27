@@ -8,7 +8,7 @@ struct Cell {
     area: MergedCell,
     x: f64,
     width: f64,
-    text: Vec<String>,
+    text: Vec<Wrapped>,
     format: Format,
 }
 #[derive(Clone, Copy)]
@@ -42,9 +42,7 @@ impl Layout {
                     .iter()
                     .sum::<f64>();
                 let format = c.props.format();
-                let text = format
-                    .family
-                    .wrap(c.value, width - 10., format.size, format.style);
+                let text = inline::wrap(c.value, c.marks, width - 10., format);
                 leading = leading.max(format.size * 1.23);
                 if area.rows == 1 {
                     lines[area.row] = lines[area.row].max(text.len());

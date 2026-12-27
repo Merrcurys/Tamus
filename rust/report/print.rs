@@ -3,6 +3,7 @@
 use super::{
     Block, Document, Properties, Table,
     format::{Decoration, Format},
+    inline::{self, Wrapped},
 };
 use crate::{
     Point, Rect,
@@ -74,7 +75,7 @@ impl<'a> PageSet<'a> {
         self.start();
         Ok(())
     }
-    fn line(&mut self, x: f64, width: f64, y: f64, text: &str, format: Format, color: u32) {
+    fn line(&mut self, x: f64, width: f64, y: f64, text: &Wrapped, format: Format, color: u32) {
         use std::fmt::Write as _;
         let (x, anchor) = match format.align {
             "center" => (x + width / 2., "middle"),
@@ -92,14 +93,21 @@ impl<'a> PageSet<'a> {
             format.family.name()
         )
         .unwrap();
-        self.svg.text(
-            Point::new(x, y),
-            anchor,
-            text,
-            format.size,
-            format.style,
-            format.color.unwrap_or(color),
-        );
+        let color = format.color.unwrap_or(color);
+        if text.marks.is_empty() {
+            self.svg.text(
+                Point::new(x, y),
+                anchor,
+                &text.text,
+                format.size,
+                format.style,
+                color,
+            );
+        } else {
+            write!(self.svg.0,"<text x=\"{x}\" y=\"{y}\" text-anchor=\"{anchor}\" font-size=\"{}\" fill=\"#{color:06x}\" xml:space=\"preserve\">",format.size).unwrap();
+            text.svg(&mut self.svg.0, format.style);
+            self.svg.0.push_str("</text>");
+        }
         self.svg.0.push_str("</g>");
     }
     fn background(&mut self, rect: Rect, default: &str, format: Format, border: u8) {
@@ -109,11 +117,17 @@ impl<'a> PageSet<'a> {
         let stroke = if border == 0 { "none" } else { "#bdcbda" };
         write!(self.svg.0,"<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"{}\"/>",rect.x,rect.y,rect.w,rect.h,border as f64 * 0.75).unwrap();
     }
-    fn paragraph(&mut self, text: &str, props: &Properties, next_table: bool) -> Result<()> {
+    fn paragraph(
+        &mut self,
+        text: &str,
+        props: &Properties,
+        marks: &[u8],
+        next_table: bool,
+    ) -> Result<()> {
         let format = props.format();
         let size = format.size;
         let indent = props.indent();
-        let lines = format.family.wrap(text, WIDTH - indent, size, format.style);
+        let lines = inline::wrap(text, marks, WIDTH - indent, format);
         let h = lines.len() as f64 * size * 1.25 + 10. + if next_table { 65. } else { 0. };
         if self.y + h > BOTTOM && self.y > TOP && h < BOTTOM - TOP {
             self.advance()?;
@@ -192,7 +206,7 @@ impl<'a> PageSet<'a> {
         if t.header_rows != 1 || !t.merged.is_empty() || t.rows.is_empty() {
             return spans::table(self, t, &widths);
         }
-        let header = WrappedRow::new(&t.headers, t.columns.iter().map(|c| &c.title), &widths);
+        let header = WrappedRow::new(t, 0, &t.headers, &widths);
         let hh = header.height(header.lines);
         let border = t.props.border();
         ensure!(
@@ -201,7 +215,7 @@ impl<'a> PageSet<'a> {
         );
         let mut needs_heading = true;
         for (i, values) in t.rows.iter().enumerate() {
-            let row = WrappedRow::new(values, t.columns.iter().map(|c| &c.body), &widths);
+            let row = WrappedRow::new(t, i + 1, values, &widths);
             let mut start = 0;
             while start < row.lines {
                 let remaining = row.lines - start;
@@ -237,7 +251,7 @@ impl<'a> PageSet<'a> {
 struct WrappedCell {
     width: f64,
     format: Format,
-    text: Vec<String>,
+    text: Vec<Wrapped>,
 }
 struct WrappedRow {
     columns: Vec<WrappedCell>,
@@ -245,21 +259,20 @@ struct WrappedRow {
     line_height: f64,
 }
 impl WrappedRow {
-    fn new<'a>(
-        values: &[String],
-        props: impl Iterator<Item = &'a Properties>,
-        widths: &[f64],
-    ) -> Self {
+    fn new(table: &Table, index: usize, values: &[String], widths: &[f64]) -> Self {
         let mut row = Self {
             columns: vec![],
             lines: 1,
             line_height: 0.,
         };
-        for ((text, props), &width) in values.iter().zip(props).zip(widths) {
-            let format = props.format();
-            let text = format
-                .family
-                .wrap(text, width - 10., format.size, format.style);
+        for (i, ((text, col), &width)) in values.iter().zip(&table.columns).zip(widths).enumerate()
+        {
+            let format = if index == 0 {
+                col.title.format()
+            } else {
+                col.body.format()
+            };
+            let text = inline::wrap(text, table.emphasis(index, i), width - 10., format);
             row.line_height = row.line_height.max(format.size * 1.23);
             row.lines = row.lines.max(text.len());
             row.columns.push(WrappedCell {
@@ -305,6 +318,7 @@ impl Document {
                 Block::Line(line) => out.paragraph(
                     &line.text,
                     &line.props,
+                    line.marks.as_slice(),
                     matches!(self.blocks.get(i + 1), Some(Block::Table(_))),
                 )?,
                 Block::Table(t) => {
