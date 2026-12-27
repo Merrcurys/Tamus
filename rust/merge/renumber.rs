@@ -17,7 +17,10 @@ fn reserve(next: &mut Id) -> Result<Id> {
 fn ordinary(db: &Database, q: Id) -> bool {
     db.qualifier(q).is_some_and(|group| {
         !group.flag("QUALIFIER_SYSTEM")
-            || matches!(group.get("QUALIFIER_NAME"), "F_STREAMS" | "F_SECTORS")
+            || matches!(
+                group.get("QUALIFIER_NAME"),
+                "F_STREAMS" | "F_SECTORS" | "IconsQualifier"
+            )
             || group
                 .get("QUALIFIER_NAME")
                 .strip_prefix("TableQualifier_")

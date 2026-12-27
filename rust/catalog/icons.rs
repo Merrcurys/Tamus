@@ -18,7 +18,7 @@ pub enum Kind {
     Closed,
 }
 impl Kind {
-    fn attribute(self) -> &'static str {
+    pub(crate) fn attribute(self) -> &'static str {
         match self {
             Self::Leaf => "IconsQualifierLeafs",
             Self::Open => "IconsQualifierOpenFolders",

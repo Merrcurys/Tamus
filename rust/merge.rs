@@ -3,6 +3,7 @@
 //! never by row number. A route, a list of notes or an attachment is one unit.
 //! Preflight can separate new objects whose IDs overlap. It never interprets
 //! an opaque plugin field, nor does it renumber a previously shared object.
+mod icons;
 mod order;
 mod promoted;
 mod renumber;
@@ -473,6 +474,8 @@ fn combine(
         );
         let ordered = if table == "hierarchicals" {
             order::views(base, local, remote, &mut resolver)?
+        } else if table == "texts" {
+            icons::views(base, local, remote, &mut resolver)?
         } else {
             None
         };

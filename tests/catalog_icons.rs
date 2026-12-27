@@ -158,3 +158,81 @@ fn directory_and_rsf_preserve_binary_icon_and_default() {
     assert_eq!(restored.db.icon_defaults(q).leaf, Some(icon));
     assert!(p.compare(&restored).unwrap().changes.is_empty());
 }
+
+use tamus::merge::{Choices, Outcome, Pick, prepare};
+
+#[test]
+fn team_default_choice_is_one_per_classifier_even_when_the_values_live_on_different_icons() {
+    let (mut base, q, _, _, _) = setup();
+    let x = base.add_icon("Первый", &png(16, 16, 24)).unwrap();
+    let y = base.add_icon("Второй", &png(16, 16, 32)).unwrap();
+    let original = base.add_icon("Старый", &png(16, 16, 40)).unwrap();
+    base.set_default_icon(q, Open, Some(original)).unwrap();
+    let base = reopen(&base);
+    let mut me = base.clone();
+    let mut other = base.clone();
+    me.set_default_icon(q, Open, Some(x)).unwrap();
+    other.set_default_icon(q, Open, Some(y)).unwrap();
+    let Outcome::Review(conflicts) = prepare(&base, &me, &other, &Choices::new())
+        .unwrap()
+        .outcome
+    else {
+        panic!("Both defaults were silently assigned")
+    };
+    assert_eq!(conflicts.len(), 1);
+    let c = &conflicts[0];
+    assert!(c.title.contains("Регионы"));
+    assert!(c.local.contains("Первый"));
+    assert!(c.remote.contains("Второй"));
+    for (pick, value) in [(Pick::Local, x), (Pick::Remote, y)] {
+        let answers = Choices::from([(c.key.clone(), pick)]);
+        let Outcome::Ready(p) = prepare(&base, &me, &other, &answers).unwrap().outcome else {
+            panic!("Choice did not resolve conflict")
+        };
+        let p = reopen(&p);
+        assert_eq!(p.db.icon_defaults(q).open, Some(value));
+        let a = p.db.attr("IconsQualifierOpenFolders");
+        assert_eq!(
+            p.db.rows("texts")
+                .iter()
+                .filter(|r| r.attr() == a
+                    && r.get("VALUE")
+                        .split_whitespace()
+                        .any(|s| s == q.to_string()))
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn team_combines_independent_assignments_to_one_icon_and_separates_new_ids() {
+    let (mut base, q, dst, a, b) = setup();
+    let leaf = base.add_icon("Человек", &png(16, 16, 24)).unwrap();
+    let base = reopen(&base);
+    let mut me = base.clone();
+    let mut other = base.clone();
+    me.set_default_icon(q, Leaf, Some(leaf)).unwrap();
+    other.set_default_icon(dst, Leaf, Some(leaf)).unwrap();
+    let mine = me.add_icon("Цех", &png(16, 16, 103)).unwrap();
+    let theirs = other.add_icon("Порт", &png(16, 16, 212)).unwrap();
+    assert_eq!(mine, theirs);
+    me.set_item_icons(q, &[a], Some(mine)).unwrap();
+    other.set_item_icons(q, &[b], Some(theirs)).unwrap();
+    me.set_default_icon(q, Closed, Some(mine)).unwrap();
+    other.set_default_icon(q, Open, Some(theirs)).unwrap();
+    let plan = prepare(&base, &me, &other, &Choices::new()).unwrap();
+    let new_id = plan.reassigned[&mine];
+    let Outcome::Ready(p) = plan.outcome else {
+        panic!("These assignments are independent")
+    };
+    let p = reopen(&p);
+    assert_eq!(p.db.icon_defaults(q).leaf, Some(leaf));
+    assert_eq!(p.db.icon_defaults(dst).leaf, Some(leaf));
+    assert_eq!(p.db.icon_defaults(q).closed, Some(new_id));
+    assert_eq!(p.db.icon_defaults(q).open, Some(theirs));
+    assert_eq!(p.db.item_icon(a), Some(new_id));
+    assert_eq!(p.db.item_icon(b), Some(theirs));
+    assert_eq!(p.db.icon_image(theirs).unwrap().get_pixel(0, 0)[0], 212);
+    assert_eq!(p.db.icon_image(new_id).unwrap().get_pixel(0, 0)[0], 103);
+}
