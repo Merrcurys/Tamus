@@ -240,7 +240,44 @@ fn caption(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool, rows: 
     } else {
         TextEdit::multiline(name).desired_rows(rows)
     };
-    let mut output = field.desired_width(f32::INFINITY).show(ui);
+    let output = field.desired_width(f32::INFINITY).show(ui);
+    focus_caption(ui, name, focus, output);
+}
+
+/// A name wraps naturally, but accepting a preselected default with Enter
+/// must not replace the entire value with a newline.
+fn object_name(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool) {
+    ui.label(subtle(label));
+    let output = TextEdit::multiline(name)
+        .desired_rows(2)
+        .desired_width(f32::INFINITY)
+        .return_key(egui::KeyboardShortcut::new(
+            egui::Modifiers::SHIFT,
+            Key::Enter,
+        ))
+        .show(ui);
+    output
+        .response
+        .clone()
+        .on_hover_text("Enter завершает ввод, Shift+Enter добавляет строку");
+    if output.response.has_focus()
+        && ui.input(|i| {
+            i.events.iter().any(|e| matches!(e,
+        egui::Event::Key { key: Key::Enter, pressed: true, modifiers, .. } if !modifiers.shift
+    ))
+        })
+    {
+        output.response.surrender_focus();
+    }
+    focus_caption(ui, name, focus, output);
+}
+
+fn focus_caption(
+    ui: &Ui,
+    name: &str,
+    focus: &mut bool,
+    mut output: egui::text_edit::TextEditOutput,
+) {
     if *focus {
         use egui::text::{CCursor, CCursorRange};
         output.response.request_focus();
@@ -308,7 +345,7 @@ impl Editor {
                 .find(|t| t.0 == b.kind)
                 .map_or("Объект", |t| t.1)
         });
-        caption(ui, &mut b.name, "Название", &mut self.focus_name, 2);
+        object_name(ui, &mut b.name, "Название", &mut self.focus_name);
         let dfds = if notation == Notation::Dfds && process {
             self.dfds_options(ui, Some(&mut b))
         } else {
@@ -412,7 +449,7 @@ impl Editor {
             .filter(|e| e.stream == a.stream && e.stream >= 0)
             .count();
         ui.heading("Стрелка");
-        caption(
+        object_name(
             ui,
             &mut a.name,
             if a.alternative {
@@ -421,7 +458,6 @@ impl Editor {
                 "Название потока"
             },
             &mut self.focus_name,
-            2,
         );
         if count > 1 {
             ui.label(subtle(format!("Сегментов потока в проекте  ·  {count}")));

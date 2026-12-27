@@ -1522,6 +1522,46 @@ mod tests {
     }
 
     #[test]
+    fn diagram_names_enter_accepts_a_selected_title_and_shift_enter_wraps_it() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let page = app.doc.page().unwrap();
+        let root = page.id;
+        let block = page.blocks[0].id;
+        let arrow = page.arrows[0].id;
+        let plain = Modifiers::NONE;
+        run(&ctx, &mut app, vec![], plain);
+        for object in [Selection::Block(block), Selection::Arrow(arrow)] {
+            app.doc.select(Some(object));
+            key(&ctx, &mut app, Key::F2, plain);
+            assert!(ctx.wants_keyboard_input());
+            key(&ctx, &mut app, Key::Enter, plain);
+            assert!(!ctx.wants_keyboard_input());
+            assert!(!app.doc.dirty());
+            assert_eq!(app.doc.page_id(), root);
+            assert_eq!(app.doc.selected(), Some(object));
+            key(&ctx, &mut app, Key::F2, plain);
+            run(&ctx, &mut app, vec![Event::Text("Первый".into())], plain);
+            key(&ctx, &mut app, Key::Enter, Modifiers::SHIFT);
+            assert!(ctx.wants_keyboard_input());
+            run(&ctx, &mut app, vec![Event::Text("Второй".into())], plain);
+            key(&ctx, &mut app, Key::Enter, plain);
+            assert!(!ctx.wants_keyboard_input());
+            let p = app.doc.page().unwrap();
+            let name = match object {
+                Selection::Block(id) => &p.block(id).unwrap().name,
+                Selection::Arrow(id) => &p.arrow(id).unwrap().name,
+                _ => unreachable!(),
+            };
+            assert_eq!(name, "Первый\nВторой");
+            key(&ctx, &mut app, Key::Z, Modifiers::COMMAND);
+            assert!(!app.doc.dirty());
+        }
+    }
+
+    #[test]
     fn tab_arrows_shortcuts_return_focus_to_the_diagram() {
         let ctx = Context::default();
         theme::install(&ctx);
