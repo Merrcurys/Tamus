@@ -18,6 +18,7 @@ const LOCK: &str = "team.lock";
 const VERSION: u32 = 1;
 const GROUP_VERSION: u32 = 2;
 const COMPACT_VERSION: u32 = 3;
+const CATALOG_VERSION: u32 = 4;
 const MIB: u64 = 1024 * 1024;
 const DEFAULT_QUOTA: u64 = 2 * 1024 * MIB;
 
@@ -44,6 +45,9 @@ struct Account {
 #[derive(Clone, Serialize, Deserialize)]
 struct Index {
     format: u32,
+    // v4 records the storage mode independently of permission extensions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    compact: Option<bool>,
     project: String,
     title: String,
     quota: u64,
@@ -90,9 +94,15 @@ fn slot(n: u64) -> Result<usize> {
         .context(Problem::NotFound)
 }
 impl Index {
+    fn compact(&self) -> bool {
+        self.compact.unwrap_or(self.format == COMPACT_VERSION)
+    }
     fn validate(&self) -> Result<()> {
         ensure!(
-            matches!(self.format, VERSION | GROUP_VERSION | COMPACT_VERSION),
+            matches!(
+                self.format,
+                VERSION | GROUP_VERSION | COMPACT_VERSION | CATALOG_VERSION
+            ) && (self.format == CATALOG_VERSION) == self.compact.is_some(),
             "Неизвестный формат сервера Tamus"
         );
         self.validate_groups()?;
@@ -178,6 +188,7 @@ impl Repository {
         };
         let index = Index {
             format,
+            compact: None,
             project: fresh::<16>()?,
             title: title.trim().into(),
             quota: DEFAULT_QUOTA,
@@ -360,7 +371,8 @@ impl Repository {
         self.copy_to(destination, None)
     }
     /// Repack in a new directory without mutating the live data or returning
-    /// active credentials. Full copies work with servers before journal v3.
+    /// active credentials. A full v3 copy can target older servers. Version 4
+    /// preserves catalog permissions in both storage modes.
     pub fn backup_as(&self, destination: &Path, compact: bool) -> Result<Audit> {
         self.copy_to(destination, Some(compact))
     }
@@ -384,7 +396,10 @@ impl Repository {
         let mut index = original.clone();
         index.packed.clear();
         if let Some(compact) = compact {
-            index.format = if compact {
+            index.format = if index.format == CATALOG_VERSION {
+                index.compact = Some(compact);
+                CATALOG_VERSION
+            } else if compact {
                 COMPACT_VERSION
             } else if index.groups.is_empty() {
                 VERSION
@@ -599,8 +614,14 @@ impl Repository {
                 .iter()
                 .map(ModelAccess::from)
                 .collect::<std::collections::BTreeSet<_>>();
+            let catalogs = incoming
+                .catalogs()
+                .into_iter()
+                .map(|r| r.qualifier())
+                .collect::<std::collections::BTreeSet<_>>();
             for group in &mut idx.groups {
                 group.models.retain(|m| current.contains(m));
+                group.catalogs.retain(|q| catalogs.contains(q));
             }
         }
         self.write(&idx)?;

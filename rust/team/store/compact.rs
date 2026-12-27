@@ -30,7 +30,7 @@ impl Index {
         if self.packed.is_empty() {
             return Ok(());
         }
-        ensure!(self.format == COMPACT_VERSION, Problem::Corrupt);
+        ensure!(self.compact(), Problem::Corrupt);
         let mut referenced = std::collections::BTreeSet::new();
         for r in &self.revisions {
             if let Some(delta) = self.packed.get(&r.sha256) {
@@ -59,7 +59,7 @@ impl Index {
     }
 
     pub(super) fn checkpoint(&self, before: u64) -> Option<&Revision> {
-        (self.format == COMPACT_VERSION).then_some(())?;
+        self.compact().then_some(())?;
         self.revisions
             .get(..slot(before).ok()?)?
             .iter()

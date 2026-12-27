@@ -41,7 +41,12 @@ impl Link {
         self.info.member.role == Role::Editor
             && !self.behind()
             && (self.info.groups.is_empty()
-                || self.original.models.iter().any(|m| self.info.can_edit(m)))
+                || self.original.models.iter().any(|m| self.info.can_edit(m))
+                || self
+                    .original
+                    .catalogs()
+                    .iter()
+                    .any(|q| self.info.can_edit_catalog(q.qualifier())))
     }
 }
 struct Outgoing {
@@ -151,6 +156,40 @@ impl Desk {
             String::new()
         };
         Some(format!("Команда  ·  №{}{mark}", l.base.number))
+    }
+    pub(super) fn scope_hint(
+        &self,
+        view: View,
+        model: Option<&tamus::Model>,
+        catalog: Id,
+        nested: bool,
+    ) -> Option<(&'static str, &'static str)> {
+        let link = self.live.as_ref()?;
+        let info = &link.info;
+        if info.member.role == Role::Viewer || !info.member.active {
+            return Some((
+                "Только чтение",
+                "Ваши изменения можно сохранить в локальной копии. Для публикации нужен доступ редактора.",
+            ));
+        }
+        if info.groups.is_empty() {
+            return None;
+        }
+        match view {
+            View::Diagram if model.is_some_and(|m| info.can_edit(m)) => Some((
+                "Правка модели",
+                "Можно публиковать изменения этой модели. Для правки общего потока нужны права на все модели, в которых он используется.",
+            )),
+            View::Catalog if !nested && info.can_edit_catalog(catalog) => Some((
+                "Правка полей",
+                "Можно публиковать значения обычных полей существующих записей. Изменения структуры, формул, вложений, матриц и истории цен останутся локальными.",
+            )),
+            View::Diagram | View::Catalog | View::Matrix | View::Reports | View::Charts => Some((
+                "Только локально",
+                "В этом разделе изменения можно сохранить в личной копии. Группа не даёт прав на их публикацию.",
+            )),
+            _ => None,
+        }
     }
     pub(super) fn writing(&self) -> bool {
         self.task.as_ref().is_some_and(|t| t.writing)
@@ -1109,14 +1148,25 @@ impl Editor {
         if !link.info.groups.is_empty() {
             let models = &link.original.models;
             let allowed = models.iter().filter(|m| link.info.can_edit(m)).count();
+            let catalogs = link
+                .info
+                .groups
+                .iter()
+                .flat_map(|g| g.catalogs.iter().copied())
+                .collect::<std::collections::BTreeSet<_>>()
+                .len();
             let title = match link.info.member.role {
                 Role::Viewer => "Мои группы  ·  Только чтение".to_owned(),
+                Role::Editor if catalogs > 0 => {
+                    format!("Права · моделей {allowed}, классификаторов {catalogs}")
+                }
                 Role::Editor => format!("Модели для правки  ·  {allowed} из {}", models.len()),
             };
             ui.menu_button(title, |ui| {
                 ui.set_width(345.);
                 let description = match link.info.member.role {
                     Role::Viewer => "Можно читать все версии проекта. Для публикации нужна роль редактора.",
+                    Role::Editor if catalogs > 0 => "Читать можно весь проект. Для публикации доступны назначенные модели и обычные поля существующих записей указанных классификаторов. Состав записей, столбцы, матрицы и формулы меняет редактор без ограничений.",
                     Role::Editor => "Читать можно весь проект. Публиковать изменения можно в моделях своих групп.",
                 };
                 ui.label(subtle(description));
@@ -1124,14 +1174,19 @@ impl Editor {
                 ScrollArea::vertical().max_height(192.).show(ui, |ui| {
                     for group in &link.info.groups {
                         ui.label(bold(&group.name, 14.));
-                        if group.models.is_empty() {
-                            ui.label(subtle("Нет назначенных моделей"));
+                        if group.models.is_empty() && group.catalogs.is_empty() {
+                            ui.label(subtle("Нет назначений для правки"));
                         }
                         for entry in &group.models {
                             let name = models.iter()
                                 .find(|m| m.root == entry.root && m.qualifier == entry.qualifier)
                                 .map_or("Нет в открытой версии", |m| m.name.as_str());
-                            line(ui, RichText::new(format!("#{}  ·  {name}", entry.root)));
+                            line(ui, RichText::new(format!("Модель #{}  ·  {name}", entry.root)));
+                        }
+                        for &q in &group.catalogs {
+                            let name = link.original.db.qualifier(q)
+                                .map_or("Нет в открытой версии", |v| v.get("QUALIFIER_NAME"));
+                            line(ui, RichText::new(format!("Поля #{}  ·  {name}", q)));
                         }
                     }
                 });
@@ -1252,8 +1307,14 @@ impl Editor {
         )
         .unwrap();
         let (_, key) = if view == "team-groups" {
+            let catalogs = p.catalogs().first().map(|q| q.qualifier());
             let g = repo
-                .set_group(None, "Согласование заказов", &[p.models[0].root])
+                .set_group_scope(
+                    None,
+                    "Согласование заказов",
+                    &[p.models[0].root],
+                    catalogs.as_slice(),
+                )
                 .unwrap();
             repo.grant_in("Анна", Role::Editor, &[g.id]).unwrap()
         } else {
@@ -1347,6 +1408,62 @@ mod tests {
     }
     fn editor() -> Editor {
         Editor::new(Preferences::default())
+    }
+    #[test]
+    fn catalog_only_editor_can_publish_values_and_review_restricted_edits_before_upload() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = Project::demo();
+        let q = p.add_catalog("Этапы").unwrap();
+        let item = p.add_item(q, -1, "Монтаж").unwrap();
+        let attr = p.add_column(q, "Часы", "Long", -1).unwrap();
+        let repo = Repository::init(&dir.path().join("repo"), "График", &p.rsf().unwrap()).unwrap();
+        let group = repo.set_group_scope(None, "Учёт", &[], &[q]).unwrap();
+        let (_, key) = repo.grant_in("Михаил", Role::Editor, &[group.id]).unwrap();
+        let server = Server::bind(repo.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+        let path = dir.path().join("Группа.tamus-key");
+        key.save(&path).unwrap();
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = editor();
+        app.team.address = format!("http://{}", server.address());
+        app.team.key_file = path.display().to_string();
+        app.team.join(&ctx);
+        finish(&mut app, &ctx);
+        assert!(app.team.live.as_ref().unwrap().can_publish());
+        let access = |view, q, nested| {
+            app.team
+                .scope_hint(view, app.doc.model(), q, nested)
+                .unwrap()
+                .0
+        };
+        assert_eq!(access(View::Catalog, q, false), "Правка полей");
+        assert_eq!(access(View::Catalog, q, true), "Только локально");
+        assert_eq!(access(View::Catalog, -1, false), "Только локально");
+        assert_eq!(access(View::Diagram, q, false), "Только локально");
+        assert_eq!(access(View::Matrix, q, false), "Только локально");
+        app.doc
+            .edit("План", |p| p.db.set_cell(item, attr, "7"))
+            .unwrap();
+        app.team
+            .prepare(&ctx, app.project().clone(), app.doc.revision());
+        finish(&mut app, &ctx);
+        assert!(app.team.outgoing.is_some());
+        assert_eq!(repo.info(&key).unwrap().head.number, 1);
+        app.team.message = "Оценка".into();
+        app.team.publish(&ctx, app.doc.revision());
+        finish(&mut app, &ctx);
+        assert!(app.team.error.is_none());
+        let next = Project::from_rsf(&repo.read(&key, 2).unwrap()).unwrap();
+        assert_eq!(next.db.cell(item, attr), "7");
+        app.edit_page("Процесс", |d| {
+            d.blocks[0].name = "Согласование".into()
+        });
+        app.team
+            .prepare(&ctx, app.project().clone(), app.doc.revision());
+        finish(&mut app, &ctx);
+        assert!(app.team.outgoing.is_none() && app.team.error.is_some());
+        assert!(app.doc.dirty() && app.doc.can_undo().is_some());
+        assert_eq!(repo.info(&key).unwrap().head.number, 2);
     }
     #[test]
     fn desktop_publication_is_explicit_conflict_and_undo_preserve_local_changes() {

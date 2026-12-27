@@ -1,6 +1,7 @@
-//! Model groups restrict publication, never reading. Only the server's own
+//! Groups restrict publication, never reading. Only the server's own
 //! copy of the metadata is authoritative. A submitted RSF must be reproducible
-//! from the immutable base by applying exclusively the permitted diagrams.
+//! from the immutable base by replaying only permitted diagrams and cells.
+mod cells;
 use super::*;
 use crate::{Database, Id, Model, Project};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +24,8 @@ pub struct Group {
     pub id: u64,
     pub name: String,
     pub models: Vec<ModelAccess>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub catalogs: Vec<Id>,
 }
 
 impl Group {
@@ -31,6 +34,8 @@ impl Group {
             && line(&self.name, 96)
             && self.models.iter().all(|m| m.root >= 0 && m.qualifier >= 0)
             && self.models.windows(2).all(|m| m[0].root < m[1].root)
+            && self.catalogs.iter().all(|q| *q >= 0)
+            && self.catalogs.windows(2).all(|q| q[0] < q[1])
     }
     pub fn contains(&self, m: &Model) -> bool {
         self.models.binary_search(&ModelAccess::from(m)).is_ok()
@@ -53,6 +58,18 @@ impl Info {
             && self.member.role == Role::Editor
             && self.valid_groups()
             && (self.groups.is_empty() || self.groups.iter().any(|g| g.contains(model)))
+    }
+    /// User classifier values only. An unrestricted editor can additionally
+    /// change the schema, make new records and change relationships.
+    pub fn can_edit_catalog(&self, qualifier: Id) -> bool {
+        self.member.active
+            && self.member.role == Role::Editor
+            && self.valid_groups()
+            && (self.groups.is_empty()
+                || self
+                    .groups
+                    .iter()
+                    .any(|g| g.catalogs.binary_search(&qualifier).is_ok()))
     }
     /// Early feedback before transmission. Server repeats this check with
     /// current groups, even when the editor has not refreshed its metadata.
@@ -192,7 +209,15 @@ pub(super) fn verify(
         }
         *slot = new.clone();
     }
-    ensure!(!allowed.is_empty(), Problem::Scope);
+    let catalogs = groups
+        .iter()
+        .flat_map(|g| g.catalogs.iter().copied())
+        .collect::<BTreeSet<_>>();
+    ensure!(!allowed.is_empty() || !catalogs.is_empty(), Problem::Scope);
+    if !catalogs.is_empty() {
+        cells::replay(base, &incoming.db, &catalogs, &mut trusted.db)
+            .map_err(|_| Problem::Scope)?;
+    }
     allowed.retain(|id| !protected.contains(id));
     // On the first structural edit in a legacy RSF the writer allocates
     // missing model tree nodes after the last newly added diagram element.
@@ -202,11 +227,11 @@ pub(super) fn verify(
     // Do not trust table names or a client-supplied list of changed IDs.
     // Re-serialize against the original base, including unrecognized files.
     let replay = trusted.to_database().map_err(|_| Problem::Scope)?;
-    if !preserved(&base.db, &replay, &allowed) {
+    if !preserved(&trusted.db, &replay, &allowed) {
         // Old RSFs lack system columns and some or all of the model tree.
         // Generate the upgrade locally, independently of any client tables.
         // All pre-existing links and attachments still have to match.
-        let mut reference = base.db.clone();
+        let mut reference = trusted.db.clone();
         let mut id = trusted.next_id;
         reference.expand_schema().map_err(|_| Problem::Scope)?;
         reference

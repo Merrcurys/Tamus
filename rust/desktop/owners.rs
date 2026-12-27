@@ -156,7 +156,7 @@ impl Editor {
                                         self.project().page(page).and_then(|d| d.block(block))
                                     {
                                         let owner = self.project().db.label(b.owner);
-                                        let label = format!("{} · {owner}", b.name);
+                                        let label = format!("К блоку «{}» · {owner}  →", b.name);
                                         let row =
                                             egui::Button::selectable(false, &label).truncate();
                                         if ui

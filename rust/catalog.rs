@@ -94,7 +94,7 @@ pub fn for_display(kind: &str, value: String) -> String {
     value
 }
 
-fn scalar(kind: &str) -> Option<&'static str> {
+pub(crate) fn scalar(kind: &str) -> Option<&'static str> {
     match kind {
         "Text" => Some("texts"),
         "DFDSName" => Some("dfds_names"),

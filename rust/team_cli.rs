@@ -52,7 +52,9 @@ pub(super) enum Admin {
     },
     /// Показать номера и названия моделей в текущей версии
     Models { folder: PathBuf },
-    /// Вывести группы редактирования и назначенные им модели
+    /// Показать номера и названия пользовательских классификаторов
+    Catalogs { folder: PathBuf },
+    /// Вывести группы редактирования, их модели и классификаторы
     Groups { folder: PathBuf },
     /// Создать группу или заменить её настройки по номеру
     Group {
@@ -61,8 +63,16 @@ pub(super) enum Admin {
         id: Option<u64>,
         #[arg(long)]
         name: String,
-        #[arg(long = "model", required = true, value_delimiter = ',')]
+        /// Модели для редактирования диаграмм
+        #[arg(
+            long = "model",
+            required_unless_present = "catalogs",
+            value_delimiter = ','
+        )]
         models: Vec<tamus::Id>,
+        /// Классификаторы для редактирования значений существующих записей
+        #[arg(long = "catalog", value_delimiter = ',')]
+        catalogs: Vec<tamus::Id>,
     },
     /// Заменить группы участника или явно вернуть доступ ко всему проекту
     Assign {
@@ -132,7 +142,21 @@ fn show_group(out: &mut impl Write, group: &Group) -> Result<()> {
     } else {
         format!("модели {ids}")
     };
-    writeln!(out, "Группа #{} · {} · {label}", group.id, group.name)?;
+    let catalogs = group
+        .catalogs
+        .iter()
+        .map(|q| format!("#{q}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if catalogs.is_empty() {
+        writeln!(out, "Группа #{} · {} · {label}", group.id, group.name)?;
+    } else {
+        writeln!(
+            out,
+            "Группа #{} · {} · {label} · поля классификаторов {catalogs}",
+            group.id, group.name
+        )?;
+    }
     Ok(())
 }
 fn membership(member: &Member) -> String {
@@ -197,6 +221,11 @@ impl Admin {
                     writeln!(out, "#{} · {}", m.root, name)?;
                 }
             }
+            Self::Catalogs { folder } => {
+                for (id, name) in Repository::open(&folder)?.catalogs()? {
+                    writeln!(out, "#{id} · {name}")?;
+                }
+            }
             Self::Groups { folder } => {
                 for g in Repository::open(&folder)?.groups()? {
                     show_group(out, &g)?;
@@ -207,8 +236,10 @@ impl Admin {
                 id,
                 name,
                 models,
+                catalogs,
             } => {
-                let g = Repository::open(&folder)?.set_group(id, &name, &models)?;
+                let g =
+                    Repository::open(&folder)?.set_group_scope(id, &name, &models, &catalogs)?;
                 show_group(out, &g)?;
             }
             Self::Assign {

@@ -54,8 +54,11 @@ def run_test(binary: Path, folder: Path) -> None:
     )
     repo = "team.tamus-server"
     key = "test.tamus-key"
-    cli("demo", "base.rsf")
-    cli("organize", "folder", "base.rsf", "local.rsf", "--name", "Отдел")
+    cli("demo", "template.rsf")
+    for value, name in [(3, "base.rsf"), (8, "edited.rsf")]:
+        (folder / "items.tsv").write_text(f"Название\tЧасы\nМонтаж\t{value}\n", encoding="utf-8")
+        cli("import", "items.tsv", name, "--project", "template.rsf", "--name", "Этапы")
+    cli("organize", "folder", "edited.rsf", "local.rsf", "--name", "Отдел")
     cli("server", "init", repo, "base.rsf", "--name", "Команда", "--compact")
     cli("server", "grant", repo, "--name", "Лидия", "--role", "editor", "--key", key)
     backend = subprocess.Popen(
@@ -124,26 +127,40 @@ def run_test(binary: Path, folder: Path) -> None:
                 command(*team, "publish", "local.rsf", "--base", "1", "-m", "Новый отдел",
                         expect_failure=True)
                 assert json.loads(command(*team, "status"))["head"]["number"] == 1
+                # A catalog-only group can publish revised hours without
+                # permission to reorganize models or change the schema.
+                catalog = next(line.split()[0].lstrip("#") for line in
+                               cli("server", "catalogs", repo).splitlines() if "Этапы" in line)
+                cli("server", "group", repo, "--name", "Учёт", "--id", "1", "--catalog", catalog)
+                info = json.loads(command(*team, "status"))
+                assert info["groups"][0]["catalogs"] == [int(catalog)]
+                assert not info["groups"][0]["models"]
+                command(*team, "publish", "edited.rsf", "--base", "1", "-m", "Часы")
+                command(*team, "download", "catalog.rsf")
+                assert (folder / "catalog.rsf").read_bytes() == (folder / "edited.rsf").read_bytes()
+                command(*team, "publish", "local.rsf", "--base", "2", "-m", "Новый отдел",
+                        expect_failure=True)
+                assert json.loads(command(*team, "status"))["head"]["number"] == 2
                 cli("server", "assign", repo, "1", "--all-models")
-                command(*team, "publish", "local.rsf", "--base", "1", "-m", "Новый отдел")
+                command(*team, "publish", "local.rsf", "--base", "2", "-m", "Новый отдел")
                 command(*team, "download", "copy.rsf")
                 assert (folder / "copy.rsf").read_bytes() == (folder / "local.rsf").read_bytes()
-                assert json.loads(command(*team, "log"))[0]["number"] == 2
+                assert json.loads(command(*team, "log"))[0]["number"] == 3
                 cli("server", "backup", repo, "backup.tamus-server")
                 cli("server", "verify", "backup.tamus-server")
-                assert len(list((folder / repo / "revisions").glob("*.tmd"))) == 1
+                assert len(list((folder / repo / "revisions").glob("*.tmd"))) == 2
                 cli("server", "backup", repo, "standalone", "--full")
                 cli("server", "verify", "standalone")
                 snapshots = folder / "standalone" / "revisions"
                 assert {p.read_bytes() for p in snapshots.glob("*.rsf")} == {
-                    (folder / name).read_bytes() for name in ("local.rsf", "base.rsf")
+                    (folder / name).read_bytes() for name in ("local.rsf", "edited.rsf", "base.rsf")
                 }
                 cli("server", "backup", "standalone", "compact", "--compact")
                 cli("server", "verify", "compact")
-                assert len(list((folder / "compact" / "revisions").glob("*.tmd"))) == 1
+                assert len(list((folder / "compact" / "revisions").glob("*.tmd"))) == 2
                 cli("server", "revoke", repo, "1")
                 command(*team, "status", expect_failure=True)
-                print("HTTPS publish, model groups, download, compact and full backup, host, trust and revocation checks passed")
+                print("HTTPS publish, model and catalog groups, download, compact and full backup, host, trust and revocation checks passed")
             finally:
                 proxy.shutdown()
                 server.join(timeout=5)

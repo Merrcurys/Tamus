@@ -934,10 +934,22 @@ impl Editor {
                 }
                 return;
             }
-            if let Some(label) = self.team.badge(self.doc.revision()) {
+            if let Some(mut label) = self.team.badge(self.doc.revision()) {
+                let mut hint = String::from("Совместная работа · Ctrl+Shift+J");
+                if let Some((scope, about)) = self.team.scope_hint(
+                    self.view,
+                    self.doc.model(),
+                    self.catalog.q,
+                    self.catalog.nested.is_some(),
+                ) {
+                    label.push_str(" · ");
+                    label.push_str(scope);
+                    hint.push('\n');
+                    hint.push_str(about);
+                }
                 if ui
                     .link(bold(label, 13.).color(palette().accent))
-                    .on_hover_text("Совместная работа · Ctrl+Shift+J")
+                    .on_hover_text(hint)
                     .clicked()
                 {
                     self.open_team();
