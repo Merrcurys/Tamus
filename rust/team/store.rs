@@ -191,6 +191,33 @@ impl Repository {
         Self::create(root, title, data, COMPACT_VERSION)
     }
     fn create(root: &Path, title: &str, data: &[u8], format: u32) -> Result<Self> {
+        Self::new_folder(root, title, data, format, vec![], vec![])
+    }
+    /// Only for a local owner preparing a new project from an offline
+    /// export. The index initially contains no credential digests.
+    pub(crate) fn for_migration(
+        root: &Path,
+        title: &str,
+        data: &[u8],
+        groups: Vec<Group>,
+        members: Vec<Member>,
+    ) -> Result<Self> {
+        ensure!(
+            members
+                .iter()
+                .all(|m| !m.active && (m.role == Role::Viewer || !m.groups.is_empty())),
+            "Проверьте права участников перед переносом"
+        );
+        Self::new_folder(root, title, data, CATALOG_VERSION, groups, members)
+    }
+    fn new_folder(
+        root: &Path,
+        title: &str,
+        data: &[u8],
+        format: u32,
+        groups: Vec<Group>,
+        members: Vec<Member>,
+    ) -> Result<Self> {
         ensure!(line(title, 120), "Введите название проекта до 120 символов");
         Project::from_rsf(data).context("Исходный проект не читается")?;
         let initial = Revision {
@@ -204,17 +231,28 @@ impl Repository {
         };
         let index = Index {
             format,
-            compact: None,
+            compact: (format >= CATALOG_VERSION).then_some(true),
             project: fresh::<16>()?,
             title: title.trim().into(),
             quota: DEFAULT_QUOTA,
-            users: vec![],
-            groups: vec![],
+            users: members
+                .into_iter()
+                .map(|member| Account {
+                    member,
+                    digest: None,
+                })
+                .collect(),
+            groups,
             last_group: None,
             revisions: vec![initial],
             tracks: vec![],
             packed: Default::default(),
         };
+        index.validate()?;
+        ensure!(
+            serde_json::to_vec(&index)?.len() as u64 <= MAX_META,
+            Problem::Quota
+        );
         make_directory(root)?;
         make_directory(&root.join(OBJECTS))?;
         fs::File::create_new(root.join(LOCK))?;

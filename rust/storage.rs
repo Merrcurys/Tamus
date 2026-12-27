@@ -655,12 +655,16 @@ impl Database {
     }
 
     pub(crate) fn push(&mut self, key: &str, mut row: Row) {
+        // Newly inserted rows must compare equal before and after the
+        // first save. In Ramus streams have a creation branch, while
+        // e.g. texts have a value branch. Do not invent extra columns.
+        let table = self.table_mut(key);
         for col in ["CREATED_BRANCH_ID", "VALUE_BRANCH_ID", "REMOVED_BRANCH_ID"] {
-            if !row.contains(col) {
+            if !row.contains(col) && table.fields.iter().any(|field| field == col) {
                 row.set(col, if col == "REMOVED_BRANCH_ID" { LIVE } else { 0 });
             }
         }
-        self.table_mut(key).append(row);
+        table.append(row);
     }
 
     pub(crate) fn upsert(&mut self, key: &str, fields: &[&str], row: Row) {
@@ -1077,6 +1081,28 @@ mod tests {
         assert!(db.encode_with_node_limit(count - 1).is_err());
         assert_eq!(db.encode_with_node_limit(count).unwrap(), bytes);
         assert_eq!(saved.encode_with_node_limit(count).unwrap(), bytes);
+    }
+
+    #[test]
+    fn new_row_branch_defaults_follow_the_actual_table_schema_before_saving() {
+        let mut db = BASE.clone();
+        let id = db.next_element();
+        db.put_value("texts", id, 42, row! {"VALUE":"Заявка"});
+        db.put_file(&format!("elements/{id}/44/Core/file"), vec![1, 23])
+            .unwrap();
+        let saved = Database::decode(&db.encode().unwrap()).unwrap();
+        for key in ["texts", "streams"] {
+            let row = db.rows(key).last().unwrap();
+            let columns = &db.tables[key].fields;
+            assert!(row.fields().all(|(k, _)| columns.iter().any(|c| c == k)));
+            assert_eq!(db.rows(key), saved.rows(key), "{key}");
+            assert!(row.live());
+        }
+        assert_eq!(db.rows("texts").last().unwrap().id("VALUE_BRANCH_ID"), 0);
+        assert_eq!(
+            db.rows("streams").last().unwrap().id("CREATED_BRANCH_ID"),
+            0
+        );
     }
 
     #[test]

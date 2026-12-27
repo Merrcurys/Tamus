@@ -106,6 +106,9 @@ impl Editor {
         if menu(ui, "Импорт классификаторов…", "", true) {
             self.file_task(FileTask::ImportCatalogs);
         }
+        if menu(ui, "Перенести проект из H2…", "", true) {
+            self.open_h2();
+        }
         ui.menu_button("Экспорт", |ui| self.export_menu(ui));
         if self.view == View::Charts {
             if menu(ui, "Печать графика в PDF…", "Ctrl+P", self.charts.id > 0) {

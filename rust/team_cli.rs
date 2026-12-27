@@ -160,11 +160,13 @@ fn show_group(out: &mut impl Write, group: &Group) -> Result<()> {
     Ok(())
 }
 fn membership(member: &Member) -> String {
-    if !member.active {
-        return "Доступ отозван".into();
-    }
+    let label = if member.active {
+        member.role.label().to_string()
+    } else {
+        format!("Без доступа · образец · {}", member.role.label())
+    };
     if member.groups.is_empty() {
-        return member.role.label().into();
+        return label;
     }
     let ids = member
         .groups
@@ -172,7 +174,7 @@ fn membership(member: &Member) -> String {
         .map(|v| format!("#{v}"))
         .collect::<Vec<_>>()
         .join(", ");
-    format!("{} · группы {ids}", member.role.label())
+    format!("{label} · группы {ids}")
 }
 fn audit_size(out: &mut impl Write, audit: Audit) -> Result<()> {
     writeln!(

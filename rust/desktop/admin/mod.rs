@@ -138,6 +138,12 @@ impl Desk {
         match result {
             Err(e) => self.error = format!("{e:#}"),
             Ok(data) => {
+                if self.data.is_none()
+                    && !data.snapshot.members.is_empty()
+                    && data.snapshot.members.iter().all(|m| !m.active)
+                {
+                    self.retired = true;
+                }
                 self.data = Some(Arc::new(data));
                 self.clear();
                 if writes {
@@ -235,7 +241,7 @@ impl Desk {
                     .hint_text("Название или номер"),
             );
             if !self.groups {
-                ui.checkbox(&mut self.retired, "Показывать отозванные");
+                ui.checkbox(&mut self.retired, "Показывать без доступа");
             }
         });
         ui.separator();
@@ -323,7 +329,7 @@ impl Desk {
                             )
                             .on_hover_text(title);
                             let role = if !m.active {
-                                "Отозван".into()
+                                if m.groups.is_empty() {"Без доступа".into()}else{format!("Без доступа  ·  групп {}",m.groups.len())}
                             } else if m.role == Role::Viewer {
                                 "Чтение".into()
                             } else if m.groups.is_empty() {
@@ -333,8 +339,12 @@ impl Desk {
                             };
                             ui.add_sized([226., 28.], egui::Label::new(subtle(&role)).truncate())
                                 .on_hover_text(role);
-                            if m.active && ui.button("Настроить…").clicked() {
-                                self.start(Draft::member(Some(m)))
+                            if m.active {
+                                if ui.button("Настроить…").clicked(){
+                                    self.start(Draft::member(Some(m)))
+                                }
+                            } else if ui.button("По образцу…").on_hover_text("Новый участник с новым номером. Проверьте права перед выдачей ключа.").clicked() {
+                                self.start(Draft::by_example(m));
                             }
                         });
                     }
@@ -464,6 +474,15 @@ impl Desk {
     }
 }
 impl Editor {
+    pub(super) fn open_migrated_team(&mut self, ctx: &Context, path: &Path) {
+        let mut d = Box::new(Desk {
+            folder: path.display().to_string(),
+            retired: true,
+            ..Default::default()
+        });
+        d.begin(ctx, None);
+        self.dialog = Some(Dialog::Admin(d));
+    }
     pub(super) fn open_admin(&mut self) {
         if !self.team.writing() {
             self.dialog = Some(Dialog::Admin(Box::default()))

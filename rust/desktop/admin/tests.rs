@@ -120,3 +120,54 @@ fn changes_to_a_group_can_be_cancelled_and_stale_reviews_keep_the_draft() {
     assert!(desk.draft.as_ref().unwrap().dirty());
     assert_ne!(server.groups().unwrap()[0].name, "Новая");
 }
+
+#[test]
+fn inviting_from_an_inactive_profile_reviews_group_rights_and_creates_a_new_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = Project::demo();
+    let path = temp.path().join("Новый сервер");
+    let server = example(&path, &project);
+    let ctx = Context::default();
+    for m in server.members().unwrap() {
+        server.revoke(m.id).unwrap();
+    }
+    let mut editor = Editor::new(Preferences::default());
+    editor.open_migrated_team(&ctx, &path);
+    let Some(Dialog::Admin(mut desk)) = editor.dialog.take() else {
+        panic!()
+    };
+    finish(&mut desk);
+    assert!(desk.retired);
+    let data = desk.data.as_ref().unwrap();
+    let snap = &data.snapshot;
+    let whole = Draft::by_example(snap.members.last().unwrap());
+    assert_eq!(whole.id, None);
+    assert!(!whole.form.whole);
+    assert_eq!(whole.form.role, Role::Viewer);
+    let old = &snap.members[0];
+    let mut restricted = Draft::by_example(old);
+    assert_eq!(
+        restricted.form.groups.iter().copied().collect::<Vec<_>>(),
+        old.groups
+    );
+    assert_eq!(restricted.form.role, Role::Editor);
+    assert!(!restricted.form.whole);
+    let output = temp.path().join("Первый.tamus-key");
+    restricted.form.output = output.display().to_string();
+    let Question::Apply {
+        edit, description, ..
+    } = restricted.prepare(snap).unwrap()
+    else {
+        panic!()
+    };
+    assert!(matches!(edit, AccessEdit::Add { .. }));
+    assert!(description.contains(&snap.groups[0].name));
+    assert!(!output.exists());
+    server.manage_access(snap, edit).unwrap();
+    let info = server
+        .info(&tamus::team::Key::read(&output).unwrap())
+        .unwrap();
+    assert_ne!(info.member.id, old.id);
+    assert_eq!(info.member.groups, old.groups);
+    assert!(!server.members().unwrap()[0].active);
+}

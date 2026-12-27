@@ -201,6 +201,28 @@ enum ProjectFilesCmd {
         #[arg(long)]
         dfd: bool,
     },
+    /// Проверить текстовую выгрузку H2 из Ramus и создать новую копию RSF
+    ImportH2 {
+        /// Файл SCRIPT NOPASSWORDS NOSETTINGS в UTF-8
+        input: PathBuf,
+        /// Смещение времени при выгрузке, например UTC или +03:00
+        #[arg(long, allow_hyphen_values = true)]
+        offset: String,
+        /// ZIP с потоками, если их нет в таблице binary_data
+        #[arg(long)]
+        files: Option<PathBuf>,
+        /// Новый локальный RSF. Без выходного пути выполняется только проверка
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Новая папка для совместной работы. Все участники начинают без доступа
+        #[arg(long, conflicts_with = "output", requires = "title")]
+        team_dir: Option<PathBuf>,
+        /// Название общего проекта при переносе из серверной базы
+        #[arg(long, requires = "team_dir")]
+        title: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Проверить модули Java Ramus, при желании записать новую проверенную копию RSF
     RamusCopy {
         input: PathBuf,
@@ -657,6 +679,46 @@ fn run() -> Result<()> {
             prefer,
             &mut output_stream,
         ),
+        Some(Command::ProjectFiles(ProjectFilesCmd::ImportH2 {
+            input,
+            offset,
+            files,
+            output,
+            team_dir,
+            title,
+            json,
+        })) => {
+            let snapshot = tamus::h2::load(&input, files.as_deref(), &offset)?;
+            if let Some(path) = &output {
+                snapshot.save(path)?;
+            } else if let Some(path) = &team_dir {
+                snapshot.create_team(path, title.as_deref().context("Укажите --title")?)?;
+            }
+            if json {
+                writeln!(
+                    output_stream,
+                    "{}",
+                    serde_json::to_string_pretty(&snapshot.review)?
+                )?;
+            } else {
+                writeln!(output_stream, "{}", snapshot.review.summary())?;
+                if let Some(path) = output {
+                    writeln!(output_stream, "Копия сохранена · {}", path.display())?;
+                } else if let Some(folder) = team_dir {
+                    writeln!(
+                        output_stream,
+                        "Создан общий проект без действующих ключей · {}",
+                        folder.display()
+                    )?;
+                } else {
+                    writeln!(
+                        output_stream,
+                        "Только проверка. Для локальной копии укажите --output, для общего проекта из серверной базы — --team-dir и --title."
+                    )?;
+                }
+            }
+            Ok(())
+        }
         Some(Command::ProjectFiles(ProjectFilesCmd::RamusCopy {
             input,
             output,

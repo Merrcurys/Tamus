@@ -23,6 +23,7 @@ mod find;
 mod flow;
 mod formulas;
 mod guide;
+mod h2;
 mod hierarchy;
 mod images;
 mod input;
@@ -183,6 +184,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             }
                         }
                         "help" => app.dialog=Some(Dialog::Help(guide::Guide::new(View::Diagram))),
+                        "h2" => app.open_h2(),
                         "ramus-copy" => app.open_ramus_copy(),
                         "owners" => app.open_owners(),
                         "readers" => app.test_readers(),
@@ -971,11 +973,7 @@ impl Editor {
         if close && let Some(id) = editing_elsewhere {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
-        } else if close
-            && (self.team.writing()
-                || self.printing.busy()
-                || self.dialog.as_mut().is_some_and(Dialog::guard_draft))
-        {
+        } else if close && self.defer_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         } else if close && self.doc.dirty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -1199,6 +1197,8 @@ impl eframe::App for Editor {
                     ));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("help") {
                     assert!(matches!(self.dialog, Some(Dialog::Help(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("h2") {
+                    assert!(matches!(self.dialog, Some(Dialog::H2(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("ramus-copy") {
                     assert!(matches!(self.dialog, Some(Dialog::RamusCopy(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("owners") {

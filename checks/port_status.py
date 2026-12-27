@@ -109,7 +109,7 @@ common|model|round_trip_and_decompose|Типы и модель проекта, �
 core|persist|legacy_edit_preserves_other_pages_and_streams|Запись изменений RSF с сохранением посторонних данных
 core-simple-attributes|catalog|catalog_tree_attributes_and_projections|Типизированные значения и связи
 data-framework-common|working|archive_detects_identical_mtimes_and_keeps_old_bytes|Открытие, контроль изменений и сохранение
-database-storage|||Адаптер JDBC и H2 отсутствует. Импорт через экспортированный RSF
+database-storage|h2/mod|h2_import_continues_both_nextval_sequences_across_another_rsf_save|Чтение таблиц и продолжение двух счётчиков nextVal из выгрузки H2. Подключения по JDBC нет
 excel-import-export|tabular|roundtrip_nested_xlsx_and_csv|Обмен табличными данными и структурами
 gui-framework-common|desktop/navigation|history_retains_zoom_selection_and_independent_undo|Навигация в нативном редакторе
 gui-framework-core|desktop/tabs|tab_viewports_do_not_fork_document_history|Окно и вкладки без Swing и JNLP
@@ -366,7 +366,7 @@ def modules(evidence):
             check = evidence.link(test)
         yield f"| {name} | {scope} | {link} | {check} |"
     yield ""
-    yield ("Для данных старого сервера нужен экспорт в RSF. Для установки вместо JNLP "
+    yield ("Данные старого сервера можно перенести через RSF или [выгрузку H2](RUST.md#перенос-проекта-из-h2). Для установки вместо JNLP "
            "и Pack200 служат пакеты конкретной операционной системы. "
            "Клиент и сервер Tamus используют собственный протокол.")
 

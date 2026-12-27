@@ -94,6 +94,18 @@ impl Draft {
             filter: String::new(),
         }
     }
+    // Never resurrect or overwrite an inactive identity. Missing groups must
+    // not silently promote a former group editor to whole-project editor.
+    pub(super) fn by_example(member: &Member) -> Self {
+        let mut form = Self::member(Some(member));
+        form.id = None;
+        form.form.whole = false;
+        if form.form.groups.is_empty() {
+            form.form.role = Role::Viewer;
+        }
+        form.base = form.form.clone();
+        form
+    }
     pub(super) fn dirty(&self) -> bool {
         self.form != self.base
     }

@@ -85,6 +85,7 @@ pub(super) enum Dialog {
     Dates(Box<dates::Form>),
     Owners(owners::Form),
     RamusCopy(Box<tamus::compatibility::Review>),
+    H2(Box<h2::Form>),
     Version(versions::Action),
     Team,
     Admin(Box<admin::Desk>),
@@ -153,6 +154,7 @@ impl Dialog {
     pub(super) fn guard_draft(&mut self) -> bool {
         match self {
             Dialog::Admin(d) => d.guard(),
+            Dialog::H2(d) => d.writing(),
             Dialog::MatrixManager(d) => d.guard(),
             Dialog::MatrixLabels(d) => d.guard(),
             Dialog::Console(d) => d.guard(),
@@ -883,6 +885,7 @@ impl Editor {
                     });
                 }
                 Dialog::Print=>{keep=self.print_dialog(ui);}
+                Dialog::H2(f)=>{keep=self.h2_dialog(ui,f);}
                 Dialog::RamusCopy(f)=>{keep=self.ramus_copy_dialog(ui,f);}
                 Dialog::Owners(f)=>{keep=self.owners_dialog(ui,f);}
                 Dialog::Readers(f)=>{keep=self.reader_dialog(ui,f);}

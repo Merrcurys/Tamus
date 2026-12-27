@@ -22,6 +22,7 @@ enum Action {
     Team,
     Catalogs,
     Exchange(bool),
+    ImportH2,
     Matrix,
     Reports,
     Console,
@@ -152,6 +153,14 @@ impl Command {
             "таблицы данные справочник классификатор catalog",
             "",
             Glyph::Rows,
+        );
+        add(
+            true,
+            ImportH2,
+            "Перенести проект из H2",
+            "выгрузка импорт база данных sql h2 ramus rsf",
+            "",
+            Glyph::Folder,
         );
         add(
             true,
@@ -1016,6 +1025,7 @@ impl Editor {
                 Action::FoldAll(closed) => self.fold_models(closed),
                 Action::Locate => self.locate_in_tree(),
                 Action::Catalogs => self.switch(View::Catalog),
+                Action::ImportH2 => self.open_h2(),
                 Action::Exchange(true) => {
                     self.file_task(FileTask::ImportCatalogs);
                 }

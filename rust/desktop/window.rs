@@ -120,6 +120,14 @@ impl Action {
 }
 
 impl Editor {
+    // The title bar, Alt+F4 and a close requested by the OS must use the
+    // same checks for pending writes and drafts (including a modal opened
+    // during the same frame).
+    pub(super) fn defer_close(&mut self) -> bool {
+        self.team.writing()
+            || self.printing.busy()
+            || self.dialog.as_mut().is_some_and(Dialog::guard_draft)
+    }
     fn window_action(&mut self, ctx: &Context, action: Action) {
         match action {
             Action::Minimize => ctx.send_viewport_cmd(Cmd::Minimized(true)),
@@ -135,12 +143,8 @@ impl Editor {
                     ctx.send_viewport_cmd_to(id, Cmd::Focus);
                 }
             }
-            Action::Close
-                if self.team.writing()
-                    || self.printing.busy()
-                    || matches!(&self.dialog,Some(Dialog::Images(f)) if f.busy()) =>
-            {
-                self.notify("Дождитесь завершения операции");
+            Action::Close if self.defer_close() => {
+                ctx.request_repaint();
             }
             Action::Close => {
                 self.request(Request::Quit);
