@@ -100,7 +100,7 @@ GO_HOME|-|||Стартовая страница встроенного брау�
 SHOW_STREAMS|+|streams/register|fn open_register(|Список потоков со связанными объектами, поиском по названию и составу
 MODEL_PROPETIES|+|properties|Свойства модели|Свойства модели
 DIAGRAM_PROPETIES|+|properties|fn page_props(|Свойства листа
-EXPORT_TO_IMAGES|~|panels|Изображение · PNG|Экспорт текущего листа. Пакетный экспорт всех листов в изображения не представлен в меню"""
+EXPORT_TO_IMAGES|+|images|fn images_dialog(|Папка или ZIP с выбранными листами в PNG, JPEG, BMP, SVG или векторном EMF. Шесть размеров Ramus и произвольная ширина"""
 MODULES = """chart-common|chart/source|dynamic_table_parent_and_order|Источники и связи графиков
 chart-core|chart/mod|chart_set_and_files_roundtrip|Хранение настроек и восстановление графиков
 chart-gui|desktop/charts|chart_and_table_refresh_after_edits|Редактор графиков и обновление данных
@@ -156,6 +156,7 @@ def percent(n, d):
 COMMAND_TESTS = """NEW_PROJECT OPEN_PROJECT SAVE_PROJECT SAVE_PROJECT_AS|new_project_save_as_open_and_save_preserve_all_three_notations
 ADD_MODEL_TO_TEMPLATE|save_only_the_active_drawing_and_optionally_include_referenced_names
 USER_TEMPLATES|personal_library_persists_renames_and_deletion_without_overwriting_other_windows
+EXPORT_TO_IMAGES|export_all_five_ramus_image_formats_with_real_sizes_and_original_sheet_numbers
 PAGE_SETUP|marks_start_in_tree_order_and_invalid_margins_block_output
 PRINT_PREVIEW|printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview
 PRINT|sends_pdf_and_exact_options_to_a_local_test_double_without_submitting_real_jobs

@@ -284,6 +284,28 @@ enum InspectCmd {
         #[arg(long)]
         attachments: bool,
     },
+    /// Вывести выбранные изображения в новую папку или в архив .zip
+    Images {
+        input: PathBuf,
+        output: PathBuf,
+        #[arg(long, default_value_t = 1)]
+        model: usize,
+        /// Код листа. Повторите для нескольких листов или пропустите для всей модели
+        #[arg(long, conflicts_with = "branch")]
+        page: Vec<String>,
+        /// Лист и все его непустые потомки
+        #[arg(long)]
+        branch: Option<String>,
+        /// png, jpg, bmp, svg или emf
+        #[arg(long, default_value = "png")]
+        format: tamus::render::batch::Format,
+        /// Ширина каждого изображения в пикселях
+        #[arg(long, default_value_t = 1600)]
+        width: u32,
+        /// Реальные размеры холста Java Ramus, белая бумага и отступ в один пиксель
+        #[arg(long)]
+        ramus_size: bool,
+    },
     /// Вывести лист, все заполненные листы модели (--all, PDF) или весь проект (HTML)
     Export {
         input: PathBuf,
@@ -1242,6 +1264,42 @@ fn run() -> Result<()> {
             }
             let html = load(&input)?.web(tamus::web::WebOptions { attachments })?;
             write_new(&output, html.as_bytes())
+        }
+        Some(Command::Inspect(InspectCmd::Images {
+            input,
+            output,
+            model,
+            page,
+            branch,
+            format,
+            width,
+            ramus_size,
+        })) => {
+            let p = load(&input)?;
+            let m = p
+                .models
+                .get(model.wrapping_sub(1))
+                .context("Нет такой модели")?;
+            let sheets = tamus::printing::sheets(m);
+            let selected = if let Some(code) = branch {
+                tamus::printing::branch(&sheets, selected_node(&p, model, Some(&code))?)
+            } else if page.is_empty() {
+                sheets.into_iter().map(|n| n.id).collect()
+            } else {
+                page.iter()
+                    .map(|code| selected_node(&p, model, Some(code)))
+                    .collect::<Result<_>>()?
+            };
+            use tamus::render::batch::{Batch, Size};
+            let size = if ramus_size {
+                Size::ramus(width)?
+            } else {
+                Size::width(width)?
+            };
+            let batch = Batch::with_size(m, &selected, format, size)?;
+            batch.write(m, &output, |_, _| true)?;
+            println!("Сохранено изображений · {}", batch.images().len());
+            Ok(())
         }
         Some(Command::Inspect(InspectCmd::Export {
             input,

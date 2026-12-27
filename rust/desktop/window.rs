@@ -124,7 +124,11 @@ impl Editor {
         match action {
             Action::Minimize => ctx.send_viewport_cmd(Cmd::Minimized(true)),
             Action::Toggle => ctx.send_viewport_cmd(Cmd::Maximized(!maximized(ctx))),
-            Action::Close if self.team.writing() || self.printing.busy() => {
+            Action::Close
+                if self.team.writing()
+                    || self.printing.busy()
+                    || matches!(&self.dialog,Some(Dialog::Images(f)) if f.busy()) =>
+            {
                 self.notify("Дождитесь завершения операции");
             }
             Action::Close => {

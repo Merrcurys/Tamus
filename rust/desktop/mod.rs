@@ -19,6 +19,7 @@ mod flow;
 mod formulas;
 mod guide;
 mod hierarchy;
+mod images;
 mod input;
 mod navigation;
 mod navigator;
@@ -31,6 +32,7 @@ mod properties;
 mod readers;
 mod reports;
 mod scripts;
+mod sheets;
 mod spool;
 mod start;
 mod streams;
@@ -203,6 +205,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                             }
                         }
                         "wrap-sheet" => app.open_wrap(),
+                        "images" => app.open_images(),
                         "templates" | "save-sheet" => app.test_templates(&view),
                         "stream-index" => app.open_register(),
                         "stream" => {
@@ -1097,6 +1100,12 @@ impl eframe::App for Editor {
                     ));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("join-arrows") {
                     assert!(matches!(self.dialog, Some(Dialog::JoinArrows(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("templates") {
+                    assert!(matches!(self.dialog, Some(Dialog::Templates(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("save-sheet") {
+                    assert!(matches!(self.dialog, Some(Dialog::SaveSheet(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("images") {
+                    assert!(matches!(self.dialog, Some(Dialog::Images(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("stream-index") {
                     assert!(matches!(self.dialog, Some(Dialog::StreamRegister(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("dates") {

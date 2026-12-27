@@ -1,7 +1,7 @@
 use super::*;
 mod export;
 use directories::ProjectDirs;
-pub(super) use export::{Export, Saved, native_available};
+pub(super) use export::{Export, Saved, filename, native_available};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use tamus::{storage::write_file, templates::Example, working::WorkingCopy};
@@ -72,6 +72,7 @@ pub(super) enum Dialog {
     DeleteTree,
     Decompose(decompose::Form),
     Templates(Box<templates::Browse>),
+    Images(Box<images::Form>),
     SaveSheet(Box<templates::Save>),
     Processes(Box<processes::Form>),
     Readers(readers::Form),
@@ -138,6 +139,7 @@ impl Dialog {
             Dialog::MatrixLabels(d) => d.guard(),
             Dialog::Script(d) => d.guard(),
             Dialog::Templates(f) => f.guard(),
+            Dialog::Images(f) => f.busy(),
             Dialog::Stream(d) => d.guard(),
             Dialog::Grouping(d) => d.guard(),
             Dialog::Attributes(d) => d.guard(),
@@ -845,6 +847,7 @@ impl Editor {
                 Dialog::Decompose(f)=>{keep=self.decomposition_dialog(ui,f);}
                 Dialog::Templates(f)=>{keep=self.templates_form(ui,f);}
                 Dialog::SaveSheet(f)=>{keep=self.save_sheet_form(ui,f);}
+                Dialog::Images(f)=>{keep=self.images_dialog(ui,f);}
                 Dialog::Team=>{keep=self.team_dialog(ui);}
                 Dialog::Version(action)=>{keep=self.version_dialog(ui,*action);}
                 Dialog::DeleteTree=>{

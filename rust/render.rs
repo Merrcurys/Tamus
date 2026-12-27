@@ -11,7 +11,9 @@ use resvg::usvg;
 use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
 
+pub mod batch;
 mod dfds;
+mod emf;
 pub(crate) mod pdf;
 mod preview;
 pub(crate) use pdf::pdf_pages;
@@ -949,7 +951,18 @@ pub(crate) fn export_svg(s: String, ext: &str, scale: f32) -> Result<Vec<u8>> {
     match ext {
         "svg" => Ok(s.into_bytes()),
         "png" => Ok(pixmap(&s, scale)?.encode_png()?),
-        "jpg" | "jpeg" => {
+        "emf" => {
+            ensure!(scale.is_finite() && scale > 0., "Некорректный масштаб");
+            let scene = tree(&s)?;
+            let w = (scene.size().width() * scale).round() as u32;
+            let h = (scene.size().height() * scale).round() as u32;
+            ensure!(
+                w > 0 && h > 0 && w <= 100_000 && h <= 100_000,
+                "Недопустимый размер EMF"
+            );
+            emf::write(&scene, w, h, scale)
+        }
+        "jpg" | "jpeg" | "bmp" => {
             let img = pixmap(&s, scale)?;
             let rgb = img
                 .data()
@@ -959,6 +972,15 @@ pub(crate) fn export_svg(s: String, ext: &str, scale: f32) -> Result<Vec<u8>> {
                 .flat_map(|p| [p[0], p[1], p[2]])
                 .collect::<Vec<_>>();
             let mut data = vec![];
+            if ext == "bmp" {
+                image::codecs::bmp::BmpEncoder::new(&mut data).encode(
+                    &rgb,
+                    img.width(),
+                    img.height(),
+                    image::ExtendedColorType::Rgb8,
+                )?;
+                return Ok(data);
+            }
             image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, 96).encode(
                 &rgb,
                 img.width(),
@@ -967,7 +989,7 @@ pub(crate) fn export_svg(s: String, ext: &str, scale: f32) -> Result<Vec<u8>> {
             )?;
             Ok(data)
         }
-        _ => bail!("Выберите .svg, .png, .jpg или .pdf"),
+        _ => bail!("Выберите .svg, .png, .jpg, .bmp, .emf или .pdf"),
     }
 }
 

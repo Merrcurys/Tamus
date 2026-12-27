@@ -19,7 +19,7 @@ pub(in crate::desktop) struct Export {
     focus: bool,
 }
 
-fn filename(title: &str, ext: &str) -> String {
+pub(in crate::desktop) fn filename(title: &str, ext: &str) -> String {
     let clean = title[..title.floor_char_boundary(200.min(title.len()))]
         .chars()
         .take(100)

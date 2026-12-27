@@ -46,45 +46,6 @@ fn library(prefs: &Preferences) -> Result<Library> {
     )
 }
 
-fn picture(
-    ui: &mut Ui,
-    p: &Project,
-    id: Id,
-    height: f32,
-    cache: &mut Option<Result<egui::TextureHandle>>,
-) {
-    let image = cache.get_or_insert_with(|| {
-        let m = p.model(id).context("Нет модели")?;
-        let (scene, _) = render::display_sheet(m, &m.pages[&id], sheet_style())?;
-        let limit = ui.ctx().input(|i| i.max_texture_side.min(1400)) as u32;
-        let pix = render::pixmap_bounded(&scene, 1.8, limit)?;
-        let image = egui::ColorImage::from_rgba_premultiplied(
-            [pix.width() as usize, pix.height() as usize],
-            pix.data(),
-        );
-        Ok(ui
-            .ctx()
-            .load_texture("Шаблон листа", image, egui::TextureOptions::LINEAR))
-    });
-    let image = match image {
-        Ok(image) => image,
-        Err(e) => {
-            ui.colored_label(palette().danger, format!("Просмотр недоступен. {e:#}"));
-            return;
-        }
-    };
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
-    ui.painter().rect_filled(r, 6., palette().board);
-    let factor = r.shrink(8.).size() / image.size_vec2();
-    let dest = egui::Rect::from_center_size(r.center(), image.size_vec2() * factor.x.min(factor.y));
-    ui.painter().image(
-        image.id(),
-        dest,
-        egui::Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
-        Color::WHITE,
-    );
-}
-
 impl Save {
     fn new(doc: &Session, library: Library) -> Result<Self> {
         let page = doc
@@ -258,11 +219,12 @@ impl Editor {
                 .desired_width(f32::INFINITY)
                 .hint_text("Название шаблона"),
         );
-        picture(
+        sheets::picture(
             ui,
             self.project(),
             f.page,
             (size.y - 355.).clamp(110., 330.),
+            sheet_style(),
             &mut f.image,
         );
         ui.label("Только этот рисунок с подписями, оформлением и заметками. Вложенные листы, данные рамки, поля и файлы останутся в проекте.");
@@ -395,7 +357,7 @@ impl Editor {
                     Some(Err(e))=>{ui.colored_label(palette().danger,format!("Не удалось применить шаблон. {e:#}"));},
                     Some(Ok(preview))=>{
                         let s=&preview.summary;
-                        picture(ui,&preview.project,s.root,height,&mut preview.image);
+                        sheets::picture(ui,&preview.project,s.root,height,sheet_style(),&mut preview.image);
                         ui.label(bold(format!("Блоков {}   ·   стрелок {}   ·   записей {}",s.blocks,s.arrows,s.items),14.));
                         if s.pairs>0 || s.stubs>0 {
                             ui.label(subtle(format!("Связано стрелок {}    Свободных концов {}",s.pairs,s.stubs)));

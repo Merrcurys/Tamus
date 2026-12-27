@@ -128,6 +128,9 @@ impl Editor {
         if menu(ui, "Диаграммы IDEF0 · IDL…", "", idef) {
             self.dialog = Some(Dialog::Idl(tamus::idl::Encoding::Windows1251));
         }
+        if menu(ui, "Листы в изображения…", "", self.doc.model().is_some()) {
+            self.open_images();
+        }
         for (name, ext, all) in [
             ("Модель целиком · PDF", "pdf", true),
             ("Текущий лист · PDF", "pdf", false),

@@ -2,11 +2,10 @@
 //! preview. Selecting a sheet or exporting a PDF never starts a print job.
 use super::*;
 use egui::{Align, Layout, ScrollArea, TextureHandle};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 use std::sync::mpsc::{self, TryRecvError};
 use tamus::{
     Model,
-    model::TreeNode,
     printing::{self, Margins, Options, Orientation, Pagination, Paper, PrintedPage},
 };
 
@@ -20,11 +19,7 @@ enum Mode {
 
 #[derive(Default)]
 pub(super) struct Panel {
-    sheets: Vec<TreeNode>,
-    marked: BTreeSet<Id>,
-    current: usize,
-    active: usize,
-    scroll: bool,
+    picker: sheets::Picker,
     options: Options,
     pagination: Pagination,
     part: u32,
@@ -127,18 +122,12 @@ impl Editor {
 }
 impl Panel {
     fn open(m: &Model, id: Id) -> Self {
-        let sheets = printing::sheets(m);
-        let current = sheets.iter().position(|n| n.id == id).unwrap_or_default();
         Self {
-            current,
-            active: current,
-            scroll: true,
+            picker: sheets::Picker::new(m, id),
             options: Options {
                 margins: Margins::uniform(10.),
                 ..Default::default()
             },
-            marked: sheets.iter().map(|n| n.id).collect(),
-            sheets,
             #[cfg(not(windows))]
             destination: spool::Destination {
                 name: String::new(),
@@ -148,9 +137,10 @@ impl Panel {
         }
     }
     fn ids(&self) -> Vec<Id> {
-        self.sheets
+        self.picker
+            .sheets
             .iter()
-            .filter(|n| self.marked.contains(&n.id))
+            .filter(|n| self.picker.marked.contains(&n.id))
             .map(|n| n.id)
             .collect()
     }
@@ -204,7 +194,7 @@ impl Panel {
         None
     }
     fn show(&mut self, ui: &mut Ui, m: &Model) -> Action {
-        if self.sheets.is_empty() {
+        if self.picker.sheets.is_empty() {
             ui.label("В модели нет листов для печати");
             return if ui.button("Закрыть").clicked() {
                 Action::Close
@@ -221,7 +211,11 @@ impl Panel {
             ui.add_space(6.);
             ui.label(
                 bold(
-                    format!("Выбрано {} из {}", self.marked.len(), self.sheets.len()),
+                    format!(
+                        "Выбрано {} из {}",
+                        self.picker.marked.len(),
+                        self.picker.sheets.len()
+                    ),
                     14.,
                 )
                 .color(palette().ocean),
@@ -394,91 +388,18 @@ impl Panel {
         }
     }
     fn list(&mut self, ui: &mut Ui, height: f32) {
-        let start = ui.cursor().min.y;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 3.;
-            if ui.button("Все").clicked() {
-                self.marked = self.sheets.iter().map(|n| n.id).collect();
+        if let Some(hit) = self.picker.show(ui, height) {
+            self.part = 0;
+            if matches!(hit, sheets::Pick::Sheet) && self.mode == Mode::Grid {
+                self.mode = Mode::Fit;
             }
-            if ui
-                .button("Снять")
-                .on_hover_text("Снять все отметки")
-                .clicked()
-            {
-                self.marked.clear();
-            }
-            if ui
-                .button("Текущий")
-                .on_hover_text("Выбрать только открытый в редакторе лист")
-                .clicked()
-            {
-                self.active = self.current;
-                self.part = 0;
-                self.marked = BTreeSet::from([self.sheets[self.active].id]);
-                self.scroll = true;
-            }
-            if ui
-                .button("Ветка")
-                .on_hover_text("Выбрать этот лист и всю его декомпозицию")
-                .clicked()
-            {
-                self.marked = printing::branch(&self.sheets, self.sheets[self.active].id);
-            }
-        });
-        let h = (height - (ui.cursor().min.y - start)).max(90.);
-        ui.spacing_mut().item_spacing.y = 2.;
-        let mut area = ScrollArea::vertical()
-            .id_salt("print-list")
-            .auto_shrink([false, false])
-            .max_height(h);
-        if std::mem::take(&mut self.scroll) {
-            area = area.vertical_scroll_offset((self.active as f32 * 31. + 15. - h / 2.).max(0.));
         }
-        area.show_rows(ui, 29., self.sheets.len(), |ui, range| {
-            for i in range {
-                let n = &self.sheets[i];
-                let label = format!("{}   {}", n.code, n.name);
-                ui.horizontal(|ui| {
-                    ui.set_height(29.);
-                    ui.spacing_mut().item_spacing.x = 4.;
-                    let mut mark = self.marked.contains(&n.id);
-                    if ui
-                        .checkbox(&mut mark, "")
-                        .on_hover_text("Включить лист в печать")
-                        .changed()
-                    {
-                        if mark {
-                            self.marked.insert(n.id);
-                        } else {
-                            self.marked.remove(&n.id);
-                        }
-                    }
-                    ui.add_space(n.depth.min(5) as f32 * 7.);
-                    let txt = RichText::new(&label).color(if mark {
-                        palette().ink
-                    } else {
-                        palette().muted
-                    });
-                    let button = egui::Button::selectable(self.active == i, txt).truncate();
-                    let hit = ui
-                        .add_sized(vec2((ui.available_width() - 8.).max(50.), 27.), button)
-                        .on_hover_text(&label);
-                    if hit.clicked() {
-                        self.active = i;
-                        self.part = 0;
-                        if self.mode == Mode::Grid {
-                            self.mode = Mode::Fit;
-                        }
-                    }
-                });
-            }
-        });
     }
     fn previews(&self, m: &Model) -> Result<Vec<PrintedPage>> {
-        let active = self.sheets[self.active].id;
+        let active = self.picker.sheets[self.picker.active].id;
         let ids = if self.mode != Mode::Grid && self.pagination == Pagination::Whole {
-            self.sheets.iter().map(|n| n.id).collect()
-        } else if self.mode != Mode::Grid && !self.marked.contains(&active) {
+            self.picker.sheets.iter().map(|n| n.id).collect()
+        } else if self.mode != Mode::Grid && !self.picker.marked.contains(&active) {
             vec![active]
         } else {
             self.ids()
@@ -486,7 +407,7 @@ impl Panel {
         self.options.output(m, &ids, self.pagination)
     }
     fn selected_page(&self, pages: &[PrintedPage]) -> usize {
-        let id = self.sheets[self.active].id;
+        let id = self.picker.sheets[self.picker.active].id;
         pages
             .iter()
             .position(|page| {
@@ -498,17 +419,17 @@ impl Panel {
     }
     fn select_page(&mut self, page: &PrintedPage) {
         let first = page.parts()[0];
-        if let Some(i) = self.sheets.iter().position(|n| n.id == first.sheet) {
-            self.active = i;
+        if let Some(i) = self.picker.sheets.iter().position(|n| n.id == first.sheet) {
+            self.picker.active = i;
             self.part = first.index;
-            self.scroll = true;
+            self.picker.scroll = true;
         }
     }
     fn paper_title(&self, page: &PrintedPage, full: bool) -> String {
         page.parts()
             .iter()
             .filter_map(|p| {
-                let node = self.sheets.iter().find(|n| n.id == p.sheet)?;
+                let node = self.picker.sheets.iter().find(|n| n.id == p.sheet)?;
                 Some(p.label(if full { &node.name } else { &node.code }))
             })
             .collect::<Vec<_>>()
@@ -588,7 +509,7 @@ impl Panel {
             ui.painter().text(
                 r.center(),
                 egui::Align2::CENTER_CENTER,
-                if self.marked.is_empty() {
+                if self.picker.marked.is_empty() {
                     "Выберите листы слева"
                 } else {
                     "Проверьте поля и размер бумаги"
@@ -605,7 +526,7 @@ impl Panel {
         } else {
             let page = &pages[current];
             let (mmx, mmy) = page.mm();
-            let note = if self.marked.contains(&page.parts()[0].sheet) {
+            let note = if self.picker.marked.contains(&page.parts()[0].sheet) {
                 ""
             } else {
                 "  ·  не выбран"
@@ -781,7 +702,7 @@ mod tests {
         assert_ne!(before, after);
         assert_eq!(panel.image(&ctx, m, &pages[0], true).unwrap().id(), before);
         panel.select_page(&pages[2]);
-        assert_eq!(panel.active, 0);
+        assert_eq!(panel.picker.active, 0);
         assert_eq!(panel.part, 2);
         panel.pagination = Pagination::TwoUp;
         let paired = panel.previews(m).unwrap();
@@ -789,14 +710,14 @@ mod tests {
         assert_eq!(panel.selected_page(&paired), 1);
         assert_ne!(panel.image(&ctx, m, &paired[0], true).unwrap().id(), before);
         let child = paired[1].parts()[1].sheet;
-        panel.marked.remove(&child);
+        panel.picker.marked.remove(&child);
         let last = panel.previews(m).unwrap().pop().unwrap();
         assert_eq!(last.parts().len(), 1);
         assert_ne!(
             panel.image(&ctx, m, &last, true).unwrap().id(),
             panel.image(&ctx, m, &paired[1], true).unwrap().id()
         );
-        panel.active = 1;
+        panel.picker.active = 1;
         panel.part = 0;
         assert_eq!(panel.previews(m).unwrap()[0].parts()[0].sheet, child);
         panel.mode = Mode::Grid;
@@ -817,13 +738,13 @@ mod tests {
         panel.validate(m).unwrap();
         let tree = printing::sheets(m);
         assert_eq!(panel.ids(), tree.iter().map(|n| n.id).collect::<Vec<_>>());
-        panel.marked = printing::branch(&tree, tree[1].id);
+        panel.picker.marked = printing::branch(&tree, tree[1].id);
         assert_eq!(panel.ids()[0], tree[1].id);
         assert!(panel.pdf(m).unwrap().starts_with(b"%PDF-"));
         panel.options.margins = Margins::uniform(160.);
         assert!(panel.validate(m).is_err());
         assert!(panel.pdf(m).is_err());
-        panel.marked.clear();
+        panel.picker.marked.clear();
         assert!(panel.pdf(m).is_err());
     }
 }

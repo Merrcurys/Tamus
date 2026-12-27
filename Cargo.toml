@@ -46,7 +46,7 @@ tempfile = "3"
 zip = { version = "6", default-features = false, features = ["deflate"] }
 resvg = "0.45"
 svg2pdf = "0.13"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
 eframe = { version = "0.32.3", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "accesskit"] }
 rfd = { version = "0.15", optional = true }
 directories = { version = "6", optional = true }
