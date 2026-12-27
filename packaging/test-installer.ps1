@@ -7,6 +7,10 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tamus.Native') {
     throw 'A Tamus installation already exists'
 }
+# Keep the Win32 probe outside both distributable packages.
+$frameTest = Join-Path $env:RUNNER_TEMP ('tamus-frame-' + [System.Guid]::NewGuid().ToString('N') + '.exe')
+& rustc --edition 2024 -D warnings packaging/test-frame.rs -o $frameTest
+if ($LASTEXITCODE -ne 0) { throw 'Failed to build the window frame test' }
 $base = Join-Path $env:RUNNER_TEMP ('Tamus test ' + [System.Guid]::NewGuid().ToString('N'))
 $installer = (Get-Item 'target\packages\*-setup.exe').FullName
 $install = Start-Process -FilePath $installer -ArgumentList "/S /D=$base" -PassThru -Wait
@@ -21,6 +25,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Installed project check failed' }
 if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath "$base\Комплект.pdf").Length -lt 256) {
     throw 'Installed PDF export failed'
 }
+$before = (Get-FileHash -LiteralPath "$base\Проверка проекта.rsf" -Algorithm SHA256).Hash
 $window = Start-Process -FilePath "$base\Tamus.exe" -ArgumentList ('"' + $base + '\Проверка проекта.rsf"') -PassThru
 # Windows may publish a handle before eframe is ready to process a
 # close request. Require the title set by the first rendered project.
@@ -37,12 +42,19 @@ while ($timer.Elapsed.TotalSeconds -lt 45) {
 }
 if (-not $loaded) { throw "Tamus did not display the test project. Title was '$($window.MainWindowTitle)'" }
 Write-Host "Opened '$($window.MainWindowTitle)' in $($timer.ElapsedMilliseconds) ms"
-if (-not $window.CloseMainWindow()) { throw 'Installed Tamus did not accept the close request' }
+# The last simulated click is the editor's own close button. Confirm that
+# the installed process actually exits and the project stays unchanged.
+$handle = $window.MainWindowHandle.ToInt64()
+& $frameTest $handle $window.Id
+if ($LASTEXITCODE -ne 0) { throw 'Installed Tamus window controls failed' }
 if (-not $window.WaitForExit(30000)) {
     $window.Refresh()
     throw "Timeout after close. Title '$($window.MainWindowTitle)', responding $($window.Responding)"
 }
 if ($window.ExitCode -ne 0) { throw "Installed Tamus exited with $($window.ExitCode)" }
+if ((Get-FileHash -LiteralPath "$base\Проверка проекта.rsf" -Algorithm SHA256).Hash -ne $before) {
+    throw 'Window controls changed the test project'
+}
 $uninstall = Start-Process -FilePath "$base\Uninstall.exe" -ArgumentList "/S _?=$base" -PassThru -Wait
 if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath "$base\Tamus.exe") -or -not (Test-Path -LiteralPath "$base\Проверка проекта.rsf")) {
     throw "Failed to remove Tamus and retain user data ($($uninstall.ExitCode))"
