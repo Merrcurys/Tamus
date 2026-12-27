@@ -295,6 +295,11 @@ mod tests {
     use egui::{Event, RawInput, ViewportId};
 
     fn frame(ctx: &Context, app: &mut Editor, full: bool, events: Vec<Event>) -> Vec<Cmd> {
+        render(ctx, app, full, events).viewport_output[&ViewportId::ROOT]
+            .commands
+            .clone()
+    }
+    fn render(ctx: &Context, app: &mut Editor, full: bool, events: Vec<Event>) -> egui::FullOutput {
         let mut input = RawInput {
             screen_rect: Some(BoxRect::from_min_size(Pos2::ZERO, vec2(820., 560.))),
             events,
@@ -306,8 +311,7 @@ mod tests {
             .get_mut(&ViewportId::ROOT)
             .unwrap()
             .maximized = Some(full);
-        let output = ctx.run(input, |ctx| app.frame(ctx));
-        output.viewport_output[&ViewportId::ROOT].commands.clone()
+        ctx.run(input, |ctx| app.frame(ctx))
     }
     fn button(pos: Pos2, pressed: bool) -> Vec<Event> {
         vec![
@@ -369,6 +373,57 @@ mod tests {
                 assert!(app.quitting);
                 assert!(frame(&ctx, &mut app, false, vec![]).contains(&Cmd::Close));
             }
+        }
+    }
+
+    #[test]
+    fn accessible_caption_buttons_invoke_the_same_commands_and_keep_unsaved_changes_safe() {
+        use egui::accesskit::{Action, ActionRequest, Role};
+        for dirty in [false, true] {
+            let (ctx, mut app) = editor(false);
+            ctx.enable_accesskit();
+            if dirty {
+                app.edit_page("Изменить статус", |d| d.status = 1);
+            }
+            let mut invoke = |label: &str, index: f32, full| {
+                let tree = render(&ctx, &mut app, full, vec![])
+                    .platform_output
+                    .accesskit_update
+                    .unwrap();
+                let x = f64::from(820. - (index + 0.5) * BUTTON);
+                let mut buttons = tree.nodes.iter().filter(|(_, b)| {
+                    b.role() == Role::Button
+                        && b.label() == Some(label)
+                        && b.supports_action(Action::Click)
+                        && b.bounds()
+                            .is_some_and(|r| r.x0 <= x && x < r.x1 && r.y0 <= 22. && r.y1 > 22.)
+                });
+                let (target, _) = buttons
+                    .next()
+                    .unwrap_or_else(|| panic!("Missing button {label}"));
+                assert!(buttons.next().is_none());
+                let action = ActionRequest {
+                    action: Action::Click,
+                    target: *target,
+                    data: None,
+                };
+                frame(
+                    &ctx,
+                    &mut app,
+                    full,
+                    vec![Event::AccessKitActionRequest(action)],
+                )
+            };
+            assert!(invoke("Развернуть", 1., false).contains(&Cmd::Maximized(true)));
+            assert!(invoke("Восстановить", 1., true).contains(&Cmd::Maximized(false)));
+            assert!(invoke("Свернуть", 2., false).contains(&Cmd::Minimized(true)));
+            assert_eq!(invoke("Закрыть", 0., false).contains(&Cmd::Close), !dirty);
+            assert_eq!(app.doc.dirty(), dirty);
+            assert_eq!(app.quitting, !dirty);
+            assert_eq!(
+                matches!(app.dialog, Some(Dialog::Confirm(Request::Quit))),
+                dirty
+            );
         }
     }
 

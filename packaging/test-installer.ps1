@@ -8,9 +8,9 @@ if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tamus.N
     throw 'A Tamus installation already exists'
 }
 # Keep the Win32 probe outside both distributable packages.
-$frameTest = Join-Path $env:RUNNER_TEMP ('tamus-frame-' + [System.Guid]::NewGuid().ToString('N') + '.exe')
-& rustc --edition 2024 -D warnings packaging/test-frame.rs -o $frameTest
+& cargo build --locked -p tamus-wincheck
 if ($LASTEXITCODE -ne 0) { throw 'Failed to build the window frame test' }
+$frameTest = (Resolve-Path -LiteralPath 'target\debug\tamus-wincheck.exe').Path
 $base = Join-Path $env:RUNNER_TEMP ('Tamus test ' + [System.Guid]::NewGuid().ToString('N'))
 $installer = (Get-Item 'target\packages\*-setup.exe').FullName
 $install = Start-Process -FilePath $installer -ArgumentList "/S /D=$base" -PassThru -Wait

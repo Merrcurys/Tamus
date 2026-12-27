@@ -1,5 +1,5 @@
 //! Smoke test for the installed Windows editor on the disposable CI runner.
-//! Compile with rustc. Interact only with the test project window, never
+//! Interact only with the test project window, never
 //! switch foreground windows or send a global click. On an isolated runner
 //! we also align its cursor with the addressed button to avoid false drags.
 use std::{
@@ -160,7 +160,7 @@ impl Frame {
         );
         // A hosted runner has no user. This opt-in belongs to the disposable
         // test harness only. A session without an input desktop can still
-        // process the targeted window messages below. Never send a system
+        // use the accessibility provider below. Never send a system
         // click, switch focus or move a pointer over a different application.
         if !self.isolated || !over_test || !have_position {
             return false;
@@ -221,7 +221,24 @@ impl Frame {
         // Use three distinct points inside the SAME button, one pixel
         // apart (well below a drag). SetCapture can otherwise generate a
         // real cursor move midway through a press, cancelling the click.
-        let aligned = self.align_pointer(x, y);
+        // A non-interactive GitHub runner can expose a window without
+        // permitting the physical cursor to enter it. With an unrelated
+        // cursor, SetCapture creates a false drag. Use the standard UIA
+        // provider exposed by the very same buttons on those desktops.
+        if !self.align_pointer(x, y) {
+            let label = match from_right {
+                0 => "Закрыть",
+                1 if unsafe { IsZoomed(self.handle) } != 0 => "Восстановить",
+                1 => "Развернуть",
+                2 => "Свернуть",
+                _ => unreachable!(),
+            };
+            let mut target = Point { x, y };
+            self.verify();
+            assert_ne!(unsafe { ClientToScreen(self.handle, &mut target) }, 0);
+            super::automation::invoke(self.handle, self.pid, label, target.x, target.y);
+            return;
+        }
         let post = |msg: u32, flags: usize, delta: isize| {
             assert_ne!(
                 unsafe { PostMessageW(self.handle, msg, flags, point + delta) },
@@ -237,15 +254,13 @@ impl Frame {
         post(WM_MOUSEMOVE, 0, 0);
         post(WM_LBUTTONDOWN, 1, 0);
         self.wait_for_capture();
-        if aligned {
-            sleep(Duration::from_millis(100));
-        }
+        sleep(Duration::from_millis(100));
         self.verify();
         post(WM_MOUSEMOVE, 1, 1);
         post(WM_LBUTTONUP, 0, 1);
     }
 }
-fn main() {
+pub(super) fn run() {
     let mut args = env::args().skip(1);
     let frame = Frame {
         handle: args.next().unwrap().parse().unwrap(),
