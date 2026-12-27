@@ -1,6 +1,7 @@
 //! Project-level attribute definitions in Ramus live independently of the
 //! classifiers that display them. Sharing a field never copies cell values.
 use super::*;
+mod remove;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AttributeUse {

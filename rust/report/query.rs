@@ -574,3 +574,31 @@ impl Template {
         result
     }
 }
+
+// Column references can also occur in intermediate steps of a report
+// path. Plain text, even when it happens to be the field name, is safe.
+impl Template {
+    pub(crate) fn has_field(&self, name: &str) -> Result<bool> {
+        let used = |p: &Properties| -> Result<bool> {
+            let query = p.get("Quary");
+            if !query.trim().is_empty() && words(query)?.iter().skip(1).any(|s| s == name) {
+                return Ok(true);
+            }
+            Ok(parts(p.get("Text"))?.into_iter().any(|part| matches!(
+                part, Part::Field(path,field) if field==name || path.iter().skip(1).any(|s|s == name))))
+        };
+        for s in &self.sections {
+            if used(s.props())? {
+                return Ok(true);
+            }
+            if let Section::Table { columns, .. } = s {
+                for col in columns {
+                    if used(&col.title)? || used(&col.body)? {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+}
