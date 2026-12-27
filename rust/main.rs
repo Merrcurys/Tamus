@@ -375,6 +375,12 @@ enum ReportsCmd {
         catalog: Option<String>,
         #[arg(long)]
         matrix: Option<i64>,
+        /// Вывести отдельную строку для каждого периода цены
+        #[arg(long, conflicts_with_all = ["matrix","prices_on"])]
+        price_history: bool,
+        /// Вывести цены на указанный день (ДД.ММ.ГГГГ или ГГГГ-ММ-ДД)
+        #[arg(long, conflicts_with = "matrix")]
+        prices_on: Option<String>,
     },
     /// Сформировать отчёт в HTML, PDF, Word, Excel или выгрузить его шаблон XML или JSSP
     Report {
@@ -1215,6 +1221,8 @@ fn run() -> Result<()> {
             output,
             catalog,
             matrix,
+            price_history,
+            prices_on,
         })) => {
             if output.exists() {
                 bail!("Файл уже существует: {}", output.display())
@@ -1223,17 +1231,24 @@ fn run() -> Result<()> {
             let ext = extension(&output);
             let bytes = if let Some(attr) = matrix {
                 Grid::matrix(&p.db, attr)?.bytes(&ext)?
-            } else if let Some(name) = catalog {
-                let q = p
-                    .report_sources()
-                    .into_iter()
-                    .find(|q| {
-                        q.get("QUALIFIER_NAME") == name || format!("#{}", q.qualifier()) == name
-                    })
-                    .context("Нет классификатора с таким именем")?;
-                p.export_catalogs(Some(q.qualifier()), &ext)?
             } else {
-                p.export_catalogs(None, &ext)?
+                let root = catalog
+                    .map(|name| {
+                        p.report_sources()
+                            .into_iter()
+                            .find(|q| {
+                                q.get("QUALIFIER_NAME") == name
+                                    || format!("#{}", q.qualifier()) == name
+                            })
+                            .map(|q| q.qualifier())
+                            .context("Нет классификатора с таким именем")
+                    })
+                    .transpose()?;
+                if price_history || prices_on.is_some() {
+                    p.price_grid(root, prices_on.as_deref())?.bytes(&ext)?
+                } else {
+                    p.export_catalogs(root, &ext)?
+                }
             };
             write_new(&output, &bytes)
         }

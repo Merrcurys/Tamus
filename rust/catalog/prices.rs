@@ -103,16 +103,14 @@ impl PriceHistory {
     /// A price without a start date applies until the first dated entry.
     pub fn on(&self, day: &str) -> Result<Option<&str>> {
         let d = dates::day(day).context("Укажите дату в формате ДД.ММ.ГГГГ или ГГГГ-ММ-ДД")?;
-        Ok(self
-            .records
-            .iter()
-            .rev()
-            .filter(|row| populated(row))
-            .find(|r| {
-                let raw = r.get("START_DATE");
-                raw.is_empty() || dates::calendar(raw).is_some_and(|v| v <= d)
-            })
-            .map(|row| row.get("VALUE")))
+        Ok(self.at_day(d).map(|i| self.records[i].get("VALUE")))
+    }
+
+    pub(crate) fn at_day(&self, day: chrono::NaiveDate) -> Option<usize> {
+        self.records.iter().rposition(|r| {
+            let raw = r.get("START_DATE");
+            populated(r) && (raw.is_empty() || dates::calendar(raw).is_some_and(|v| v <= day))
+        })
     }
     /// Add a price or change one exact row, even in old books containing
     /// several intraday prices. Editing an amount preserves the saved clock.

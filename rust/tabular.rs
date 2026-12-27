@@ -9,6 +9,7 @@ use rust_xlsxwriter::{Color, ExcelDateTime, Format, FormatAlign, Workbook};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+mod prices;
 mod source;
 pub use source::{TableFile, Worksheet};
 
@@ -212,6 +213,11 @@ impl Grid {
             .set_align(FormatAlign::Left)
             .set_indent(1);
         let date = Format::new().set_num_format("dd.mm.yyyy");
+        // Give common amounts two decimal places. For exact fractional
+        // rates use the original precision, without a long optional mask.
+        let amounts = (2..=13)
+            .map(|n| Format::new().set_num_format(format!("#,##0.{}", "0".repeat(n))))
+            .collect::<Vec<_>>();
         let level = Format::new()
             .set_align(FormatAlign::Center)
             .set_font_color(Color::RGB(0x536b83));
@@ -309,7 +315,18 @@ impl Grid {
                             if value.len() <= 15
                                 && value.parse::<f64>().is_ok_and(f64::is_finite) =>
                         {
-                            sheet.write_number(r, col, value.parse::<f64>()?)?;
+                            let number = value.parse::<f64>()?;
+                            if matches!(table.kinds[i].as_str(), "Price" | "Currency")
+                                && let Some(format) = amounts.get(
+                                    crate::catalog::numeric::comparable(value)
+                                        .split_once('.')
+                                        .map_or(0, |(_, digits)| digits.len().saturating_sub(2)),
+                                )
+                            {
+                                sheet.write_number_with_format(r, col, number, format)?;
+                            } else {
+                                sheet.write_number(r, col, number)?;
+                            }
                         }
                         Some("Date")
                             if value.len() == 10
@@ -448,11 +465,11 @@ impl Project {
     /// Export a branch in the same preorder as the classifier sidebar.
     /// Folders with data are possible in legacy files. Keep those rows and
     /// any empty leaves that serve as templates, skip only empty parents.
-    pub fn catalog_grids(&self, root: Option<Id>) -> Result<Vec<Grid>> {
+    fn selected_catalogs(&self, root: Option<Id>) -> Result<Vec<Id>> {
         let tree = self.catalog_tree();
         let selection = if let Some(q) = root {
             if self.models.iter().any(|m| m.qualifier == q) {
-                return Ok(vec![Grid::catalog(&self.db, q)?]);
+                return Ok(vec![q]);
             }
             let start = tree
                 .iter()
@@ -467,12 +484,23 @@ impl Project {
         } else {
             &tree
         };
-        selection
+        Ok(selection
             .iter()
             .filter(|e| e.children == 0 || e.records > 0)
-            .map(|e| {
-                Grid::catalog(&self.db, e.qualifier)
-                    .with_context(|| format!("Классификатор «{}»", e.name))
+            .map(|e| e.qualifier)
+            .collect())
+    }
+
+    pub fn catalog_grids(&self, root: Option<Id>) -> Result<Vec<Grid>> {
+        self.selected_catalogs(root)?
+            .into_iter()
+            .map(|q| {
+                Grid::catalog(&self.db, q).with_context(|| {
+                    format!(
+                        "Классификатор «{}»",
+                        self.db.qualifier(q).map_or("", |r| r.get("QUALIFIER_NAME"))
+                    )
+                })
             })
             .collect()
     }

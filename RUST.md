@@ -440,6 +440,8 @@ tamus merge base.rsf mine.rsf theirs.rsf result.rsf
 
 Нажмите «Сохранить» или Ctrl+Enter. Tamus запишет весь список и пересчитает зависимые формулы. Один раз нажмите Ctrl+Z, чтобы отменить все изменения из этого окна.
 
+В консоли `table --prices-on 31.12.2026` выводит отдельную строку для каждого элемента и поля цены. Пустая ячейка означает, что к этой дате цену ещё не задали. `--price-history` выводит все сохранённые периоды по порядку, включая записи без даты. Укажите `--catalog`, чтобы выбрать один классификатор или группу. Без этого ключа в таблицу попадут все пользовательские классификаторы. Доступны XLSX, CSV и TSV. Поле «Изменение» показывает разницу с предыдущей заданной суммой. Выгрузка оставляет проект и текущие расчёты без изменений.
+
 **Форматы файлов**
 
 - **RSF** служит основным форматом. Проект может содержать несколько моделей, классификаторы и вложения. При чтении поддерживаются старые маршруты Ramus из двоичных полей и современные точки. При изменении старого листа его геометрия записывается в виде точек. Неизменённые таблицы и потоки сохраняются вместе с проектом.
@@ -595,6 +597,8 @@ tamus import prices.csv prices.rsf --project example.rsf --name "Цены"
 tamus import goods.xlsx group.rsf --all-sheets --name "Справочники"
 tamus import goods.xlsx shops.rsf --sheet 2 --name "Магазины"
 tamus table prices.rsf prices.xlsx --catalog "Цены"
+tamus table prices.rsf history.xlsx --catalog "Цены" --price-history
+tamus table prices.rsf december.csv --prices-on 31.12.2026
 tamus eval 'ROUND(2,4 * 3)'
 tamus formula prices.rsf sums.rsf '[Цена] * [Количество]' --catalog "Цены" --column "Сумма"
 tamus recalculate sums.rsf updated.rsf
