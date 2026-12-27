@@ -138,6 +138,10 @@ impl Project {
             parent == -1 || db.element(parent).is_some_and(|r| r.qualifier() == to),
             "Родитель не входит в целевой классификатор"
         );
+        ensure!(
+            !db.is_catalog_group(to),
+            "Выберите классификатор внутри группы"
+        );
         let selection = selected.iter().copied().collect::<BTreeSet<_>>();
         let mut roots = vec![];
         let mut items = BTreeSet::new();

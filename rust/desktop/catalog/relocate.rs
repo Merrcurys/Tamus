@@ -138,10 +138,10 @@ impl Draft {
             .get("QUALIFIER_NAME")
             .to_owned();
         let options = p
-            .catalogs()
+            .catalog_tree()
             .into_iter()
-            .filter(|r| r.qualifier() != q)
-            .map(|r| Entry::new(r.qualifier(), r.get("QUALIFIER_NAME").to_owned(), 0))
+            .filter(|r| r.qualifier != q && r.children == 0)
+            .map(|r| Entry::new(r.qualifier, r.name, 0))
             .chain([Entry::new(NEW, "+  Новый классификатор…".into(), 0)])
             .collect();
         let mut f = Self {

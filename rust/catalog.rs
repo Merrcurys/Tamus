@@ -5,6 +5,8 @@ use chrono::{DateTime, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod combine;
+mod groups;
+pub use groups::{CatalogDrop, CatalogEntry};
 pub mod icons;
 pub(crate) mod numeric;
 mod relocate;
@@ -499,6 +501,10 @@ impl Project {
         ensure!(
             self.catalogs().iter().any(|r| r.qualifier() == q),
             "Нет классификатора"
+        );
+        ensure!(
+            !self.db.is_catalog_group(q),
+            "Выберите классификатор внутри группы"
         );
         ensure!(
             parent == -1 || self.db.element(parent).is_some_and(|r| r.qualifier() == q),

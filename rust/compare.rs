@@ -465,6 +465,12 @@ impl Records {
         let mut labels = Map::new();
         let mut attrs = Set::new();
         let mut nested = Set::new();
+        let mut positions = Map::new();
+        let mut previous = Map::new();
+        for entry in p.catalog_tree() {
+            let prev = previous.insert(entry.parent, entry.qualifier).unwrap_or(-1);
+            positions.insert(entry.qualifier, (entry.parent, prev, entry.node));
+        }
         for q in db.rows("qualifiers").iter().filter(|q| q.live()) {
             let code = q.qualifier();
             let name = q.get("QUALIFIER_NAME");
@@ -485,6 +491,13 @@ impl Records {
                 (!nested.contains(&code)).then_some(Target::Catalog { qualifier: code }),
             );
             r.put("Название элемента", id(q.id("ATTRIBUTE_FOR_NAME")));
+            if let Some(&(parent, prev, node)) = positions.get(&code) {
+                r.put("Группа", id(parent));
+                r.put("После", id(prev));
+                if let Some(i) = node.and_then(|n| db.item_icon(n)) {
+                    r.put("Значок классификатора", icon(i));
+                }
+            }
             if !icons.is_empty() {
                 let defaults = db.icon_defaults(code);
                 for (field, value) in [
@@ -521,7 +534,11 @@ impl Records {
                 };
                 (
                     r.element(),
-                    (current("PARENT_ELEMENT_ID"), current("PREVIOUS_ELEMENT_ID")),
+                    (
+                        current("PARENT_ELEMENT_ID"),
+                        current("PREVIOUS_ELEMENT_ID"),
+                        r.id("ICON_ID"),
+                    ),
                 )
             })
             .collect::<Map<_, _>>();
@@ -543,10 +560,10 @@ impl Records {
                 r.title = format!("Строка #{item}");
             }
             r.put("Классификатор", id(qualifier));
-            if let Some(i) = db.item_icon(item) {
-                r.put("Значок", icon(i));
-            }
-            if let Some(&(parent, prev)) = parents.get(&item) {
+            if let Some(&(parent, prev, i)) = parents.get(&item) {
+                if i >= 0 {
+                    r.put("Значок", icon(i));
+                }
                 r.put("Родитель", id(parent));
                 r.put("После", id(prev));
             }
