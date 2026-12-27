@@ -12,18 +12,23 @@ pub(super) struct Form {
     focus: Option<usize>,
     paste_until: Option<f64>,
     feedback: Option<(String, bool)>,
-    pub(super) keep: bool,
+    pub(super) destination: tabs::Destination,
     pub count: usize,
     names: Vec<String>,
     fresh: bool,
 }
 impl Editor {
     pub(super) fn descend(&mut self, block: Id, notation: Notation) {
-        self.descend_in(block, notation, false);
+        self.descend_as(block, notation, tabs::Destination::Here);
     }
-    pub(super) fn descend_in(&mut self, block: Id, notation: Notation, keep: bool) {
+    pub(super) fn descend_as(
+        &mut self,
+        block: Id,
+        notation: Notation,
+        destination: tabs::Destination,
+    ) {
         if self.project().page(block).is_some_and(Page::has_content) {
-            self.go_tab(block, None, keep);
+            self.show_destination(block, destination);
             return;
         }
         let Some(sheet) = self.doc.page() else { return };
@@ -34,7 +39,7 @@ impl Editor {
             parent: sheet.id,
             block,
             notation,
-            keep,
+            destination,
             count: plan::DEFAULT,
             names: vec![String::new(); plan::MAX],
             fresh: true,
@@ -270,7 +275,20 @@ impl Editor {
         let mut blank = false;
         let mut cancel = false;
         ui.horizontal(|ui| {
-            ui.checkbox(&mut f.keep, "В новой вкладке");
+            egui::ComboBox::from_id_salt("decomposition-destination")
+                .width(173.)
+                .selected_text(f.destination.title())
+                .show_ui(ui, |ui| {
+                    for dest in [
+                        tabs::Destination::Here,
+                        tabs::Destination::New,
+                        tabs::Destination::Inner,
+                    ] {
+                        ui.selectable_value(&mut f.destination, dest, dest.title());
+                    }
+                })
+                .response
+                .on_hover_text("Где открыть дочерний лист");
             if ui
                 .button("Из шаблона…")
                 .on_hover_text("Выбрать готовый рисунок для этого типа диаграммы")
@@ -307,7 +325,7 @@ impl Editor {
                 }
             });
             if self.result(result).is_some() {
-                self.go_tab(f.block, None, f.keep);
+                self.show_destination(f.block, f.destination);
             }
             return false;
         }

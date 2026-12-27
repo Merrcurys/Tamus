@@ -90,7 +90,7 @@ FUNCTION_MOVE|+|panels|Перенести на другой лист|Перем�
 FUNCTION_ADD_LEVEL|+|/hierarchy|fn insert_level(|Вставить уровень
 FUNCTION_REMOVE_LEVEL|+|/hierarchy|fn remove_level(|Убрать промежуточный уровень
 OPEN_TAB|+|hierarchy|Открыть в новой вкладке|Новая вкладка
-OPEN_IN_INNER_TAB|~|tabs|fn open_child_tab(|Вкладки одной области без второго ряда вложенных вкладок
+OPEN_IN_INNER_TAB|+|tabs|fn show_destination(|Внутренние вкладки группы с независимым масштабом и выбором листа при декомпозиции
 CREATE_PARALEL|+|hierarchy|Копировать в файл|Копия ветви в RSF
 LOAD_FROM_PARALEL|+|hierarchy|Вставить из файла|Импорт ветви из RSF
 GO_NEXT|~|navigation|fn navigate_history(|История переходов внутри редактора. Нет встроенного браузера
@@ -197,6 +197,7 @@ TUNNEL_ARROW|explicit_and_missing_tunnels_and_linked_ports_with_different_names
 CENTER_ADDED_SECTORS|reconnect_and_center_without_scrambling_order
 FUNCTION_MOVE|pointer_motion_reroutes_all_four_sides_before_release_with_one_undo
 FUNCTION_ADD_LEVEL FUNCTION_REMOVE_LEVEL|insert_between_connected_sheets_and_collapse
+OPEN_IN_INNER_TAB|inner_groups_restore_the_last_sheet_and_camera_without_duplicating_the_document
 OPEN_TAB|opening_a_match_in_a_tab_records_exactly_one_location
 CREATE_PARALEL|branch_is_self_contained_and_keeps_only_reachable_data
 LOAD_FROM_PARALEL|imported_hierarchy_and_joint_ids_survive_undo

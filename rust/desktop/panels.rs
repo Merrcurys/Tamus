@@ -313,7 +313,10 @@ impl Editor {
                     ) {
                         self.open_child_tab();
                     }
-                    if menu(ui, "Закрыть вкладку", "Ctrl+W", self.tabs.pages.len() > 1)
+                    if menu(ui,"Открыть во внутренней вкладке","Ctrl+Shift+Enter",matches!(self.doc.selected(),Some(Selection::Block(id)) if self.doc.page().and_then(|d| d.block(id)).is_some_and(|b|b.process()))) {
+                        self.open_as(tabs::Destination::Inner);
+                    }
+                    if menu(ui, "Закрыть вкладку", "Ctrl+W", self.tabs.len() > 1)
                     {
                         self.close_tab(self.doc.page_id());
                     }
@@ -718,6 +721,7 @@ impl Editor {
                 }
                 let mut action = None;
                 let mut open_tab = None;
+                let mut open_inner = None;
                 let mut tree_command = None;
                 let tree = self.doc.project().model_tree();
                 let mut folded = usize::MAX;
@@ -884,6 +888,12 @@ impl Editor {
                                     open_tab = Some(n.id);
                                     ui.close();
                                 }
+                                if n.id != self.doc.page_id()
+                                    && ui.button("Открыть во внутренней вкладке").clicked()
+                                {
+                                    open_inner = Some(n.id);
+                                    ui.close();
+                                }
                                 if n.id == m.root {
                                     organize::item_menu(
                                         ui,
@@ -926,6 +936,9 @@ impl Editor {
                 }
                 if let Some(sheet) = open_tab {
                     self.show_sheet(sheet, true);
+                }
+                if let Some(sheet) = open_inner {
+                    self.show_destination(sheet, tabs::Destination::Inner);
                 }
                 if let Some((id, s, open)) = action {
                     self.go(id, s);

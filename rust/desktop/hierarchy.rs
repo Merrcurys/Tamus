@@ -121,6 +121,12 @@ impl Editor {
         if !process {
             return;
         }
+        if ui.button("Открыть во внутренней вкладке").clicked() {
+            if let Some(notation) = self.project().page(sheet).map(|p| p.notation) {
+                self.descend_as(id, notation, tabs::Destination::Inner);
+            }
+            ui.close();
+        }
         if has_child {
             if ui.button("Открыть в новой вкладке").clicked() {
                 self.show_sheet(id, true);

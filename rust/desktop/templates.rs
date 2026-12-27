@@ -178,12 +178,15 @@ impl Browse {
         let Some(Ok(preview)) = &self.preview else {
             anyhow::bail!("Выберите доступный шаблон")
         };
-        let keep = self.back.as_ref().is_none_or(|f| f.keep);
+        let destination = self
+            .back
+            .as_ref()
+            .map_or(tabs::Destination::New, |f| f.destination);
         app.doc.edit("Применение шаблона", |p| {
             *p = preview.project.clone();
             Ok(())
         })?;
-        app.go_tab(preview.summary.root, None, keep);
+        app.show_destination(preview.summary.root, destination);
         app.canvas.fit();
         app.notify(format!(
             "По шаблону создано блоков · {}   Стрелок · {}",
@@ -512,7 +515,7 @@ mod tests {
                     .unwrap(),
             )
             .unwrap();
-        app.descend_in(target, Notation::Idef0, true);
+        app.descend_as(target, Notation::Idef0, tabs::Destination::Inner);
         let Some(Dialog::Decompose(mut draft)) = app.dialog.take() else {
             panic!("Нет декомпозиции");
         };
@@ -526,7 +529,11 @@ mod tests {
         let Some(Dialog::Decompose(draft)) = form.previous() else {
             panic!("Пропал черновик");
         };
-        assert!(draft.keep && draft.block == target && draft.count == 6);
+        assert!(
+            draft.destination == tabs::Destination::Inner
+                && draft.block == target
+                && draft.count == 6
+        );
         assert!(!app.doc.dirty());
         let next = Browse::new(&app.doc, library, Some(draft));
         next.apply(&mut app).unwrap();

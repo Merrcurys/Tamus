@@ -196,7 +196,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "quick" => app.quick_open("план"),
                         "commands" => app.quick_open("> "),
                         "search" => app.test_search(),
-                        "tabs" => app.test_tabs(),
+                        "tabs" | "inner-tabs" => app.test_tabs(view=="inner-tabs"),
                         "trace" => app.test_trace(),
                         "join-arrows" => {
                             if let Some(page)=app.doc.page(){
@@ -588,12 +588,16 @@ impl Editor {
                 return;
             }
             if self.view == View::Diagram {
-                if pressed(Key::W) && self.tabs.pages.len() > 1 {
+                if pressed(Key::W) && self.tabs.len() > 1 {
                     self.close_tab(self.doc.page_id());
                     return;
                 }
                 if pressed(Key::Enter) && !ctx.wants_keyboard_input() {
-                    self.open_child_tab();
+                    if mods.shift {
+                        self.open_as(tabs::Destination::Inner);
+                    } else {
+                        self.open_child_tab();
+                    }
                     return;
                 }
             }
@@ -1652,7 +1656,7 @@ mod tests {
             assert!(app.file.is_none() && !app.doc.dirty());
             match ex {
                 Example::Order => {
-                    assert_eq!(app.tabs.pages.len(), 2);
+                    assert_eq!(app.tabs.len(), 2);
                     assert_eq!(app.doc.page().unwrap().blocks.len(), 3);
                 }
                 Example::Helpdesk => assert_eq!(app.doc.page().unwrap().blocks.len(), 5),

@@ -402,7 +402,7 @@ impl Editor {
     }
     #[cfg(feature = "screenshot")]
     pub(super) fn test_trace(&mut self) {
-        self.test_tabs();
+        self.test_tabs(false);
         let Some(d) = self.doc.page() else { return };
         let graph = tamus::trace::Graph::new(self.doc.model().unwrap());
         if let Some(t) = d
