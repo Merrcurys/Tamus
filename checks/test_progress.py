@@ -98,6 +98,26 @@ class TestReport(unittest.TestCase):
         for key, test in bound.items():
             self.assertTrue(documents[key].endswith(" | " + evidence.link(test) + " |"), key)
 
+    def test_six_changes_require_every_distinct_named_test_in_the_same_run(self):
+        from port_status import Evidence, ROOT
+        from progress import WINDOW_CHANGES, window_checks
+
+        names = [name for cases in WINDOW_CHANGES.values() for name in cases]
+        self.assertEqual((len(WINDOW_CHANGES), len(names), len(set(names))), (6, 19, 19))
+        evidence = Evidence(None)
+        for test in names:
+            evidence.link(test.split("::")[-1])
+        snapshot = read(ROOT / "checks/coverage_51.json")
+        results = summarize(snapshot)["window_checks"]
+        self.assertEqual(results["changes"]["hit"], 6)
+        self.assertEqual(results["tested"]["hit"], 19)
+        self.assertEqual(results["missing"], {})
+        first, second = names[:2]
+        smaller = window_checks(names[2:] + ["another::" + first, second + "_short"])
+        self.assertEqual(smaller["changes"]["hit"], 5)
+        self.assertEqual(smaller["tested"]["hit"], 17)
+        self.assertEqual(list(smaller["missing"].values()), [[first, second]])
+
     def test_denominators_and_aliases_remain_separate(self):
         data = fixture()
         groups, tests = action_groups()

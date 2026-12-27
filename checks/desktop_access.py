@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the actual Linux accessibility bus on two disposable copies.
+"""Exercise the actual Linux accessibility bus on disposable projects.
 
 Run with /usr/bin/python3 -B checks/desktop_access.py path/to/tamus. Needs
 python3-gi, at-spi2-core, dbus, Xvfb and xauth. No desktop session is reused.
@@ -8,6 +8,7 @@ from collections import deque
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,7 @@ if not __debug__:
 
 
 @contextmanager
-def editor(binary, path):
+def editor(binary, path, *, modified=False):
     before = path.read_bytes()
     with subprocess.Popen([binary, path]) as app:
         try:
@@ -28,7 +29,7 @@ def editor(binary, path):
             if app.poll() is None:
                 app.terminate()
                 app.wait(15)
-    assert path.read_bytes() == before, "Навигация изменила файл"
+    assert (path.read_bytes() != before) == modified, "Неверное состояние сохранённого файла"
 
 
 def run_session(binary):
@@ -133,7 +134,49 @@ def run_session(binary):
         wait("Удалить элемент?", absent=True)
         wait("Доставка")
         finish()
-    print("Оба файла остались без изменений")
+
+    # Synthetic JSSP only. The draft must be reversible without dirtying the file.
+    template = Path("rows.jssp")
+    template.write_text('<p><%= data.getRows("Продажи").getRow(0) %></p>', encoding="utf-8")
+    report = Path("reports.rsf")
+    subprocess.run([binary, "add-report", sales, report, "--template", template, "--name", "Точки"],
+                   check=True, timeout=30)
+    review = subprocess.check_output([binary, "report-links", report], encoding="utf-8", timeout=30)
+    match = re.search(r"Точки \(#(\d+)\)\s+·\s+(.*?)\s+×1", review)
+    assert match and "Индексы для Ramus" in match[2], review
+
+    def open_warning():
+        activate("Отчёты", "Дерево")
+        activate("Дерево", "Ссылки для Ramus…")
+        activate("Ссылки для Ramus…", "Проверить · 1")
+        activate(f"Точки  ·  #{match[1]} · {match[2]}", "Индексы для Ramus")
+        activate("Индексы для Ramus", "Отменить замену")
+
+    with editor(binary, report) as app:
+        open_warning()
+        activate("Отменить замену", "Индексы для Ramus")
+        wait("Закрыть", click=True)
+        wait("Индексы для Ramus", absent=True)
+        finish()
+
+    copy = Path("edited.rsf")
+    copy.write_bytes(report.read_bytes())
+    with editor(binary, copy, modified=True) as app:
+        open_warning()
+        wait("Применить", click=True)
+        wait("Отменить замену", absent=True)
+        activate("Файл", "Сохранить Ctrl+S")
+        wait("Сохранить Ctrl+S", click=True)
+        original = report.read_bytes()
+        stop = time.monotonic() + 24
+        while copy.read_bytes() == original:
+            assert time.monotonic() < stop, "Не появилась изменённая копия"
+            time.sleep(.10)
+        finish()
+    saved = Path("saved.jssp")
+    subprocess.run([binary, "report", copy, saved, "--name", "Точки"], check=True, timeout=30)
+    assert saved.read_bytes() == template.read_bytes().replace(b"getRow(0)", b"get(0)")
+    print("Три исходных файла остались без изменений. В копии заменился только вызов getRow(0)")
 
 
 def main():

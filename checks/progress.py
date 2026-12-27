@@ -27,6 +27,56 @@ def fraction(hit, total):
             "percent": round(100 * hit / total, 2) if total else None}
 
 
+# Fixed regression set. Look for each complete Rust test path, not a substring
+# or a UI label. Names must come from the same successful run as the counters.
+WINDOW_CHANGES = {
+    "Кнопки и рамка окна": (
+        "desktop::window::tests::caption_double_click_drag_theme_and_edge_resize",
+        "desktop::window::tests::slow_caption_click_works_once_and_preserves_a_dirty_project",
+        "desktop::window::tests::slow_caption_click_cancels_on_drag_exit_or_focus_loss",
+        "desktop::window::tests::accessible_caption_buttons_invoke_the_same_commands_and_keep_unsaved_changes_safe",
+    ),
+    "Тёмная тема": (
+        "desktop::files::tests::theme_switch_preserves_user_settings_files_and_original_diagram",
+        "night_display_keeps_paths_custom_hues_and_the_entire_original_export",
+    ),
+    "Стрелки при движении блока": (
+        "desktop::canvas::tests::pointer_motion_reroutes_all_four_sides_before_release_with_one_undo",
+        "temporary_page_moves_actual_arrow_ports_and_matches_the_saved_edit",
+        "live_layers_invalidate_on_drag_resize_content_theme_and_resolution_change",
+    ),
+    "Число блоков декомпозиции": (
+        "count_preview_and_created_blocks_match_without_overlapping_or_hiding_ports",
+        "desktop::tests::paste_into_decomposition_expands_the_preview_and_enter_stays_in_the_form",
+    ),
+    "Строки читателей и дат": (
+        "readers_have_three_complete_rows_including_on_wide_sheets",
+        "same_day_readers_keep_their_order_across_ramus_and_tamus",
+        "desktop::readers::tests::drafts_validate_dates_and_keep_older_and_same_day_reviews_through_save_and_undo",
+        "desktop::readers::tests::child_frame_edits_shared_readers_or_a_deliberate_copy_without_changing_sheet",
+        "desktop::test_window::workflows::separate_reader_checkbox_copies_the_visible_list_only_after_apply",
+        "first_project_reader_in_a_legacy_file_gets_non_null_project_options_in_ramus",
+    ),
+    "Ошибки внизу редактора": (
+        "desktop::tests::bottom_check_badge_stays_visible_during_notifications_and_follows_objects",
+        "desktop::checks::tests::updates_after_edit_undo_page_change_and_reopen",
+    ),
+}
+
+
+def window_checks(names):
+    passed = set(names)
+    missing = {title: [test for test in tests if test not in passed]
+               for title, tests in WINDOW_CHANGES.items()}
+    total = sum(map(len, WINDOW_CHANGES.values()))
+    failed = sum(map(len, missing.values()))
+    return {
+        "changes": fraction(sum(not tests for tests in missing.values()), len(missing)),
+        "tested": fraction(total - failed, total),
+        "missing": {title: tests for title, tests in missing.items() if tests},
+    }
+
+
 def summarize(data):
     sha = data["revision"]
     require(isinstance(sha, str) and re.fullmatch(r"[a-f\d]{40}", sha, re.ASCII),
@@ -90,6 +140,7 @@ def summarize(data):
         "actions": fraction(len(groups) - len(actions["excluded"]), len(groups)),
         "action_tests": len(unique_tests),
         "command_lines": fraction(len(actions["hit"]), measured),
+        "window_checks": window_checks(names),
         "without_counter": actions["na"], "without_action": actions["excluded"],
         "without_hit": actions["miss"], "references": references, "descriptions": descriptions,
         "remaining_by_file": dict(sorted(missing.items(), key=lambda p: (-p[1], p[0]))),
@@ -136,9 +187,16 @@ def display(result, missing=False):
         print(f"Из пропусков №48 проверено в редакторе и общем прогоне · {show(result['controls'])}")
     print(f"Без счётчика · {len(result['without_counter'])}. "
           f"Без аналога · {len(result['without_action'])}.")
+    windows = result["window_checks"]
+    print(f"Правки Windows с полным набором тестов в этом прогоне · {show(windows['changes'])}")
+    print(f"Тесты этих правок · {show(windows['tested'])}")
     print("Показатели относятся к разным множествам. Общую готовность они не измеряют.")
     if not missing:
         return
+    for title, tests in windows["missing"].items():
+        print(f"\nПравка Windows · {title} · вне прогона {len(tests)}")
+        for test in tests:
+            print(f"  {test}")
     sections = [
         ("Без аналога", result["without_action"]),
         ("Без счётчика", result["without_counter"]),
@@ -179,4 +237,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BrokenPipeError:
+        # A reader such as head closed a long --missing listing early.
+        import os
+        import sys
+        with open(os.devnull, "w") as sink:
+            os.dup2(sink.fileno(), sys.stdout.fileno())
