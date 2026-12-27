@@ -99,6 +99,13 @@ def summarize(data):
         result = linked_results(sites, names, rows, emit=None, revision=sha)
         summary["isolated"] = fraction(len(result["both"]) + len(result["isolated"]), measured)
         summary["groups"] = result
+    if "control_tests" in data:
+        from control_paths import results
+
+        require("command_tests" in data, "Нет основного прогона по отдельным тестам")
+        controls = results(sites, names, data["control_tests"])
+        summary["controls"] = fraction(len(controls["confirmed"]), len(data["control_tests"]))
+        summary["control_results"] = controls
     return summary
 
 
@@ -125,6 +132,8 @@ def display(result, missing=False):
     print(f"Хотя бы один тест дошёл до ссылки · {show(result['command_lines'])}")
     if "isolated" in result:
         print(f"Указанный в перечне тест дошёл до ссылки · {show(result['isolated'])}")
+    if "controls" in result:
+        print(f"Из пропусков №48 проверено в редакторе и общем прогоне · {show(result['controls'])}")
     print(f"Без счётчика · {len(result['without_counter'])}. "
           f"Без аналога · {len(result['without_action'])}.")
     print("Показатели относятся к разным множествам. Общую готовность они не измеряют.")
@@ -138,6 +147,8 @@ def display(result, missing=False):
     if "groups" in result:
         sections.append(("Есть попадание только в общем прогоне", result["groups"]["other"]))
         sections.append(("Есть попадание только в отдельном прогоне", result["groups"]["isolated"]))
+    if "controls" in result:
+        sections.append(("Сценарий интерфейса не подтверждён", result["control_results"]["missing"]))
     for label, keys in sections:
         if keys:
             print(f"\n{label} · {len(keys)}")

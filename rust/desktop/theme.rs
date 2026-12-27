@@ -565,6 +565,14 @@ pub fn tool(ui: &mut Ui, g: Glyph, help: &str, active: bool) -> egui::Response {
         palette().line
     };
     glyph(ui.painter(), r.shrink(5.), col, g);
+    response.widget_info(|| {
+        let label = help.lines().next().unwrap_or(help);
+        if active {
+            egui::WidgetInfo::selected(egui::WidgetType::Button, response.enabled(), true, label)
+        } else {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
+        }
+    });
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(help)

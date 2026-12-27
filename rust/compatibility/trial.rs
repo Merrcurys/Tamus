@@ -56,6 +56,8 @@ pub struct Trial {
     pub metadata: bool,
     pub changes: usize,
     pub portable: Portable,
+    pub unknown_types: usize,
+    pub unused_doc_way: bool,
 }
 
 impl Trial {
@@ -85,7 +87,7 @@ impl Trial {
         } else {
             "найдены отличия"
         };
-        [
+        let mut lines = vec![
             format!("Tamus {version} · {platform} · {cpu}"),
             build_info::label(self.build),
             format!("Пробное сохранение RSF · {status}"),
@@ -96,8 +98,17 @@ impl Trial {
             format!("Метаданные · {}", same(self.metadata)),
             format!("Изменений объектов · {}", self.changes),
             format!("Копия для Java Ramus · {}", self.portable.label()),
-        ]
-        .join("\n")
+        ];
+        if self.unknown_types > 0 {
+            lines.push(format!(
+                "Типов полей вне реестра Java · {}. Проверьте их перед передачей.",
+                self.unknown_types
+            ));
+        }
+        if self.unused_doc_way {
+            lines.push("При пересохранении Java Ramus удаляет две пустые таблицы Doc.Way.".into());
+        }
+        lines.join("\n")
     }
 }
 
@@ -144,6 +155,8 @@ fn check_rows(left: &Database, right: &Database) -> Trial {
         metadata: left.metadata == right.metadata,
         changes: 0,
         portable: Portable::Skipped,
+        unknown_types: 0,
+        unused_doc_way: false,
     }
 }
 
@@ -153,7 +166,7 @@ impl Project {
     pub fn check_copy(&self) -> Result<Trial> {
         let mut trial = self.native_trial()?;
         if trial.intact() {
-            trial.portable = self.portable_trial();
+            trial.portable = self.portable_trial(&mut trial);
         }
         Ok(trial)
     }
@@ -182,10 +195,12 @@ impl Project {
         Ok(trial)
     }
 
-    fn portable_trial(&self) -> Portable {
+    fn portable_trial(&self, trial: &mut Trial) -> Portable {
         let Ok((db, review)) = self.prepare_ramus_copy() else {
             return Portable::Unverified;
         };
+        trial.unknown_types = review.unknown_types.len();
+        trial.unused_doc_way = review.unused_doc_way;
         if !review.missing.is_empty() {
             return Portable::MissingModule;
         }
@@ -289,6 +304,9 @@ mod tests {
             let trial = project.check_copy().unwrap();
             assert!(trial.intact(), "{name} · {}", trial.summary());
             assert_eq!(trial.portable, Portable::Verified, "{name}");
+            assert_eq!(trial.unknown_types, usize::from(name.starts_with("en/")));
+            assert_eq!(trial.unused_doc_way, name == "ru/Пример модели.rsf");
+            assert!(!trial.summary().contains("Season"));
             let saved = Database::decode(&project.rsf().unwrap()).unwrap();
             assert_eq!(trial.tables.total, saved.table_names().count());
             assert_eq!(trial.rows.total, record_count(&saved));

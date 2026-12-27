@@ -37,16 +37,20 @@ impl Editor {
             ui.separator();
             if review.unused_doc_way {
                 ui.colored_label(palette().amber,"В проекте указан пустой модуль Doc.Way");
-                ui.label("В копии уберём требование этого модуля из списка загрузки. Обе таблицы и их описания сохранятся.");
+                ui.label("Tamus уберёт требование модуля в копии и сохранит обе пустые таблицы. При пересохранении проверенная версия Java Ramus удаляет эти таблицы. Сохраните исходный RSF.");
             }
             if review.missing.is_empty() {
-                ui.colored_label(palette().ocean,"Модули для копии проверены");
+                ui.colored_label(palette().ocean,"Требования к модулям проверены");
                 ui.label("Перед записью Tamus заново откроет копию в памяти, сверит объекты и вложения. Проверьте отчёты и печать в своей версии Ramus.");
             } else {
                 ui.colored_label(palette().danger,"Нужна версия Ramus с дополнительными модулями");
                 ui.label("В проверенной версии нет следующих модулей. Для защиты данных подготовка копии остановлена.");
                 for name in &review.missing {ui.monospace(name);}
                 ui.label("Обычное сохранение RSF оставит требования модулей на месте.");
+            }
+            if !review.unknown_types.is_empty(){
+                ui.separator();
+                ui.colored_label(palette().amber,review.type_warning());
             }
             let dates=review.timestamps.explanation();
             if !dates.is_empty() {
@@ -105,5 +109,34 @@ impl Editor {
             }
         });
         keep
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desktop::test_window::Window;
+
+    #[test]
+    fn java_preview_discloses_unknown_types_and_does_not_change_or_export_the_project() {
+        for (path, label) in [
+            ("en/Enterprise activity.rsf", "Season.PlanField"),
+            ("ru/Пример модели.rsf", "Java Ramus удаляет эти таблицы"),
+        ] {
+            let mut app = Editor::new(Preferences::default());
+            let file = Path::new("tests/data/models").join(path);
+            let model = Project::open(&file).unwrap();
+            let before = model.rsf().unwrap();
+            app.doc = Session::new(model, true);
+            app.switch(View::Diagram);
+            app.open_ramus_copy();
+            let mut w = Window::new(&mut app, vec2(1024., 768.));
+            assert!(w.shows(label), "{label}");
+            w.click(&mut app, "Копировать сводку");
+            assert!(w.copied.last().unwrap().contains(label));
+            w.click(&mut app, "Закрыть");
+            assert!(app.dialog.is_none() && !app.doc.dirty());
+            assert_eq!(app.project().rsf().unwrap(), before);
+        }
     }
 }

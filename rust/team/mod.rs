@@ -9,6 +9,7 @@ use branches::{EditBranch, MAX_BRANCHES};
 mod client;
 pub use client::Client;
 mod http;
+mod review;
 mod store;
 pub use http::Server;
 pub use store::{AccessEdit, AccessScope, Administration, Audit, Repository};

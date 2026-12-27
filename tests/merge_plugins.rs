@@ -181,3 +181,80 @@ fn a_table_and_a_file_must_not_silently_replace_each_other_at_one_path() {
     assert!(!text.contains("Обновлено") && !text.contains("Черновик"));
     assert!(after.check_copy().unwrap().intact());
 }
+
+#[test]
+fn a_manual_resolution_starts_from_the_archived_server_copy_and_preserves_history() {
+    use std::{fs, io::Read};
+    use tamus::{
+        compare::Kind,
+        team::{Client, Problem, Repository, Role, Server},
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::demo();
+    let q = p.add_catalog("Этапы").unwrap();
+    let a = p.add_item(q, -1, "Проверка").unwrap();
+    let b = p.add_item(q, -1, "Согласование").unwrap();
+    let c = p.add_item(q, -1, "Подача").unwrap();
+    let root = p.models[0].root;
+    let base = plugin(&p, "VARCHAR", "Черновик");
+    let mut local = plugin(&base, "VARCHAR", "Отдел продаж");
+    let mut remote = plugin(&base, "VARCHAR", "Юристы");
+    local.page_mut(root).unwrap().blocks[0].name = "Согласовать смету".into();
+    remote.page_mut(root).unwrap().blocks[0].name = "Сверить расходы".into();
+    local.db.move_item(b, -1, 0).unwrap();
+    remote.db.move_item(c, -1, 1).unwrap();
+    blocked(&base, &local, &remote);
+    let [base, local, remote] = [base, local, remote].map(|p| p.rsf().unwrap());
+    let repo = Repository::init_compact(&dir.path().join("Журнал"), "Смета", &base).unwrap();
+    let server = Server::bind(repo.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let editor = |name| {
+        let (_, key) = repo.grant(name, Role::Editor).unwrap();
+        Client::new(&format!("http://{}", server.address()), key).unwrap()
+    };
+    let (anna, boris) = (editor("Анна"), editor("Борис"));
+    let first = anna.info().unwrap().head;
+    let second = boris.publish(first.number, "Проверка", &remote).unwrap();
+    let path = dir.path().join("Сверка.zip");
+    anna.write_review(&first, &local, &second, &path).unwrap();
+    let archive = fs::read(&path).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&archive)).unwrap();
+    let [original, mine, mut copy] = ["base.rsf", "local.rsf", "remote.rsf"].map(|file| {
+        let mut bytes = vec![];
+        zip.by_name(file).unwrap().read_to_end(&mut bytes).unwrap();
+        Project::from_rsf(&bytes).unwrap()
+    });
+    blocked(&original, &mine, &copy);
+    assert_eq!(original.db.children(q, -1), [a, b, c]);
+    assert_eq!(mine.db.children(q, -1), [b, a, c]);
+    assert_eq!(copy.db.children(q, -1), [a, c, b]);
+    // The operator keeps the server order, copies the local name and
+    // uses the external module (simulated by plugin) for its own data.
+    let before = copy.clone();
+    copy.page_mut(root).unwrap().blocks[0].name = mine.page(root).unwrap().blocks[0].name.clone();
+    let stage = |p: &Project| p.db.rows("review_log")[0].get("STAGE").to_owned();
+    let resolved = format!("{} и {}", stage(&mine), stage(&copy));
+    let copy = plugin(&copy, "VARCHAR", &resolved);
+    let changes = before.compare(&copy).unwrap().changes;
+    assert!(changes.iter().any(|e| e.kind == Kind::Block));
+    assert!(changes.iter().any(|e| e.kind == Kind::Extension));
+    assert!(copy.check_copy().unwrap().intact());
+    let result = copy.rsf().unwrap();
+    let late = anna
+        .publish(first.number, "Устаревшая", &result)
+        .unwrap_err();
+    assert_eq!(late.downcast_ref::<Problem>(), Some(&Problem::Conflict));
+    assert_eq!(anna.info().unwrap().head, second);
+    let third = anna.publish(second.number, "Сверено", &result).unwrap();
+    assert_eq!(third.number, 3);
+    let final_copy = boris.open(&third).unwrap();
+    assert_eq!(final_copy.db.children(q, -1), [a, c, b]);
+    assert_eq!(
+        final_copy.page(root).unwrap().blocks[0].name,
+        "Согласовать смету"
+    );
+    assert_eq!(stage(&final_copy), "Отдел продаж и Юристы");
+    assert_eq!(boris.download(&first).unwrap(), base);
+    assert_eq!(boris.download(&second).unwrap(), remote);
+    assert_eq!(fs::read(path).unwrap(), archive);
+}

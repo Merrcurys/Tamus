@@ -60,6 +60,19 @@ fn legacy_ru_file_only_relaxes_an_empty_dependency_and_preserves_every_other_ent
         let p = Project::from_rsf(&source).unwrap();
         let review = p.ramus_review().unwrap();
         assert_eq!(review.unused_doc_way, doc, "{name}");
+        assert_eq!(
+            review.unknown_types.len(),
+            usize::from(name.starts_with("en/"))
+        );
+        assert_eq!(
+            review.summary().contains("Season.PlanField · полей 1"),
+            name.starts_with("en/")
+        );
+        assert_eq!(
+            review.summary().contains("Java Ramus удаляет эти таблицы"),
+            doc,
+            "{name}"
+        );
         assert!(review.can_export(), "{name} · {:?}", review.missing);
         let output = dir.path().join(input.file_name().unwrap());
         p.write_ramus_copy(&output).unwrap();

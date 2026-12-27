@@ -131,6 +131,40 @@ fn scan_decimals(db: &Database, mut destination: Option<&mut Database>) -> Resul
     Ok(counts)
 }
 
+/// A type may be absent from the reference engine even when the file
+/// declares no missing plugin. Java's findType compares both names exactly.
+#[derive(Debug, Clone, Serialize)]
+pub struct UnknownType {
+    pub plugin: String,
+    pub kind: String,
+    pub fields: usize,
+}
+
+fn unknown_types(db: &Database) -> Vec<UnknownType> {
+    let known = REGISTERED
+        .iter()
+        .filter_map(|s| s.strip_prefix("Attribute.")?.split_once('.'))
+        .collect::<BTreeSet<_>>();
+    let mut groups = std::collections::BTreeMap::new();
+    for row in db.rows("attributes").iter().filter(|r| r.live()) {
+        let pair = (
+            row.get("ATTRIBUTE_TYPE_PLUGIN_NAME"),
+            row.get("ATTRIBUTE_TYPE_NAME"),
+        );
+        if !known.contains(&pair) {
+            *groups.entry(pair).or_default() += 1;
+        }
+    }
+    groups
+        .into_iter()
+        .map(|((plugin, kind), fields)| UnknownType {
+            plugin: plugin.into(),
+            kind: kind.into(),
+            fields,
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Review {
     pub models: usize,
@@ -141,11 +175,48 @@ pub struct Review {
     pub manual_owners: usize,
     pub required: usize,
     pub missing: Vec<String>,
+    pub unknown_types: Vec<UnknownType>,
     pub unused_doc_way: bool,
     pub decimals: Decimals,
     pub timestamps: Timestamps,
 }
 impl Review {
+    pub fn type_warning(&self) -> String {
+        let total = self.unknown_types.len();
+        if total == 0 {
+            return String::new();
+        }
+        let show = |s: &str| {
+            let mut short = String::new();
+            let mut chars = s.chars();
+            for c in chars.by_ref().take(80) {
+                short.push(if c.is_control() { '�' } else { c });
+            }
+            if chars.next().is_some() {
+                short.push('…');
+            }
+            if short.is_empty() {
+                short.push('?');
+            }
+            short
+        };
+        let mut lines = vec![format!(
+            "В проверенной версии Java Ramus отсутствуют типы полей · {total}"
+        )];
+        for item in self.unknown_types.iter().take(8) {
+            lines.push(format!(
+                "{}.{} · полей {}",
+                show(&item.plugin),
+                show(&item.kind),
+                item.fields
+            ));
+        }
+        if total > 8 {
+            lines.push(format!("Ещё типов · {}", total - 8));
+        }
+        lines.push("Сохраните исходный RSF. Проверьте эти поля в программе с нужным модулем перед повторной записью.".into());
+        lines.join("\n")
+    }
     pub fn can_export(&self) -> bool {
         self.missing.is_empty() && self.timestamps.blocked == 0
     }
@@ -161,12 +232,15 @@ impl Review {
             ),
         ];
         if self.unused_doc_way {
-            lines.push("Старый модуль Doc.Way пуст. В копии можно снять требование модуля, сохранив обе таблицы.".into());
+            lines.push("Tamus сохранит обе пустые таблицы Doc.Way и уберёт требование модуля в копии. При пересохранении проверенная версия Java Ramus удаляет эти таблицы. Сохраните исходный RSF.".into());
         }
         if self.missing.is_empty() {
             lines.push("Список модулей для копии проверен. Проверьте результат и отчёты в своей версии Ramus.".into());
         } else {
             lines.push(format!("В проверенной версии Java Ramus отсутствуют модули {}. Копия заблокирована, чтобы сохранить их данные.", self.missing.join(", ")));
+        }
+        if !self.unknown_types.is_empty() {
+            lines.push(self.type_warning());
         }
         let dates = self.timestamps.explanation();
         if !dates.is_empty() {
@@ -415,6 +489,7 @@ impl Project {
             manual_owners: 0,
             required: names.len(),
             missing,
+            unknown_types: unknown_types(&db),
             unused_doc_way,
             decimals: scan_decimals(&self.db, None)?,
             timestamps: timestamps::prepare(&mut db),
@@ -500,6 +575,40 @@ mod tests {
     use super::*;
     use crate::{Notation, storage::properties_xml};
     use std::fs;
+
+    #[test]
+    fn undeclared_field_types_are_grouped_without_confusing_equal_names_in_different_plugins() {
+        let mut p = Project::demo();
+        let q = p.add_catalog("Магазины").unwrap();
+        let first = p.add_column(q, "Секрет", "Text", -1).unwrap();
+        let second = p.add_column(q, "Внутреннее", "Text", -1).unwrap();
+        let third = p.add_column(q, "Комментарий", "Text", -1).unwrap();
+        assert!(unknown_types(&p.db).is_empty());
+        for r in p.db.edit("attributes") {
+            if [first, second].contains(&r.attr()) {
+                r.set("ATTRIBUTE_TYPE_PLUGIN_NAME", "External");
+            } else if r.attr() == third {
+                r.set("ATTRIBUTE_TYPE_PLUGIN_NAME", "external");
+            }
+        }
+        let review = p.ramus_review().unwrap();
+        assert!(review.missing.is_empty() && review.can_export());
+        let warning = review.type_warning();
+        assert!(warning.contains("External.Text · полей 2"));
+        assert!(warning.contains("external.Text · полей 1"));
+        assert!(!warning.contains("Секрет"));
+        let trial = p.check_copy().unwrap();
+        assert_eq!(trial.unknown_types, 2);
+        assert!(trial.intact() && !trial.summary().contains("External"));
+        assert!(!serde_json::to_string(&trial).unwrap().contains("External"));
+        let attr =
+            p.db.edit("attributes")
+                .iter_mut()
+                .find(|r| r.attr() == third)
+                .unwrap();
+        attr.set("REMOVED_BRANCH_ID", "7");
+        assert_eq!(unknown_types(&p.db).len(), 1);
+    }
 
     #[test]
     fn decimal_copy_targets_only_atoms_and_respects_the_parser_limits() {

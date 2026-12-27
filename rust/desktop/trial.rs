@@ -101,7 +101,10 @@ impl Form {
                 if !trial.intact() {
                     let warning = "Сохраните оригинал. Проверьте отличия.";
                     ui.colored_label(palette().danger, warning);
-                } else if trial.portable != Portable::Verified {
+                } else if trial.portable != Portable::Verified
+                    || trial.unknown_types > 0
+                    || trial.unused_doc_way
+                {
                     ui.label("Проверьте отчёт в меню «Экспорт → Копия для Java Ramus».");
                 } else {
                     ui.label("Перед переходом откройте отдельную копию и в Java Ramus.");

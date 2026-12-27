@@ -362,14 +362,14 @@ jobs:
           stats = read(Path("target/coverage.json"))
           summary = summarize(stats)
           print("TAMUS_CHECKED_TOTALS", json.dumps({
-              k: summary[k] for k in ("lines", "areas", "actions", "command_lines", "isolated")
+              k: summary[k] for k in ("lines", "areas", "actions", "command_lines", "isolated", "controls")
               if k in summary
           }))
           if stats["revision"] != os.environ["GITHUB_SHA"]:
               raise SystemExit("Отчёт собран для другой версии")
           keys = ["test_names", "files", "command_lines"]
           if os.environ["CHECK_LINKS"] == "true":
-              keys.append("command_tests")
+              keys.extend(["command_tests", "control_tests"])
           for key in keys:
               values = stats.pop(key)
               if isinstance(values, dict):

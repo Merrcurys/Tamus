@@ -35,6 +35,44 @@ def fixture():
 
 
 class TestReport(unittest.TestCase):
+    def test_new_controls_match_the_previous_misses_and_have_real_unique_tests(self):
+        from control_paths import controls, mapping, results
+        from port_status import Evidence, ROOT
+        from rust_coverage import command_lines
+
+        old = summarize(read(ROOT / "checks/coverage_48.json"))
+        tests = mapping()
+        self.assertEqual(set(old["without_hit"]), set(tests))
+        evidence = Evidence(None)
+        with redirect_stdout(StringIO()):
+            sites = command_lines({}, sorted(evidence.tests))
+        for test in set(tests.values()):
+            self.assertEqual(len(evidence.tests[test]), 1)
+            self.assertTrue(evidence.tests[test][0].startswith("rust/desktop/"))
+        chosen = controls(sites)
+        self.assertEqual(sum(len(pairs) for _, _, _, pairs in chosen), len(tests))
+        names = {f"desktop::test::{name}" for name in tests.values()}
+        records = [[k, "desktop", "desktop::test::" + name, True] for k, name in tests.items()]
+        with self.assertRaises(ValueError):
+            results(sites, names, records)
+        for site in sites:
+            site[2] = True
+        self.assertEqual(set(results(sites, names, records)["confirmed"]), set(tests))
+        for invalid in [records[:-1], records + records[:1], [["unknown", *records[0][1:]]] + records[1:]]:
+            with self.assertRaises(ValueError):
+                results(sites, names, invalid)
+        # A miss in either profile is enough. An uninstrumented location
+        # must not be dropped from this fixed set of actions.
+        use = [site for site in sites if any(pair[0] in tests for pair in site[3])]
+        use[0][2] = False
+        records[0][3] = None
+        records[-1][3] = False
+        result = results(sites, names, records)
+        self.assertEqual(result["unmeasured"], [records[0][0]])
+        for key in [records[0][0], records[-1][0], *(k for k, _ in use[0][3] if k in tests)]:
+            self.assertIn(key, result["missing"])
+        self.assertEqual(len(result["confirmed"]) + len(result["missing"]), len(tests))
+
     def test_current_commands_have_unambiguous_links_to_handlers_and_tests(self):
         from port_status import Evidence, ROOT
         from rust_coverage import command_lines

@@ -381,6 +381,7 @@ fn choose_a_block_count_before_creating_a_child_diagram_then_undo_in_one_step() 
 fn properties_choose_each_standard_process_kind_and_a_sheet_status_in_the_visible_editor() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = Project::new("Исполнение", Notation::Idef0);
+    p.models[0].author = "Первый автор".into();
     let sheet = p.models[0].root;
     let id = p
         .add_block(sheet, Point::new(340., 190.), "Согласование", 3)
@@ -411,6 +412,18 @@ fn properties_choose_each_standard_process_kind_and_a_sheet_status_in_the_visibl
     app.doc.select(None);
     w.redraw(&mut app);
     assert!(w.shows("Свойства модели"));
+    let field = w
+        .visible
+        .iter()
+        .filter(|(s, _)| s == "Первый автор")
+        .max_by(|a, b| a.1.left().total_cmp(&b.1.left()))
+        .unwrap()
+        .1;
+    w.click_at(&mut app, field.center());
+    w.key(&mut app, Key::A, egui::Modifiers::COMMAND);
+    w.text(&mut app, "Автор модели");
+    let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+    assert_eq!(copy.models[0].author, "Автор модели");
     let status = app.doc.page().unwrap().status;
     let previous = model::STATUSES[status.clamp(0, 4) as usize];
     let choice = if status == 2 { 1 } else { 2 };

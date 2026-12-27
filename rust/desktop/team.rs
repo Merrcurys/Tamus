@@ -3,6 +3,7 @@
 use super::*;
 use egui::{Align, Frame, Layout, ScrollArea, TextEdit};
 mod branches;
+mod copies;
 mod personal;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use tamus::merge::{self, Choices, Conflict, Outcome, Pick};
@@ -120,6 +121,7 @@ impl Proposal {
     }
 }
 enum Reply {
+    ReviewSaved,
     Branches(branches::Form),
     Comment(tamus::team::Branch),
     Reloaded(Box<refresh::Received>),
@@ -144,6 +146,7 @@ pub(super) struct Desk {
     key_file: String,
     ca_file: String,
     personal: Option<personal::Form>,
+    copies: Option<copies::Form>,
     branches: Option<branches::Form>,
     error: Option<String>,
     task: Option<Task>,
@@ -585,6 +588,7 @@ impl Editor {
             self.team.incoming = None;
             self.team.outgoing = None;
             self.team.personal = None;
+            self.team.copies = None;
             self.team.branches = None;
             self.team.key_file.clear();
             self.team.ca_file.clear();
@@ -653,6 +657,7 @@ impl Editor {
         self.team.disconnect = false;
         self.team.reconnect = false;
         self.team.personal = None;
+        self.team.copies = None;
         self.team.branches = None;
         if self.team.address.is_empty() {
             self.team.address = format!("http://{}", tamus::team::DEFAULT_ADDRESS);
@@ -679,6 +684,11 @@ impl Editor {
             }
         };
         match reply {
+            Reply::ReviewSaved => {
+                if let Some(f) = &mut self.team.copies {
+                    f.saved = true;
+                }
+            }
             Reply::Branches(form) => self.team.branches = Some(form),
             Reply::Comment(branch) => self.branch_annotated(branch),
             Reply::Reloaded(received) => return self.received(*received),
@@ -771,17 +781,23 @@ impl Editor {
     pub(super) fn team_dialog(&mut self, ui: &mut Ui) -> bool {
         let w = (ui.ctx().screen_rect().width() - 86.).clamp(380., 558.);
         ui.set_width(w);
-        if let Some(result) = self.team.poll()
-            && !self.apply_reply(ui.ctx(), result)
-        {
-            return false;
+        if let Some(result) = self.team.poll() {
+            if !self.apply_reply(ui.ctx(), result) {
+                return false;
+            }
+            ui.ctx()
+                .request_discard("Получен ответ для окна совместной работы");
         }
         if let Some(task) = &self.team.task {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.heading(task.label);
             });
-            if task.writing {
+            if self.team.copies.is_some() {
+                ui.label(subtle(
+                    "Дождитесь записи ZIP. Черновик останется в редакторе.",
+                ));
+            } else if task.writing {
                 ui.label(subtle(
                     "Дождитесь подтверждения сервера. Локальные правки остаются у вас.",
                 ));
@@ -799,6 +815,7 @@ impl Editor {
                 return self.connect_form(ui);
             }
             if self.team.personal.is_some(){ return self.personal_form(ui); }
+            if self.team.copies.is_some(){ return self.copies_form(ui); }
             if self.team.branches.is_some(){ return self.branch_form(ui); }
             if self.team.disconnect {
                 ui.heading("Отключиться от общего проекта?");
@@ -1287,7 +1304,7 @@ impl Editor {
                 if link.edited(rev) {
                     ui.label("Вы редактировали прежнюю версию. Сначала сверьте изменения.");
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if link.edited(rev) && primary(ui, "Объединить…").clicked() {
                         combine = true;
                     }
@@ -1296,6 +1313,15 @@ impl Editor {
                     }
                     if ui.button("Получить…").clicked() {
                         fetch = Some((r.clone(), false));
+                    }
+                    if link.edited(rev)
+                        && ui
+                            .button("Три копии…")
+                            .on_hover_text("Исходный проект, черновик и версия сервера в одном ZIP")
+                            .clicked()
+                    {
+                        self.team.copies = Some(copies::Form::new(&link.base, r, rev));
+                        self.team.error = None;
                     }
                 });
             });
@@ -1740,6 +1766,40 @@ mod tests {
             assert_eq!(app.project().rsf().unwrap(), before);
             assert_eq!(app.team.live.as_ref().unwrap().base.number, 2);
             assert_eq!(repo.info(key).unwrap().head.number, 3);
+
+            // Both plugin edits must be available to the program which
+            // understands them. The editor must never synthesize a fourth.
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("Сверка.zip");
+            let open = |app: &mut Editor, w: &mut Window| {
+                w.click(app, "Три копии…");
+                assert!(w.shows("Исходная версия №2") && w.shows("Версия сервера №3"));
+                w.click(app, "Полный путь к новому архиву .zip");
+                w.text(app, path.to_str().unwrap());
+            };
+            open(app, w);
+            w.click(app, "Отмена");
+            assert!(!path.exists());
+            open(app, w);
+            press(w, app, "Сохранить архив");
+            assert!(w.shows("Архив сохранён"));
+            let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+            for (file, expected) in [
+                ("base.rsf", &remote),
+                ("local.rsf", &before),
+                ("remote.rsf", &extra),
+            ] {
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(&mut archive.by_name(file).unwrap(), &mut bytes)
+                    .unwrap();
+                assert_eq!(&bytes, expected);
+            }
+            w.click(app, "К журналу");
+            assert!(app.team.copies.is_none());
+            assert_eq!(app.project().rsf().unwrap(), before);
+            assert_eq!(app.team.live.as_ref().unwrap().base.number, 2);
+            assert_eq!(repo.info(key).unwrap().head.number, 3);
+            assert!(app.doc.dirty() && w.copied.is_empty());
         });
     }
 
@@ -2082,5 +2142,37 @@ mod tests {
         assert!(!app.team.live.as_ref().unwrap().can_publish());
         app.request(Request::Home);
         assert!(app.team.live.is_none());
+    }
+
+    #[test]
+    fn personal_key_window_replaces_only_after_review_and_preserves_a_draft() {
+        session(Role::Editor, vec2(1100., 780.), |app, w, repo, key| {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("новый.tamus-key");
+            app.edit_page("Черновик", |p| {
+                p.blocks[0].name = "Согласование".into()
+            });
+            let draft = app.project().rsf().unwrap();
+            app.open_team();
+            w.redraw(app);
+            w.click(app, "Сменить мой ключ…");
+            w.click(app, "Полный путь к новому файлу");
+            w.text(app, path.to_str().unwrap());
+            w.click(app, "Проверить…");
+            assert!(w.shows("Заменить мой ключ"));
+            assert!(!path.exists() && repo.info(key).is_ok());
+            w.click(app, "Назад");
+            assert!(!path.exists() && repo.info(key).is_ok());
+            w.click(app, "Проверить…");
+            press(w, app, "Заменить мой ключ");
+            assert!(repo.info(key).is_err());
+            let new = AccessKey::read(&path).unwrap();
+            let info = repo.info(&new).unwrap();
+            assert_eq!(info.head.number, 1);
+            assert_eq!(info.member.name, "Анна");
+            assert!(app.team.live.as_ref().unwrap().can_publish());
+            assert!(app.doc.dirty() && w.copied.is_empty());
+            assert_eq!(app.project().rsf().unwrap(), draft);
+        });
     }
 }

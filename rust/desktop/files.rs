@@ -2,7 +2,7 @@ use super::*;
 mod export;
 mod source;
 use directories::ProjectDirs;
-pub(super) use export::{Export, Saved, filename, native_available};
+pub(super) use export::{Export, Saved, check_destination, filename, native_available};
 use serde::{Deserialize, Serialize};
 pub(super) use source::{Opening, Source, SourceKind};
 use std::fs;

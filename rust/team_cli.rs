@@ -385,6 +385,17 @@ enum Action {
     },
     /// Заменить свой ключ и сохранить его в новый файл .tamus-key
     ChangeKey { output: PathBuf },
+    /// Сохранить исходную версию, черновик и версию сервера в новом ZIP для ручной сверки
+    Review {
+        input: PathBuf,
+        output: PathBuf,
+        /// Номер исходной версии черновика
+        #[arg(long)]
+        base: u64,
+        /// С чем сверить черновик. По умолчанию с последней версией ветки
+        #[arg(long)]
+        revision: Option<u64>,
+    },
     /// Текущая версия проекта и мои права
     Status,
     /// До ста последних версий
@@ -568,6 +579,34 @@ impl Team {
                     out,
                     "Проверьте результат перед публикацией от версии №{}.",
                     info.head.number
+                )?;
+                return Ok(());
+            }
+            Action::Review {
+                input,
+                output,
+                base,
+                revision,
+            } => {
+                ensure!(
+                    extension(&input) == "rsf",
+                    "Для сверки укажите локальный файл RSF"
+                );
+                let draft = read_file(&input)?;
+                let first = client.revision(base)?;
+                let last = get(revision)?;
+                client.write_review(&first, &draft, &last, &output)?;
+                let branch = client.branch_id();
+                if self.json {
+                    return json(
+                        out,
+                        &serde_json::json!({"branch":branch,"base":base,"remote":last.number}),
+                    );
+                }
+                writeln!(
+                    out,
+                    "Сверка версий №{base} и №{} · в архиве три RSF с вложениями",
+                    last.number
                 )?;
                 return Ok(());
             }

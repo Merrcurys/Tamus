@@ -115,6 +115,11 @@ def test_one(binary, name):
         require(report["intact"] and data["metadata"] and data["sequences"]
                 and data["changes"] == 0, "После чтения модели есть отличия")
         require(data["portable"] == "verified", "Копия для Java не проверена")
+        require(data["unknown_types"] == int(name.startswith("en/"))
+                and data["unused_doc_way"] is (name == "ru/Пример модели.rsf"),
+                "Предупреждения Java не совпадают с образцом")
+        require("Season" not in str(report) and "PlanField" not in str(report),
+                "В анонимную сводку попало имя расширения")
         require(str(file) not in str(report) and file.name not in str(report),
                 "В сводке найдено имя исходной модели")
         copy = folder / "сохранённый.rsf"

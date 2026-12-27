@@ -275,7 +275,11 @@ fn utc_date_methods_agree_across_offsets_and_the_repeated_hour() {
         ),
     ] {
         let expr = format!("clockStamp('{input}')");
-        assert_eq!(copy.db.evaluate(&expr).unwrap().as_text(), expected, "{expr}");
+        assert_eq!(
+            copy.db.evaluate(&expr).unwrap().as_text(),
+            expected,
+            "{expr}"
+        );
     }
     assert_eq!(
         copy.db.evaluate("clockStamp(-1)").unwrap().as_text(),

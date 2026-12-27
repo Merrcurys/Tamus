@@ -67,6 +67,31 @@ pub(in crate::desktop) fn native_available() -> bool {
         || std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|s| !s.is_empty())
 }
 
+pub(in crate::desktop) fn check_destination(project: Option<&Path>, path: &Path) -> Result<()> {
+    let Some(source) = project else {
+        return Ok(());
+    };
+    let resolved = |path: &Path| -> Result<PathBuf> {
+        if path.try_exists()? {
+            return Ok(path.canonicalize()?);
+        }
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        Ok(parent
+            .canonicalize()?
+            .join(path.file_name().context("Укажите имя файла")?))
+    };
+    let source = resolved(source)?;
+    let dest = resolved(path)?;
+    ensure!(
+        dest != source && !(source.is_dir() && dest.starts_with(&source)),
+        "Выберите путь вне открытого проекта"
+    );
+    Ok(())
+}
+
 impl Export {
     pub(in crate::desktop) fn new(
         title: &str,
@@ -117,30 +142,6 @@ impl Export {
     pub(in crate::desktop) fn into_bytes(self) -> Vec<u8> {
         self.data
     }
-    fn check_destination(&self, path: &Path) -> Result<()> {
-        let Some(source) = self.project.as_deref() else {
-            return Ok(());
-        };
-        let resolved = |path: &Path| -> Result<PathBuf> {
-            if path.try_exists()? {
-                return Ok(path.canonicalize()?);
-            }
-            let parent = path
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
-            Ok(parent
-                .canonicalize()?
-                .join(path.file_name().context("Укажите имя файла")?))
-        };
-        let source = resolved(source)?;
-        let dest = resolved(path)?;
-        ensure!(
-            dest != source && !(source.is_dir() && dest.starts_with(&source)),
-            "Выберите путь вне открытого проекта"
-        );
-        Ok(())
-    }
     pub(in crate::desktop) fn pick(&mut self, manual: bool) -> Saved {
         if manual || !native_available() {
             return Saved::Pending;
@@ -175,7 +176,6 @@ impl Export {
                 path.file_name().is_some() && !path.is_dir(),
                 "Укажите путь и имя файла"
             );
-            self.check_destination(&path)?;
             let added = !self.ext.is_empty() && path.extension().is_none();
             if added {
                 path.set_extension(&self.ext);
@@ -188,6 +188,7 @@ impl Export {
                 "Укажите расширение .{}",
                 self.ext
             );
+            check_destination(self.project.as_deref(), &path)?;
             ensure!(!path.is_dir(), "Укажите имя файла, а не каталог");
             if path.try_exists()? {
                 if !confirmed && (!native || added) {
@@ -341,6 +342,20 @@ mod tests {
         assert_eq!(file.confirm.as_ref(), Some(&target));
         assert_eq!(fs::read(target).unwrap(), b"keep");
     }
+    #[test]
+    fn classifier_export_checks_the_final_name_after_adding_the_rsf_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let stem = dir.path().join("Проект");
+        let open = stem.with_extension("rsf");
+        fs::write(&open, b"project").unwrap();
+        let mut f = Export::classifier_file(b"fragment".to_vec(), Some(&open));
+        for path in [stem, open.clone()] {
+            assert!(matches!(f.commit(path, false, false), Saved::Pending));
+            assert!(f.confirm.is_none() && f.error.contains("вне открытого проекта"));
+            assert_eq!(fs::read(&open).unwrap(), b"project");
+        }
+    }
+
     #[test]
     fn disabled_picker_no_extension_and_overwrite_require_a_separate_choice() {
         let dir = tempfile::tempdir().unwrap();

@@ -266,8 +266,13 @@ impl Editor {
         ui.set_width(w);
         ui.spacing_mut().item_spacing = vec2(7., 7.);
         d.header(ui);
+        let waiting = matches!(d.preview, Preview::Waiting(_));
         if let Err(e) = d.update(&self.doc, ui.ctx()) {
             d.preview = Preview::Failed(format!("{e:#}"));
+        }
+        if waiting && !matches!(d.preview, Preview::Waiting(_)) {
+            ui.ctx()
+                .request_discard("Изменился размер окна проверки классификаторов");
         }
         let ready = matches!(d.preview, Preview::Ready(_));
         match &d.preview {

@@ -356,3 +356,128 @@ fn rejected_large_uploads_report_the_server_decision_before_transmitting_the_pro
     assert_eq!(next.number, 3);
     assert_eq!(writer.download(&next).unwrap(), large);
 }
+
+#[test]
+fn three_copy_review_checks_the_second_download_and_never_leaves_a_partial_archive() {
+    use tamus::team::{Client, Server};
+    let d = tempfile::tempdir().unwrap();
+    let repo = create(d.path());
+    let server = Server::bind(repo.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let (member, key) = repo.grant("Анна", Role::Editor).unwrap();
+    let first = repo.info(&key).unwrap().head;
+    let last = repo.publish(&key, 1, "Версия", &data("Финал")).unwrap();
+    let client = Client::new(&format!("http://{}", server.address()), key).unwrap();
+    let local = data("Изменения");
+    let path = d.path().join("Сверка.zip");
+    let bad = |a, b, bytes: &[u8]| {
+        assert!(client.write_review(a, bytes, b, &path).is_err());
+        assert!(!path.exists());
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+    };
+    bad(&first, &first, &local);
+    bad(&last, &first, &local);
+    bad(&first, &last, b"not RSF");
+    let mut broken = last.clone();
+    broken.sha256 = "0".repeat(64);
+    bad(&first, &broken, &local);
+    assert!(
+        client
+            .write_review(&first, &local, &last, &path.with_extension("rsf"))
+            .is_err()
+    );
+    assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+    repo.revoke(member.id).unwrap();
+    bad(&first, &last, &local);
+}
+
+#[test]
+fn team_review_cli_checks_the_chosen_branch_and_preserves_every_rsf_and_existing_zip() {
+    use sha2::{Digest, Sha256};
+    use std::{io::Read, process::Command};
+    use tamus::team::Server;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let base = data("Снимок");
+    let repo = Repository::init_compact(&dir.join("Общее"), "Сверка", &base).unwrap();
+    let server = Server::bind(repo.clone(), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let address = format!("http://{}", server.address());
+    let (_, editor) = repo.grant("Контрольный редактор", Role::Editor).unwrap();
+    let (_, reader) = repo.grant("Только читаю", Role::Viewer).unwrap();
+    let key = dir.join("участник.tamus-key");
+    reader.save(&key).unwrap();
+    let branch = repo.create_branch(&editor, 0, 1, "Другая ветка").unwrap();
+    let remote = data("Проверить");
+    repo.publish_branch(&editor, branch.id, 1, "Приватный комментарий", &remote)
+        .unwrap();
+    repo.publish_branch(&editor, branch.id, 2, "Следующая", &data("Новая"))
+        .unwrap();
+    repo.publish(&editor, 1, "Главная", &data("Другой вариант"))
+        .unwrap();
+    let source = dir.join("Мой проект.rsf");
+    let local = data("Уточнить");
+    fs::write(&source, &local).unwrap();
+    let output = dir.join("Сверка.ZIP");
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_tamus"))
+            .args(["team", "--server", &address, "--key"])
+            .arg(&key)
+            .args(["--branch", &branch.id.to_string(), "--json", "review"])
+            .arg(&source)
+            .arg(&output)
+            .args(["--base", "1", "--revision", "2"])
+            .output()
+            .unwrap()
+    };
+    let result = run();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let summary: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        summary,
+        serde_json::json!({"branch":branch.id,"base":1,"remote":2})
+    );
+    let bytes = fs::read(&output).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    assert_eq!(zip.len(), 5);
+    let mut sums = String::new();
+    for (name, expected) in [
+        ("base.rsf", &base),
+        ("local.rsf", &local),
+        ("remote.rsf", &remote),
+    ] {
+        let mut copy = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut copy).unwrap();
+        assert_eq!(&copy, expected);
+        sums.push_str(&format!("{:x}  {name}\n", Sha256::digest(&copy)));
+    }
+    let mut checks = String::new();
+    zip.by_name("SHA256SUMS")
+        .unwrap()
+        .read_to_string(&mut checks)
+        .unwrap();
+    assert_eq!(checks, sums);
+    let mut guide = String::new();
+    zip.by_name("README.txt")
+        .unwrap()
+        .read_to_string(&mut guide)
+        .unwrap();
+    assert!(guide.contains(&format!("Ветка №{}", branch.id)) && guide.contains("сервера №2"));
+    for text in [
+        "Приватный комментарий",
+        "Только читаю",
+        "Контрольный редактор",
+        &address,
+        source.to_str().unwrap(),
+        key.to_str().unwrap(),
+    ] {
+        assert!(!guide.contains(text));
+    }
+    assert!(!run().status.success());
+    assert_eq!(fs::read(&output).unwrap(), bytes);
+    assert_eq!(fs::read(&source).unwrap(), local);
+    assert_eq!(repo.branch_info(&editor, branch.id).unwrap().head.number, 3);
+    assert_eq!(repo.info(&editor).unwrap().head.number, 2);
+}

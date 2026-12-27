@@ -292,9 +292,14 @@ def main():
         records = None
         if args.trace_actions:
             from command_traces import linked_results, trace
+            from control_paths import controls, results
 
             records = trace(work, ROOT, llvm_tools(), counters, files, sites, inventory)
             linked_results(sites, names, records)
+            extra = trace(work, ROOT, llvm_tools(), counters, files, controls(sites), inventory)
+            ui = results(sites, names, extra)
+            print(f"Действия без попаданий в №48 · подтверждено общим прогоном и "
+                  f"отдельным сценарием в редакторе {len(ui['confirmed'])} из {len(extra)}")
         if args.json:
             result = {
                 "revision": command("git", "rev-parse", "HEAD").strip(),
@@ -310,6 +315,7 @@ def main():
             }
             if records is not None:
                 result["command_tests"] = records
+                result["control_tests"] = extra
             with args.json.open("x", encoding="utf-8") as file:
                 json.dump(result, file, indent=2, ensure_ascii=False)
                 file.write("\n")

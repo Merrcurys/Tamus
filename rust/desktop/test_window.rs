@@ -7,6 +7,7 @@ use eframe::egui::{
 
 mod menus;
 mod report_files;
+mod workflows;
 
 pub(super) struct Window {
     ctx: Context,
@@ -51,6 +52,14 @@ impl Window {
         window
     }
     fn input(&mut self, app: &mut Editor, events: Vec<Event>, modifiers: Modifiers) {
+        self.render(app, events, modifiers);
+    }
+    fn render(
+        &mut self,
+        app: &mut Editor,
+        events: Vec<Event>,
+        modifiers: Modifiers,
+    ) -> Option<eframe::egui::accesskit::TreeUpdate> {
         let screen = Rect::from_min_size(Pos2::ZERO, self.size);
         let mut input = RawInput {
             screen_rect: Some(screen),
@@ -78,6 +87,33 @@ impl Window {
                 &mut self.visible,
             );
         }
+        frame.platform_output.accesskit_update
+    }
+    fn accessible_button(&mut self, app: &mut Editor, label: &str) {
+        use eframe::egui::accesskit::{Action, ActionRequest, Role};
+        self.ctx.enable_accesskit();
+        let tree = self.render(app, vec![], Modifiers::NONE).unwrap();
+        let mut matches = tree.nodes.iter().filter(|(_, b)| {
+            b.role() == Role::Button
+                && b.label() == Some(label)
+                && !b.is_disabled()
+                && b.supports_action(Action::Click)
+        });
+        let (target, _) = matches
+            .next()
+            .unwrap_or_else(|| panic!("Недоступна кнопка «{label}»"));
+        assert!(matches.next().is_none(), "Кнопка «{label}» неоднозначна");
+        let action = ActionRequest {
+            action: Action::Click,
+            target: *target,
+            data: None,
+        };
+        self.input(
+            app,
+            vec![Event::AccessKitActionRequest(action)],
+            Modifiers::NONE,
+        );
+        self.redraw(app);
     }
     pub(super) fn redraw(&mut self, app: &mut Editor) {
         for _ in 0..3 {

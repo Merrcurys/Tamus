@@ -340,3 +340,41 @@ fn browser_window_address_search_history_and_close_keep_the_file_unchanged() {
     assert!(app.dialog.is_none());
     assert_eq!(app.project().rsf().unwrap(), bytes);
 }
+
+#[test]
+fn refresh_button_loads_new_text_once_into_the_same_history_entry() {
+    let (url, server) = respond(
+        "200 OK",
+        "Content-Type: text/plain; charset=UTF-8",
+        "Обновлено".as_bytes(),
+    );
+    let old = Arc::new(Document::plain("Старая версия").unwrap());
+    let mut form = Form::default();
+    form.trail.visit(Visit::new(Location::Web(url), old));
+    form.selected();
+    let mut app = Editor::new(Preferences::default());
+    app.request(Request::Demo);
+    let revision = app.doc.revision();
+    app.dialog = Some(Dialog::Browser(Box::new(form)));
+    let mut w = crate::desktop::test_window::Window::new(&mut app, vec2(1024., 800.));
+    assert!(w.shows("Старая версия"));
+    w.click(&mut app, "Обновить");
+    let Some(Dialog::Browser(form)) = app.dialog.as_mut() else {
+        panic!()
+    };
+    form.wait().unwrap();
+    assert_eq!(
+        form.trail.current().unwrap().document.rows[0].text(),
+        "Обновлено"
+    );
+    assert!(!form.trail.can_back() && !form.trail.can_forward());
+    w.redraw(&mut app);
+    assert!(w.shows("Обновлено") && !w.shows("Старая версия"));
+    assert!(
+        server
+            .join()
+            .unwrap()
+            .starts_with("GET /books/start.html?view=1 ")
+    );
+    assert_eq!(app.doc.revision(), revision);
+}
