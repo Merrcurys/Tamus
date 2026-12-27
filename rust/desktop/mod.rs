@@ -189,6 +189,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "model-table" => app.open_model_table(app.doc.page_id(), -1),
                         "matrix" => app.switch(View::Matrix),
                         "catalog" => app.switch(View::Catalog),
+                        view@("attributes"|"attribute-sharing")=>app.test_attribute_library(view),
                         view@("grouping"|"grouping-settings") => app.test_grouping(view),
                         view@("record"|"record-empty")=>app.test_record(view),
                         view@("description"|"description-source"|"description-preview")=>app.test_description(view),
@@ -1029,6 +1030,11 @@ impl eframe::App for Editor {
                     Ok("price-list" | "price-periods")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::PriceList(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("attributes" | "attribute-sharing")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::Attributes(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("grouping-settings") {
                     assert!(matches!(self.dialog, Some(Dialog::Grouping(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("group-move") {

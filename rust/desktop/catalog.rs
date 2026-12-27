@@ -16,6 +16,8 @@ mod groups;
 pub(super) use groups::Draft as GroupDraft;
 mod icons;
 pub(super) use icons::Draft as IconDraft;
+mod library;
+pub(super) use library::Draft as AttributeLibrary;
 mod pairing;
 mod prices;
 pub(super) use prices::{Draft as PriceDraft, List as PriceList};
@@ -433,7 +435,9 @@ impl Editor {
             } => {
                 ui.heading("Параметры атрибута");
                 input(ui, "Название во всех классификаторах", name);
-                self.formula_button(ui, self.column_target(*q, *attr));
+                if *q >= 0 {
+                    self.formula_button(ui, self.column_target(*q, *attr));
+                }
                 let db = &self.project().db;
                 if let Some(draft) = currency {
                     valid = draft.show(ui);
@@ -442,13 +446,15 @@ impl Editor {
                 if let Some((target, _)) = db.reference_setting(*attr) {
                     reference::column(ui, db, target, caption);
                 }
-                ui.horizontal(|ui| {
-                    ui.label("Порядок в этом классификаторе");
-                    ui.add(
-                        egui::DragValue::new(rank)
-                            .range(1..=self.project().db.columns(*q).len().max(1)),
-                    );
-                });
+                if *q >= 0 {
+                    ui.horizontal(|ui| {
+                        ui.label("Порядок в этом классификаторе");
+                        ui.add(
+                            egui::DragValue::new(rank)
+                                .range(1..=self.project().db.columns(*q).len().max(1)),
+                        );
+                    });
+                }
             }
             Form::Column {
                 q,
@@ -464,25 +470,40 @@ impl Editor {
                 if *existing < 0 && KINDS[*kind].0 == "Table" {
                     ui.set_width((ui.ctx().screen_rect().width() - 60.).clamp(420., 560.));
                 }
-                ui.heading("Добавить атрибут");
+                let free = *q < 0;
+                ui.heading(if free {
+                    "Новый атрибут проекта"
+                } else {
+                    "Добавить атрибут"
+                });
+                if free {
+                    ui.label(subtle(
+                        "После создания выберите, в какие таблицы добавить поле.",
+                    ));
+                }
                 let db = &self.project().db;
                 let mut choices = vec![(-1, "Создать новый".to_owned())];
-                let used = db.columns(*q);
-                for a in db.rows("attributes") {
-                    if a.live()
-                        && !a.flag("ATTRIBUTE_SYSTEM")
-                        && !matches!(db.kind(a.attr()), "Table" | "ElementList")
-                        && !used.iter().any(|r| r.attr() == a.attr())
+                if !free {
+                    let used = db.columns(*q);
+                    for a in db
+                        .table_fields()
+                        .filter(|a| !used.iter().any(|r| r.attr() == a.attr()))
                     {
-                        choices.push((a.attr(), a.get("ATTRIBUTE_NAME").to_owned()));
+                        let title = a.get("ATTRIBUTE_NAME");
+                        let kind = library::type_label(db, a.attr());
+                        choices.push((a.attr(), format!("{title} · {kind}  #{}", a.attr())));
                     }
                 }
-                let nested = db.qualifier(*q).is_some_and(|r| r.flag("QUALIFIER_SYSTEM"));
+                let nested = free || db.qualifier(*q).is_some_and(|r| r.flag("QUALIFIER_SYSTEM"));
                 if choices.len() > 1 {
                     combo(ui, "reuse", existing, &choices, ui.available_width());
                 }
                 if *existing < 0 {
                     input(ui, "Название", name);
+                    if free {
+                        valid = !name.trim().is_empty();
+                        enter = !egui::Popup::is_any_open(ui.ctx());
+                    }
                     ui.label(subtle("Тип данных"));
                     ComboBox::from_id_salt("column-kind")
                         .width(ui.available_width())
@@ -521,7 +542,12 @@ impl Editor {
                             *caption = None;
                         }
                         if KINDS[*kind].0 == "OtherElement" {
-                            reference::column(ui, db, *target, caption);
+                            if *target < 0 {
+                                valid = false;
+                                ui.label(subtle("Сначала создайте связанный классификатор."));
+                            } else {
+                                reference::column(ui, db, *target, caption);
+                            }
                         }
                     }
                 }
@@ -795,7 +821,11 @@ impl Editor {
                     {
                         p.add_table(*q, name, &draft.selected)
                     } else {
-                        let new = p.add_column(*q, name, KINDS[*kind].0, *target)?;
+                        let new = if *q < 0 {
+                            p.add_attribute(name.trim(), KINDS[*kind].0, *target)?
+                        } else {
+                            p.add_column(*q, name, KINDS[*kind].0, *target)?
+                        };
                         if KINDS[*kind].0 == "Currency"
                             && let Some(unit) =
                                 currency.as_deref().and_then(currency::Draft::changed)
@@ -896,6 +926,18 @@ impl Editor {
                         self.card_key(Key::F3, &items);
                     }
                 }
+            }
+            let title = if ui.max_rect().width() < 700. {
+                "Поля…"
+            } else {
+                "Набор атрибутов…"
+            };
+            if ui
+                .button(title)
+                .on_hover_text("Все поля проекта и их использование в таблицах")
+                .clicked()
+            {
+                self.open_attribute_library();
             }
         });
         let groups = groups(self.project());
