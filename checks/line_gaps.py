@@ -120,18 +120,76 @@ def longest(files):
             yield (last + 1 - first, name, first, last)
 
 
+def new_positions(diff, amount):
+    """Read only the new side of zero-context Git hunks. Check against --numstat."""
+    numbers = set()
+    for line in diff.split("\n"):
+        if not line.startswith("@@"):
+            continue
+        header = re.match(r"^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,([0-9]+))? @@", line)
+        require(header, "Непонятный заголовок изменения Git")
+        start = int(header[1])
+        size = int(header[2] or 1)
+        require((start > 0 or size == 0) and size <= amount, "Некорректный диапазон Git")
+        numbers.update(range(start, start + size))
+    require(len(numbers) == amount, "Строки разницы Git расходятся с --numstat")
+    return numbers
+
+
+def changed(data, base):
+    """Coverage of added and replaced Rust lines. A rename counts as a new file."""
+    target = data["revision"]
+    for sha in (base, target):
+        require(re.fullmatch(r"[a-f0-9]{40}", sha), "Укажите полный SHA коммита")
+    tree = command("git", "rev-parse", target + ":rust").strip()
+    require(tree == data["rust_tree"] == source_tree(), "Выберите исходники измеренной версии")
+    args = ("git", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color",
+            "--diff-algorithm=myers", "--no-indent-heuristic", "--inter-hunk-context=0")
+    diff = command(*args, "--numstat", "-z", base, target, "--", "rust/")
+    subset = {}
+    for entry in filter(None, diff.split("\0")):
+        amount, _, path = entry.split("\t", 2)
+        if not path.endswith(".rs") or amount == "0":
+            continue
+        require(amount.isdecimal(), f"Ожидался текстовый файл · {path}")
+        patch = command(*args, "--unified=0", base, target, "--", ":(literal)" + path)
+        numbers = new_positions(patch, int(amount))
+        counts = data["files"].get(path, {"hit": "", "miss": ""})
+        length = len(command("git", "show", target + ":" + path).splitlines())
+        require(max(numbers) <= length, f"Строка вне исходного файла · {path}")
+        hit = parse(counts["hit"], length) & numbers
+        miss = parse(counts["miss"], length) & numbers
+        subset[path] = dict(miss=ranges(miss), added=len(numbers),
+                            covered=len(hit), total=len(hit) + len(miss))
+    return subset
+
+
+def show_changes(files):
+    added = hit = measured = 0
+    for path, row in sorted(files.items()):
+        n, m = row["covered"], row["total"]
+        hit += n
+        measured += m
+        added += row["added"]
+        print(f"  {path} · {n} из {m} со счётчиком, изменено строк {row['added']}")
+    share = f"{100 * hit / measured:.2f}%".replace(".", ",") if measured else "нет счётчиков"
+    print(f"Новые и заменённые строки Rust · {added}, без счётчика {added - measured}")
+    print(f"Покрытие изменений · {hit} из {measured} со счётчиком · {share}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Сверить исполненные строки с отчётом по файлам")
     parser.add_argument("path", type=Path, help="Построчный замер")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--collect", action="store_true", help="Собрать и выполнить тесты")
     mode.add_argument("--compare", type=Path, help="Сверить с общим отчётом LLVM")
+    parser.add_argument("--since", metavar="SHA", help="Только правки строк Rust относительно коммита")
     parser.add_argument("--file", help="Показать все пропуски в выбранном файле Rust")
     parser.add_argument("--top", type=int, default=10, help="Число непрерывных участков")
     args = parser.parse_args()
     if args.collect:
-        if args.file:
-            parser.error("Для выбора файла укажите --compare")
+        if args.file or args.since is not None:
+            parser.error("Для выбора строк укажите --compare")
         collect(args.path)
         return
     if args.top < 0:
@@ -145,11 +203,16 @@ def main():
     print(f"Совпали счётчики файлов · {total - len(differences)} из {total}")
     for path, expected, actual in differences:
         print(f"  {path} · в сводке {expected}, в диапазонах {actual}")
+    if args.since is not None:
+        require(not differences, "Перед оценкой изменений проверьте счётчики файлов")
+        files = changed(data, args.since)
     if args.file:
         if args.file not in files:
-            parser.error("Имя файла не найдено в замере")
+            parser.error("Файл не найден в выбранных строках")
         print(f"{args.file} · {files[args.file]['miss'] or 'пропусков нет'}")
         files = {args.file: files[args.file]}
+    if args.since is not None:
+        show_changes(files)
     root = f"https://github.com/Merrcurys/Tamus/blob/{data['revision']}/"
     spans = sorted(longest(files), key=lambda row: (-row[0], row[1], row[2]))
     for size, name, start, end in spans[:args.top]:

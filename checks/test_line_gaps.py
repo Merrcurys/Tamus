@@ -57,6 +57,44 @@ class TestRanges(unittest.TestCase):
                 save(output, {})
             self.assertEqual(json.loads(output.read_text(encoding="utf-8")), data)
 
+    def test_patch_hunks_only_count_the_new_side(self):
+        from line_gaps import new_positions
+
+        patch = ("@@ -0,0 +1,2 @@\n+first\n+@@ not a header\n"
+                 "@@ -8,3 +10,0 @@\n-deleted\n@@ -16 +15 @@ impl X\n-old\n+new\n")
+        self.assertEqual(new_positions(patch, 3), {1, 2, 15})
+        self.assertEqual(new_positions("@@ -1 +0,0 @@\n-removed\n", 0), set())
+        for data, count in [(patch, 4), (patch + patch, 6), ("@@ -0,0 +0 @@", 1),
+                            ("@@ -4 +8,200 @@", 1), ("@@ !!!", 0)]:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                new_positions(data, count)
+
+    def test_change_filter_preserves_uncounted_lines_and_admits_no_wrong_tree(self):
+        from line_gaps import changed
+
+        tree = "a" * 40
+        base = "b" * 40
+        target = "c" * 40
+        data = dict(revision=target, rust_tree=tree, files={
+            "rust/app.rs": {"hit": "1-2,5", "miss": "3,6"}})
+        stats = ("3\t2\trust/app.rs\0" "0\t1\trust/deleted.rs\0"
+                 "2\t0\trust/test.rs\0" "9\t3\trust/doc.md\0")
+        replies = [tree, stats, "@@ -2,2 +2,3 @@\n", "x\n" * 6, "@@ -0,0 +1,2 @@\n", "y\n" * 2]
+        with patch("line_gaps.source_tree", return_value=tree), \
+                patch("line_gaps.command", side_effect=replies) as run:
+            found = changed(data, base)
+            self.assertIn(":(literal)rust/app.rs", run.call_args_list[2].args)
+        self.assertEqual(found, {
+            "rust/app.rs": dict(miss="3", added=3, covered=1, total=2),
+            "rust/test.rs": dict(miss="", added=2, covered=0, total=0)})
+        for bad in ["", "-p", "HEAD", "0" * 39, "x" * 40]:
+            with patch("line_gaps.command") as run, self.assertRaises(ValueError):
+                changed(data, bad)
+            run.assert_not_called()
+        with patch("line_gaps.command", return_value=tree), \
+                patch("line_gaps.source_tree", return_value="d" * 40), self.assertRaises(ValueError):
+            changed(data, base)
+
     def test_cross_check(self):
         ref = dict(fixture(), compiler="rustc")
         raw = {k: ref[k] for k in ("revision", "system", "arch", "compiler", "tests")}
