@@ -5,7 +5,8 @@ Run with /usr/bin/python3 -B checks/desktop_access.py path/to/tamus. Needs
 python3-gi, at-spi2-core, dbus, Xvfb and xauth. Use --forms with xdotool
 for additional catalog and matrix checks. Use --types to select all five
 IDEF0 process types and check their saved codes. Add --java after building
-the Ramus reference in checks/. No desktop session is reused.
+the Ramus reference in checks/. Use --templates to compare the XML dialog
+with the four CLI fixtures. No desktop session is reused.
 """
 import argparse
 from collections import deque
@@ -70,7 +71,7 @@ def check_block_types_in_java(work):
     print(run(*java, "BlockTypes", cwd=work).strip())
 
 
-def run_session(binary, forms=False, *, spool=None, types=False):
+def run_session(binary, forms=False, *, spool=None, types=False, templates=False):
     from gi.repository import Gio, GLib
 
     def call(bus, node, interface, method, signature=None, *args):
@@ -233,6 +234,50 @@ def run_session(binary, forms=False, *, spool=None, types=False):
             assert time.monotonic() < stop, "Не появилась изменённая копия"
             time.sleep(.10)
         finish()
+
+    if templates:
+        from hashlib import sha256
+        from model_handoff import SAMPLES, entries
+        from standard_reports import xml_variants
+        from trial_copies import ROOT
+
+        sample = "en/Enterprise activity.rsf"
+        source = ROOT / sample
+        digest = SAMPLES[sample][0]
+        assert sha256(source.read_bytes()).hexdigest() == digest
+        xml_variants(binary, Path.cwd(), entries(source))
+        for test in ("unknown", "broken", "missing", "encoded"):
+            origin = Path(f"{test}.rsf")
+            safe = Path(f"{test}-safe.rsf")
+            edited = Path(f"{test}-gui.rsf")
+            edited.write_bytes(origin.read_bytes())
+            with editor(binary, edited, modified=True) as app:
+                activate("Отчёты", "Дерево")
+                activate("Дерево", "Ссылки для Ramus…")
+                n = 9 if test == "encoded" else 2
+                button = f"Qualifiers → Catalogs · {n}"
+                activate("Ссылки для Ramus…", button)
+                shown = [v for v in snapshot().values() if "#767" in v or "#768" in v]
+                name, = [v for v in shown if "  ·  #767" in v]
+                other, = [v for v in shown if "  ·  #768" in v]
+                assert "Catalogs" in other and "×2" in other
+                if test == "missing":
+                    assert "нет файла" in name
+                    activate(name, "В архиве RSF отсутствует elements/767/17/report.1.xml. "
+                                   "Проверьте резервную копию проекта.")
+                elif test == "encoded":
+                    assert "Catalogs" in name and "×7" in name
+                else:
+                    assert "Проверьте шаблон XML и пути к классификаторам вручную" in name
+                wait(button, click=True)
+                wait(button, absent=True)
+                save_and_close(edited)
+            expected, actual = entries(safe), entries(edited)
+            assert expected == actual, [k for k in set(expected) | set(actual)
+                                        if expected.get(k) != actual.get(k)]
+            print(f"XML · {test} · совпало {len(actual)} записей", flush=True)
+        assert sha256(source.read_bytes()).hexdigest() == digest
+        return
 
     order, sales = Path("order.rsf"), Path("sales.rsf")
     subprocess.run([binary, "demo", order, "--example", "order"], check=True, timeout=30)
@@ -482,11 +527,15 @@ def main():
     parser = argparse.ArgumentParser(description="Сверить окно приложения в отдельном сеансе Linux")
     parser.add_argument("binary", type=Path, help="Путь к исполняемому файлу Tamus")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--types", action="store_true", help="Проверить пять типов блоков IDEF0 и их коды в RSF")
+    mode.add_argument("--templates", dest="mode", action="store_const", const="templates",
+                      help="Проверить предупреждения XML и изменения четырёх копий RSF")
+    mode.add_argument("--types", dest="mode", action="store_const", const="types",
+                      help="Проверить пять типов блоков IDEF0 и их коды в RSF")
     parser.add_argument("--java", action="store_true", help="Открыть все пять копий в Ramus после --types")
-    mode.add_argument("--forms", action="store_true", help="Дополнительно проверить формы через xdotool")
+    mode.add_argument("--forms", dest="mode", action="store_const", const="forms",
+                      help="Дополнительно проверить формы через xdotool")
     args = parser.parse_args()
-    if args.java and not args.types:
+    if args.java and args.mode != "types":
         parser.error("--java применяется только с --types")
     binary = args.binary.resolve(strict=True)
     with tempfile.TemporaryDirectory() as work:
@@ -498,9 +547,9 @@ def main():
                         "dbus-run-session", "--", sys.executable, "-B", "-c",
                         "import sys; sys.path.insert(0,sys.argv[1]); "
                         "from desktop_access import run_session; "
-                        "run_session(sys.argv[2], sys.argv[3] == 'forms', types=sys.argv[3] == 'types')",
-                        str(Path(__file__).resolve().parent), binary,
-                        "forms" if args.forms else "types" if args.types else "basic"],
+                        "mode = sys.argv[3]; run_session(sys.argv[2], mode == 'forms', "
+                        "types=mode == 'types', templates=mode == 'templates')",
+                        str(Path(__file__).resolve().parent), binary, args.mode or "basic"],
                        check=True, cwd=work, env=env, timeout=180)
         if args.java:
             check_block_types_in_java(Path(work))
