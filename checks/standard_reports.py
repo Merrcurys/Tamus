@@ -203,6 +203,44 @@ def owner_copy(exe, folder, java, source, copy, native, numbers):
                    {}, set(), selected=True)
 
 
+def xml_variants(exe, folder, original):
+    """Keep 768 intact as a valid control while varying only report 767."""
+    first, second = [f"elements/{n}/17/report.1.xml" for n in (767, 768)]
+    xml = original[first]
+    require(xml.count(b".Qualifiers") == 7 and original[second].count(b".Qualifiers") == 2,
+            "Неожиданные пути в английских шаблонах")
+    for name, body in [
+        ("encoded", xml.replace(b".Qualifiers", b".Qu&#x61;lifiers")),
+        ("unknown", xml.replace(b"Enterprise activity.Inputs.Qualifiers",
+                                b"Absent source.Inputs.Qualifiers", 1)),
+        ("broken", xml[:-21]),
+        ("missing", None),
+    ]:
+        before = original.copy()
+        if body is None:
+            del before[first]
+        else:
+            require(body != xml, f"Не изменилась тестовая форма {name}")
+            before[first] = body
+        source, copy = folder / f"{name}.rsf", folder / f"{name}-safe.rsf"
+        with ZipFile(source, "x", ZIP_DEFLATED) as out:
+            for path, data in before.items():
+                out.writestr(path, data)
+        digest = sha256(source.read_bytes()).digest()
+        review = run(exe, "report-links", source, "--xml-catalogs", "--output", copy, cwd=folder)
+        require(sha256(source.read_bytes()).digest() == digest, f"Изменён источник {name}")
+        expected = before.copy()
+        expected[second] = original[second].replace(b".Qualifiers", b".Catalogs")
+        if name == "encoded":
+            expected[first] = xml.replace(b".Qualifiers", b".Catalogs")
+        else:
+            message = "нет файла" if name == "missing" else "вручную"
+            require(any("(#767)" in line and message in line for line in review.splitlines()),
+                    f"Отсутствует предупреждение для шаблона {name}")
+        require(entries(copy) == expected, f"Неверное изменение архива для {name}")
+    print("XML · код символа, неизвестный путь, оборванный документ и отсутствие файла проверены")
+
+
 def verify(exe, folder, java, sample):
     digest, _, size = SAMPLES[sample]
     source = ROOT / sample
@@ -219,6 +257,7 @@ def verify(exe, folder, java, sample):
     require(entries(renamed) == expected, "При изменении названия менялись другие записи")
     control = legacy_input(source, folder / "independent.rsf") if "Пример" in sample else source
     if sample.startswith("en/"):
+        xml_variants(exe, folder, original)
         # The checked Java version spells the connector Catalogs. Prepare
         # its reference independently, without using the Rust path parser.
         control = folder / "reference.rsf"

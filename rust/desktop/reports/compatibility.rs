@@ -136,9 +136,14 @@ impl Editor {
                             false,
                             color,
                         );
+                        let hint = if item.state == LinkState::XmlMissing {
+                            "Показать путь к отсутствующему файлу"
+                        } else {
+                            "Открыть шаблон без замены"
+                        };
                         if hit
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(format!("{name}\n{detail}\nОткрыть шаблон без замены"))
+                            .on_hover_text(format!("{name}\n{detail}\n{hint}"))
                             .clicked()
                         {
                             open = Some((item.caller, item.state));
@@ -154,6 +159,13 @@ impl Editor {
             }
         }
         if let Some((id, state)) = open {
+            if state == LinkState::XmlMissing {
+                d.error = format!(
+                    "В архиве RSF отсутствует {}. Проверьте резервную копию проекта.",
+                    db.report_path(id)
+                );
+                return true;
+            }
             if matches!(state, LinkState::XmlCatalogs | LinkState::XmlManual) {
                 self.report.select(id, Tab::Form);
             } else {

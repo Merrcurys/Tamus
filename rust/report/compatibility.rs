@@ -43,6 +43,7 @@ pub enum LinkState {
     PossibleRowId,
     XmlCatalogs,
     XmlManual,
+    XmlMissing,
     Unreadable,
 }
 
@@ -77,7 +78,10 @@ impl TemplateLink {
             LinkState::XmlCatalogs => {
                 "Путь XML · в Ramus для потока нужно Catalogs вместо Qualifiers".into()
             }
-            LinkState::XmlManual => "Проверьте путь Qualifiers в XML вручную".into(),
+            LinkState::XmlManual => "Проверьте шаблон XML и пути к классификаторам вручную".into(),
+            LinkState::XmlMissing => {
+                "В реестре есть запись, но нет файла шаблона XML версии 1".into()
+            }
             LinkState::Unreadable => "Не удалось разобрать шаблон".into(),
         }
     }

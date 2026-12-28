@@ -6,6 +6,13 @@ use super::{
     links::editable, query, route::Schema,
 };
 use anyhow::ensure;
+use std::collections::BTreeSet;
+
+enum XmlPlan {
+    Replace(Template, usize),
+    Manual,
+    Missing,
+}
 
 fn rewrite(props: &mut Properties, key: &str, schema: &Schema<'_>) -> Result<usize> {
     let source = props.get(key);
@@ -70,21 +77,27 @@ fn catalog_steps(template: &mut Template, schema: &Schema<'_>) -> Result<usize> 
 }
 
 impl Project {
-    fn visit_xml_catalogs(
-        &self,
-        mut visit: impl FnMut(Id, Option<(Template, usize)>) -> Result<()>,
-    ) -> Result<()> {
+    fn visit_xml_catalogs(&self, mut visit: impl FnMut(Id, XmlPlan) -> Result<()>) -> Result<()> {
         let schema = self.report_schema();
+        let mut registered = None;
         for row in self.db.reports().into_iter().filter(|r| r.kind == "XML") {
             let Ok(bytes) = self.db.report_xml(row.id) else {
+                // Empty folders can have the implicit XML type. Only warn
+                // when the RSF actually promises a version 1 template.
+                let paths = registered.get_or_insert_with(|| {
+                    self.db
+                        .rows("streams")
+                        .iter()
+                        .map(|r| r.get("STREAM_ID").trim_start_matches('/'))
+                        .collect::<BTreeSet<_>>()
+                });
+                if paths.contains(self.db.report_path(row.id).as_str()) {
+                    visit(row.id, XmlPlan::Missing)?;
+                }
                 continue;
             };
-            if !bytes
-                .windows(b"Qualifiers".len())
-                .any(|s| s == b"Qualifiers")
-            {
-                continue;
-            }
+            // XML character references, CDATA and comments can split a
+            // connector. Check decoded property values, not the raw bytes.
             // Never partially rewrite a template whose paths cannot be verified.
             let plan = Template::parse(bytes).and_then(|mut form| {
                 let count = catalog_steps(&mut form, &schema)?;
@@ -92,8 +105,8 @@ impl Project {
             });
             match plan {
                 Ok((_, 0)) => {}
-                Ok(change) => visit(row.id, Some(change))?,
-                Err(_) => visit(row.id, None)?,
+                Ok((form, count)) => visit(row.id, XmlPlan::Replace(form, count))?,
+                Err(_) => visit(row.id, XmlPlan::Manual)?,
             }
         }
         Ok(())
@@ -103,10 +116,10 @@ impl Project {
     pub fn review_report_links(&self) -> Result<LinkReview> {
         let mut review = self.db.review_report_links()?;
         self.visit_xml_catalogs(|caller, plan| {
-            let (state, count) = if let Some((_, count)) = plan {
-                (LinkState::XmlCatalogs, count)
-            } else {
-                (LinkState::XmlManual, 1)
+            let (state, count) = match plan {
+                XmlPlan::Replace(_, count) => (LinkState::XmlCatalogs, count),
+                XmlPlan::Manual => (LinkState::XmlManual, 1),
+                XmlPlan::Missing => (LinkState::XmlMissing, 1),
             };
             review.push(TemplateLink {
                 caller,
@@ -126,7 +139,7 @@ impl Project {
         let mut next = self.db.clone();
         let mut total = 0;
         self.visit_xml_catalogs(|id, plan| {
-            if let Some((template, count)) = plan {
+            if let XmlPlan::Replace(template, count) = plan {
                 editable(&self.db, id, &self.db.report_path(id))?;
                 next.update_report_bindings(id, &template)?;
                 total += count;
@@ -135,5 +148,96 @@ impl Project {
         })?;
         self.db = next;
         Ok(total)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::report::Section;
+
+    fn report(p: &mut Project, name: &str) -> Id {
+        let mut template = Template::new(p.models[0].qualifier, "");
+        template
+            .sections
+            .push(Section::label("[Streams.Qualifiers.Name]"));
+        template.sections.push(Section::label("Qualifiers"));
+        p.add_report(-1, name, &template).unwrap()
+    }
+
+    #[test]
+    fn xml_character_references_and_split_text_are_checked_after_parsing() {
+        for encoded in [
+            "Qu&#x61;lifiers",
+            "&#81;ualifiers",
+            "Qua<![CDATA[lif]]>iers",
+            "Qua<!-- description -->lifiers",
+        ] {
+            let mut p = Project::demo();
+            let id = report(&mut p, "Классификаторы");
+            let path = p.db.report_path(id);
+            let xml = String::from_utf8(p.db.report_xml(id).unwrap().to_vec())
+                .unwrap()
+                .replace("Qualifiers", encoded);
+            assert!(!xml.contains("Qualifiers"));
+            p.db.put_file(&path, xml.clone().into_bytes()).unwrap();
+            let before = p.rsf().unwrap();
+            assert_eq!(
+                p.review_report_links().unwrap().xml_catalogs(),
+                1,
+                "{encoded}"
+            );
+            assert_eq!(p.rsf().unwrap(), before);
+            assert_eq!(p.use_xml_catalogs().unwrap(), 1);
+            let copy = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+            let saved = std::str::from_utf8(copy.db.report_xml(id).unwrap()).unwrap();
+            assert!(saved.contains(encoded), "literal label changed · {encoded}");
+            assert_eq!(saved.matches(encoded).count(), 1);
+            if encoded.contains("<!--") {
+                assert_eq!(saved.matches("<!-- description -->").count(), 2);
+            }
+            let form = Template::parse(saved.as_bytes()).unwrap();
+            assert_eq!(
+                form.sections[0].props().get("Text"),
+                "[Streams.Catalogs.Name]"
+            );
+            assert_eq!(form.sections[1].props().get("Text"), "Qualifiers");
+            assert_eq!(p.use_xml_catalogs().unwrap(), 0);
+        }
+    }
+
+    #[test]
+    fn missing_registered_xml_is_reported_without_creating_a_template() {
+        let mut p = Project::demo();
+        let missing = report(&mut p, "Старая форма");
+        let blank = report(&mut p, "Папка");
+        let valid = report(&mut p, "Остальные");
+        let path = p.db.report_path(missing);
+        let empty = p.db.report_path(blank);
+        p.db.streams.remove(&path).unwrap();
+        p.db.remove_file(&empty).unwrap();
+        let before = p.rsf().unwrap();
+        let review = p.review_report_links().unwrap();
+        assert_eq!(review.xml_catalogs(), 1);
+        assert!(review.items.iter().all(|i| i.caller != blank));
+        let item = review.items.iter().find(|i| i.caller == missing).unwrap();
+        assert!(item.detail(&p.db).contains("нет файла"));
+        assert_eq!(p.rsf().unwrap(), before);
+        assert_eq!(p.use_xml_catalogs().unwrap(), 1);
+        let copy = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+        assert!(copy.db.report_xml(missing).is_err());
+        assert!(copy.db.report_xml(blank).is_err());
+        assert!(
+            std::str::from_utf8(copy.db.report_xml(valid).unwrap())
+                .unwrap()
+                .contains("[Streams.Catalogs.Name]")
+        );
+        assert!(
+            copy.review_report_links()
+                .unwrap()
+                .items
+                .iter()
+                .any(|i| i.caller == missing)
+        );
     }
 }

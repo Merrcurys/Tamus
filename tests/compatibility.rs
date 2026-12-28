@@ -194,6 +194,19 @@ fn cli_can_check_the_legacy_owner_selection_before_writing_a_ramus_copy() {
     let before = Project::from_rsf(&original).unwrap();
     assert!(before.owner_catalogs().unwrap().is_empty());
     assert_eq!(before.ramus_review().unwrap().manual_owners, 22);
+    for selected in [false, true] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tamus"));
+        cmd.arg("ramus-copy").arg(source);
+        if selected {
+            cmd.args(["--owner-catalog", "Трудовые ресурсы"]);
+        }
+        let result = cmd.output().unwrap();
+        assert!(result.status.success());
+        let summary = String::from_utf8(result.stdout).unwrap();
+        assert_eq!(summary.contains("--owner-catalog"), !selected);
+        assert_eq!(summary.contains("ответственных для проверки · 1"), selected);
+        assert_eq!(fs::read(source).unwrap(), original);
+    }
     let preview = cli().output().unwrap();
     assert!(preview.status.success());
     let saved = cli().arg("--output").arg(&output).output().unwrap();

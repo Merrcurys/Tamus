@@ -46,7 +46,9 @@ pub struct Report {
 }
 
 impl Database {
-    pub(crate) fn report_path(&self, id: Id) -> String {
+    /// Expected archive entry for a standard XML report, even when the
+    /// registry entry survived but its contents were lost.
+    pub fn report_path(&self, id: Id) -> String {
         format!("elements/{id}/{}/report.1.xml", self.attr(NAME))
     }
     fn check_report(&self, id: Id) -> Result<()> {

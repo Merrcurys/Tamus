@@ -906,3 +906,57 @@ fn chart_preferences_keep_the_live_series_when_the_type_changes_and_undo_cleanly
     assert!(app.doc.undo());
     assert_eq!(app.project().rsf().unwrap(), before);
 }
+
+#[test]
+fn report_link_action_keeps_the_caption_and_can_be_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::demo();
+    let target = p
+        .add_jssp(-1, "Точки", "<p>Карта</p>", None, false)
+        .unwrap();
+    let literal = format!(r##"data.getReport("#{target}")"##);
+    let source = format!("<p>{literal}</p><%= {literal} %>");
+    let caller = p.add_jssp(-1, "Договор", &source, None, false).unwrap();
+    let before = p.rsf().unwrap();
+    let mut app = editor(dir.path(), p, View::Reports);
+    let mut w = show(&mut app);
+    w.menu(&mut app, "Дерево", "Ссылки для Ramus…");
+    assert!(w.shows("Можно заменить · 1"));
+    w.click(&mut app, "Заменить номера на имена");
+    assert!(!w.shows("Заменить номера на имена"));
+    let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+    assert_eq!(
+        copy.db.jssp(caller).unwrap(),
+        format!(r#"<p>{literal}</p><%= data.getReport("Точки") %>"#)
+    );
+    assert_eq!(copy.db.jssp(target).unwrap(), "<p>Карта</p>");
+    assert!(app.doc.undo());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn report_link_action_explains_a_missing_template_without_creating_one() {
+    use std::io::Cursor;
+    let dir = tempfile::tempdir().unwrap();
+    let original = include_bytes!("../../../tests/data/models/en/Enterprise activity.rsf");
+    let mut source = zip::ZipArchive::new(Cursor::new(original)).unwrap();
+    let mut broken = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..source.len() {
+        let entry = source.by_index(i).unwrap();
+        if entry.name() != "elements/767/17/report.1.xml" {
+            broken.raw_copy_file(entry).unwrap();
+        }
+    }
+    let p = Project::from_rsf(&broken.finish().unwrap().into_inner()).unwrap();
+    let path = p.db.report_path(767);
+    let before = p.rsf().unwrap();
+    let mut app = editor(dir.path(), p, View::Reports);
+    let mut w = show(&mut app);
+    w.menu(&mut app, "Дерево", "Ссылки для Ramus…");
+    assert!(w.shows("Qualifiers → Catalogs · 2"));
+    w.click(&mut app, "Process ditails  ·  #767");
+    assert!(w.shows(&path));
+    w.click(&mut app, "Отмена");
+    assert!(app.doc.can_undo().is_none());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}
