@@ -185,20 +185,20 @@ Tamus создаёт проект с блоками, стрелками, чит�
 | `Core.Icon` | [SystemContract](checks/SystemContract.java#L88) | [catalog / icons](rust/catalog/icons.rs#L145) |
 | `Eval.Function` | [SystemContract](checks/SystemContract.java#L93) | [formula / calc](rust/formula/calc.rs#L354) |
 | `IDEF0.AnyToAny` | [SystemContract](checks/SystemContract.java#L102) | [catalog / streams](rust/catalog/streams.rs#L65) |
-| `IDEF0.Color` | [SystemContract](checks/SystemContract.java#L107) | [persist](rust/persist.rs#L533) |
-| `IDEF0.DecompositionType` | [SystemContract](checks/SystemContract.java#L108) | [persist](rust/persist.rs#L417) |
-| `IDEF0.FRectangle` | [SystemContract](checks/SystemContract.java#L109) | [persist](rust/persist.rs#L522) |
-| `IDEF0.Font` | [SystemContract](checks/SystemContract.java#L116) | [persist](rust/persist.rs#L538) |
-| `IDEF0.OunerId` | [SystemContract](checks/SystemContract.java#L122) | [persist](rust/persist.rs#L545) |
-| `IDEF0.ProjectPreferences` | [SystemContract](checks/SystemContract.java#L123) | [persist](rust/persist.rs#L261) |
-| `IDEF0.Sector` | [SystemContract](checks/SystemContract.java#L144) | [persist](rust/persist.rs#L616) |
-| `IDEF0.SectorBorder` | [SystemContract](checks/SystemContract.java#L164) | [persist](rust/persist.rs#L642) |
-| `IDEF0.SectorPoint` | [SystemContract](checks/SystemContract.java#L172) | [persist](rust/persist.rs#L675) |
-| `IDEF0.SectorProperties` | [SystemContract](checks/SystemContract.java#L182) | [persist](rust/persist.rs#L621) |
-| `IDEF0.Status` | [SystemContract](checks/SystemContract.java#L193) | [persist](rust/persist.rs#L409) |
-| `IDEF0.TextLabel` | [SystemContract](checks/SystemContract.java#L198) | [persist](rust/persist.rs#L498) |
-| `IDEF0.Type` | [SystemContract](checks/SystemContract.java#L212) | [persist](rust/persist.rs#L529) |
-| `IDEF0.VisualData` | [SystemContract](checks/SystemContract.java#L213) | [persist](rust/persist.rs#L493) |
+| `IDEF0.Color` | [SystemContract](checks/SystemContract.java#L107) | [persist](rust/persist.rs#L541) |
+| `IDEF0.DecompositionType` | [SystemContract](checks/SystemContract.java#L108) | [persist](rust/persist.rs#L425) |
+| `IDEF0.FRectangle` | [SystemContract](checks/SystemContract.java#L109) | [persist](rust/persist.rs#L530) |
+| `IDEF0.Font` | [SystemContract](checks/SystemContract.java#L116) | [persist](rust/persist.rs#L546) |
+| `IDEF0.OunerId` | [SystemContract](checks/SystemContract.java#L122) | [persist](rust/persist.rs#L553) |
+| `IDEF0.ProjectPreferences` | [SystemContract](checks/SystemContract.java#L123) | [persist](rust/persist.rs#L269) |
+| `IDEF0.Sector` | [SystemContract](checks/SystemContract.java#L144) | [persist](rust/persist.rs#L624) |
+| `IDEF0.SectorBorder` | [SystemContract](checks/SystemContract.java#L164) | [persist](rust/persist.rs#L650) |
+| `IDEF0.SectorPoint` | [SystemContract](checks/SystemContract.java#L172) | [persist](rust/persist.rs#L683) |
+| `IDEF0.SectorProperties` | [SystemContract](checks/SystemContract.java#L182) | [persist](rust/persist.rs#L629) |
+| `IDEF0.Status` | [SystemContract](checks/SystemContract.java#L193) | [persist](rust/persist.rs#L417) |
+| `IDEF0.TextLabel` | [SystemContract](checks/SystemContract.java#L198) | [persist](rust/persist.rs#L506) |
+| `IDEF0.Type` | [SystemContract](checks/SystemContract.java#L212) | [persist](rust/persist.rs#L537) |
+| `IDEF0.VisualData` | [SystemContract](checks/SystemContract.java#L213) | [persist](rust/persist.rs#L501) |
 
 ## Модули Gradle · в 25 из 27 находится хотя бы один проверяемый сценарий
 

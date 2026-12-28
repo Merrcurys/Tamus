@@ -98,7 +98,7 @@ def season_fields(path):
                 "Изменились описание поля #51 или связь с классификатором #23")
 
 
-def verify(executable, work):
+def prepare_java(work):
     folders = [work]
     for suffix in ("classes/java/main", "resources/main"):
         folders.extend(sorted((CHECKS / "build").glob("*/" + suffix)))
@@ -107,8 +107,12 @@ def verify(executable, work):
     ])
     run("javac", "-encoding", "UTF-8", "-cp", cp, "-d", work,
         CHECKS / "Check.java", CHECKS / "Registered.java", cwd=work)
-    java = ["java", "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8",
+    return ["java", "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8",
             f"-Duser.home={work}", "-cp", cp]
+
+
+def verify(executable, work):
+    java = prepare_java(work)
     registry = sorted(run(*java, "Registered", cwd=work).splitlines())
     code = (PROJECT / "rust" / "compatibility.rs").read_text(encoding="utf-8")
     block = code.split("const REGISTERED:", 1)[1].split("];", 1)[0]

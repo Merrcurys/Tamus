@@ -7,6 +7,26 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 const MAX_TEMPLATE: usize = 2 * 1024 * 1024;
+fn document(bytes: &[u8]) -> Result<Document<'_>> {
+    ensure!(bytes.len() <= MAX_TEMPLATE, "Файл отчёта превышает 2 МиБ");
+    let text = std::str::from_utf8(bytes).context("Ожидался отчёт в кодировке UTF-8")?;
+    Ok(Document::parse_with_options(
+        text,
+        ParsingOptions {
+            allow_dtd: false,
+            nodes_limit: 100000,
+            ..Default::default()
+        },
+    )?)
+}
+
+fn attribute_text(node: Node<'_, '_>) -> String {
+    node.children()
+        .filter(|n| n.is_text())
+        .filter_map(|n| n.text())
+        .collect()
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Properties {
     pub(super) resolved: std::sync::OnceLock<Box<super::format::Format>>,
@@ -70,11 +90,7 @@ impl Properties {
                 !key.is_empty() && key.len() <= 256 && !props.values.contains_key(key),
                 "Отсутствующий или повторный атрибут «{key}»"
             );
-            let value = entry
-                .children()
-                .filter(|n| n.is_text())
-                .filter_map(|n| n.text())
-                .collect::<String>();
+            let value = attribute_text(entry);
             props.values.insert(key.to_owned(), value);
             if let Some(t) = entry.attribute("type") {
                 props.types.insert(key.to_owned(), t.to_owned());
@@ -169,16 +185,7 @@ impl Template {
         self.props.get("BaseRow").parse().ok().filter(|&n| n >= 0)
     }
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        ensure!(bytes.len() <= MAX_TEMPLATE, "Файл отчёта превышает 2 МиБ");
-        let text = std::str::from_utf8(bytes).context("Ожидался отчёт в кодировке UTF-8")?;
-        let doc = Document::parse_with_options(
-            text,
-            ParsingOptions {
-                allow_dtd: false,
-                nodes_limit: 100000,
-                ..Default::default()
-            },
-        )?;
+        let doc = document(bytes)?;
         let root = doc.root_element();
         ensure!(
             root.has_tag_name("Report"),
@@ -217,6 +224,83 @@ impl Template {
         }
         Ok(Self { props, sections })
     }
+    // Retarget an existing XML report without serialising the whole template.
+    // Java, plugins and Tamus can write equivalent properties in different
+    // orders. Only replace text inside changed properties. Everything else,
+    // including comments, optional attributes and whitespace, stays verbatim.
+    pub(super) fn with_bindings(&self, source: &[u8]) -> Result<Vec<u8>> {
+        let doc = document(source)?;
+        let text = doc.input_text();
+        let root = doc.root_element();
+        let mut parts = vec![(root, &self.props)];
+        let nodes = root
+            .children()
+            .filter(|n| n.is_element() && !n.has_tag_name("attribute"));
+        for (node, section) in nodes.zip(&self.sections) {
+            parts.push((node, section.props()));
+            if let Section::Table { columns, .. } = section {
+                parts.extend(
+                    node.children()
+                        .filter(|n| n.has_tag_name("TitleElement"))
+                        .zip(columns.iter().map(|c| &c.title)),
+                );
+                parts.extend(
+                    node.children()
+                        .filter(|n| n.has_tag_name("BodyElement"))
+                        .zip(columns.iter().map(|c| &c.body)),
+                );
+            }
+        }
+
+        let mut edits = Vec::new();
+        for (node, props) in parts {
+            for attr in node.children().filter(|n| n.has_tag_name("attribute")) {
+                let key = attr.attribute("name").context("Отсутствует имя атрибута")?;
+                let value = props.get(key);
+                if attribute_text(attr) == value {
+                    continue;
+                }
+                // Text and adjacent CDATA may be represented by one node
+                // whose range covers just its first chunk. Use the start of
+                // its next sibling (or the closing tag) as the upper bound.
+                let range = attr.range();
+                let end = range.start + text[range].rfind("</").context("Пустая ссылка отчёта")?;
+                for (i, child) in attr.children().filter(|n| n.is_text()).enumerate() {
+                    let limit = child.next_sibling().map_or(end, |n| n.range().start);
+                    let span = child.range().start..limit;
+                    let raw = &text[span.clone()];
+                    let replacement = if i != 0 {
+                        String::new()
+                    } else if raw.starts_with("<![CDATA[")
+                        && raw.ends_with("]]>")
+                        && !value.contains("]]>")
+                        && !value.contains('\r')
+                    {
+                        format!("<![CDATA[{value}]]>")
+                    } else {
+                        escape(value)
+                    };
+                    edits.push((span, replacement));
+                }
+            }
+        }
+        edits.sort_unstable_by_key(|(span, _)| span.start);
+        let mut output = String::new();
+        let mut pos = 0;
+        for (span, value) in edits {
+            output.push_str(&text[pos..span.start]);
+            output.push_str(&value);
+            ensure!(output.len() <= MAX_TEMPLATE, "Шаблон превышает 2 МиБ");
+            pos = span.end;
+        }
+        output.push_str(&text[pos..]);
+        ensure!(
+            Self::parse(output.as_bytes())? == *self,
+            "Не удалось обновить ссылки без изменения структуры отчёта"
+        );
+        Ok(output.into_bytes())
+    }
+
     pub fn xml(&self) -> Result<Vec<u8>> {
         let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Report>");
         self.props.write(&mut out);

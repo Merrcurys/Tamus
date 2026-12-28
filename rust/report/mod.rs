@@ -88,6 +88,13 @@ impl Database {
         self.file(&self.report_path(id))
             .context("У отчёта нет стандартного шаблона XML версии 1")
     }
+    // A rename keeps all qualifier IDs, the report's own name and the
+    // stream record. Only the literal selectors in the existing XML change.
+    pub(crate) fn update_report_bindings(&mut self, id: Id, template: &Template) -> Result<()> {
+        let bytes = template.with_bindings(self.report_xml(id)?)?;
+        self.streams.insert(self.report_path(id), bytes.into());
+        Ok(())
+    }
     pub fn report_template(&self, id: Id) -> Result<Template> {
         Template::parse(self.report_xml(id)?)
     }

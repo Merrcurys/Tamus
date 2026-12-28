@@ -262,11 +262,20 @@ def command_lines(lines, names):
 def main():
     parser = argparse.ArgumentParser(description="Сравнить строки настольной сборки с профилями тестов Tamus")
     parser.add_argument("--json", type=Path, help="сохранить список файлов и количество строк в новый JSON")
+    parser.add_argument("--lines", type=Path, help="вместе с --json сохранить диапазоны строк того же прогона")
     parser.add_argument("--profiles", type=Path, help="обработать уже собранные локально профили этого дерева")
     parser.add_argument("--log", type=Path, action="append", help="журнал тестов для --profiles, можно повторять")
     parser.add_argument("--trace-actions", action="store_true",
                         help="повторить тесты по одному и сверить точные строки команд")
     args = parser.parse_args()
+    if args.lines:
+        require(args.json and args.json.resolve() != args.lines.resolve(),
+                "Для --lines нужен отдельный файл --json")
+        require(not args.profiles, "Для выгрузки строк нужен новый прогон")
+        require(not args.lines.exists() and not args.json.exists(), "Укажите два новых файла")
+        from ui_profiles import clean
+        clean()
+        revision = command("git", "rev-parse", "HEAD").strip()
     require(not (args.profiles and args.trace_actions), "Для --trace-actions нужен новый прогон")
     require(bool(args.log) == bool(args.profiles), "Используйте --profiles вместе с --log")
     require(sys.platform.startswith("linux"), "Сценарий измерения проверен на Linux")
@@ -316,6 +325,14 @@ def main():
             if records is not None:
                 result["command_tests"] = records
                 result["control_tests"] = extra
+            if args.lines:
+                from line_gaps import compare, save, snapshot
+                clean()
+                require(revision == result["revision"], "Во время замера изменился коммит")
+                ranges = snapshot(lines, names, revision)
+                _, _, differences = compare(ranges, result)
+                require(not differences, "Числа по файлам и диапазонам строк не совпадают")
+                save(args.lines, ranges)
             with args.json.open("x", encoding="utf-8") as file:
                 json.dump(result, file, indent=2, ensure_ascii=False)
                 file.write("\n")

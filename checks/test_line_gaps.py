@@ -36,6 +36,27 @@ class TestRanges(unittest.TestCase):
             with self.subTest(data=bad), self.assertRaises(ValueError):
                 overlap(primary, bad)
 
+    def test_main_pass_saves_exact_lines_and_will_not_overwrite_results(self):
+        import json
+        from line_gaps import save, snapshot
+
+        values = {("rust/main.rs", 12): True, ("rust/main.rs", 11): True,
+                  ("rust/main.rs", 9): False, ("rust/second.rs", 3): False}
+        with patch("line_gaps.source_tree", return_value="b" * 40), \
+                patch("line_gaps.command", return_value="rustc test\n"):
+            data = snapshot(values, ["two", "one"], "a" * 40)
+        self.assertEqual(data["test_names_sha256"], tests_checksum(["one", "two"]))
+        self.assertEqual(data["files"], {
+            "rust/main.rs": {"hit": "11-12", "miss": "9"},
+            "rust/second.rs": {"hit": "", "miss": "3"},
+        })
+        with tempfile.TemporaryDirectory() as work:
+            output = Path(work) / "lines.json"
+            save(output, data)
+            with self.assertRaises(FileExistsError):
+                save(output, {})
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), data)
+
     def test_cross_check(self):
         ref = dict(fixture(), compiler="rustc")
         raw = {k: ref[k] for k in ("revision", "system", "arch", "compiler", "tests")}

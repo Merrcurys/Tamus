@@ -36,7 +36,7 @@ fn iso(value: &str) -> String {
 /// binary v1 diagram, allocate ordinates or introduce new system attributes.
 /// Compare the full models after applying the patch to catch *any* other
 /// modification, including future fields, and fall back to regular storage.
-fn only_block_names<'a>(old: &Model, new: &'a Model) -> Option<Vec<(Id, &'a str)>> {
+fn only_names<'a>(old: &Model, new: &'a Model) -> Option<Vec<(Id, &'a str)>> {
     if old.root != new.root || old.pages.len() != new.pages.len() {
         return None;
     }
@@ -55,10 +55,12 @@ fn only_block_names<'a>(old: &Model, new: &'a Model) -> Option<Vec<(Id, &'a str)
             }
         }
     }
-    if changes.is_empty() && old.display == new.display {
+    if changes.is_empty() && old.display == new.display && old.name == new.name {
         return None;
     }
     let mut candidate = old.clone();
+    // The title is already held by the qualifier after rename_model_entry.
+    candidate.name.clone_from(&new.name);
     // Display data is already held in the source attribute tables.
     candidate.display.clone_from(&new.display);
     for &(id, i, b) in &changes {
@@ -95,7 +97,13 @@ impl Project {
                 .iter()
                 .map(|model| {
                     let old = self.original.iter().find(|old| old.root == model.root)?;
-                    only_block_names(old, model)
+                    if old.name != model.name
+                        && db.qualifier(model.qualifier)?.get("QUALIFIER_NAME") != model.name
+                    {
+                        // A direct field edit still needs the ordinary write path.
+                        return None;
+                    }
+                    only_names(old, model)
                 })
                 .collect::<Option<Vec<_>>>();
             if let Some(patches) = patches {

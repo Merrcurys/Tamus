@@ -192,18 +192,24 @@ impl Project {
         if old == name {
             return Ok(());
         }
-        copy.prepare_tree()?;
-        let node = copy.target_node(key)?;
-        copy.db.rename_element(node, name);
+        // A legacy model may have no shortcut or even no tree classifier.
+        // Its title already lives on the qualifier. Adding a tree would
+        // upgrade unrelated tables and change how Java reads this project.
         if let Some(m) = copy.models.iter_mut().find(|m| m.root == key) {
             m.name = name.to_owned();
             let q = m.qualifier;
             copy.db
                 .edit("qualifiers")
                 .iter_mut()
-                .find(|r| r.qualifier() == q)
+                .find(|r| r.qualifier() == q && r.live())
                 .context("Нет классификатора модели")?
                 .set("QUALIFIER_NAME", name);
+            if let Some(node) = copy.db.qualifier_node(TREE, q) {
+                copy.db.rename_element(node, name);
+            }
+        } else {
+            let node = copy.target_node(key)?;
+            copy.db.rename_element(node, name);
         }
         // Standard forms address model groups by literal name, including
         // lists of groups. Keep selectors up to date, leaving scripts alone.
@@ -235,7 +241,7 @@ impl Project {
                     if selector_changed {
                         template.props.set("ReportFunction", new_value);
                     }
-                    copy.set_report(report.id, &report.name, &template)?;
+                    copy.db.update_report_bindings(report.id, &template)?;
                 }
             }
         }

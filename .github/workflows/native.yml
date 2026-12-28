@@ -185,8 +185,10 @@ jobs:
         if: matrix.label == 'linux-x86_64'
         run: |
           python3 -B checks/test_progress.py
+          python3 -B checks/test_line_gaps.py
           python3 -B checks/progress.py checks/coverage_48.json
           python3 -B checks/trial_copies.py target/debug/tamus
+          python3 -B checks/model_handoff.py target/debug/tamus
       - name: Check client and server through local HTTPS
         if: matrix.label == 'linux-x86_64'
         run: python3 tests/team_https.py target/debug/tamus
@@ -361,7 +363,9 @@ jobs:
             python3 -B checks/test_command_traces.py
             opts+=(--trace-actions)
           fi
-          python3 -B checks/rust_coverage.py --json target/coverage.json "${opts[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -B checks/rust_coverage.py --json target/coverage.json --lines target/lines.json "${opts[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -B checks/line_gaps.py target/lines.json --compare target/coverage.json --top 5
+          sha256sum target/lines.json
           python3 -B - <<'PY'
           import json, os, sys
           from pathlib import Path
@@ -409,4 +413,5 @@ jobs:
             target/chart.pdf
             target/project.html
             target/coverage.json
+            target/lines.json
           retention-days: 7

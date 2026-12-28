@@ -163,3 +163,157 @@ fn legacy_without_model_tree_is_upgraded_on_edit() {
     assert_eq!(p.db.items(tree).len(), 3);
     assert!(p.page(root).unwrap().block(id).is_some());
 }
+
+#[test]
+fn legacy_model_rename_preserves_tables_and_restores_all_report_bytes() {
+    for (sample, affected) in [
+        ("ru/Model example.rsf", 3),
+        ("ru/Пример модели.rsf", 3),
+        ("en/Enterprise activity.rsf", 2),
+    ] {
+        let path = std::path::Path::new("tests/data/models").join(sample);
+        let source = Project::open(&path).unwrap();
+        let mut current = source.clone();
+        let m = &source.models[0];
+        let root = m.root;
+        let old = &m.name;
+        let streams = source.db.files().collect::<Vec<_>>();
+        let names = source.db.table_names().collect::<Vec<_>>();
+        for label in ["Цех №2 & Ж <3", "Экспорт — 東京", old] {
+            current.rename_model_entry(root, label).unwrap();
+            let saved = current.rsf().unwrap();
+            current = Project::from_rsf(&saved).unwrap();
+            assert_eq!(current.models[0].name, label);
+            assert_eq!(current.model_tree()[0].name, label);
+            assert_eq!(
+                current.db.table_names().collect::<Vec<_>>(),
+                names,
+                "{sample}"
+            );
+            for table in &names {
+                if label == old || *table != "qualifiers" {
+                    assert_eq!(
+                        current.db.rows(table),
+                        source.db.rows(table),
+                        "{sample} {table}"
+                    );
+                }
+            }
+            assert_eq!(current.db.files().count(), streams.len());
+            let mut changed = 0;
+            for (file, before) in &streams {
+                let after = current.db.file(file).unwrap();
+                if *before != after {
+                    assert!(file.ends_with("/report.1.xml"), "{sample} {file}");
+                    assert!(label != old, "{sample} {file}");
+                    let xml = std::str::from_utf8(after).unwrap();
+                    assert!(xml.contains(if label.contains('&') {
+                        "Цех №2 &amp; Ж &lt;3"
+                    } else {
+                        label
+                    }));
+                    changed += 1;
+                }
+            }
+            assert_eq!(changed, if label == old { 0 } else { affected }, "{sample}");
+        }
+        let diff = source.compare(&current).unwrap();
+        assert!(diff.changes.is_empty(), "{sample} {diff:?}");
+    }
+}
+
+fn install_original_template(p: &mut Project, xml: &str) -> i64 {
+    let template = tamus::report::Template::parse(xml.as_bytes()).unwrap();
+    let id = p.add_report(-1, "Проверка", &template).unwrap();
+    let path = format!("elements/{id}/{}/report.1.xml", p.db.attr("F_REPORT_NAME"));
+    p.db.put_file(&path, xml.as_bytes().to_vec()).unwrap();
+    id
+}
+
+#[test]
+fn rename_rewrites_only_literal_xml_values_even_with_comments_and_cdata() {
+    let mut p = Project::new("Склад", Notation::Idef0);
+    let root = p.models[0].root;
+    let xml = concat!(
+        "<?xml version='1.0' encoding='UTF-8'?>\r\n",
+        "<Report vendor='x > y'>\r\n",
+        "  <attribute type='14' name='ReportFunction'>Склад</attribute>\r\n",
+        "  <!-- Склад --><?layout keep?><attribute name='Legacy'>Склад</attribute>\r\n",
+        "  <Label><attribute name='Text'><![CDATA[[Склад.Код]]]></attribute></Label>\r\n",
+        "  <Table><attribute name='Quary'>Склад.Название</attribute>",
+        "<TitleElement><attribute name='Text'>Склад</attribute></TitleElement>",
+        "<BodyElement><attribute name='Text' hint='1'>[Склад.Код]</attribute></BodyElement>",
+        "</Table>\r\n</Report>\r\n"
+    );
+    let report = install_original_template(&mut p, xml);
+    p.rename_model_entry(root, "Цех & Запад <1>").unwrap();
+    let expected = xml
+        .replace(
+            "'>Склад</attribute>\r\n  <!--",
+            "'>Цех &amp; Запад &lt;1&gt;</attribute>\r\n  <!--",
+        )
+        .replace("CDATA[[Склад.", "CDATA[[Цех & Запад <1>.")
+        .replace(">Склад.Название", ">Цех &amp; Запад &lt;1&gt;.Название")
+        .replace(">[Склад.Код]", ">[Цех &amp; Запад &lt;1&gt;.Код]");
+    let mut p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    assert_eq!(
+        std::str::from_utf8(p.db.report_xml(report).unwrap()).unwrap(),
+        expected
+    );
+    p.rename_model_entry(root, "Склад").unwrap();
+    assert_eq!(p.db.report_xml(report).unwrap(), xml.as_bytes());
+}
+
+#[test]
+fn a_split_binding_survives_catalog_rename_and_does_not_change_plain_text() {
+    let mut p = Project::empty();
+    let catalog = p.add_catalog("Склад").unwrap();
+    let xml = concat!(
+        "<Report><Label><attribute name='Text'>[Ск<![CDATA[лад.Ко]]>д]</attribute></Label>",
+        "<Label><attribute name='Text'>[Скл<!--keep-->ад.Код]</attribute></Label>",
+        "<Label><attribute name='Text'>Склад &amp; Склад</attribute></Label></Report>"
+    );
+    let report = install_original_template(&mut p, xml);
+    p.rename_catalog(catalog, "Лист > 2").unwrap();
+    let expected = xml
+        .replace("[Ск<![CDATA[лад.Ко]]>д]", "[Лист &gt; 2.Код]")
+        .replace("[Скл<!--keep-->ад.Код]", "[Лист &gt; 2.Код]<!--keep-->");
+    assert_eq!(
+        std::str::from_utf8(p.db.report_xml(report).unwrap()).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn failed_xml_update_keeps_the_model_name_and_every_report_unchanged() {
+    let mut p = Project::new("Склад", Notation::Idef0);
+    let root = p.models[0].root;
+    let xml = "<Report><attribute name='ReportFunction'><![CDATA[Склад]]></attribute></Report>";
+    let report = install_original_template(&mut p, xml);
+    let before = p.rsf().unwrap();
+    assert!(p.rename_model_entry(root, "Лист\u{1}").is_err());
+    assert_eq!(p.rsf().unwrap(), before);
+    p.rename_model_entry(root, "Цех ]]>").unwrap();
+    let recovered = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    let t = recovered.db.report_template(report).unwrap();
+    assert_eq!(t.props.get("ReportFunction"), "Цех ]]>");
+    assert_eq!(recovered.model_tree()[0].name, "Цех ]]>");
+}
+
+#[test]
+fn legacy_title_patch_cannot_hide_a_direct_edit_or_an_author_change() {
+    let path = std::path::Path::new("tests/data/models/ru/Пример модели.rsf");
+    let source = Project::open(path).unwrap();
+    let mut direct = source.clone();
+    direct.models[0].name = "Прямое изменение".into();
+    let reopened = Project::from_rsf(&direct.rsf().unwrap()).unwrap();
+    assert_eq!(reopened.models[0].name, "Прямое изменение");
+
+    let mut mixed = source;
+    let root = mixed.models[0].root;
+    mixed.models[0].author = "Анна".into();
+    mixed.rename_model_entry(root, "Цех").unwrap();
+    let reopened = Project::from_rsf(&mixed.rsf().unwrap()).unwrap();
+    assert_eq!(reopened.models[0].name, "Цех");
+    assert_eq!(reopened.models[0].author, "Анна");
+}

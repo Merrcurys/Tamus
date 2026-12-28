@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect line ranges in an independent run. Check file counts against CI."""
+"""Record LLVM line ranges from the main run or a repeat. Check against file totals."""
 import argparse
 from hashlib import sha256
 import json
@@ -38,6 +38,10 @@ def measure():
         lines = combine(work / "raw", binaries, work / "tamus.profdata")
     clean()
     require(revision == command("git", "rev-parse", "HEAD").strip(), "Изменился коммит")
+    return snapshot(lines, names, revision)
+
+
+def snapshot(lines, names, revision):
     files = {}
     for (name, line), covered in lines.items():
         row = files.setdefault(name, {"hit": [], "miss": []})
@@ -54,7 +58,10 @@ def measure():
 
 def collect(path):
     require(not path.exists(), "Укажите новый путь для счётчиков")
-    result = measure()
+    save(path, measure())
+
+
+def save(path, result):
     with path.open("x", encoding="utf-8") as file:
         json.dump(result, file, indent=2, ensure_ascii=False)
         file.write("\n")
@@ -134,10 +141,10 @@ def main():
     executed, missed, differences = compare(data, coverage)
     files = data["files"]
     total = len(files)
-    print(f"Повторный прогон · выполнено {executed}, без попаданий {missed}")
+    print(f"Построчный замер · выполнено {executed}, без попаданий {missed}")
     print(f"Совпали счётчики файлов · {total - len(differences)} из {total}")
     for path, expected, actual in differences:
-        print(f"  {path} · исходный замер {expected}, повторный {actual}")
+        print(f"  {path} · в сводке {expected}, в диапазонах {actual}")
     if args.file:
         if args.file not in files:
             parser.error("Имя файла не найдено в замере")

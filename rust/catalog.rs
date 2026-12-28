@@ -896,7 +896,7 @@ impl Project {
             if let Ok(mut t) = self.db.report_template(r.id)
                 && crate::report::rename_qualifier(&mut t, &old, name)
             {
-                copy.set_report(r.id, &r.name, &t)?;
+                copy.db.update_report_bindings(r.id, &t)?;
             }
         }
         self.db = copy.db;
