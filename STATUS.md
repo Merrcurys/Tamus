@@ -16,36 +16,38 @@
 
 ## Пакеты для проверки
 
-Для [сборки №54](https://github.com/Merrcurys/Tamus/actions/runs/52196953735) проверены все 11 пакетов. Нужен вход в GitHub. Архивы хранятся 14 дней с момента загрузки. Распакуйте внешний ZIP от GitHub.
+Для [сборки №56](https://github.com/Merrcurys/Tamus/actions/runs/52207629158) проверены все 11 пакетов. Нужен вход в GitHub. Архивы хранятся 14 дней с момента загрузки. Распакуйте внешний ZIP от GitHub.
 
 | Система | Установка | Без установки |
 | --- | --- | --- |
-| Windows x64 | [EXE](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/artifacts/18011636674) | [ZIP](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/artifacts/18012400201) |
-| Windows ARM64 | [EXE](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/artifacts/18011311730) | [ZIP](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/artifacts/18011606287) |
-| macOS Intel и Apple Silicon | [DMG](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/artifacts/18012264027) | — |
-| macOS Apple Silicon | [DMG](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/artifacts/18010967335) | — |
-| macOS Intel | [DMG](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/artifacts/18012521127) | — |
-| Linux x64 | [DEB](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/artifacts/18010004620) | [tar.gz](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/artifacts/18011985886) |
-| Linux ARM64 | [DEB](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/artifacts/18011326352) | [tar.gz](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/artifacts/18009564417) |
+| Windows x64 | [EXE](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/artifacts/18016371148) | [ZIP](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/artifacts/18016675476) |
+| Windows ARM64 | [EXE](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/artifacts/18015408050) | [ZIP](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/artifacts/18014059760) |
+| macOS Intel и Apple Silicon | [DMG](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/artifacts/18016862706) | — |
+| macOS Apple Silicon | [DMG](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/artifacts/18014629253) | — |
+| macOS Intel | [DMG](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/artifacts/18017230850) | — |
+| Linux x64 | [DEB](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/artifacts/18015946475) | [tar.gz](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/artifacts/18016141036) |
+| Linux ARM64 | [DEB](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/artifacts/18016505123) | [tar.gz](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/artifacts/18015123628) |
 
-Сравните файл **внутри** архива GitHub со [списком SHA-256 №54](checks/packages_54.sha256). В Windows команда `Get-FileHash -Algorithm SHA256 .\Tamus-0.2.0-windows-x64-setup.exe` выдаст значение для установщика x64. В macOS используйте `shasum -a 256`, в Linux `sha256sum` с именем файла. Совпадение суммы позволяет проверить целостность скачанного пакета. Для выпуска остаются подпись издателя и нотариализация macOS.
+Сравните файл **внутри** архива GitHub со [списком SHA-256 №56](checks/packages_56.sha256). В Windows команда `Get-FileHash -Algorithm SHA256 .\Tamus-0.2.0-windows-x64-setup.exe` выдаст значение для установщика x64. В macOS используйте `shasum -a 256`, в Linux `sha256sum` с именем файла. Совпадение суммы позволяет проверить целостность скачанного пакета. Для выпуска остаются подпись издателя и нотариализация macOS.
 
-Сначала используйте [копию проекта](#проверка-собственного-проекта). Здесь исправлено сравнение проектов при возврате прежнего названия модели. В английском учебном отчёте о материалах шесть ячеек с названиями классификаторов могут быть пустыми. [Предыдущие пакеты №52 и №53](https://github.com/Merrcurys/Tamus/blob/463271bb268290a9aea13ac469f64ab3d8d69e3b/STATUS.md#пакеты-для-проверки).
+Сначала используйте [копию проекта](#проверка-собственного-проекта). В №56 исправлена обработка путей XML с кодами символов. Если проект ссылается на отсутствующий шаблон, щелчок по предупреждению показывает путь внутри RSF. Подробности и оставшиеся расхождения указаны в [сверке восьми стандартных отчётов](#стандартные-отчёты-xml). [Предыдущие пакеты №54](https://github.com/Merrcurys/Tamus/blob/5234c7ca68a5e5f50fda6ee86cf83dd29b771729/STATUS.md#пакеты-для-проверки).
 
-## Проверка шести правок Windows · сборка №54
+## Проверка шести правок Windows · сборка №56
 
-На [Windows Server 2022 x64](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/job/161409550305) и [Windows 11 ARM64](https://github.com/Merrcurys/Tamus/actions/runs/52196953735/job/161409550283) прошли все 19 проверок. В числе проверок есть действия в окне редактора и тесты модели данных. Отдельно проверены кнопки рамки на запущенном приложении. На x64 использованы нажатия мышью, на ARM64 — UI Automation.
+[Пять снимков редактора](docs/windows-56/README.md) показывают обе темы, положение четырёх стрелок во время движения блока, выбор пяти процессов и панель замечаний. В [отдельной проверке при четырёх масштабах](docs/windows-56/README.md#кнопки-при-разном-масштабе) окно вернулось к исходному размеру во всех случаях. В Wine для неё отключено внешнее оформление X11. Для смены масштаба между мониторами нужна [проверка на Windows 10 и 11](#короткая-проверка-на-windows-10-и-11).
+
+На [Windows Server 2022 x64](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/job/161443724668) и [Windows 11 ARM64](https://github.com/Merrcurys/Tamus/actions/runs/52207629158/job/161443724959) прошли все 19 проверок. В числе проверок есть действия в окне редактора и тесты модели данных. Отдельно проверены кнопки рамки на запущенном приложении. На x64 использованы нажатия мышью, на ARM64 — UI Automation.
 
 | Правка | x64 | ARM64 | Тесты в исходном коде этой сборки |
 | --- | ---: | ---: | --- |
-| Кнопки и рамка окна | 4 из 4 | 4 из 4 | [Управление и размер](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/window.rs#L597) · [Долгое нажатие](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/window.rs#L463) · [Увод указателя и потеря фокуса](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/window.rs#L488) · [Клавиатура и доступность](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/window.rs#L546) |
-| Тёмная тема | 2 из 2 | 2 из 2 | [Выбор и настройки](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/files.rs#L1091) · [Контраст и неизменный экспорт](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/tests/decomposition.rs#L144) |
-| Стрелки при движении блока | 3 из 3 | 3 из 3 | [Четыре стороны до отпускания кнопки](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/canvas.rs#L1627) · [Совпадение с сохранённой схемой](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/tests/decomposition.rs#L94) · [Изображение при перетаскивании](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/tests/decomposition.rs#L249) |
-| Число блоков декомпозиции | 2 из 2 | 2 из 2 | [Предпросмотр и 114 сочетаний](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/tests/decomposition.rs#L9) · [Вставка списка и отмена](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/mod.rs#L2178) |
-| Строки читателей и дат | 6 из 6 | 6 из 6 | [Три строки рамки](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/tests/decomposition.rs#L76) · [Повторное открытие](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/tests/decomposition.rs#L297) · [Даты и отмена](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/readers.rs#L451) · [Читатели проекта](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/readers.rs#L379) · [Раздельный список](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/test_window/workflows.rs#L565) · [Первая запись в старой модели](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/tests/system_contract.rs#L163) |
-| Ошибки внизу редактора | 2 из 2 | 2 из 2 | [Переход к объекту](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/mod.rs#L1762) · [Обновление после правок](https://github.com/Merrcurys/Tamus/blob/c4e627ab65f7295189d2ab62d98bdcd4610d0743/rust/desktop/checks.rs#L373) |
+| Кнопки и рамка окна | 4 из 4 | 4 из 4 | [Управление и размер](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/window.rs#L597) · [Долгое нажатие](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/window.rs#L463) · [Увод указателя и потеря фокуса](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/window.rs#L488) · [Клавиатура и доступность](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/window.rs#L546) |
+| Тёмная тема | 2 из 2 | 2 из 2 | [Выбор и настройки](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/files.rs#L1091) · [Контраст и неизменный экспорт](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/tests/decomposition.rs#L144) |
+| Стрелки при движении блока | 3 из 3 | 3 из 3 | [Четыре стороны до отпускания кнопки](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/canvas.rs#L1627) · [Совпадение с сохранённой схемой](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/tests/decomposition.rs#L94) · [Изображение при перетаскивании](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/tests/decomposition.rs#L249) |
+| Число блоков декомпозиции | 2 из 2 | 2 из 2 | [Предпросмотр и 114 сочетаний](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/tests/decomposition.rs#L9) · [Вставка списка и отмена](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/mod.rs#L2178) |
+| Строки читателей и дат | 6 из 6 | 6 из 6 | [Три строки рамки](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/tests/decomposition.rs#L76) · [Повторное открытие](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/tests/decomposition.rs#L297) · [Даты и отмена](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/readers.rs#L451) · [Читатели проекта](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/readers.rs#L379) · [Раздельный список](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/test_window/workflows.rs#L565) · [Первая запись в старой модели](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/tests/system_contract.rs#L163) |
+| Ошибки внизу редактора | 2 из 2 | 2 из 2 | [Переход к объекту](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/mod.rs#L1762) · [Обновление после правок](https://github.com/Merrcurys/Tamus/blob/604e7d921fe42ea4c9499cab9ef5a1a8426a8298/rust/desktop/checks.rs#L373) |
 
-Для воспроизведения на Linux x64 выполните `python3 -B checks/progress.py checks/coverage_54.json --missing`. [Перечень проверок](checks/progress.py) использует точные имена тестов из одной сборки. Изменение засчитывается, только если в прогоне прошли все связанные с ним тесты. На других системах результат можно сверить по соответствующему журналу. Проверка на [реальных экранах Windows 10 и 11](#короткая-проверка-на-windows-10-и-11) остаётся открытой.
+Для воспроизведения на Linux x64 выполните `python3 -B checks/progress.py checks/coverage_56.json --profiles checks/ui_profiles_56.json --missing`. [Перечень проверок](checks/progress.py) использует точные имена тестов из одной сборки. Изменение засчитывается, только если в прогоне прошли все связанные с ним тесты. На других системах результат можно сверить по соответствующему журналу. Проверка на [реальных экранах Windows 10 и 11](#короткая-проверка-на-windows-10-и-11) остаётся открытой.
 
 Исполняемые файлы приложения и консольного клиента совпали побайтно в EXE и ZIP одной архитектуры. Дополнительно в приложении Windows x64 под Wine проверены оба положения блока при удержании кнопки мыши. На снимках видны соединения с четырёх сторон. Второе положение совпало с результатом после отпускания кнопки. В RSF изменились один блок и четыре стрелки. После отмены исходный файл восстановился байт в байт.
 
@@ -58,6 +60,28 @@
 [Предыдущая таблица проверок](https://github.com/Merrcurys/Tamus/blob/3a9ecdfab4ebf852dd0b7a48237ee267f9e4a209/STATUS.md#интерфейс-windows--сборка-45) содержит ссылки на 15 тестов версии №45.
 
 ## Проверки сборок
+
+### Сборка №56
+
+В [сборке №56](https://github.com/Merrcurys/Tamus/actions/runs/52207629158) проверены [исходники 604e7d92](https://github.com/Merrcurys/Tamus/tree/604e7d921fe42ea4c9499cab9ef5a1a8426a8298). На Windows x64 и ARM64 прошли по 1 093 теста, на Linux и macOS обеих архитектур — по 1 095. Все шесть машин прошли 19 тестов [правок Windows](#проверка-шести-правок-windows--сборка-56).
+
+В [основном замере](COVERAGE.md) Linux x64 тесты выполнили 69 292 из 83 981 строки (82,51%). В сравнении с №55 у 32 изменённых строк есть счётчики, из них выполнилась 31. Отдельно проверили [сообщение о проблеме в XML](COVERAGE.md#как-проверили-последнюю-строку-правки). До него дошли и окно, и команда `report-links`. Для [156 измеримых команд](UI_SCENARIOS.md) подтверждено исполнение выбранной строки в отдельном сценарии. [Пять типов блока](#пять-типов-блока-idef0) сверили с константами Ramus после выбора в окне и сохранения проекта.
+
+Проверили пакеты Linux x64, Linux ARM64 под QEMU и Windows x64 под Wine. На трёх учебных примерах повторили все шесть порядков передачи проекта между приложениями. После 54 сохранений совпали 3 294 записи архивов. Совпало и содержимое 19 файлов HTML (627 637 байт) с контрольным выводом Tamus. Результат сравнения с Java с учётом настроенного классификатора ответственных — [1 491 из 1 539 ячеек](#стандартные-отчёты-xml).
+
+Экспорт HTML, PDF, DOCX и XLSX в пакетах Linux x64 и ARM64 сверили с библиотеками Debian 12 и 13. На x64 повторили проверку окна через X11 и [Wayland при двух масштабах](#масштаб-окна-в-wayland). В [тестовую очередь CUPS](#печать-через-cups) передали из окна и консоли по одному заданию на три экземпляра двух страниц A3. Содержимое PDF совпало побайтно (38 673 байта), отказ очереди виден в обоих случаях.
+
+На тех же исходниках через JDK 21 сверили 60 выражений Eval, 15 пользовательских и 19 системных типов полей. В копиях H2 с тремя учебными моделями проверили по 14 253 записи для двух способов резервирования. Для старого модуля `Season.PlanField` в английской модели движок Ramus пишет предупреждение. При сравнении с контрольным сохранением Java описание и связь с классификатором сохранились.
+
+### Сборка №55
+
+В [сборке №55](https://github.com/Merrcurys/Tamus/actions/runs/52203625710) для [исходников 7ac2323e](https://github.com/Merrcurys/Tamus/tree/7ac2323ea117f5ae3e99ce9c5d3a900b485e6375) на Windows x64 и ARM64 прошли по 1 089 тестов, на обеих архитектурах macOS и Linux — по 1 091. На каждой машине прошли 19 тестов шести правок Windows. Первое задание macOS ARM64 отменилось в очереди до первого шага. [Повторное задание](https://github.com/Merrcurys/Tamus/actions/runs/52203625710/job/161447239150) использовало тот же коммит. Для исходных архивов доступны [контрольные суммы](checks/packages_55.sha256).
+
+[Замер LLVM](https://github.com/Merrcurys/Tamus/blob/34d852eb4c14b5f8bfe2cde17ae6799e6d8e8a1c/COVERAGE.md) совпал с независимым локальным замером побайтно. Тесты выполнили 69 260 из 83 967 исполняемых строк (82,48%). Из 348 новых или заменённых строк со счётчиками выполнено 333. Для 156 команд с измеримыми ссылками [отдельно проверили](https://github.com/Merrcurys/Tamus/blob/34d852eb4c14b5f8bfe2cde17ae6799e6d8e8a1c/UI_SCENARIOS.md) попадание выбранного теста и всего набора в одну и ту же строку.
+
+В [восьми стандартных отчётах](#стандартные-отчёты-xml) после настройки ответственных остались 48 различий среди 1 539 ячеек. Контрольные суммы 19 файлов HTML до и после изменений совпали у локальной сборки и у трёх готовых пакетов. Проверены Windows x64 под Wine, Linux x64 напрямую и ARM64 в QEMU. Через эти три приложения передали три исходных проекта в шести порядках. В 18 цепочках после 54 сохранений совпали все 3 294 записи архивов.
+
+У пакетов Linux x64 и ARM64 с библиотеками Debian 12 и 13 совпали контрольные результаты экспорта HTML, PDF, DOCX и XLSX. В Linux x64 проверили [окна при двух масштабах Wayland](#масштаб-окна-в-wayland), формы на X11 и [печать через изолированную очередь CUPS](#печать-через-cups). В очередь поступил документ из двух листов A3 на три экземпляра. PDF совпал побайтно (38 673 байта), отказ очереди приложение показало и в окне, и в терминале.
 
 ### Сборка №54
 
@@ -338,6 +362,8 @@ python3 -B checks/cups_queue.py /путь/к/tamus /папка/распаков�
 [Последние сборки ветки](https://github.com/Merrcurys/Tamus/actions/workflows/native.yml?query=branch%3Asareff%2Framus-rust) могут содержать более новые изменения. Для проверки конкретной функции сопоставьте коммит сборки и [историю изменений](CHANGELOG.md). Сборки для Windows пока без Authenticode, на Mac используется локальная подпись.
 
 ## Короткая проверка на Windows 10 и 11
+
+[Снимки и размеры окна для сравнения](docs/windows-56/README.md)
 
 Запишите выпуск Windows, архитектуру, масштаб экрана и номер сборки Tamus. Откройте **Файл → Открыть пример → Обработка заказа**. Сохраните пример под новым именем.
 
