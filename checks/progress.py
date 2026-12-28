@@ -77,6 +77,27 @@ def window_checks(names):
     }
 
 
+def matched_actions(groups, measurable, sites, records, supplementary):
+    """Match the same Java key and Rust marker before collapsing aliases."""
+    reached = {key for _, _, hit, pairs in sites if hit is True for key, _ in pairs}
+    primary = {key for key, _, _, hit in records if hit is True}
+    controls = set(supplementary)
+    matched = {"primary": [], "additional": [], "missing": []}
+    for action, aliases in groups.items():
+        if action not in measurable:
+            continue
+        hits = reached.intersection(aliases)
+        if hits & primary:
+            matched["primary"].append(action)
+        elif hits & controls:
+            matched["additional"].append(action)
+        else:
+            matched["missing"].append(action)
+    require(sum(map(len, matched.values())) == len(measurable),
+            "Не все действия сверены с отдельными тестами")
+    return matched
+
+
 def summarize(data):
     sha = data["revision"]
     require(isinstance(sha, str) and re.fullmatch(r"[a-f\d]{40}", sha, re.ASCII),
@@ -157,6 +178,12 @@ def summarize(data):
         controls = results(sites, names, data["control_tests"])
         summary["controls"] = fraction(len(controls["confirmed"]), len(data["control_tests"]))
         summary["control_results"] = controls
+        matched = matched_actions(
+            groups, set(actions["hit"] + actions["miss"]), sites,
+            data["command_tests"], controls["confirmed"],
+        )
+        summary["matched_actions"] = matched
+        summary["matched"] = fraction(measured - len(matched["missing"]), measured)
     return summary
 
 
@@ -185,6 +212,11 @@ def display(result, missing=False):
         print(f"Указанный в перечне тест дошёл до ссылки · {show(result['isolated'])}")
     if "controls" in result:
         print(f"Из пропусков №48 проверено в редакторе и общем прогоне · {show(result['controls'])}")
+        matched = result["matched_actions"]
+        print(f"Одна и та же ссылка в общем и закреплённом отдельном тесте · {show(result['matched'])}")
+        print(f"  По основной таблице · {len(matched['primary'])}. "
+              f"Дополнительно · {len(matched['additional'])}. "
+              f"Без совпадения · {len(matched['missing'])}.")
     print(f"Без счётчика · {len(result['without_counter'])}. "
           f"Без аналога · {len(result['without_action'])}.")
     windows = result["window_checks"]
@@ -202,7 +234,10 @@ def display(result, missing=False):
         ("Без счётчика", result["without_counter"]),
         ("Без попаданий в общем прогоне", result["without_hit"]),
     ]
-    if "groups" in result:
+    if "matched_actions" in result:
+        sections.append(("Нет совпадения с основным или дополнительным тестом",
+                         result["matched_actions"]["missing"]))
+    elif "groups" in result:
         sections.append(("Есть попадание только в общем прогоне", result["groups"]["other"]))
         sections.append(("Есть попадание только в отдельном прогоне", result["groups"]["isolated"]))
     if "controls" in result:

@@ -118,6 +118,45 @@ class TestReport(unittest.TestCase):
         self.assertEqual(smaller["tested"]["hit"], 17)
         self.assertEqual(list(smaller["missing"].values()), [[first, second]])
 
+    def test_matched_profiles_respect_exact_markers_and_never_count_two_aliases_twice(self):
+        from progress import matched_actions
+
+        groups = {"A": ("A", "B"), "C": ("C",), "D": ("D", "E"), "F": ("F",)}
+        rows = [["A", "example", "a", False], ["B", "example", "b", True],
+                ["C", "example", "c", False], ["D", "example", "d", True],
+                ["E", "example", "e", False], ["F", "example", "f", None]]
+        # Only the second alias for D is reached by the full suite. The first
+        # alias is reached in isolation. That is not the same source address.
+        sites = [["src.rs", i, hit, [[name, name.lower()]]]
+                 for i, (name, hit) in enumerate(zip("ABCDEF", [True, True, True, False, True, None]), 1)]
+        measured = set("ACD")
+        self.assertEqual(matched_actions(groups, measured, sites, rows, ["A", "B", "C", "D"]), {
+            "primary": ["A"], "additional": ["C"], "missing": ["D"],
+        })
+        self.assertEqual(matched_actions(groups, measured, sites, rows, ["E"])["additional"], ["D"])
+        with self.assertRaises(ValueError):
+            matched_actions(groups, measured | {"unknown"}, sites, rows, [])
+
+    def test_explicit_control_tests_are_not_reported_as_missing_in_the_same_run(self):
+        from port_status import ROOT
+
+        result = summarize(read(ROOT / "checks/coverage_52.json"))
+        matched = result["matched_actions"]
+        self.assertEqual(result["matched"], {
+            "hit": 74, "total": 156, "percent": 47.44, "remaining": 82,
+        })
+        self.assertEqual(len(matched["primary"]), 49)
+        self.assertEqual(set(matched["additional"]), set(result["control_results"]["confirmed"]))
+        self.assertFalse(set(matched["additional"]) & set(matched["missing"]))
+        self.assertEqual(set(matched["missing"]) | set(matched["additional"]), set(result["groups"]["other"]))
+        output = StringIO()
+        with redirect_stdout(output):
+            display(result, True)
+        for key in matched["missing"]:
+            self.assertIn(f"  {key} · ", output.getvalue())
+        for key in matched["additional"]:
+            self.assertNotIn(f"  {key} · ", output.getvalue())
+
     def test_denominators_and_aliases_remain_separate(self):
         data = fixture()
         groups, tests = action_groups()

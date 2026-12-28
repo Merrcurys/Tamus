@@ -2,8 +2,10 @@
 """Exercise the actual Linux accessibility bus on disposable projects.
 
 Run with /usr/bin/python3 -B checks/desktop_access.py path/to/tamus. Needs
-python3-gi, at-spi2-core, dbus, Xvfb and xauth. No desktop session is reused.
+python3-gi, at-spi2-core, dbus, Xvfb and xauth. Use --forms with xdotool
+for additional catalog and matrix checks. No desktop session is reused.
 """
+import argparse
 from collections import deque
 from contextlib import contextmanager
 import os
@@ -32,7 +34,7 @@ def editor(binary, path, *, modified=False):
     assert (path.read_bytes() != before) == modified, "Неверное состояние сохранённого файла"
 
 
-def run_session(binary):
+def run_session(binary, forms=False, *, spool=None):
     from gi.repository import Gio, GLib
 
     def call(bus, node, interface, method, signature=None, *args):
@@ -103,6 +105,88 @@ def run_session(binary):
     def finish():
         activate("Файл", "Выход")
         wait("Выход", click=True)
+
+    # Only the private machine and queue created by cups_queue.py --window.
+    # No command-line option in this script can send to a desktop printer.
+    if spool in ("accept", "reject"):
+        assert binary == "/opt/tamus" and Path("/job/sample.rsf").is_file()
+        assert os.getenv("CUPS_SERVER") == "/job/socket" and Path("/job/socket").is_socket()
+        assert os.getenv("LPDEST") == "TamusHeld"
+        assert subprocess.check_output(["lpstat", "-e"], timeout=8).strip() == b"TamusHeld"
+
+        def beside(name, role):
+            def rect(key):
+                return call(connection, key, base + "Component", "GetExtents", "(u)", 0)[0]
+
+            wait(name)
+            items = snapshot()
+            anchor, = [k for k, label in items.items() if label == name]
+            x, y, w, h = rect(anchor)
+            targets = []
+            for key in items:
+                try:
+                    if call(connection, key, acc, "GetRole")[0] == role:
+                        left, top, width, height = rect(key)
+                        if left >= x + w and top <= y + h // 2 < top + height and width > 0:
+                            targets.append((left, key))
+                except GLib.Error:
+                    pass
+            assert targets, name
+            return min(targets)[1]
+
+        def toggle(key):
+            assert call(connection, key, base + "Action", "DoAction", "(i)", 0)[0]
+            time.sleep(.28)
+
+        def choice(name, item):
+            toggle(beside(name, 11))  # ATSPI_ROLE_COMBO_BOX
+            wait(item, click=True)
+            # The accessibility action can select a value without closing the list.
+            time.sleep(.28)
+            if item in snapshot().values():
+                toggle(beside(name, 11))
+            wait(item, absent=True)
+
+        def number(name, value):
+            key = beside(name, 52)  # ATSPI_ROLE_SPIN_BUTTON
+            call(connection, key, props, "Set", "(ssv)", base + "Value", "CurrentValue",
+                 GLib.Variant("d", float(value)))
+            for _ in range(50):
+                if call(connection, key, props, "Get", "(ss)", base + "Value", "CurrentValue")[0] == value:
+                    return
+                time.sleep(.04)
+            raise RuntimeError(f"Значение поля не изменилось · {name}")
+
+        with editor(binary, Path("/job/sample.rsf")) as app:
+            activate("Файл", "Предпросмотр и печать… Ctrl+P")
+            activate("Предпросмотр и печать… Ctrl+P", "На принтер…")
+            wait("Выбрано 2 из 2")
+            choice("Бумага", "A3")
+            checkbox, = [key for key, name in snapshot().items() if name == "По сторонам"]
+            toggle(checkbox)
+            for name, mm in (("Слева", 21), ("Справа", 10), ("Сверху", 17), ("Снизу", 12)):
+                number(name, mm)
+            activate("На принтер…", "Печатать")
+            wait("Копий")
+            choice("Принтер", "TamusHeld")
+            number("Копий", 3)
+            wait("Печатать", click=True)
+            if spool == "reject":
+                for _ in range(80):
+                    errors = [n for n in snapshot().values() if n.startswith("Ошибка печати · ")]
+                    if errors:
+                        break
+                    time.sleep(.07)
+                assert len(errors) == 1 and "TamusHeld" in errors[0]
+                wait("Печатать")
+                print("Окно показало отказ очереди. Повторная печать доступна.", flush=True)
+                wait("Закрыть", click=True)
+            else:
+                wait("Задание принято · TamusHeld · экземпляров 3")
+                print("Окно подтвердило отправку трёх экземпляров в TamusHeld.", flush=True)
+            wait("Печать диаграмм", absent=True)
+            finish()
+        return
 
     order, sales = Path("order.rsf"), Path("sales.rsf")
     subprocess.run([binary, "demo", order, "--example", "order"], check=True, timeout=30)
@@ -178,11 +262,113 @@ def run_session(binary):
     assert saved.read_bytes() == template.read_bytes().replace(b"getRow(0)", b"get(0)")
     print("Три исходных файла остались без изменений. В копии заменился только вызов getRow(0)")
 
+    if not forms:
+        return
+
+    # Only the disposable Xvfb session started below. The type and name
+    # inputs are currently unnamed in AT-SPI. Locate them by role and
+    # their position either side of the visible "Тип данных" label.
+    def keypress(seq):
+        subprocess.run(["xdotool", "key", seq], check=True, timeout=10)
+        time.sleep(.35)
+
+    def click_input(role, above):
+        def rect(key):
+            return call(connection, key, base + "Component", "GetExtents", "(u)", 0)[0]
+
+        items = snapshot()
+        anchor = next(k for k, label in items.items() if label == "Тип данных")
+        x, y, _, _ = rect(anchor)
+        choices = []
+        for key in items:
+            try:
+                if call(connection, key, acc, "GetRole")[0] == role:
+                    left, top, width, height = rect(key)
+                    if (top < y) == above and abs(left - x) < 5 and width > 0 and height > 0:
+                        choices.append((abs(top - y), left + width // 2, top + height // 2))
+            except GLib.Error:
+                pass
+        assert choices, "Не найдены поля формы атрибута"
+        _, x, y = min(choices)
+        windows = subprocess.check_output(
+            ["xdotool", "search", "--onlyvisible", "--pid", str(app.pid)], text=True, timeout=10
+        ).splitlines()
+        assert len(windows) == 1, "Нужно одно окно тестовой программы"
+        win, = windows
+        subprocess.run(["xdotool", "windowfocus", win, "sleep", "0.20",
+                        "mousemove", "--window", win, str(x), str(y), "sleep", "0.20",
+                        "click", "1"], timeout=10, check=True)
+        time.sleep(.45)
+
+    def choose_field(kind):
+        activate("+  Атрибут", "Тип данных")
+        click_input(11, above=False)  # ATSPI_ROLE_COMBO_BOX
+        wait(kind, click=True)
+        time.sleep(.50)
+        if "График по таблице" in snapshot().values():
+            keypress("Escape")
+        wait("График по таблице", absent=True)
+        wait("Тип данных")
+
+    with editor(binary, sales) as app:
+        choose_field("Набор вариантов")
+        activate("+  Пункт", "Варианты  ·  1")
+        subprocess.run(["xdotool", "type", "--delay", "55", "One"], check=True, timeout=10)
+        keypress("Return")
+        wait("Варианты  ·  2")
+        activate("Отмена", "Закрыть без сохранения")
+        wait("Закрыть без сохранения", click=True)
+        wait("Тип данных", absent=True)
+        choose_field("Таблица")
+        activate("Выбрать все", "Выбранные · 2")
+        activate("Отмена", "Закрыть без сохранения")
+        activate("Продолжить выбор", "Выбранные · 2")
+        activate("Отмена", "Закрыть без сохранения")
+        wait("Закрыть без сохранения", click=True)
+        wait("Тип данных", absent=True)
+        choose_field("Ссылка")
+        wait("Связанный классификатор")
+        click_input(79, above=True)  # ATSPI_ROLE_ENTRY
+        subprocess.run(["xdotool", "type", "--delay", "55", "Item"], check=True, timeout=10)
+        activate("Применить", "Item · строка 1 · Пусто")
+        activate("Item · строка 1 · Пусто", "Нет связи")
+        keypress("Down")
+        keypress("Down")
+        keypress("Return")
+        wait("Item · строка 1 · Доставка")
+        keypress("ctrl+z")
+        wait("Item · строка 1 · Пусто")
+        keypress("ctrl+z")
+        wait("Item", absent=True)
+        finish()
+
+    team = Path("team.rsf")
+    subprocess.run([binary, "demo", team, "--example", "team"], check=True, timeout=30)
+    with editor(binary, team) as app:
+        activate("Классификаторы", "+  Классификатор")
+        activate("Вид таблицы", "Иерархия по полям…")
+        activate("Иерархия по полям…", "Иерархия по полям")
+        activate("+   Название   ·   Текст", "Групп 4    ·    Записей 4    ·    Вхождений 4")
+        activate("Отмена", "Закрыть без сохранения")
+        activate("Продолжить правку", "Порядок уровней")
+        activate("Отмена", "Закрыть без сохранения")
+        wait("Закрыть без сохранения", click=True)
+        wait("Иерархия по полям", absent=True)
+        activate("Матрицы", "Матричные проекции")
+        activate("Проверка RACI…", "Проверка RACI")
+        wait("Строк · 4     С замечаниями · 0")
+        wait("Закрыть", click=True)
+        wait("Проверка RACI", absent=True)
+        finish()
+    print("Ссылка, варианты, таблица, группировка и RACI проверены. Оба исходных файла сохранены без изменений.")
+
 
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("Укажите файл приложения Tamus")
-    binary = Path(sys.argv[1]).resolve(strict=True)
+    parser = argparse.ArgumentParser(description="Сверить окно приложения в отдельном сеансе Linux")
+    parser.add_argument("binary", type=Path, help="Путь к исполняемому файлу Tamus")
+    parser.add_argument("--forms", action="store_true", help="Дополнительно проверить формы через xdotool")
+    args = parser.parse_args()
+    binary = args.binary.resolve(strict=True)
     with tempfile.TemporaryDirectory() as work:
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(("TAMUS_", "DBUS_", "WAYLAND_", "AT_SPI_", "XDG_"))}
@@ -191,8 +377,8 @@ def main():
         subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1600x1080x24 -nolisten tcp",
                         "dbus-run-session", "--", sys.executable, "-B", "-c",
                         "import sys; sys.path.insert(0,sys.argv[1]); "
-                        "from desktop_access import run_session; run_session(sys.argv[2])",
-                        str(Path(__file__).resolve().parent), binary],
+                        "from desktop_access import run_session; run_session(sys.argv[2], sys.argv[3] == '1')",
+                        str(Path(__file__).resolve().parent), binary, "1" if args.forms else "0"],
                        check=True, cwd=work, env=env, timeout=180)
 
 
