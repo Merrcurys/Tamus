@@ -243,24 +243,51 @@ def run_session(binary, forms=False, *, spool=None):
         wait("Индексы для Ramus", absent=True)
         finish()
 
+    def save_and_close(path):
+        original = path.read_bytes()
+        activate("Файл", "Сохранить Ctrl+S")
+        wait("Сохранить Ctrl+S", click=True)
+        stop = time.monotonic() + 24
+        while path.read_bytes() == original:
+            assert time.monotonic() < stop, "Не появилась изменённая копия"
+            time.sleep(.10)
+        finish()
+
     copy = Path("edited.rsf")
     copy.write_bytes(report.read_bytes())
     with editor(binary, copy, modified=True) as app:
         open_warning()
         wait("Применить", click=True)
         wait("Отменить замену", absent=True)
-        activate("Файл", "Сохранить Ctrl+S")
-        wait("Сохранить Ctrl+S", click=True)
-        original = report.read_bytes()
-        stop = time.monotonic() + 24
-        while copy.read_bytes() == original:
-            assert time.monotonic() < stop, "Не появилась изменённая копия"
-            time.sleep(.10)
-        finish()
+        save_and_close(copy)
     saved = Path("saved.jssp")
     subprocess.run([binary, "report", copy, saved, "--name", "Точки"], check=True, timeout=30)
     assert saved.read_bytes() == template.read_bytes().replace(b"getRow(0)", b"get(0)")
     print("Три исходных файла остались без изменений. В копии заменился только вызов getRow(0)")
+
+    # The bulk action applies to executable calls only. A matching string in
+    # visible text must survive, as must the referenced template.
+    numeric = f'data.getReport("#{match[1]}")'
+    parent = Path("parent.jssp")
+    parent.write_text(f"<p>{numeric}</p><%= {numeric} %>", encoding="utf-8")
+    linked = Path("linked.rsf")
+    subprocess.run([binary, "add-report", copy, linked, "--template", parent, "--name", "Договор"],
+                   check=True, timeout=30)
+    with editor(binary, linked, modified=True) as app:
+        activate("Отчёты", "Дерево")
+        activate("Дерево", "Ссылки для Ramus…")
+        activate("Ссылки для Ramus…", "Можно заменить · 1")
+        wait("Заменить номера на имена", click=True)
+        wait("Заменить номера на имена", absent=True)
+        save_and_close(linked)
+    for name, expected in [
+        ("Точки", saved.read_bytes()),
+        ("Договор", f'<p>{numeric}</p><%= data.getReport("Точки") %>'.encode()),
+    ]:
+        extracted = Path(name + ".jssp")
+        subprocess.run([binary, "report", linked, extracted, "--name", name], check=True, timeout=30)
+        assert extracted.read_bytes() == expected, f"Неверный шаблон после замены · {name}"
+    print("Ссылка заменена по имени. Подпись и вложенный отчёт сохранились побайтно.")
 
     if not forms:
         return

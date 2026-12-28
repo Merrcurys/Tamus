@@ -156,9 +156,14 @@ def owner_copy(exe, folder, java, source, copy, native, numbers):
     key = "properties/idef0.xml"
     raw = entries(copy)
     require(key not in raw, "В исходном примере уже выбраны ответственные")
+    review = run(exe, "ramus-copy", source, cwd=folder)
+    require("--owner-catalog" in review and "— 22." in review,
+            "Ожидается подсказка о 22 назначениях без списка ответственных")
     prepared = folder / "owners.rsf"
-    run(exe, "ramus-copy", source, "--owner-catalog", "Трудовые ресурсы",
-        "--output", prepared, cwd=folder)
+    result = run(exe, "ramus-copy", source, "--owner-catalog", "Трудовые ресурсы",
+                 "--output", prepared, cwd=folder)
+    require("--owner-catalog" not in result and "ответственных для проверки · 1" in result,
+            "После настройки должна остаться одна запись без предупреждения")
     actual = entries(prepared)
     props = ET.fromstring(actual.pop(key))
     require([(e.get("key"), e.text.strip()) for e in props.findall("entry")]
