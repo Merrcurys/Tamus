@@ -499,7 +499,7 @@ impl Project {
             .collect();
         let owners = self.responsibilities()?;
         let mut db = self.to_database()?;
-        let reports = self.db.review_report_links()?;
+        let reports = self.review_report_links()?;
         let mut review = Review {
             models: self.models.len(),
             sheets: 0,

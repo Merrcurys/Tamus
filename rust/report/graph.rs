@@ -66,6 +66,63 @@ pub(super) fn sides(s: &str) -> Option<(&'static [Side], bool)> {
     Some((sides, all.is_some()))
 }
 
+/// RowSet.resort reads an explicit predecessor chain. If an old project
+/// names a missing predecessor (sector 271 in Enterprise activity.rsf),
+/// Ramus resumes at the first remaining entry of its row index. Its order
+/// matters when two streams share an IDEF0Buffer bucket. Restrict this to
+/// flat lists with unambiguous pointers. Leave newly drawn arrows in their
+/// original order when the file has no such chain.
+fn sector_positions(db: &Database) -> BTreeMap<Id, usize> {
+    let tree = db.system("F_SECTORS");
+    if tree < 0 {
+        return BTreeMap::new();
+    }
+    let mut levels = db.levels(tree);
+    let Some(rows) = levels.remove(&-1) else {
+        return BTreeMap::new();
+    };
+    if !levels.is_empty() {
+        return BTreeMap::new();
+    }
+    sector_chain(rows)
+}
+
+// java.util.Hashtable starts at 11 buckets and grows at a load of 0.75.
+fn bucket_count(len: usize) -> usize {
+    let mut capacity = 11;
+    while len > capacity * 3 / 4 {
+        capacity = capacity * 2 + 1;
+    }
+    capacity
+}
+
+fn sector_chain(mut rows: Vec<(Id, Id)>) -> BTreeMap<Id, usize> {
+    let mut next = BTreeMap::new();
+    for &(id, prev) in &rows {
+        if next.insert(prev, id).is_some() {
+            return BTreeMap::new();
+        }
+    }
+    let capacity = bucket_count(rows.len());
+    rows.sort_by_key(|&(id, _)| {
+        let key = (id as u64) ^ ((id as u64) >> 32);
+        std::cmp::Reverse((key & 0x7fff_ffff) as usize % capacity)
+    });
+    let mut fallback = rows.into_iter().map(|(id, _)| id);
+    let mut positions = BTreeMap::new();
+    let mut prev = -1;
+    while let Some(id) = next
+        .get(&prev)
+        .copied()
+        .filter(|id| !positions.contains_key(id))
+        .or_else(|| fallback.find(|id| !positions.contains_key(id)))
+    {
+        positions.insert(id, positions.len());
+        prev = id;
+    }
+    positions
+}
+
 impl<'a> Graph<'a> {
     pub fn new(p: &Project, db: &'a Database, model: &str) -> Result<Self> {
         let mut g = Self {
@@ -214,6 +271,7 @@ impl<'a> Graph<'a> {
         let chosen = p.selected_models(model)?;
         let responsibilities = p.responsibilities().unwrap_or_default();
         let mut nlinks = 0usize;
+        let positions = sector_positions(db);
         for m in &p.models {
             let tree = m.tree();
             for n in &tree {
@@ -226,6 +284,7 @@ impl<'a> Graph<'a> {
             for n in tree {
                 children.entry(n.parent).or_default().push(n.id);
             }
+            let mut ordered = Vec::new();
             for d in m.pages.values() {
                 for b in &d.blocks {
                     for &owner in responsibilities.get(b) {
@@ -238,37 +297,62 @@ impl<'a> Graph<'a> {
                     }
                 }
                 for arrow in &d.arrows {
-                    let stream = arrow.stream;
-                    if stream < 0 {
+                    ordered.push((
+                        positions.get(&arrow.id).copied().unwrap_or(usize::MAX),
+                        d.notation,
+                        arrow,
+                    ));
+                }
+            }
+            ordered.sort_by_key(|&(rank, _, _)| rank);
+            for (_, notation, arrow) in ordered {
+                let stream = arrow.stream;
+                if stream < 0 {
+                    continue;
+                }
+                for (i, end) in [arrow.a, arrow.b].into_iter().enumerate() {
+                    let End::Block(id, mut side, _) = end else {
                         continue;
+                    };
+                    if notation == Notation::Dfds {
+                        side = if i == 0 { Side::Right } else { Side::Left };
                     }
-                    for (i, end) in [arrow.a, arrow.b].into_iter().enumerate() {
-                        let End::Block(id, mut side, _) = end else {
-                            continue;
-                        };
-                        if d.notation == Notation::Dfds {
-                            side = if i == 0 { Side::Right } else { Side::Left };
+                    let mut queue = vec![id];
+                    while let Some(block) = queue.pop() {
+                        let items = g.links.items.get(&stream).map_or(&[][..], Vec::as_slice);
+                        nlinks += items.len() + 1;
+                        ensure!(nlinks <= 2_000_000, "Слишком много связей в отчёте");
+                        g.links
+                            .streams
+                            .entry((block, side))
+                            .or_default()
+                            .push(stream);
+                        for e in std::iter::once(&stream).chain(items) {
+                            g.links.functions.entry((*e, side)).or_default().push(block);
                         }
-                        let mut queue = vec![id];
-                        while let Some(block) = queue.pop() {
-                            let items = g.links.items.get(&stream).map_or(&[][..], Vec::as_slice);
-                            nlinks += items.len() + 1;
-                            ensure!(nlinks <= 2_000_000, "Слишком много связей в отчёте");
-                            g.links
-                                .streams
-                                .entry((block, side))
-                                .or_default()
-                                .push(stream);
-                            for e in std::iter::once(&stream).chain(items) {
-                                g.links.functions.entry((*e, side)).or_default().push(block);
-                            }
-                            if arrow.tunnel[i] == 1
-                                && let Some(sub) = children.get(&block)
-                            {
-                                queue.extend(sub);
-                            }
+                        if arrow.tunnel[i] == 1
+                            && let Some(sub) = children.get(&block)
+                        {
+                            queue.extend(sub);
                         }
                     }
+                }
+            }
+        }
+        // A stream can refer to an entire catalog. Ramus puts the ID of
+        // its shortcut in F_STREAM_ADDED, not the ID of a catalog record.
+        // Index only those shortcuts for display. Keep the system tree out
+        // of the set of query sources and never enumerate its other rows.
+        let tree = db.system("QualifiersQualifier");
+        if let Some(group) = db.qualifier(tree) {
+            for &id in g.links.items.values().flatten() {
+                if let std::collections::btree_map::Entry::Vacant(slot) = g.names.entry(id)
+                    && let Some(node) = db.element(id).filter(|r| r.qualifier() == tree)
+                    && db.stream_catalog(id).is_some()
+                {
+                    slot.insert(node.get("ELEMENT_NAME"));
+                    g.qualifiers.insert(id, tree);
+                    g.qualifier_names.insert(tree, group.get("QUALIFIER_NAME"));
                 }
             }
         }
@@ -348,10 +432,7 @@ impl<'a> Graph<'a> {
             // in contrast, follow the order of the stored hierarchy.
             let mut seen = BTreeSet::new();
             rows.retain(|e| seen.insert(*e));
-            let mut capacity = 11;
-            while rows.len() > capacity * 3 / 4 {
-                capacity = capacity * 2 + 1;
-            }
+            let capacity = bucket_count(rows.len());
             let key = |v: Id| ((v as u64) ^ ((v as u64) >> 32)) as u32;
             rows.reverse();
             rows.sort_by_key(|e| {
@@ -508,5 +589,32 @@ impl<'a> Graph<'a> {
             "КодIDEF0" | "CodeIDEF0" => self.idef.get(&id).cloned().unwrap_or_default(),
             _ => bail!("У элемента «{label}» нет поля «{name}»"),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Id, bucket_count, sector_chain};
+
+    fn ordered(rows: Vec<(Id, Id)>) -> Vec<Id> {
+        let mut positions = sector_chain(rows).into_iter().collect::<Vec<_>>();
+        positions.sort_by_key(|&(_, i)| i);
+        positions.into_iter().map(|(id, _)| id).collect()
+    }
+
+    #[test]
+    fn sector_chain_honours_predecessors_only_when_unambiguous() {
+        assert_eq!(ordered(vec![(3, 5), (1, 3), (5, -1)]), [5, 3, 1]);
+        assert!(ordered(vec![(3, -1), (1, -1)]).is_empty());
+        assert!(ordered(vec![(5, -1), (1, 5), (3, 5)]).is_empty());
+        assert!(ordered(vec![]).is_empty());
+    }
+
+    #[test]
+    fn sector_chain_can_resume_after_a_missing_link_or_cycle() {
+        assert_eq!(ordered(vec![(7, 42), (1, 7), (4, -1)]), [4, 7, 1]);
+        assert_eq!(ordered(vec![(7, 1), (1, 7), (4, -1)]), [4, 7, 1]);
+        assert_eq!(ordered(vec![(7, 7), (1, 1)]), [7, 1]);
+        assert_eq!([8, 9, 17, 18].map(bucket_count), [11, 23, 23, 47]);
     }
 }

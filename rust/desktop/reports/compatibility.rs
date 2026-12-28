@@ -10,7 +10,7 @@ pub(in crate::desktop) struct LinkDialog {
 
 impl Editor {
     pub(in crate::desktop) fn check_report_links(&mut self) {
-        let Some(review) = self.result(self.project().db.review_report_links()) else {
+        let Some(review) = self.result(self.project().review_report_links()) else {
             return;
         };
         let dialog = LinkDialog {
@@ -20,18 +20,27 @@ impl Editor {
         };
         self.dialog = Some(Dialog::ReportLinks(Box::new(dialog)));
     }
-    fn apply_report_links(&mut self, dialog: &mut LinkDialog) -> bool {
+    fn apply_report_links(&mut self, dialog: &mut LinkDialog, xml: bool) -> bool {
         if dialog.revision != self.doc.revision() {
             dialog.error = "Проект изменился. Откройте проверку заново.".into();
             return false;
         }
-        let count = dialog.review.replacements;
+        let (count, label) = if xml {
+            (dialog.review.xml_catalogs(), "Связи Catalogs в XML")
+        } else {
+            (dialog.review.replacements, "Ссылки на отчёты по имени")
+        };
         if count == 0 {
             return false;
         }
-        let result = self.doc.edit("Ссылки на отчёты по имени", |p| {
+        let result = self.doc.edit(label, |p| {
+            let replaced = if xml {
+                p.use_xml_catalogs()?
+            } else {
+                p.use_report_names()?
+            };
             ensure!(
-                p.use_report_names()? == count,
+                replaced == count,
                 "Список ссылок изменился. Откройте проверку заново."
             );
             Ok(())
@@ -53,12 +62,20 @@ impl Editor {
         let review = &d.review;
         ui.set_width((screen.x - 90.).clamp(420., 600.));
         ui.heading("Ссылки на отчёты для Ramus");
-        ui.label("Ramus открывает вложенные отчёты по имени. Tamus может заменить номера в прямых вызовах. Нажмите на шаблон, чтобы проверить код без замены.");
+        let catalogs = review.xml_catalogs();
+        if catalogs > 0 {
+            ui.label("В старых XML встречается Qualifiers. Ramus ожидает Catalogs. Замена касается только путей от потока к классификаторам. Нажмите на отчёт, чтобы открыть его без изменений.");
+        } else {
+            ui.label("Ramus открывает вложенные отчёты по имени. Tamus может заменить номера в прямых вызовах. Нажмите на шаблон, чтобы проверить код без замены.");
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label(bold(format!("По имени · {}", review.named), 14.));
             ui.label(
-                bold(format!("Можно заменить · {}", review.replacements), 14.)
-                    .color(palette().accent),
+                bold(
+                    format!("Можно заменить · {}", review.replacements + catalogs),
+                    14.,
+                )
+                .color(palette().accent),
             );
             if review.warnings > 0 {
                 ui.label(
@@ -71,7 +88,10 @@ impl Editor {
         if review.items.is_empty() {
             ui.label("Ссылок для замены нет.");
         } else {
-            let reserve = if d.error.is_empty() { 290. } else { 355. };
+            let mut reserve = if d.error.is_empty() { 290. } else { 355. };
+            if catalogs > 0 {
+                reserve += 68.;
+            }
             ScrollArea::vertical()
                 .id_salt("report-link-check")
                 .max_height((screen.y - reserve).clamp(95., 360.))
@@ -84,11 +104,12 @@ impl Editor {
                         if item.count > 1 {
                             detail.push_str(&format!("  ×{}", item.count));
                         }
-                        let color = if item.state == LinkState::Ready {
-                            palette().ink
-                        } else {
-                            palette().amber
-                        };
+                        let color =
+                            if matches!(item.state, LinkState::Ready | LinkState::XmlCatalogs) {
+                                palette().ink
+                            } else {
+                                palette().amber
+                            };
                         let (r, hit) = ui.allocate_exact_size(
                             vec2(ui.available_width(), 46.),
                             egui::Sense::click(),
@@ -120,17 +141,25 @@ impl Editor {
                             .on_hover_text(format!("{name}\n{detail}\nОткрыть шаблон без замены"))
                             .clicked()
                         {
-                            open = Some(item.caller);
+                            open = Some((item.caller, item.state));
                         }
                     }
                 });
-            if review.warnings > 0 {
+            if catalogs > 0 {
+                ui.label(subtle(
+                    "Замены в XML и скриптах выполняются отдельно. Каждую можно отменить.",
+                ));
+            } else if review.warnings > 0 {
                 ui.label(subtle("Строки с предупреждениями останутся без изменений."));
             }
         }
-        if let Some(id) = open {
-            self.report.preview(id);
-            self.open_jssp(Some(id), false);
+        if let Some((id, state)) = open {
+            if matches!(state, LinkState::XmlCatalogs | LinkState::XmlManual) {
+                self.report.select(id, Tab::Form);
+            } else {
+                self.report.preview(id);
+                self.open_jssp(Some(id), false);
+            }
             return false;
         }
         if !d.error.is_empty() {
@@ -146,8 +175,16 @@ impl Editor {
         ui.separator();
         let mut keep = true;
         ui.horizontal_wrapped(|ui| {
-            if d.review.replacements > 0 {
-                if primary(ui, "Заменить номера на имена").clicked() && self.apply_report_links(d)
+            if d.review.replacements > 0 || catalogs > 0 {
+                if d.review.replacements > 0
+                    && primary(ui, "Заменить номера на имена").clicked()
+                    && self.apply_report_links(d, false)
+                {
+                    keep = false;
+                }
+                if catalogs > 0
+                    && primary(ui, &format!("Qualifiers → Catalogs · {catalogs}")).clicked()
+                    && self.apply_report_links(d, true)
                 {
                     keep = false;
                 }
@@ -213,7 +250,7 @@ mod tests {
         };
         assert_eq!((d.review.replacements, d.review.warnings), (12, 12));
         assert!(!app.doc.dirty());
-        assert!(app.apply_report_links(&mut d));
+        assert!(app.apply_report_links(&mut d, false));
         let check = app.project().db.review_report_links().unwrap();
         assert_eq!(
             (check.replacements, check.named, check.warnings),
@@ -236,7 +273,7 @@ mod tests {
             })
             .unwrap();
         let current = app.project().rsf().unwrap();
-        assert!(!app.apply_report_links(&mut d));
+        assert!(!app.apply_report_links(&mut d, false));
         assert!(!d.error.is_empty());
         assert_eq!(app.project().rsf().unwrap(), current);
     }

@@ -660,3 +660,249 @@ fn report_editor_offers_index_conversion_only_for_actual_decimal_positions() {
     w.click(&mut app, "Закрыть");
     assert!(!app.doc.dirty());
 }
+
+#[test]
+fn old_xml_connectors_are_changed_by_a_separate_button_in_one_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = Project::open(Path::new("tests/data/models/en/Enterprise activity.rsf")).unwrap();
+    let before = p.rsf().unwrap();
+    let mut app = editor(dir.path(), p, View::Diagram);
+    let mut w = show(&mut app);
+    w.menu(&mut app, "Файл", "Экспорт");
+    w.click(&mut app, "Копия для Java Ramus · RSF…");
+    w.click(&mut app, "Ссылки для Ramus…");
+    assert!(matches!(app.view, View::Reports));
+    assert!(w.shows("Qualifiers → Catalogs · 9"));
+    w.click(&mut app, "Отмена");
+    assert_eq!(app.project().rsf().unwrap(), before);
+    w.menu(&mut app, "Дерево", "Ссылки для Ramus…");
+    w.click(&mut app, "Stuff functions  ·  #768");
+    assert_eq!(app.report.id, 768);
+    assert_eq!(app.project().rsf().unwrap(), before);
+    w.menu(&mut app, "Дерево", "Ссылки для Ramus…");
+    w.click(&mut app, "Qualifiers → Catalogs · 9");
+    let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+    assert_eq!(copy.review_report_links().unwrap().xml_catalogs(), 0);
+    assert!(app.doc.undo());
+    assert!(app.doc.can_undo().is_none());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn legacy_passport_can_preview_the_owner_catalog_before_a_single_undoable_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = Project::open(Path::new("tests/data/models/ru/Пример модели.rsf")).unwrap();
+    let before = p.rsf().unwrap();
+    let mut app = editor(dir.path(), p, View::Reports);
+    app.report.id = 767;
+    let mut w = show(&mut app);
+    w.menu(&mut app, "Файл", "Экспорт");
+    w.click(&mut app, "Копия для Java Ramus · RSF…");
+    w.click(&mut app, "Проверить ответственных…");
+    assert!(w.shows("Проверить для Java Ramus · 22"));
+    w.click(&mut app, "Трудовые ресурсы");
+    assert!(!w.shows("Проверить для Java Ramus · 22"));
+    w.click(&mut app, "Отмена");
+    assert_eq!(app.project().rsf().unwrap(), before);
+    assert!(!app.doc.dirty());
+    w.menu(&mut app, "Модель", "Ответственные по механизмам…");
+    w.click(&mut app, "Трудовые ресурсы");
+    w.click(&mut app, "Применить");
+    let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+    assert_eq!(copy.owner_catalogs().unwrap(), [15].into());
+    assert_eq!(copy.ramus_review().unwrap().manual_owners, 0);
+    assert!(app.doc.undo());
+    assert!(app.doc.can_undo().is_none());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn new_sheet_tab_keeps_the_parent_and_its_selection_when_the_child_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = Project::demo();
+    let root = p.models[0].root;
+    let block = p.page(root).unwrap().blocks[0].id;
+    let before = p.rsf().unwrap();
+    let mut app = editor(dir.path(), p, View::Diagram);
+    app.go(root, Some(Selection::Block(block)));
+    app.open_properties();
+    let mut w = show(&mut app);
+    w.menu(&mut app, "Действия с блоком", "Открыть в новой вкладке");
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(app.doc.page_id(), block);
+    w.key(&mut app, Key::W, Modifiers::COMMAND);
+    assert_eq!(app.tabs.len(), 1);
+    assert_eq!(app.doc.page_id(), root);
+    assert_eq!(app.doc.selected(), Some(Selection::Block(block)));
+    assert_eq!(app.project().rsf().unwrap(), before);
+    assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
+}
+
+#[test]
+fn arrow_label_background_switch_in_properties_survives_reopen_and_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::new("Продажи", Notation::Idef0);
+    let root = p.models[0].root;
+    let id = p
+        .connect(
+            root,
+            End::Free(Point::new(130., 120.)),
+            End::Free(Point::new(540., 120.)),
+            "Счёт",
+        )
+        .unwrap();
+    let before = p.rsf().unwrap();
+    let saved = p.page(root).unwrap().arrow(id).unwrap().transparent;
+    let mut app = editor(dir.path(), p, View::Diagram);
+    app.go(root, Some(Selection::Arrow(id)));
+    app.open_properties();
+    let mut w = show(&mut app);
+    w.click(&mut app, "Прозрачный фон");
+    let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+    let arrow = copy.page(root).unwrap().arrow(id).unwrap();
+    assert_eq!(arrow.transparent, !saved);
+    assert_eq!(arrow.name, "Счёт");
+    assert!(app.doc.undo() && app.doc.can_undo().is_none());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn report_form_label_is_a_separate_persisted_section_and_an_undo_step() {
+    use tamus::report::Section;
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::new("Склад", Notation::Idef0);
+    let q = p.add_catalog("Магазины").unwrap();
+    let mut template = p.standard_report(q).unwrap();
+    let id = p.add_report(-1, "Отгрузки", &template).unwrap();
+    let before = p.rsf().unwrap();
+    let mut app = editor(dir.path(), p, View::Reports);
+    app.report.id = id;
+    let mut w = show(&mut app);
+    w.click(&mut app, "Форма");
+    w.click(&mut app, "+ Надпись");
+    template.sections.push(Section::label("Новая надпись"));
+    let saved = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+    assert_eq!(saved.db.report_template(id).unwrap(), template);
+    assert!(app.doc.undo() && app.doc.can_undo().is_none());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn matrix_menu_creates_a_relation_with_the_chosen_row_source_and_can_undo_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::empty();
+    let a = p.add_catalog("Роли").unwrap();
+    let b = p.add_catalog("Документы").unwrap();
+    p.add_item(a, -1, "Эксперт").unwrap();
+    p.add_item(b, -1, "Акт").unwrap();
+    let before = p.rsf().unwrap();
+    let mut app = editor(dir.path(), p, View::Matrix);
+    let mut w = show(&mut app);
+    w.menu(&mut app, "+  Матрица", "Роли");
+    assert!(w.shows("Связанный классификатор"));
+    let label = w
+        .visible
+        .iter()
+        .rev()
+        .find(|(t, _)| t == "Название")
+        .unwrap()
+        .1;
+    let next = w
+        .visible
+        .iter()
+        .rev()
+        .find(|(t, _)| t == "Тип данных")
+        .unwrap()
+        .1;
+    w.click_at(
+        &mut app,
+        pos2(label.center().x, (label.bottom() + next.top()) * 0.5),
+    );
+    w.text(&mut app, "Согласуют");
+    w.click(&mut app, "Применить");
+    assert!(app.dialog.is_none());
+    let saved = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+    let info = saved.db.matrix_info();
+    assert_eq!(info.len(), 1);
+    let m = &info[0];
+    assert_eq!(
+        (m.left, m.right, m.name.as_str(), m.links),
+        (a, b, "Согласуют", 0)
+    );
+    assert!(app.doc.undo() && app.doc.can_undo().is_none());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn applying_dfds_role_style_filters_by_shared_member_and_keeps_other_dimensions() {
+    use tamus::catalog::{StreamMember, StreamSource};
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::new("Склад", Notation::Dfds);
+    let root = p.models[0].root;
+    let q = p.add_catalog("Сотрудники").unwrap();
+    let who = p.add_item(q, -1, "Курьер").unwrap();
+    let other = p.add_item(q, -1, "Бухгалтер").unwrap();
+    let mut ids = Vec::new();
+    for (i, person) in [who, who, other].into_iter().enumerate() {
+        let id = p
+            .add_block(root, Point::new(90. + i as f64 * 240., 175.), "Роль", 1003)
+            .unwrap();
+        p.apply_role_members(
+            root,
+            id,
+            &[StreamMember {
+                source: StreamSource::Record(person),
+                status: "На смене".into(),
+            }],
+            true,
+        )
+        .unwrap();
+        ids.push(id);
+    }
+    let blocks = &mut p.page_mut(root).unwrap().blocks;
+    blocks[0].fill = 0xff6600;
+    blocks[0].ink = 0x667799;
+    blocks[0].font.size = 16;
+    blocks[0].rect.w = 180.;
+    let mut expected = blocks.clone();
+    expected[1].fill = expected[0].fill;
+    expected[1].ink = expected[0].ink;
+    expected[1].font = expected[0].font.clone();
+    let before = p.rsf().unwrap();
+    let mut app = editor(dir.path(), p, View::Diagram);
+    app.go(root, Some(Selection::Block(ids[0])));
+    app.open_properties();
+    let mut w = show(&mut app);
+    w.menu(&mut app, "Действия с блоком", "Копировать оформление роли…");
+    w.click(&mut app, "Применить");
+    assert_eq!(app.doc.page().unwrap().blocks, expected);
+    assert!(app.doc.undo() && app.doc.can_undo().is_none());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn chart_preferences_keep_the_live_series_when_the_type_changes_and_undo_cleanly() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::empty();
+    let q = p.add_catalog("Объёмы").unwrap();
+    let amount = p.add_column(q, "Итого", "Double", -1).unwrap();
+    let row = p.add_item(q, -1, "Товар").unwrap();
+    p.db.set_cell(row, amount, "5").unwrap();
+    let mut app = editor(dir.path(), p, View::Charts);
+    let mut w = show(&mut app);
+    w.click(&mut app, "+  График");
+    w.click(&mut app, "Создать");
+    let id = app.charts.id;
+    let before = app.project().rsf().unwrap();
+    let mut expected = app.project().db.chart(id).unwrap();
+    assert_eq!(expected.kind, tamus::chart::Kind::Bar);
+    for button in ["Параметры…", "Линейчатая", "Применить"] {
+        w.click(&mut app, button);
+    }
+    assert!(app.dialog.is_none());
+    let saved = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
+    expected.kind = tamus::chart::Kind::Horizontal;
+    assert_eq!(saved.db.chart(id).unwrap(), expected);
+    assert!(app.doc.undo());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}

@@ -1,5 +1,6 @@
 //! Ramus standard reports. Templates and bindings are project data. The
 //! reader deliberately never instantiates the JVM or executes embedded code.
+mod catalog_links;
 mod compatibility;
 mod docx;
 mod format;

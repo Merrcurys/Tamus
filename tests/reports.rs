@@ -524,3 +524,102 @@ fn report_detail_uses_the_table_rows_and_their_own_fields_without_exposing_syste
     p.set_report(id, "План", &t).unwrap();
     assert!(p.generate_report(id, &[]).is_err());
 }
+
+#[test]
+fn report_names_a_catalog_attached_to_a_stream_without_expanding_its_records() {
+    use tamus::catalog::{StreamMember, StreamSource};
+    let mut p = Project::new("Работы", Notation::Idef0);
+    let root = p.models[0].root;
+    let q = p.models[0].qualifier;
+    let before = p
+        .add_block(root, Point::new(155., 120.), "Изготовить", 3)
+        .unwrap();
+    let after = p
+        .add_block(root, Point::new(410., 220.), "Сдать", 3)
+        .unwrap();
+    let a = p
+        .connect(
+            root,
+            End::Block(before, Right, 0.5),
+            End::Block(after, Left, 0.5),
+            "Поставка",
+        )
+        .unwrap();
+    let catalog = p.add_catalog("Материалы").unwrap();
+    p.add_item(catalog, -1, "Сталь").unwrap();
+    p.add_item(catalog, -1, "Медь").unwrap();
+    let stream = p.page(root).unwrap().arrow(a).unwrap().stream;
+    p.apply_stream_members(
+        stream,
+        a,
+        &[StreamMember {
+            source: StreamSource::Catalog(catalog),
+            status: "На складе".into(),
+        }],
+        true,
+    )
+    .unwrap();
+    let mut form = Template::new(q, "Работы");
+    form.sections.push(Section::table(
+        "[Работы.Входы.Классификаторы]",
+        vec![
+            Column::new("Вход", "[Работы.Входы.Название]"),
+            Column::new("Состав", "[Работы.Входы.Классификаторы.Название]"),
+        ],
+    ));
+    let id = p.add_report(-1, "Состав поставки", &form).unwrap();
+    for title in ["Материалы", "Сырьё"] {
+        p = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+        let doc = p.generate_report(id, &[]).unwrap();
+        let cell = format!("{title} (На складе)");
+        assert_eq!(rows(&doc), [[cell.as_str(), cell.as_str()]]);
+        assert!(!doc.html().contains("Сталь"));
+        assert!(!doc.html().contains("Медь"));
+        if title == "Материалы" {
+            p.rename_catalog(catalog, "Сырьё").unwrap();
+        }
+    }
+}
+
+#[test]
+fn enterprise_activity_reports_six_material_resources_links_in_their_own_rows() {
+    let path = Path::new("tests/data/models/en/Enterprise activity.rsf");
+    let p = Project::open(path).unwrap();
+    let report = p.generate_report(767, &[]).unwrap();
+    let items = rows(&report);
+    let linked: Vec<_> = items
+        .iter()
+        .filter(|row| row.get(1).is_some_and(|item| item == "Material resources"))
+        .map(|row| row[2].as_str())
+        .collect();
+    assert_eq!(linked.len(), 6);
+    // XMLReportEngine on the teaching example with Java's Catalogs alias.
+    // 810 and 777 are in the same stream bucket. Sector 271 is missing.
+    let positions = items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, row)| {
+            (row.get(1)?.as_str() == "Material resources").then_some((i, row[0].as_str()))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(items.len(), 151);
+    assert_eq!(
+        positions,
+        [
+            (118, "1"),
+            (123, "1"),
+            (124, "2"),
+            (141, "1"),
+            (142, "1"),
+            (143, "2")
+        ]
+    );
+    for responsible in [
+        "Department of purchases",
+        "Industrial staff",
+        "Department of purchases; Industrial staff",
+    ] {
+        assert_eq!(linked.iter().filter(|s| **s == responsible).count(), 2);
+    }
+    assert_eq!(p.db.stream_catalog(12), Some(17));
+}

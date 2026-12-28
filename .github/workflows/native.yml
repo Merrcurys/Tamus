@@ -186,6 +186,8 @@ jobs:
         run: |
           python3 -B checks/test_progress.py
           python3 -B checks/test_line_gaps.py
+          python3 -B checks/test_ui_profiles.py
+          python3 -B checks/test_ui_scenarios.py
           python3 -B checks/progress.py checks/coverage_48.json
           python3 -B checks/trial_copies.py target/debug/tamus
           python3 -B checks/model_handoff.py target/debug/tamus

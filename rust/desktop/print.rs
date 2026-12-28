@@ -785,6 +785,37 @@ mod tests {
         );
     }
     #[test]
+    fn page_setup_updates_preview_dimensions_without_altering_diagram_sheets() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = Editor::new(Preferences::from_dir(dir.path().to_owned()));
+        app.request(Request::Demo);
+        let before = app.project().rsf().unwrap();
+        let mut w = crate::desktop::test_window::Window::new(&mut app, vec2(1440., 980.));
+        w.menu(&mut app, "Файл", "Предпросмотр и печать…");
+        let originals = app.printing.ids();
+        let paper = app.printing.options.paper.title();
+        w.click(&mut app, paper);
+        w.click(&mut app, Paper::A3.title());
+        w.click(&mut app, Orientation::Landscape.title());
+        w.click(&mut app, Orientation::Portrait.title());
+        w.click(&mut app, "По сторонам");
+        assert!(app.printing.separate);
+        assert_eq!(app.printing.options.paper, Paper::A3);
+        assert_eq!(app.printing.options.orientation, Orientation::Portrait);
+        let pages = app.printing.previews(&app.project().models[0]).unwrap();
+        assert!(!pages.is_empty());
+        for p in pages {
+            let (width, height) = p.mm();
+            assert!((width - 297.).abs() < 0.01 && (height - 420.).abs() < 0.01);
+        }
+        assert_eq!(app.printing.ids(), originals);
+        assert!(app.printing.has_preview() && !app.printing.busy());
+        w.click(&mut app, "Закрыть");
+        assert!(!app.doc.dirty() && app.dialog.is_none());
+        assert_eq!(app.project().rsf().unwrap(), before);
+    }
+
+    #[test]
     fn marks_start_in_tree_order_and_invalid_margins_block_output() {
         let p = Project::demo();
         let m = &p.models[0];

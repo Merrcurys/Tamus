@@ -41,6 +41,8 @@ pub enum LinkState {
     RowIndex,
     RowExpression,
     PossibleRowId,
+    XmlCatalogs,
+    XmlManual,
     Unreadable,
 }
 
@@ -72,6 +74,10 @@ impl TemplateLink {
             LinkState::PossibleRowId => {
                 "У строки getId() и id дают номер в группе. Идентификатор — getElementId().".into()
             }
+            LinkState::XmlCatalogs => {
+                "Путь XML · в Ramus для потока нужно Catalogs вместо Qualifiers".into()
+            }
+            LinkState::XmlManual => "Проверьте путь Qualifiers в XML вручную".into(),
             LinkState::Unreadable => "Не удалось разобрать шаблон".into(),
         }
     }
@@ -85,7 +91,14 @@ pub struct LinkReview {
     pub warnings: usize,
 }
 impl LinkReview {
-    fn push(&mut self, entry: TemplateLink) {
+    pub fn xml_catalogs(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|item| item.state == LinkState::XmlCatalogs)
+            .map(|item| item.count)
+            .sum()
+    }
+    pub(super) fn push(&mut self, entry: TemplateLink) {
         if entry.state == LinkState::Ready {
             self.replacements += entry.count;
         } else {

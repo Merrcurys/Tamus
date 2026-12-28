@@ -231,3 +231,145 @@ fn report_link_check_shows_unresolved_dynamic_ambiguous_and_unknown_templates() 
     assert_eq!(p.db.jssp(broken).unwrap(), "<% unsupported @ %>");
     assert_eq!(p.db.review_report_links().unwrap().warnings, 7);
 }
+
+fn english_report_sample() -> Project {
+    Project::open(std::path::Path::new(
+        "tests/data/models/en/Enterprise activity.rsf",
+    ))
+    .unwrap()
+}
+
+#[test]
+fn the_english_xml_copy_corrects_nine_connectors_and_preserves_every_other_stream() {
+    let source = english_report_sample();
+    let review = source.review_report_links().unwrap();
+    assert_eq!(review.xml_catalogs(), 9);
+    assert_eq!(review.replacements, 0);
+    assert_eq!(review.warnings, 2);
+    assert_eq!(source.ramus_review().unwrap().report_checks.warnings, 2);
+    let mut p = source.clone();
+    assert_eq!(p.use_report_names().unwrap(), 0);
+    assert_eq!(source.rsf().unwrap(), p.rsf().unwrap());
+    assert_eq!(p.use_xml_catalogs().unwrap(), 9);
+    let mut copy = Project::from_rsf(&p.rsf().unwrap()).unwrap();
+    assert_eq!(copy.use_xml_catalogs().unwrap(), 0);
+    assert!(copy.review_report_links().unwrap().items.is_empty());
+    assert_eq!(source.db.files().count(), copy.db.files().count());
+    let mut changed = 0;
+    for (path, data) in source.db.files() {
+        let expected = match path {
+            "elements/767/17/report.1.xml" | "elements/768/17/report.1.xml" => {
+                let text = std::str::from_utf8(data).unwrap();
+                changed += text.matches(".Qualifiers").count();
+                text.replace(".Qualifiers", ".Catalogs").into_bytes()
+            }
+            _ => data.to_vec(),
+        };
+        assert_eq!(copy.db.file(path).unwrap(), expected, "{path}");
+    }
+    assert_eq!(changed, 9);
+    for id in [767, 768] {
+        assert_eq!(
+            copy.generate_report(id, &[]).unwrap().html(),
+            source.generate_report(id, &[]).unwrap().html()
+        );
+    }
+}
+
+#[test]
+fn xml_conversion_respects_path_boundaries_literal_text_and_scripts() {
+    use tamus::report::{Column, Section};
+    let mut p = Project::demo();
+    let q = p.add_catalog("Qualifiers").unwrap();
+    p.add_item(q, -1, "Точка").unwrap();
+    let mut t = Template::new(q, "");
+    t.sections.push(Section::label(
+        r"Qualifiers · [Qualifiers.Name] · [Потоки.Qualifiers] · \[Потоки.Qualifiers.Name\]",
+    ));
+    t.sections.push(Section::label(r"До [Потоки.Qualifiers.Name] и [Streams. Qualifiers .Name] после [Qualifiers.Поле\.Qualifiers]"));
+    t.sections.push(Section::table(
+        "[Потоки.Qualifiers]",
+        vec![Column::new("Qualifiers", "[Потоки.Qualifiers.Название]")],
+    ));
+    let id = p.add_report(-1, "Пример", &t).unwrap();
+    let script = r#"<p>[Streams.Qualifiers.Name]</p><%= data.getReport("Пример") %>"#;
+    let jssp = p.add_jssp(-1, "JSSP", script, None, false).unwrap();
+    assert_eq!(p.review_report_links().unwrap().xml_catalogs(), 4);
+    assert_eq!(p.use_xml_catalogs().unwrap(), 4);
+    let got = p.db.report_template(id).unwrap();
+    assert_eq!(got.sections[0], t.sections[0]);
+    assert_eq!(
+        got.sections[1].props().get("Text"),
+        r"До [Потоки.Catalogs.Name] и [Streams. Catalogs .Name] после [Qualifiers.Поле\.Qualifiers]"
+    );
+    assert_eq!(got.sections[2].props().get("Quary"), "[Потоки.Catalogs]");
+    assert_eq!(p.db.jssp(jssp).unwrap(), script);
+    assert_eq!(p.use_xml_catalogs().unwrap(), 0);
+}
+
+#[test]
+fn unverifiable_xml_does_not_get_a_partial_rewrite() {
+    use tamus::report::{LinkState, Section};
+    let mut p = Project::demo();
+    let mut t = Template::new(p.models[0].qualifier, "");
+    t.sections.push(Section::label("[Streams.Qualifiers.Name]"));
+    t.sections
+        .push(Section::label("[Нет источника.Inputs.Qualifiers.Name]"));
+    let id = p.add_report(-1, "Сомнительный путь", &t).unwrap();
+    let review = p.review_report_links().unwrap();
+    assert_eq!(review.xml_catalogs(), 0);
+    assert!(
+        review
+            .items
+            .iter()
+            .any(|r| r.caller == id && r.state == LinkState::XmlManual)
+    );
+    let before = p.rsf().unwrap();
+    assert_eq!(p.use_xml_catalogs().unwrap(), 0);
+    assert_eq!(p.rsf().unwrap(), before);
+}
+
+#[test]
+fn xml_command_must_write_a_separate_new_copy() {
+    use std::{fs, process::Command};
+    let dir = tempfile::tempdir().unwrap();
+    let name = "example.rsf";
+    let out = "copy.rsf";
+    let source = dir.path().join(name);
+    let target = dir.path().join(out);
+    let bytes = english_report_sample().rsf().unwrap();
+    fs::write(&source, &bytes).unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_tamus"))
+            .current_dir(dir.path())
+            .args(["report-links", name])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let list = call(&[]);
+    assert!(list.status.success());
+    let text = String::from_utf8(list.stdout).unwrap();
+    assert!(text.contains("Можно заменить в JSSP 0"));
+    assert!(text.contains("Qualifiers → Catalogs · 9"));
+    assert!(!call(&["--xml-catalogs"]).status.success());
+    assert!(!call(&["--xml-catalogs", "--output", name]).status.success());
+    let args = ["--xml-catalogs", "--output", out];
+    let result = call(&args);
+    assert!(result.status.success());
+    let feedback = String::from_utf8(result.stdout).unwrap();
+    assert!(feedback.contains("Заменено связей XML в копии 9"));
+    assert!(!feedback.contains("добавьте --xml-catalogs"));
+    let saved = fs::read(&target).unwrap();
+    assert!(!call(&args).status.success());
+    assert_eq!(fs::read(&target).unwrap(), saved);
+    assert_eq!(fs::read(&source).unwrap(), bytes);
+    assert_eq!(
+        Project::from_rsf(&saved)
+            .unwrap()
+            .review_report_links()
+            .unwrap()
+            .xml_catalogs(),
+        0
+    );
+}

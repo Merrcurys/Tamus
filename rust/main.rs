@@ -235,6 +235,9 @@ enum ProjectFilesCmd {
         /// Сохранить дробные константы Eval с явным разделителем для разных языков Ramus
         #[arg(long, requires = "output")]
         safe_decimals: bool,
+        /// Добавить классификатор ответственных в проверку и копию (имя или #номер). Можно повторять.
+        #[arg(long = "owner-catalog", value_name = "КЛАССИФИКАТОР")]
+        owner_catalogs: Vec<String>,
         /// Машиночитаемая сводка без имён объектов и путей
         #[arg(long)]
         json: bool,
@@ -500,6 +503,9 @@ enum ReportsCmd {
         /// Новый RSF или каталог .ramus. Без этого параметра проект не меняется
         #[arg(long)]
         output: Option<PathBuf>,
+        /// В копии заменить только связи Qualifiers на Catalogs в стандартных XML
+        #[arg(long, requires = "output")]
+        xml_catalogs: bool,
     },
     /// Сформировать HTML, PDF, Word, Excel, XML DocBook или выгрузить шаблон XML или JSSP
     Report {
@@ -644,6 +650,34 @@ fn save_transfer(p: &Project, output: &Path) -> Result<()> {
     }
     save(p, output)
 }
+
+/// Extend the set for this preview or copy only. Existing assignments and
+/// unavailable catalogs in legacy files must survive the round trip.
+fn add_owner_catalogs(p: &mut Project, names: &[String]) -> Result<usize> {
+    if names.is_empty() {
+        return Ok(0);
+    }
+    let mut groups = p.owner_catalogs()?;
+    let before = groups.len();
+    let catalogs = p.catalogs();
+    for name in names {
+        let mut ids = catalogs.iter().filter_map(|row| {
+            let id = row.qualifier();
+            (row.get("QUALIFIER_NAME") == name || format!("#{id}") == *name).then_some(id)
+        });
+        let id = ids
+            .next()
+            .context("Не найден классификатор ответственных. Проверьте имя или номер.")?;
+        ensure!(
+            ids.next().is_none(),
+            "Неоднозначный классификатор ответственных. Уточните имя или номер."
+        );
+        groups.insert(id);
+    }
+    p.set_owner_catalogs(&groups)?;
+    Ok(groups.len() - before)
+}
+
 fn main() -> Result<()> {
     execute(Cli::parse(), std::io::stdout())
 }
@@ -773,9 +807,11 @@ fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
             input,
             output,
             safe_decimals,
+            owner_catalogs,
             json,
         })) => {
-            let p = load(&input)?;
+            let mut p = load(&input)?;
+            let added = add_owner_catalogs(&mut p, &owner_catalogs)?;
             let review = p.ramus_review()?;
             if let Some(path) = &output {
                 if safe_decimals {
@@ -788,6 +824,18 @@ fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
                 writeln!(output_stream, "{}", serde_json::to_string_pretty(&review)?)?;
             } else {
                 writeln!(output_stream, "{}", review.summary())?;
+                if !owner_catalogs.is_empty() {
+                    writeln!(
+                        output_stream,
+                        "Добавлено классификаторов ответственных для проверки · {added}"
+                    )?;
+                }
+                if review.manual_owners > 0 {
+                    writeln!(
+                        output_stream,
+                        "Чтобы проверить назначение по механизмам, укажите --owner-catalog и имя классификатора."
+                    )?;
+                }
                 if let Some(path) = output {
                     if safe_decimals {
                         writeln!(
@@ -972,11 +1020,15 @@ fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
             p.add_chart_set(&name, &tamus::chart::layout(&ids))?;
             save(&p, &output)
         }
-        Some(Command::Reports(ReportsCmd::ReportLinks { input, output })) => {
+        Some(Command::Reports(ReportsCmd::ReportLinks {
+            input,
+            output,
+            xml_catalogs,
+        })) => {
             let mut p = load(&input)?;
-            let review = p.db.review_report_links()?;
+            let review = p.review_report_links()?;
             println!(
-                "По имени {}   ·   Можно заменить {}   ·   Проверьте вручную {}",
+                "JSSP по имени {}   ·   Можно заменить в JSSP {}   ·   Проверьте вручную {}",
                 review.named, review.replacements, review.warnings
             );
             for item in &review.items {
@@ -988,10 +1040,22 @@ fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
                     item.count
                 );
             }
+            if !xml_catalogs && review.xml_catalogs() > 0 {
+                println!(
+                    "XML · Qualifiers → Catalogs · {} · для отдельной копии добавьте --xml-catalogs --output ФАЙЛ",
+                    review.xml_catalogs()
+                );
+            }
             if let Some(path) = output {
-                let count = p.use_report_names()?;
-                save_transfer(&p, &path)?;
-                println!("Заменено ссылок в копии {count}");
+                if xml_catalogs {
+                    let count = p.use_xml_catalogs()?;
+                    save_transfer(&p, &path)?;
+                    println!("Заменено связей XML в копии {count}");
+                } else {
+                    let count = p.use_report_names()?;
+                    save_transfer(&p, &path)?;
+                    println!("Заменено ссылок в копии {count}");
+                }
             }
             Ok(())
         }

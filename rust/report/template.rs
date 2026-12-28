@@ -338,3 +338,17 @@ impl Template {
         Ok(out.into_bytes())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn updating_bindings_rejects_an_unrelated_structure_change() {
+        let mut template = Template::new(1, "Цех");
+        template.sections.push(Section::label("Сводка"));
+        let original = template.xml().unwrap();
+        template.sections.push(Section::label("Вторая строка"));
+        let error = template.with_bindings(&original).unwrap_err();
+        assert!(error.to_string().contains("структуры отчёта"));
+    }
+}

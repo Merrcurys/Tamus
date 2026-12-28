@@ -34,6 +34,25 @@ impl Editor {
                     ui.label(subtle(right));ui.strong(r.to_string());ui.end_row();
                 }
             });
+            // Put actions before long module descriptions, so the first
+            // screen also shows how to resolve a possible report mismatch.
+            if review.manual_owners > 0 {
+                ui.separator();
+                ui.colored_label(palette().amber, format!("XML-отчёты · проверьте назначения ответственных · {}", review.manual_owners));
+                if ui.button("Проверить ответственных…").clicked() {
+                    self.open_owners();
+                    keep = false;
+                }
+            }
+            if let Some(message) = review.report_checks.explanation() {
+                ui.separator();
+                ui.colored_label(palette().amber, message);
+                if ui.button("Ссылки для Ramus…").clicked() {
+                    self.switch(View::Reports);
+                    self.check_report_links();
+                    keep = false;
+                }
+            }
             ui.separator();
             if review.unused_doc_way {
                 ui.colored_label(palette().amber,"В проекте указан пустой модуль Doc.Way");
@@ -52,10 +71,6 @@ impl Editor {
                 ui.separator();
                 ui.colored_label(palette().amber,review.type_warning());
             }
-            if let Some(message) = review.report_checks.explanation() {
-                ui.separator();
-                ui.colored_label(palette().amber, message);
-            }
             let dates=review.timestamps.explanation();
             if !dates.is_empty() {
                 ui.separator();
@@ -69,14 +84,6 @@ impl Editor {
                 ui.label(warning);
                 if explicit {
                     ui.label("В отдельной копии можно заменить 1.25 на N('1.25';'.') и так же указать разделитель для остальных дробей. Текст в кавычках и скрипты сохранятся.");
-                }
-            }
-            if review.manual_owners>0 {
-                ui.separator();
-                ui.label(format!("Ручные назначения, которые могут отличаться в XML-отчётах Ramus, — {}.",review.manual_owners));
-                if ui.button("Проверить ответственных…").clicked(){
-                    self.open_owners();
-                    keep=false;
                 }
             }
         });

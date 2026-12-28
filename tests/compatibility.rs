@@ -111,3 +111,105 @@ fn legacy_ru_file_only_relaxes_an_empty_dependency_and_preserves_every_other_ent
         );
     }
 }
+
+#[test]
+fn cli_owner_catalogs_extend_only_the_preview_and_new_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.rsf");
+    let out = dir.path().join("copy.rsf");
+    let mut p = Project::demo();
+    let team = p.add_catalog("Участники заказа").unwrap();
+    let second = p.add_catalog("Сотрудники филиала").unwrap();
+    let third = p.add_catalog("Совет проекта").unwrap();
+    // A name can look like the numeric selector of another catalog.
+    let ambiguous = format!("#{team}");
+    p.add_catalog(&ambiguous).unwrap();
+    p.set_owner_catalogs(&[team].into()).unwrap();
+    let bytes = p.rsf().unwrap();
+    fs::write(&source, &bytes).unwrap();
+    let call = |names: &[&str], save: bool, json: bool| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_tamus"));
+        c.arg("ramus-copy").arg(&source);
+        for name in names {
+            c.arg("--owner-catalog").arg(name);
+        }
+        if save {
+            c.arg("--output").arg(&out).arg("--safe-decimals");
+        }
+        if json {
+            c.arg("--json");
+        }
+        c.output().unwrap()
+    };
+    let number = format!("#{third}");
+    let names = ["Сотрудники филиала", &number, "Совет проекта"];
+    let preview = call(&names, false, false);
+    assert!(
+        preview.status.success(),
+        "{}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    assert!(String::from_utf8_lossy(&preview.stdout).contains("для проверки · 2"));
+    assert!(!out.exists());
+    assert!(
+        !call(&["Сотрудники филиала", "#99999999"], true, false)
+            .status
+            .success()
+    );
+    assert!(!call(&[&p.models[0].name], true, false).status.success());
+    let rejected = call(&[&ambiguous], true, false);
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("Неоднозначный"));
+    assert!(!out.exists());
+    let saved = call(&names, true, true);
+    assert!(
+        saved.status.success(),
+        "{}",
+        String::from_utf8_lossy(&saved.stderr)
+    );
+    let json = String::from_utf8(saved.stdout).unwrap();
+    assert!(serde_json::from_str::<serde_json::Value>(&json).is_ok());
+    assert!(!json.contains("филиала") && !json.contains("Совет проекта"));
+    let copy = Project::open(&out).unwrap();
+    assert_eq!(copy.owner_catalogs().unwrap(), [team, second, third].into());
+    let prior = fs::read(&out).unwrap();
+    assert!(!call(&["Сотрудники филиала"], true, true).status.success());
+    assert_eq!(prior, fs::read(&out).unwrap());
+    assert_eq!(bytes, fs::read(&source).unwrap());
+}
+
+#[test]
+fn cli_can_check_the_legacy_owner_selection_before_writing_a_ramus_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = Path::new("tests/data/models/ru/Пример модели.rsf");
+    let output = dir.path().join("selected.rsf");
+    let cli = || {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_tamus"));
+        c.arg("ramus-copy")
+            .arg(source)
+            .args(["--owner-catalog", "Трудовые ресурсы", "--json"]);
+        c
+    };
+    let original = fs::read(source).unwrap();
+    let before = Project::from_rsf(&original).unwrap();
+    assert!(before.owner_catalogs().unwrap().is_empty());
+    assert_eq!(before.ramus_review().unwrap().manual_owners, 22);
+    let preview = cli().output().unwrap();
+    assert!(preview.status.success());
+    let saved = cli().arg("--output").arg(&output).output().unwrap();
+    assert!(
+        saved.status.success(),
+        "{}",
+        String::from_utf8_lossy(&saved.stderr)
+    );
+    assert_eq!(preview.stdout, saved.stdout);
+    let p = Project::open(&output).unwrap();
+    assert_eq!(p.owner_catalogs().unwrap(), [15].into());
+    let json: serde_json::Value = serde_json::from_slice(&saved.stdout).unwrap();
+    assert_eq!(json["manual_owners"], 0);
+    assert_eq!(
+        p.ramus_review().unwrap().manual_owners,
+        json["manual_owners"]
+    );
+    assert_eq!(original, fs::read(source).unwrap());
+}

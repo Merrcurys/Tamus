@@ -58,7 +58,7 @@ enum Scope {
     Participants,
 }
 
-struct Schema<'a> {
+pub(super) struct Schema<'a> {
     db: &'a Database,
     groups: BTreeMap<Id, &'a str>,
     models: BTreeSet<Id>,
@@ -235,6 +235,22 @@ impl Schema<'_> {
         })
     }
 
+    // Only the stream-to-catalog connector has this historical spelling.
+    // The same word can be a user's source, column, table or projection.
+    pub(super) fn catalog_steps(&self, words: &[String]) -> Result<Vec<usize>> {
+        let mut steps = Vec::new();
+        if words.iter().skip(1).any(|s| s == "Qualifiers") {
+            let mut scope = self.source(&words[0])?;
+            for (i, name) in words.iter().enumerate().skip(1) {
+                if scope == Scope::Streams && name == "Qualifiers" {
+                    steps.push(i);
+                }
+                (scope, _) = self.follow(scope, name)?;
+            }
+        }
+        Ok(steps)
+    }
+
     fn suggest(&self, scope: Scope) -> Vec<QueryStep> {
         let mut options = vec![];
         if scope == Scope::Streams {
@@ -284,10 +300,8 @@ impl Schema<'_> {
     }
 }
 impl Project {
-    /// Suggestions follow the schema even when the query would return no
-    /// records. Scope changes never change the underlying report by themselves.
-    pub fn report_query_hints(&self, raw: &str) -> Result<QueryHints> {
-        let schema = Schema {
+    pub(super) fn report_schema(&self) -> Schema<'_> {
+        Schema {
             db: &self.db,
             groups: self
                 .report_sources()
@@ -295,7 +309,13 @@ impl Project {
                 .map(|r| (r.qualifier(), r.get("QUALIFIER_NAME")))
                 .collect(),
             models: self.models.iter().map(|m| m.qualifier).collect(),
-        };
+        }
+    }
+
+    /// Suggestions follow the schema even when the query would return no
+    /// records. Scope changes never change the underlying report by themselves.
+    pub fn report_query_hints(&self, raw: &str) -> Result<QueryHints> {
+        let schema = self.report_schema();
         let words = query::words(raw)?;
         let mut scope = schema.source(&words[0])?;
         let mut steps = vec![schema.step(&words[0], scope, false)];

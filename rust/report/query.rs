@@ -19,11 +19,20 @@ pub fn escape_name(s: &str) -> String {
 }
 
 pub(super) fn words(input: &str) -> Result<Vec<String>> {
+    visit_words(input, |_| {})
+}
+
+pub(super) fn visit_words(
+    input: &str,
+    mut visit: impl FnMut(std::ops::Range<usize>),
+) -> Result<Vec<String>> {
     let trimmed = input.trim();
     let path = trimmed
         .strip_prefix('[')
         .and_then(|v| v.strip_suffix(']'))
         .unwrap_or(trimmed);
+    let offset = input.len() - input.trim_start().len() + usize::from(trimmed.len() != path.len());
+    let mut start = offset;
     let mut parts = vec![];
     let mut word = String::new();
     let mut chars = path.chars();
@@ -31,6 +40,9 @@ pub(super) fn words(input: &str) -> Result<Vec<String>> {
         match c {
             '\\' => word.push(chars.next().context("Оборвано экранирование")?),
             '.' => {
+                let next = offset + path.len() - chars.as_str().len();
+                visit(start..next - 1);
+                start = next;
                 parts.push(word.trim().to_owned());
                 ensure!(parts.len() <= 32, "Слишком длинная цепочка связей");
                 word.clear();
@@ -38,6 +50,7 @@ pub(super) fn words(input: &str) -> Result<Vec<String>> {
             _ => word.push(c),
         }
     }
+    visit(start..offset + path.len());
     parts.push(word.trim().into());
     ensure!(
         parts.iter().all(|s| !s.is_empty()),
@@ -53,6 +66,16 @@ enum Part {
     Field(Vec<String>, String),
 }
 fn parts(input: &str) -> Result<Vec<Part>> {
+    parse_parts(input, |_| {})
+}
+
+pub(super) fn fields(input: &str) -> Result<Vec<std::ops::Range<usize>>> {
+    let mut spans = Vec::new();
+    parse_parts(input, |range| spans.push(range))?;
+    Ok(spans)
+}
+
+fn parse_parts(input: &str, mut visit: impl FnMut(std::ops::Range<usize>)) -> Result<Vec<Part>> {
     let mut result = Vec::new();
     let mut word = String::new();
     let mut chars = input.chars();
@@ -74,6 +97,7 @@ fn parts(input: &str) -> Result<Vec<Part>> {
                 if !word.is_empty() {
                     result.push(Part::Text(std::mem::take(&mut word)));
                 }
+                let start = input.len() - chars.as_str().len();
                 let mut field = String::new();
                 loop {
                     let c = chars
@@ -92,6 +116,7 @@ fn parts(input: &str) -> Result<Vec<Part>> {
                     path.len() > 1,
                     "Укажите классификатор и поле в ссылке [{field}]"
                 );
+                visit(start..input.len() - chars.as_str().len() - 1);
                 let name = path.pop().unwrap();
                 result.push(Part::Field(path, name));
             }
