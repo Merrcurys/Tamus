@@ -1,0 +1,91 @@
+[workspace]
+members = ["rust/winprint", "packaging"]
+resolver = "3"
+
+[package]
+name = "tamus"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.92"
+license = "GPL-3.0-only"
+description = "Native IDEF0 and DFD modeller for Ramus projects"
+repository = "https://github.com/Merrcurys/Tamus"
+default-run = "tamus"
+
+[lib]
+path = "rust/lib.rs"
+
+[[bin]]
+name = "tamus"
+path = "rust/main.rs"
+
+[features]
+default = ["desktop"]
+screenshot = ["desktop"]
+windowed = ["desktop"]
+desktop = ["dep:eframe", "dep:rfd", "dep:directories", "dep:wgpu", "dep:tamus-winprint", "dep:ashpd", "dep:futures-lite"]
+
+[dependencies]
+anyhow = "1"
+fastrand = "2"
+ttf-parser = "0.25"
+pdf-writer = "0.12"
+base64 = "0.22"
+unicode-normalization = "0.1"
+csv = "1"
+encoding_rs = "0.8"
+calamine = "0.31"
+rust_xlsxwriter = "0.92"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+tempfile = "3"
+zip = { version = "6", default-features = false, features = ["deflate"] }
+resvg = "0.45"
+svg2pdf = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
+eframe = { version = "0.32.3", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "accesskit"] }
+rfd = { version = "0.15", optional = true }
+directories = { version = "6", optional = true }
+sha2 = "0.10.9"
+getrandom = "0.4"
+subtle = "2"
+zeroize = "1"
+url = "2"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "net", "time"] }
+html5gum = { version = "0.8", default-features = false }
+
+# Use the system certificate store for enterprise Macs and PCs. Linux
+# bundles its TLS implementation so portable builds need no libssl ABI.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+# winit reports no theme on Linux. Use the same portal and async runtime
+# already used by the file dialog on X11 and Wayland.
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.11", optional = true, default-features = false, features = ["async-std"] }
+futures-lite = { version = "2", optional = true }
+
+# DX12 includes the Windows software adapter when a vendor OpenGL driver
+# isn't installed. Keep glow for machines with older graphics drivers.
+[target.'cfg(windows)'.dependencies]
+tamus-winprint = { path = "rust/winprint", optional = true }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+eframe = { version = "0.32.3", optional = true, default-features = false, features = ["wgpu"] }
+wgpu = { version = "25", optional = true, default-features = false, features = ["dx12"] }
+
+[build-dependencies]
+winresource = {version = "0.1", default-features = false}
+
+[profile.release]
+strip = true
+lto = "thin"

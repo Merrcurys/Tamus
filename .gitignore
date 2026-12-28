@@ -9,3 +9,8 @@ test*.tamus
 Tamus.exe
 src-tauri/target/
 src-tauri/gen/
+
+# Native Rust application
+/target/
+*.tamus-key
+*.tamus-server/

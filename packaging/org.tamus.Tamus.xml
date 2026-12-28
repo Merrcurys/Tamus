@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-ramus-project">
+    <comment>Ramus project</comment>
+    <comment xml:lang="ru">Проект Ramus</comment>
+    <glob pattern="*.rsf"/>
+    <glob pattern="project.ramus"/>
+  </mime-type>
+  <mime-type type="application/x-tamus-project">
+    <comment>Tamus project</comment>
+    <comment xml:lang="ru">Проект Tamus</comment>
+    <glob pattern="*.tamus"/>
+  </mime-type>
+</mime-info>

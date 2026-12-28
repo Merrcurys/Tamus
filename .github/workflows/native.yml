@@ -1,0 +1,419 @@
+name: Native Tamus
+
+on:
+  push:
+    branches: [main, sareff/ramus-rust]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - rust/**
+      - tests/**
+      - packaging/**
+      - examples/**
+      - src/base.rsf
+      - .github/workflows/native.yml
+      - .github/actions/archive/**
+  pull_request:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - rust/**
+      - tests/**
+      - packaging/**
+      - examples/**
+      - src/base.rsf
+      - .github/workflows/native.yml
+      - .github/actions/archive/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.label }}
+    # Each OS/architecture keeps its own queue. A slow universal disk image
+    # should not delay testing an unrelated Windows installer on a later push.
+    concurrency:
+      group: native-${{ github.ref }}-${{ matrix.label }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    strategy:
+      fail-fast: false
+      # Only development branch pushes can select one or both Linux jobs.
+      # Keep the same glibc baseline on x64 and ARM64. All pull requests,
+      # manual runs and main pushes use the complete matrix.
+      matrix: >-
+        ${{ fromJSON(
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/sareff/ramus-rust' &&
+          contains(github.event.head_commit.message, '[linux-only]') &&
+          '{"include":[{"os":"ubuntu-22.04","label":"linux-x86_64"}]}' ||
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/sareff/ramus-rust' &&
+          contains(github.event.head_commit.message, '[linux-packages]') &&
+          '{"include":[
+            {"os":"ubuntu-22.04","label":"linux-x86_64"},
+            {"os":"ubuntu-22.04-arm","label":"linux-arm64"}
+          ]}' ||
+          '{"include":[
+            {"os":"ubuntu-22.04","label":"linux-x86_64"},
+            {"os":"ubuntu-22.04-arm","label":"linux-arm64"},
+            {"os":"windows-2022","label":"windows-x64"},
+            {"os":"windows-11-arm","label":"windows-arm64"},
+            {"os":"macos-26","label":"macos-arm64"},
+            {"os":"macos-15-intel","label":"macos-x86_64"}
+          ]}'
+        ) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        if: matrix.label != 'windows-arm64'
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version --verbose
+      - name: Verify native macOS toolchain
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          case "${{ matrix.label }}" in
+            macos-arm64)  arch=aarch64 ;;
+            macos-x86_64) arch=x86_64 ;;
+          esac
+          rustc --version --verbose | grep -Fx "host: $arch-apple-darwin"
+      - name: Windows 11 ARM64 toolchain
+        if: matrix.label == 'windows-arm64'
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
+          rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal --no-self-update
+          rustup default stable-aarch64-pc-windows-msvc
+          rustc --version --verbose
+      - name: Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxinerama1 xvfb xauth weston
+      - name: Check formatting and lint
+        id: lint
+        if: matrix.label == 'linux-x86_64'
+        run: |
+          rustup component add clippy rustfmt
+          status=0
+          cargo fmt --all -- --check || status=1
+          cargo clippy --locked --workspace --all-targets -- -D warnings || status=1
+          exit "$status"
+      - name: Native tests
+        # A failed lint step remains a failure and still blocks all packages.
+        if: ${{ !cancelled() && (success() || steps.lint.outcome == 'failure') }}
+        # Report all failed test binaries in one run. A failure still blocks packaging.
+        run: cargo test --locked --workspace --no-fail-fast
+      - name: Build native UI test and convert the demo
+        shell: bash
+        run: |
+          cargo build --locked --features screenshot
+          if [ "$RUNNER_OS" = Linux ]; then
+            # Regressions in the size of the CLI parser are easiest to see in debug.
+            (ulimit -s 768 && target/debug/tamus --version && target/debug/tamus --help >/dev/null)
+          fi
+          target/debug/tamus demo target/sample.rsf
+          target/debug/tamus find target/sample.rsf А1 --json --limit 1 >target/hits.json
+          grep -q '"kind": "block"' target/hits.json
+          grep -q '"code": "A1"' target/hits.json
+          target/debug/tamus reflow target/sample.rsf target/reflow.rsf --page A0
+          target/debug/tamus check target/reflow.rsf
+          target/debug/tamus trace target/reflow.rsf --page A0 --arrow Заказ --json >target/trace.json
+          grep -q '"block_code": "A1"' target/trace.json
+          for example in order helpdesk team cost; do
+            target/debug/tamus demo "target/$example.rsf" --example "$example"
+            target/debug/tamus check "target/$example.rsf"
+          done
+          target/debug/tamus links target/order.rsf Оператор --to "Заявка на сборку" --json >target/links.json
+          grep -q '"relation": "document"' target/links.json
+          grep -q '"relation": "owner"' target/links.json
+          target/debug/tamus convert target/sample.rsf target/sample.idl --encoding windows-1251
+          target/debug/tamus convert target/sample.idl target/from-idl.rsf
+          target/debug/tamus check target/from-idl.rsf
+          target/debug/tamus copy target/sample.rsf target/branch.rsf --node A1
+          target/debug/tamus paste target/sample.rsf target/branch.rsf target/joined.rsf --node A2
+          target/debug/tamus compare target/sample.rsf target/joined.rsf --json >target/diff.json
+          grep -q '"state": "added"' target/diff.json
+          target/debug/tamus merge target/sample.rsf target/sample.rsf target/joined.rsf target/merged.rsf
+          target/debug/tamus compare target/merged.rsf target/joined.rsf --json >target/merged.json
+          grep -Eq '"changes": *\[\]' target/merged.json
+          target/debug/tamus info target/joined.rsf >target/joined.txt
+          grep -q 'A21 .*Принять заказ' target/joined.txt
+          target/debug/tamus convert target/sample.rsf target/sample.ramus
+          target/debug/tamus export target/sample.ramus target/sheets.pdf --all
+          test -s target/sheets.pdf
+          target/debug/tamus print target/sample.rsf target/selection.pdf --sheets A-0,A0 --paper A4 --orientation portrait --margin 12 --left 20
+          test -s target/selection.pdf
+          target/debug/tamus add-report target/sample.rsf target/book.rsf --name Report --catalog "Выполнить заказ"
+          target/debug/tamus report target/book.rsf target/report.pdf --name Report
+          test -s target/report.pdf
+          target/debug/tamus report target/book.rsf target/report.docx --name Report
+          test -s target/report.docx
+          target/debug/tamus add-report target/order.rsf target/passport.rsf --passport --catalog '#14' --name 'Карта работ'
+          target/debug/tamus report target/passport.rsf target/passport.html --name 'Карта работ'
+          grep -q 'Оператор' target/passport.html
+          grep -q 'Готовый заказ' target/passport.html
+          printf 'Название\tКоличество\tЦена\tСумма\nМонтаж\t3\t5.4\t0.1\nДоставка\t4\t2.4\t0.1\nСборка\t2\t7.1\t0.1\n' >target/orders.tsv
+          target/debug/tamus import target/orders.tsv target/sales.rsf --name Продажи
+          target/debug/tamus formula target/sales.rsf target/sums.rsf '[Количество]*[Цена]' --catalog Продажи --column Сумма
+          target/debug/tamus add-chart target/sums.rsf target/charts.rsf --name "Доли продаж" --catalog Продажи --kind pie --key Название --value Сумма
+          target/debug/tamus chart target/charts.rsf target/chart.pdf --name "Доли продаж"
+          test -s target/chart.pdf
+          target/debug/tamus organize folder target/book.rsf target/group.rsf --name Models
+          target/debug/tamus organize move target/group.rsf target/final.rsf --name "Выполнить заказ" --parent Models
+          target/debug/tamus web target/final.rsf target/project.html
+          grep -q 'article id="report-' target/project.html
+          grep -q 'class="folder">Models' target/project.html
+      - name: Compare both RSF saves with a separate XML reader
+        if: matrix.label == 'linux-x86_64'
+        run: |
+          python3 -B checks/test_progress.py
+          python3 -B checks/test_line_gaps.py
+          python3 -B checks/test_ui_profiles.py
+          python3 -B checks/test_ui_scenarios.py
+          python3 -B checks/progress.py checks/coverage_48.json
+          python3 -B checks/trial_copies.py target/debug/tamus
+          python3 -B checks/model_handoff.py target/debug/tamus
+      - name: Check client and server through local HTTPS
+        if: matrix.label == 'linux-x86_64'
+        run: python3 tests/team_https.py target/debug/tamus
+      - name: Open the converted project in a real window
+        id: desktop
+        timeout-minutes: 3
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TAMUS_SCREENSHOT_TO: target/window.png
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            TAMUS_SCREENSHOT_TO=target/window-home.png xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus
+          else
+            TAMUS_SCREENSHOT_TO=target/window-home.png target/debug/tamus
+          fi
+          test -s target/window-home.png
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' target/debug/tamus target/sample.ramus/project.ramus
+          else
+            target/debug/tamus target/sample.ramus/project.ramus
+          fi
+          test -s target/window.png
+          export TAMUS_TEST_VIEW=report TAMUS_SCREENSHOT_TO=target/window-report.png
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1024x768x24 -nolisten tcp' target/debug/tamus target/book.rsf
+          else
+            target/debug/tamus target/book.rsf
+          fi
+          test -s target/window-report.png
+          export TAMUS_TEST_VIEW=chart TAMUS_SCREENSHOT_TO=target/window-chart.png
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1024x768x24 -nolisten tcp' target/debug/tamus target/charts.rsf
+          else
+            target/debug/tamus target/charts.rsf
+          fi
+          test -s target/window-chart.png
+          export TAMUS_TEST_VIEW=commands TAMUS_SCREENSHOT_TO=target/window-commands.png
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/sample.rsf
+          else
+            target/debug/tamus target/sample.rsf
+          fi
+          test -s target/window-commands.png
+          export TAMUS_TEST_VIEW=map-tree TAMUS_SCREENSHOT_TO=target/window-map.png
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/order.rsf
+          else
+            target/debug/tamus target/order.rsf
+          fi
+          test -s target/window-map.png
+          export TAMUS_TEST_VIEW=diff TAMUS_SCREENSHOT_TO=target/window-diff.png
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/order.rsf
+          else
+            target/debug/tamus target/order.rsf
+          fi
+          test -s target/window-diff.png
+          export TAMUS_TEST_VIEW=team-review TAMUS_SCREENSHOT_TO=target/window-team.png
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/order.rsf
+          else
+            target/debug/tamus target/order.rsf
+          fi
+          test -s target/window-team.png
+          export TAMUS_TEST_VIEW=print TAMUS_SCREENSHOT_TO=target/window-print.png
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/order.rsf
+          else
+            target/debug/tamus target/order.rsf
+          fi
+          test -s target/window-print.png
+          export TAMUS_TEST_DARK=1
+          for view in decompose issues-sample issues-all pair readers passport stream record; do
+            export TAMUS_TEST_VIEW="$view" TAMUS_SCREENSHOT_TO="target/window-$view.png"
+            if [[ "$RUNNER_OS" == Linux ]]; then
+              xvfb-run -a -s '-screen 0 820x560x24 -nolisten tcp' target/debug/tamus target/order.rsf
+            else
+              target/debug/tamus target/order.rsf
+            fi
+            test -s "$TAMUS_SCREENSHOT_TO"
+          done
+      - name: Open a Wayland window
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          TAMUS_SCREENSHOT_TO: target/window-wayland.png
+        run: bash packaging/test-wayland.sh
+      - name: Package Linux and macOS
+        if: runner.os != 'Windows'
+        run: bash packaging/package.sh
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/package.ps1
+      - name: Test Windows setup and removal
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./packaging/test-installer.ps1
+      - name: Verify package checksums
+        shell: bash
+        working-directory: target/packages
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            checksum=(shasum -a 256)
+          else
+            checksum=(sha256sum)
+          fi
+          "${checksum[@]}" Tamus-* >SHA256SUMS
+          "${checksum[@]}" -c SHA256SUMS
+          {
+            echo "### Tamus · ${{ matrix.label }}"
+            echo
+            echo "Коммит \`${GITHUB_SHA}\`"
+            echo
+            echo '    SHA-256'
+            sed 's/^/    /' SHA256SUMS
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify and separate installer and portable downloads
+        if: runner.os == 'Windows' || runner.os == 'Linux'
+        shell: bash
+        working-directory: target/packages
+        run: bash ../../packaging/split-archives.sh
+      - name: Archive
+        uses: ./.github/actions/archive
+        with:
+          name: Tamus-${{ matrix.label }}
+          path: target/packages/*
+          retention-days: 14
+      - name: Archive portable version
+        if: runner.os == 'Windows' || runner.os == 'Linux'
+        uses: ./.github/actions/archive
+        with:
+          name: Portable-${{ matrix.label }}
+          path: target/portable/*
+          retention-days: 14
+      - name: Build a universal disk image for Intel and Apple Silicon
+        if: matrix.label == 'macos-x86_64'
+        shell: bash
+        run: |
+          rustup target add aarch64-apple-darwin
+          bash packaging/package.sh --universal
+          cd target/universal
+          shasum -a 256 Tamus-*-macos-universal.dmg >SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+          {
+            echo "### Tamus · macOS universal (Intel + Apple Silicon)"
+            echo
+            sed 's/^/    /' SHA256SUMS
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Archive universal macOS
+        if: matrix.label == 'macos-x86_64'
+        uses: ./.github/actions/archive
+        with:
+          name: Tamus-macos-universal
+          path: target/universal/*
+          retention-days: 14
+      # Opt in on a push. Reuse this runner only after the release packages
+      # have been built and verified. Pull requests never start a second pass.
+      - name: Measure Rust line coverage
+        if: matrix.label == 'linux-x86_64' && github.event_name == 'push' && contains(github.event.head_commit.message, '[coverage]')
+        shell: bash
+        env:
+          CHECK_LINKS: ${{ contains(github.event.head_commit.message, '[trace-actions]') }}
+        run: |
+          set -euo pipefail
+          rustup component add llvm-tools-preview
+          opts=()
+          if [[ "$CHECK_LINKS" == "true" ]]; then
+            python3 -B checks/test_command_traces.py
+            opts+=(--trace-actions)
+          fi
+          python3 -B checks/rust_coverage.py --json target/coverage.json --lines target/lines.json "${opts[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -B checks/line_gaps.py target/lines.json --compare target/coverage.json --top 5
+          sha256sum target/lines.json
+          python3 -B - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path("checks").resolve()))
+          from progress import read, summarize
+          stats = read(Path("target/coverage.json"))
+          summary = summarize(stats)
+          print("TAMUS_CHECKED_TOTALS", json.dumps({
+              k: summary[k] for k in ("lines", "areas", "actions", "command_lines", "isolated", "controls")
+              if k in summary
+          }))
+          if stats["revision"] != os.environ["GITHUB_SHA"]:
+              raise SystemExit("Отчёт собран для другой версии")
+          keys = ["test_names", "files", "command_lines"]
+          if os.environ["CHECK_LINKS"] == "true":
+              keys.extend(["command_tests", "control_tests"])
+          for key in keys:
+              values = stats.pop(key)
+              if isinstance(values, dict):
+                  values = list(values.items())
+              for index in range(0, len(values), 32):
+                  print("TAMUS_" + key.upper(), json.dumps(values[index:index+32]))
+          print("TAMUS_COVERAGE", json.dumps(stats))
+          PY
+      - name: Check team history and recovery
+        if: matrix.label == 'linux-x86_64' && github.event_name == 'push' && contains(github.event.head_commit.message, '[coverage]')
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in 0 10 1; do
+            echo "Attachment replacement interval $n"
+            python3 -B checks/team_history.py target/release/tamus --replace "$n"
+          done
+      - name: Visual checks
+        if: ${{ !cancelled() && steps.desktop.outcome == 'success' }}
+        uses: ./.github/actions/archive
+        with:
+          name: Review-${{ matrix.label }}
+          path: |
+            target/window*.png
+            target/sheets.pdf
+            target/selection.pdf
+            target/report.pdf
+            target/report.docx
+            target/chart.pdf
+            target/project.html
+            target/coverage.json
+            target/lines.json
+          retention-days: 7

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tamus
+Comment=Ramus IDEF0 and DFD model editor
+Comment[ru]=Редактор моделей Ramus, IDEF0 и DFD
+Exec=tamus %f
+Terminal=false
+Icon=org.tamus.Tamus
+StartupWMClass=org.tamus.Tamus
+Categories=Office;Graphics;VectorGraphics;
+MimeType=application/x-ramus-project;application/x-tamus-project;

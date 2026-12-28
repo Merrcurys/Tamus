@@ -1,0 +1,5565 @@
+{
+  "revision": "604e7d921fe42ea4c9499cab9ef5a1a8426a8298",
+  "system": "Linux",
+  "arch": "x86_64",
+  "tests": 1093,
+  "test_names": [
+    "a_broken_delta_or_checkpoint_is_never_returned_or_copied",
+    "a_changed_order_of_automatic_terms_is_visible_without_an_explicit_rename",
+    "a_clamp_can_never_trade_a_boundary_error_for_an_overlap",
+    "a_command_has_no_file_network_java_or_nested_report_access_and_work_is_bounded",
+    "a_concurrent_duplicate_name_cannot_capture_another_call",
+    "a_concurrent_grant_or_different_project_requires_a_new_review",
+    "a_conflict_over_one_title_keeps_the_cached_and_typed_values_together",
+    "a_failed_calculation_rolls_back_the_whole_dictionary",
+    "a_failed_recalculation_rolls_back_both_the_name_and_the_bytes",
+    "a_journal_from_before_groups_preserves_its_existing_members",
+    "a_manual_resolution_starts_from_the_archived_server_copy_and_preserves_history",
+    "a_mixed_model_enables_composite_names_without_discarding_the_old_column",
+    "a_mixed_row_is_not_a_column_heading_and_the_table_keeps_its_title",
+    "a_new_caller_follows_concurrent_rename_in_both_directions",
+    "a_new_child_starts_at_the_reviewed_parent_and_has_its_own_numbered_history",
+    "a_picked_file_and_a_picked_name_cannot_point_to_different_objects",
+    "a_reader_can_change_only_their_own_key_without_modifying_roles_or_history",
+    "a_rename_is_one_change_and_not_a_new_object",
+    "a_split_binding_survives_catalog_rename_and_does_not_change_plain_text",
+    "a_status_and_removal_dispute_names_the_member_and_uses_no_sector_prefix",
+    "a_table_and_a_file_must_not_silently_replace_each_other_at_one_path",
+    "a_time_or_datetime_is_not_truncated_to_a_date",
+    "a_workbook_shares_one_cell_budget_across_selected_tabs",
+    "abort_and_disconnect_stop_before_side_effects_and_never_bypass_limits",
+    "absolute_and_relative_formulas_are_retargeted_without_replacing_quoted_text",
+    "adjacent_swaps_and_a_shared_name_conflict_are_independent_of_plugin_data",
+    "adjacent_swaps_choose_a_sequence_without_losing_independent_cell_edits",
+    "aligned_obstructed_route_and_coincident_ends_keep_unique_ramus_keys",
+    "all_conflicts_require_fresh_explicit_choices_even_for_identical_attachment_names",
+    "all_history_rows_in_chronological_order_with_typed_excel_fields_and_literal_text",
+    "all_legacy_flows_reach_only_real_arrows",
+    "all_workspaces_have_destinations_and_data_is_live",
+    "an_attachment_is_one_value_including_its_filename_and_bytes",
+    "an_automatic_rename_does_not_conflict_with_actual_template_edits",
+    "an_unknown_table_never_loses_a_column_type_change_during_a_concurrent_value_edit",
+    "an_unreadable_or_calculated_caller_still_needs_review",
+    "applying_a_saved_sheet_reconnects_matching_ports_and_never_replaces_existing_work",
+    "archive_detects_identical_mtimes_and_keeps_old_bytes",
+    "attached_arrow_alone_cannot_leave_lost_endpoints_but_plain_notes_travel",
+    "auto_append_uses_the_same_dictionary_and_yaml_roundtrips_its_order",
+    "automatic_captions_avoid_neighbors_and_preserve_manual_bounds",
+    "automatic_hierarchy_is_virtual_and_recomputes_after_edits",
+    "avoid_existing_blocks_labels_notes_and_forks_and_undo_the_whole_list_once",
+    "backup_is_verified_at_a_fixed_version_without_reviving_old_keys",
+    "backups_retain_scopes_without_restoring_credentials_and_v1_cannot_skip_a_group",
+    "bad_headers_aliases_or_any_truncation_are_rejected_before_change",
+    "batch_import_preserves_sibling_order_and_isolated_undo_snapshots",
+    "blank_cells_and_unnamed_links_are_three_distinct_operations",
+    "block_streams_responsibilities_and_empty_matrix_projections",
+    "blocks_never_pile_up_on_the_frame_and_repeated_moves_do_not_pollute_undo",
+    "boolean_accessors_keep_true_false_and_missing_distinct_in_a_reopened_project",
+    "branch_and_item_transfer_never_relabel_a_value_with_another_unit",
+    "branch_export_tracks_tree_order_keeps_empty_leaves_and_stops_at_siblings",
+    "branch_is_self_contained_and_keeps_only_reachable_data",
+    "branch_shares_stream_and_joint",
+    "branches_on_distinct_existing_routes_keep_separate_junctions",
+    "branches_require_opposite_ends_and_preserve_ambiguous_names",
+    "broken_configuration_or_cross_table_selection_never_changes_the_original",
+    "broken_documents_excessive_sizes_and_cycles_return_errors",
+    "brush_copies_only_supported_fields_reconnects_arrows_and_rejects_an_overlap_atomically",
+    "bulk_projection_validates_first_preserves_other_edges_and_updates_each_pair_once",
+    "cals_and_html_agree_in_headers_spans_text_and_spreadsheet_ranges",
+    "cancelling_at_the_last_image_and_racing_another_export_never_replace_files",
+    "cannot_create_cycle_before_first_item",
+    "cannot_swing_a_bundle_across_a_note_or_new_obstacle",
+    "captions_do_not_occlude_routes_on_any_example",
+    "catalog::attributes::names::tests::conflicting_versions_of_a_name_prevent_changes",
+    "catalog::attributes::names::tests::missing_link_is_repaired_only_when_requested_and_only_in_the_current_classifier",
+    "catalog::attributes::names::tests::names_stored_only_as_element_labels_are_materialized_on_explicit_switch",
+    "catalog::combine::collect::dated_prices::chosen_value_keeps_its_original_spelling_without_an_extra_date",
+    "catalog::combine::collect::dated_prices::equal_instants_in_two_time_zones_use_one_entry",
+    "catalog::combine::collect::tests::ambiguous_values_in_one_cell_block_a_merge_without_discarding_history",
+    "catalog::date_tests::calendar_refuses_wrong_fields_ambiguous_values_and_branch_history",
+    "catalog::date_tests::changing_just_the_day_keeps_the_local_clock_precision_and_zone_on_disk",
+    "catalog::join::tests::conflicting_status_is_resolved_explicitly_and_never_partially_applied",
+    "catalog::join::tests::plain_text_and_metadata_are_preserved_and_live_connections_are_protected",
+    "catalog::join::tests::shared_stream_gets_its_own_copy_and_an_unnamed_sector_can_be_the_survivor",
+    "catalog::join::tests::union_by_id_keeps_primary_route_order_distinct_namesakes_and_original_keyed_status",
+    "catalog::numeric::tests::compare_ramus_values_without_mutating_xml_or_coercing_text_codes",
+    "catalog::numeric::tests::exact_decimals_ignore_spelling_but_keep_every_significant_digit",
+    "catalog::position::tests::insert_on_either_side_then_change_depth_without_splitting_a_branch",
+    "catalog::position::tests::stale_position_history_and_tree_edges_never_commit_a_change",
+    "catalog::prices::tests::duplicate_intraday_prices_are_individually_addressable",
+    "catalog::prices::tests::multirow_indices_survive_snapshot_append_edit_and_delete",
+    "catalog::prices::tests::null_price_timezones_and_undated_rows_follow_java_order",
+    "catalog::prices::tests::untouched_rate_drafts_are_byte_identical_and_branch_history_is_read_only",
+    "catalog::register::tests::register_tracks_unsaved_names_links_and_roles_and_removes_only_unreferenced_rows",
+    "catalog::register::tests::unused_stream_with_history_extra_values_or_reference_is_protected",
+    "catalog::removal::tests::ambiguous_order_or_branch_history_blocks_the_entire_change",
+    "catalog::streams::tests::editing_status_preserves_extensions_and_will_not_rewrite_branch_history",
+    "catalog_attachments_and_links_are_protected_during_diagram_edits",
+    "catalog_exchange::catalog_import_matches_full_paths_and_updates_only_explicit_records_once",
+    "catalog_exchange::classifier_exchange_cli_dry_run_subset_and_no_clobber",
+    "catalog_exchange::classifier_exchange_keeps_group_paths_without_copying_siblings",
+    "catalog_exchange::classifier_import_rejects_bad_ids_ambiguous_names_and_incompatible_types_atomically",
+    "catalog_exchange::classifier_only_rsf_has_selected_records_and_required_links_but_no_diagrams_or_unrelated_files",
+    "catalog_exchange::selecting_only_schemas_of_dependencies_or_omitting_tables_never_loads_hidden_rows",
+    "catalog_journal_repacking_keeps_permissions_and_invalidates_old_keys",
+    "catalog_rename_keeps_template_references",
+    "catalog_tree_attributes_and_projections",
+    "cell_timeline_includes_clearing_and_survives_undo_disable_and_reopen",
+    "center_all_legacy_models_survive_reopening_without_losing_crosspoints",
+    "center_all_orders_two_ends_sharing_sides_and_preserves_manual_work",
+    "changes_to_sibling_order_are_never_silently_discarded",
+    "changing_a_caption_rejects_another_classifier_and_does_not_change_the_target",
+    "chart_exchange_selects_only_referenced_plots_and_never_extends_a_partial_selection",
+    "chart_selection_and_table_filters_reference_surviving_records",
+    "chart_set_and_files_roundtrip",
+    "chart_sources_in_another_catalog_require_an_explicit_selection_and_remap_filters",
+    "chart_types_reject_sets_dangling_targets_and_ambiguous_names_without_mutation",
+    "charts_bind_selected_rows_and_table_owners_but_all_rows_can_follow_deletions",
+    "child_diagrams_follow_their_new_parent",
+    "choices_preview_empty_values_and_duplicates_before_updating_labels_and_streams",
+    "chronology_lookup_and_edits_keep_history_and_update_dependents",
+    "classifier_defaults_share_images_without_crossing_qualifiers_or_states",
+    "classifier_labels_in_legacy_render",
+    "classifier_link_uses_a_single_tree_node_and_navigation_works_in_both_directions",
+    "classifiers_keep_attachments_owners_matrix_links_and_plain_numbers",
+    "cli_can_check_the_legacy_owner_selection_before_writing_a_ramus_copy",
+    "cli_chart_exchange_requires_explicit_consent_and_no_overwrite",
+    "cli_offers_catalog_only_and_combined_assignments",
+    "cli_outputs_a_branch_to_a_new_directory_and_preserves_input",
+    "cli_owner_catalogs_extend_only_the_preview_and_new_copy",
+    "cli_reports_unsafe_dates_without_printing_the_cell_or_creating_partial_output",
+    "cli_safe_decimals_is_explicit_and_never_replaces_any_file",
+    "cli_summary_does_not_export_or_disclose_the_model",
+    "cli_tests::access_inspection_cannot_write_a_project_or_a_team_folder",
+    "cli_tests::check_copy_agrees_with_the_live_model_and_leaves_the_folder_untouched",
+    "cli_tests::cli_backup_contains_history_but_grants_no_inherited_access",
+    "cli_tests::cli_closed_stdout_is_normal_for_text_and_streamed_json_but_other_failures_surface",
+    "cli_tests::cli_inspection_finds_process_and_tracks_interfaces_without_changing_rsf",
+    "cli_tests::cli_leaf_level_is_reversible_and_reflow_keeps_reachable_nodes",
+    "cli_tests::cli_merge_one_unchanged_side_and_publish_a_self_contained_model",
+    "cli_tests::cli_model_exports_round_trip_name_and_codes_with_legacy_text_encodings",
+    "cli_tests::cli_module_import_preview_replacement_and_removal_do_not_mutate_the_input",
+    "cli_tests::cli_print_controls_vector_layout_and_refuses_to_replace_a_file",
+    "cli_tests::cli_rules_feed_report_and_charts_after_spreadsheet_import_and_reopen",
+    "clipboard_range_is_bounded_before_visiting_any_cells",
+    "clipboard_remaps_edges_and_failed_edit_is_atomic",
+    "codes_point_to_filled_sheets_and_leaf_blocks",
+    "collapsing_a_reference_to_its_own_formula_is_an_atomic_error",
+    "colliding_report_ids_reassign_local_template_paths_and_literal_number_links",
+    "columns_share_definitions_not_values_and_travel_without_extra_name_field",
+    "combine_links_on_both_sides_and_preserve_unique_labels_and_live_assignments",
+    "combining_a_different_name_column_must_not_overwrite_an_existing_value",
+    "command_checks_the_whole_book_and_only_writes_a_new_project_when_requested",
+    "comparison_distinguishes_an_untagged_relation_from_a_literal_role",
+    "compatibility::tests::decimal_copy_refuses_branch_history_and_unsupported_or_malformed_rules_atomically",
+    "compatibility::tests::decimal_copy_targets_only_atoms_and_respects_the_parser_limits",
+    "compatibility::tests::extra_dependency_and_invalid_lists_are_not_silently_removed",
+    "compatibility::tests::legacy_table_with_data_unknown_child_or_unrecognized_file_is_never_detached",
+    "compatibility::tests::only_manifest_changes_and_subsequent_numbering_and_comment_survive",
+    "compatibility::tests::ordinary_copy_preserves_pending_changes_cannot_destroy_existing_file",
+    "compatibility::tests::undeclared_field_types_are_grouped_without_confusing_equal_names_in_different_plugins",
+    "compatibility::timestamps::tests::formulas_read_all_four_ramus_local_spellings_without_replacing_the_source",
+    "compatibility::timestamps::tests::java_copy_converts_only_typed_instants_and_preserves_every_millisecond",
+    "compatibility::timestamps::tests::java_copy_rejects_loss_of_precision_or_a_different_reader_day",
+    "compatibility::trial::tests::a_foreign_module_prevents_only_the_portable_check_without_disclosing_its_name",
+    "compatibility::trial::tests::in_memory_trial_checks_pending_edits_and_omits_all_source_strings",
+    "compatibility::trial::tests::matching_counts_cannot_hide_swapped_rows_or_replaced_streams",
+    "compatibility::trial::tests::trial_matches_prepared_rows_and_all_files_of_the_three_reference_models",
+    "concurrent_branches_can_publish_the_same_payload_without_charging_twice",
+    "concurrent_changes_accept_one_new_key_and_do_not_reactivate_the_old_one",
+    "concurrent_new_report_and_catalog_row_keep_distinct_types",
+    "concurrent_targets_in_one_record_are_one_choice_and_other_records_are_independent",
+    "concurrent_template_updates_show_the_attribute_and_both_charts",
+    "conflict_choices_do_not_mix_new_elements_and_identical_versions_stay_single",
+    "console_printing_is_plain_text_and_independent_from_formula_and_report_modes",
+    "consolidate_descendants_and_distinct_typed_values_without_reinterpreting_integer_ids",
+    "convert_only_static_numeric_calls_preserving_markup_and_references_on_undo",
+    "copies_remap_the_preference_and_recalculate_labels",
+    "copy_arrow_appearance_preserves_alternative_text_positions_and_stream_rows",
+    "copy_review_counts_ambiguous_template_access_without_running_or_disclosing_scripts",
+    "copying_a_cell_rule_remaps_only_the_selected_rows_and_preserves_external_references",
+    "copying_a_classifier_link_does_not_disclose_unselected_records",
+    "copying_selected_blocks_includes_only_paths_between_them",
+    "copying_selected_table_rows_preserves_attachments_and_uses_the_new_rate",
+    "costs_are_calculated_from_live_cells",
+    "count_preview_and_created_blocks_match_without_overlapping_or_hiding_ports",
+    "creating_outputs_cannot_overwrite_a_competing_export",
+    "currency_is_column_metadata_with_distinct_display_and_numeric_values",
+    "currency_workbook_preserves_numbers_formats_and_levels_for_both_export_paths",
+    "custom_fields_attachments_and_matrix_links_follow_the_process_even_after_another_save",
+    "dated_snapshot_keeps_missing_prices_blank_and_zeroes_numeric",
+    "dates::tests::calendar_input_rejects_bad_days_and_partial_years",
+    "dates::tests::legacy_xml_dates_preserve_the_clock_and_fractional_seconds",
+    "debugging_keeps_the_selected_data_read_only_and_does_not_evaluate_variable_previews",
+    "deleted_classifier_stays_retired_when_a_revision_is_restored",
+    "deleting_a_record_may_remove_its_own_formula_but_never_a_foreign_reference_to_its_table",
+    "descriptions_are_searchable_comparable_and_follow_clipboard_undo",
+    "descriptions_attachments_and_last_nested_column_cannot_be_detached",
+    "desktop::about::tests::only_a_build_number_and_abbreviated_revision_are_shown",
+    "desktop::admin::form::tests::a_new_editor_requires_an_explicit_scope_and_an_unused_key_path",
+    "desktop::admin::form::tests::administrator_changes_permissions_only_after_review_and_waits_for_the_host",
+    "desktop::admin::form::tests::changes_to_a_group_can_be_cancelled_and_stale_reviews_keep_the_draft",
+    "desktop::admin::form::tests::inviting_from_an_inactive_profile_reviews_group_rights_and_creates_a_new_identity",
+    "desktop::autosave::tests::discard_is_limited_to_the_selected_unchanged_snapshot_in_the_local_folder",
+    "desktop::autosave::tests::disconnection_and_write_failure_leave_last_good_copy_readable",
+    "desktop::autosave::tests::explicit_save_cancels_the_receivers_before_an_old_worker_can_publish",
+    "desktop::autosave::tests::old_snapshot_cannot_mark_newer_edits_as_backed_up",
+    "desktop::autosave::tests::only_a_closed_editor_can_offer_its_copy_for_recovery",
+    "desktop::browser::picture::tests::native_clicks_target_the_same_block_and_flow_as_the_html_overlay",
+    "desktop::browser::tests::browser_back_restores_filter_scroll_and_page_after_a_failed_visit",
+    "desktop::browser::tests::browser_forward_reuses_the_original_document_and_changes_branch_only_on_success",
+    "desktop::browser::tests::browser_home_uses_offline_articles_and_keeps_the_project_untouched",
+    "desktop::browser::tests::browser_opens_an_explicit_url_handles_relative_links_and_never_fetches_passive_resources",
+    "desktop::browser::tests::browser_refresh_replaces_the_page_without_extending_navigation_history",
+    "desktop::browser::tests::browser_window_address_search_history_and_close_keep_the_file_unchanged",
+    "desktop::browser::tests::redirects_require_a_choice_and_files_credentials_scripts_and_binary_payloads_are_refused",
+    "desktop::browser::tests::refresh_button_loads_new_text_once_into_the_same_history_entry",
+    "desktop::browser::tests::windows_text_long_unicode_and_preformatted_addresses_are_readable_without_a_browser_engine",
+    "desktop::browser::trail::tests::trimming_after_refresh_keeps_the_current_page_and_counts_shared_fragments_once",
+    "desktop::calendar::tests::cursor_restores_preferred_day_even_after_short_months",
+    "desktop::calendar::tests::month_starts_on_monday_and_navigates_only_within_serializable_years",
+    "desktop::canvas::activation::tests::coalesced_clicks_and_pointer_motion_hit_their_actual_targets",
+    "desktop::canvas::activation::tests::fast_selection_of_two_processes_never_opens_decomposition",
+    "desktop::canvas::activation::tests::leader_click_sets_a_point_keeps_text_fixed_and_shift_removes_it",
+    "desktop::canvas::activation::tests::paintbrush_samples_once_across_tabs_and_shift_keeps_target_dimensions",
+    "desktop::canvas::activation::tests::ramus_command_click_follows_a_process_and_empty_space_returns_to_parent",
+    "desktop::canvas::activation::tests::rapid_double_clicks_enter_two_levels_and_accept_a_relaxed_second_click",
+    "desktop::canvas::activation::tests::shift_and_large_pointer_jumps_do_not_open_the_selected_process",
+    "desktop::canvas::activation::tests::through_tabs_can_extend_an_existing_open_sector_and_cancel_by_closing_origin",
+    "desktop::canvas::activation::tests::through_tabs_wait_for_a_valid_side_restore_drafts_and_undo_both_ends",
+    "desktop::canvas::arrow_menu::tests::label_menu_remembers_exact_origin_and_separates_visibility_from_leader",
+    "desktop::canvas::arrow_menu::tests::removing_an_automatic_callout_pins_its_position_and_reset_releases_it",
+    "desktop::canvas::guides::tests::centre_wins_over_grid_with_a_fixed_screen_threshold_and_alt_bypasses_both",
+    "desktop::canvas::guides::tests::different_widths_can_share_an_edge_and_resize_uses_the_moving_corner",
+    "desktop::canvas::guides::tests::preview_matches_mouse_up_and_does_not_change_hit_testing_of_endpoints",
+    "desktop::canvas::guides::tests::sheet_centre_is_a_target_but_other_selected_blocks_are_not",
+    "desktop::canvas::leader::tests::hit_after_a_bend_is_a_fraction_of_the_entire_path_and_keeps_selected_crossing",
+    "desktop::canvas::leader::tests::no_leader_on_blank_line_or_hidden_text",
+    "desktop::canvas::tests::a_suggested_control_or_output_reaches_the_frame_and_reverses_as_needed",
+    "desktop::canvas::tests::cancel_does_not_split_flow",
+    "desktop::canvas::tests::cursor_zoom_and_geometry",
+    "desktop::canvas::tests::dfd_objects_can_be_placed_reloaded_and_undone_after_a_cancelled_move",
+    "desktop::canvas::tests::dfds_role_actions_preserve_its_name_and_undo_the_process_detachment",
+    "desktop::canvas::tests::fast_shift_click_toggles_the_second_block_using_event_modifiers",
+    "desktop::canvas::tests::new_object_defaults_do_not_repaint_existing_objects_or_require_a_second_undo",
+    "desktop::canvas::tests::pointer_motion_reroutes_all_four_sides_before_release_with_one_undo",
+    "desktop::canvas::tests::title_fields_open_without_changing_the_sheet",
+    "desktop::canvas::texture::tests::pan_keeps_a_sharp_crop_until_its_edge_reaches_the_viewport",
+    "desktop::canvas::texture::tests::wide_sheet_viewport_coverage_and_memory_budgets_hold_at_every_edge",
+    "desktop::catalog::attachment::tests::invalid_paths_and_stale_or_cancelled_workers_never_overwrite_an_attachment",
+    "desktop::catalog::attachment::tests::reloading_and_cancelling_a_copy_are_non_destructive_and_replacement_has_one_undo",
+    "desktop::catalog::attachment::tests::replacement_and_removal_are_staged_even_when_a_file_is_dropped",
+    "desktop::catalog::chart_cell::tests::record_preview_cancels_without_edits_and_rejects_an_outdated_choice",
+    "desktop::catalog::chart_cell::tests::table_preview_is_read_only_and_the_chart_is_selected_in_the_column",
+    "desktop::catalog::combine::tests::a_changed_document_invalidates_even_a_fully_resolved_dialog",
+    "desktop::catalog::combine::tests::filtering_preserves_global_field_and_choice_indices",
+    "desktop::catalog::combine::tests::only_a_complete_choice_commits_and_a_single_undo_restores_the_original_rows",
+    "desktop::catalog::currency::tests::a_change_to_a_shared_currency_needs_confirmation_and_is_undoable",
+    "desktop::catalog::currency::tests::search_offers_unique_supported_choices_and_never_treats_unknown_units_as_rubles",
+    "desktop::catalog::description::external::tests::copy_does_not_replace_a_draft_until_review_and_an_explicit_save",
+    "desktop::catalog::description::external::tests::copy_rejects_binary_oversized_and_redirected_files",
+    "desktop::catalog::description::external::tests::external_editor_is_an_explicit_local_option_with_a_single_literal_path",
+    "desktop::catalog::description::external::tests::the_editor_receives_only_a_copy_and_saves_back_to_its_path",
+    "desktop::catalog::description::tests::a_complex_page_waits_for_explicit_conversion_and_preserves_every_original_byte_until_an_edit",
+    "desktop::catalog::description::tests::a_toolbar_button_styles_pasted_text_and_returns_focus_to_the_editor",
+    "desktop::catalog::description::tests::export_is_passive_and_never_uses_an_outdated_view",
+    "desktop::catalog::description::tests::import_is_staged_and_text_files_keep_literal_tags_and_line_endings",
+    "desktop::catalog::description::tests::importing_a_word_document_replaces_the_draft_only_after_parsing_and_can_be_undone",
+    "desktop::catalog::description::tests::invalid_text_and_stale_drafts_never_overwrite_the_project",
+    "desktop::catalog::description::tests::rich_text_shortcuts_undo_and_redo_styles_without_affecting_the_project_until_submit",
+    "desktop::catalog::description::tests::the_html_tab_takes_focus_on_a_short_click_and_keeps_the_draft_on_cancel",
+    "desktop::catalog::grouping::dialog::tests::grouping_does_not_change_base_tree_or_duplicate_records_in_card_navigation",
+    "desktop::catalog::grouping::dialog::tests::invalid_level_keeps_editor_intact_and_switching_to_baseline_is_possible",
+    "desktop::catalog::grouping::dialog::tests::local_selection_survives_editing_filters_and_collapsing_groups",
+    "desktop::catalog::grouping::dialog::tests::saved_view_undo_redo_and_reordering_after_an_edit",
+    "desktop::catalog::groups::dialog::tests::new_group_and_child_cancel_cleanly_on_an_invalid_name_or_revision_change",
+    "desktop::catalog::groups::tests::dragging_a_catalog_folder_in_the_window_moves_its_children_and_one_undo_brings_them_back",
+    "desktop::catalog::groups::tests::folds_are_local_search_shows_ancestors_and_does_not_change_the_folds",
+    "desktop::catalog::groups::tests::hit_testing_excludes_the_source_its_children_and_populated_destinations",
+    "desktop::catalog::groups::tests::moving_an_entire_branch_reveals_its_destination_and_is_reversible",
+    "desktop::catalog::history::tests::history_does_not_replace_a_formula_or_save_a_preview",
+    "desktop::catalog::history::tests::history_picker_finds_earlier_values_and_restores_as_a_new_undoable_change",
+    "desktop::catalog::icons::tests::cache_distinguishes_leaf_and_branches_and_follows_local_overrides_after_undo",
+    "desktop::catalog::icons::tests::preset_for_multiple_records_is_one_reversible_edit_and_filter_never_changes_selection",
+    "desktop::catalog::icons::tests::preset_library_contains_distinct_small_images",
+    "desktop::catalog::icons::tests::uploaded_picture_is_temporary_until_confirmation_and_stale_dialog_cannot_write",
+    "desktop::catalog::library::tests::apply_batch_and_undo_work_as_one_action",
+    "desktop::catalog::library::tests::controls_reject_conflicts_and_protect_values",
+    "desktop::catalog::library::tests::field_library_window_keeps_guarded_actions_and_selection_separate",
+    "desktop::catalog::library::tests::field_library_window_never_detaches_used_data_or_edits_the_previous_search_hit",
+    "desktop::catalog::library::tests::field_library_window_shares_an_existing_definition_and_undo_restores_both_tables",
+    "desktop::catalog::library::tests::filter_sort_and_selection_keep_ids_and_order",
+    "desktop::catalog::library::tests::free_definition_can_be_created_edited_shared_detached_and_restored",
+    "desktop::catalog::matrix::labels::tests::duplicate_names_and_stale_labels_never_partially_rename",
+    "desktop::catalog::matrix::labels::tests::used_tags_and_raci_can_be_added_once_without_replacing_custom_entries",
+    "desktop::catalog::matrix::manage::tests::deletion_is_one_undo_step_and_requires_review",
+    "desktop::catalog::matrix::manage::tests::opening_a_matrix_in_two_modes_does_not_change_its_links",
+    "desktop::catalog::matrix::manage::tests::search_never_hides_a_marked_row_from_confirmation",
+    "desktop::catalog::matrix::manage::tests::stale_confirmation_cannot_remove_data",
+    "desktop::catalog::matrix::paste::tests::editor_handles_paste_even_if_the_command_key_was_already_released",
+    "desktop::catalog::matrix::paste::tests::fast_select_all_copy_uses_headers_but_subranges_only_copy_their_cells",
+    "desktop::catalog::matrix::paste::tests::filling_a_selection_keeps_existing_labels_unless_replacement_is_requested",
+    "desktop::catalog::matrix::paste::tests::menu_selects_and_reviews_without_touching_a_hidden_diagram_or_a_stale_pair",
+    "desktop::catalog::matrix::paste::tests::paste_apply_save_and_history_in_one_slow_frame_reopen_exactly",
+    "desktop::catalog::matrix::paste::tests::paste_into_a_selection_uses_the_top_left_corner_even_when_the_cursor_is_below",
+    "desktop::catalog::matrix::paste::tests::preview_switching_modes_and_flags_does_not_change_the_document",
+    "desktop::catalog::matrix::paste::tests::renamed_or_deleted_matrix_invalidates_the_preview",
+    "desktop::catalog::matrix::paste::tests::reversing_a_range_and_deleting_requires_confirmation_and_one_undo",
+    "desktop::catalog::matrix::paste::tests::swapping_axes_preserves_the_selection_and_writes_only_the_displayed_link",
+    "desktop::catalog::matrix::raci::tests::combined_assignments_do_not_inflate_counts_or_match_words",
+    "desktop::catalog::matrix::raci::tests::example_is_covered_and_manual_review_does_not_assign_block_owners",
+    "desktop::catalog::matrix::raci::tests::missing_responsible_and_multiple_approvers_or_unknown_labels_are_traceable",
+    "desktop::catalog::matrix::tests::cursor_tracks_a_record_pair_after_refresh_reorder_and_undo",
+    "desktop::catalog::matrix::tests::opening_enter_does_not_confirm_or_create_a_link",
+    "desktop::catalog::matrix::tests::paging_and_edges_stop_at_the_last_cell_and_scroll_just_enough",
+    "desktop::catalog::matrix::tests::toggle_delete_and_edit_preserve_the_cell_identity_and_old_label",
+    "desktop::catalog::names::tests::preview_includes_filtered_out_records_and_only_fills_them_on_explicit_request",
+    "desktop::catalog::names::tests::previous_fill_permission_does_not_follow_another_column_or_project_revision",
+    "desktop::catalog::options::tests::catalog_options_keep_a_changed_list_separate_from_table_rows",
+    "desktop::catalog::options::tests::catalog_preferences_share_the_field_order_naming_icons_formula_and_history_editors",
+    "desktop::catalog::pairing::tests::both_directions_use_exact_ids_and_undo_filtered_batches_without_retagging",
+    "desktop::catalog::pairing::tests::confirmation_expires_on_a_new_filter_selection_or_project_revision",
+    "desktop::catalog::pairing::tests::swapped_panes_follow_focus_and_filters_and_cancel_pending_removal",
+    "desktop::catalog::position_tests::insert_key_targets_the_selected_record_instead_of_the_filtered_index",
+    "desktop::catalog::prices::list::tests::ignore_stale_preview_and_export_exactly_the_displayed_grid",
+    "desktop::catalog::prices::list::tests::invalid_day_and_new_document_revision_never_publish_stale_bytes",
+    "desktop::catalog::prices::tests::format_ruble_or_unitless_prices_without_assuming_the_currency",
+    "desktop::catalog::prices::tests::invalid_drafts_are_editable_and_the_previous_document_is_not_replaced",
+    "desktop::catalog::prices::tests::mixed_history_edits_apply_in_one_undo_without_changing_the_date_on_an_amount_edit",
+    "desktop::catalog::record::tests::following_a_link_and_visiting_a_nested_table_keeps_a_return_path",
+    "desktop::catalog::record::tests::keyboard_stays_in_the_visible_order_and_keeps_table_search_when_the_card_closes",
+    "desktop::catalog::record::tests::opening_a_block_card_and_editing_its_name_refreshes_the_diagram_in_the_same_undo",
+    "desktop::catalog::record::tests::short_command_enter_commits_the_whole_note_without_an_extra_line",
+    "desktop::catalog::record::tests::the_card_reloads_after_undo_and_cannot_edit_an_item_hidden_by_a_filter",
+    "desktop::catalog::record::tests::view_uses_cell_display_values_and_counts_missing_table_rows_but_not_false_as_empty",
+    "desktop::catalog::reference::tests::change_the_display_field_without_renaming_or_reordering_and_set_it_on_creation",
+    "desktop::catalog::reference::tests::no_result_keeps_the_old_value_clear_is_explicit_and_stale_drafts_are_rejected",
+    "desktop::catalog::reference::tests::search_for_a_duplicate_by_caption_name_or_number_and_cancel_or_undo",
+    "desktop::catalog::relocate::tests::creating_the_destination_and_moving_a_branch_is_one_reversible_edit",
+    "desktop::catalog::relocate::tests::revision_guard_does_not_create_an_empty_target_or_remove_newer_values",
+    "desktop::catalog::relocate::tests::shared_fields_require_confirmation_again_after_going_back",
+    "desktop::catalog::removal::tests::one_action_retires_selection_reveals_next_and_undo_restores_the_original",
+    "desktop::catalog::removal::tests::search_marks_only_visible_free_tables_and_confirmation_shows_every_choice",
+    "desktop::catalog::removal::tests::stale_review_does_not_remove_even_an_unchanged_table",
+    "desktop::catalog::review::tests::inspect_without_touching_a_hidden_selection_and_follow_revision_and_undo",
+    "desktop::catalog::table_rows::tests::nested_table_picker_checks_owner_selection_and_revision_before_writing",
+    "desktop::catalog::tables::tests::search_for_shared_attributes_and_reject_duplicate_titles",
+    "desktop::catalog::tables::tests::single_commit_adds_only_selected_columns_in_chosen_order",
+    "desktop::catalog::tests::block_cells_graph_and_reports_share_undo",
+    "desktop::catalog::tests::catalog_menu_reorders_and_nests_records_by_selection_then_restores_the_original",
+    "desktop::catalog::tests::catalog_recalculate_updates_manual_cells_and_can_be_undone_after_a_quantity_change",
+    "desktop::catalog::tests::header_moves_shared_columns_in_both_directions_only_when_applied",
+    "desktop::catalog::tests::history_merge_and_relocation_can_be_dismissed_without_moving_the_selection",
+    "desktop::catalog::tests::restoring_hidden_columns_keeps_the_selection_filter_and_saved_order",
+    "desktop::catalog::transform::tests::background_preview_changes_nothing_and_a_single_undo_restores_the_original",
+    "desktop::catalog::transform::tests::preserving_roots_is_available_when_the_first_mode_would_hide_data",
+    "desktop::catalog::transform::tests::preview_cannot_overwrite_a_revision_or_apply_the_other_mode",
+    "desktop::catalog::tree::tests::folds_are_individual_across_classifiers_and_reveal_only_the_required_path",
+    "desktop::catalog::tree::tests::keyboard_explores_catalog_tree_and_opens_the_visible_name_without_an_edit",
+    "desktop::catalog::tree::tests::sorting_fields_keeps_titles_first_and_does_not_change_other_tables",
+    "desktop::catalog::unlinked::tests::select_unconnected_marks_only_visible_unlinked_leaves_and_rechecks_before_removing",
+    "desktop::catalog::variants::tests::a_pasted_column_cannot_overwrite_a_used_option_and_invalid_rows_cannot_be_submitted",
+    "desktop::catalog::variants::tests::closing_a_changed_draft_requires_confirmation_until_the_values_are_restored",
+    "desktop::catalog::variants::tests::new_attribute_pastes_rows_and_can_be_undone_in_one_step",
+    "desktop::catalog::workbook::tests::confine_background_work_to_the_open_snapshot_and_reject_a_stale_result",
+    "desktop::catalog::workbook::tests::deselect_reselect_retains_chosen_type_and_new_name",
+    "desktop::catalog::workbook::tests::failure_in_a_worker_returns_the_draft_for_correction",
+    "desktop::catalog::workbook::tests::matrix_selection_keeps_original_sheets_and_returns_for_another_choice",
+    "desktop::catalog::workbook::tests::old_matrix_preview_cannot_redirect_a_sheet",
+    "desktop::catalog::workbook::tests::preview_defaults_to_one_sheet_and_survives_a_name_collision",
+    "desktop::catalog::workbook::tests::workbook_form_on_a_small_screen_leaves_failed_and_cancelled_imports_unchanged",
+    "desktop::catalog::workbook::tests::workbook_form_opens_a_real_xlsx_selects_both_tabs_and_undoes_in_one_step",
+    "desktop::charts::tests::chart_and_table_refresh_after_edits",
+    "desktop::checks::project::tests::filters_and_copies_only_visible_results_rebuilding_after_an_edit_or_undo",
+    "desktop::checks::tests::updates_after_edit_undo_page_change_and_reopen",
+    "desktop::companion::tests::a_table_dialog_blocks_new_windows_without_discarding_the_draft",
+    "desktop::companion::tests::fast_paste_and_enter_in_a_secondary_dialog_belongs_to_one_window",
+    "desktop::companion::tests::opening_table_panes_and_closing_a_project_retains_no_cross_project_state",
+    "desktop::companion::tests::second_table_window_shares_live_data_and_undo_but_keeps_its_own_selection",
+    "desktop::compatibility::tests::java_preview_discloses_unknown_types_and_does_not_change_or_export_the_project",
+    "desktop::console::debugger::tests::closing_a_paused_debugger_releases_the_worker_and_never_resumes_the_script",
+    "desktop::console::debugger::tests::debugger_stops_at_a_function_shows_data_and_preserves_the_unsaved_draft",
+    "desktop::console::tests::importing_a_console_draft_never_runs_it_or_discards_unsaved_text",
+    "desktop::dates::tests::date_targets_scale_with_paper_width_and_exclude_notes",
+    "desktop::dates::tests::overrides_follow_model_after_clear_and_edit_in_one_undo",
+    "desktop::dates::tests::short_command_enter_while_editing_a_date_applies_exactly_once",
+    "desktop::dates::tests::untouched_unrecognized_stamps_do_not_block_other_fields",
+    "desktop::decompose::list::tests::both_table_columns_and_lines_are_supported_without_overwriting_names",
+    "desktop::exchange::tests::bulk_checks_include_filtered_out_records_and_preserve_other_lists",
+    "desktop::exchange::tests::exchange_window_imports_chart_on_request_and_restores_the_original_in_one_step",
+    "desktop::exchange::tests::import_applies_the_checked_copy_even_if_source_file_changes_and_is_undone_in_one_step",
+    "desktop::exchange::tests::individual_records_can_be_added_removed_and_exported_without_touching_the_document",
+    "desktop::files::export::tests::classifier_export_checks_the_final_name_after_adding_the_rsf_extension",
+    "desktop::files::export::tests::copying_an_attachment_keeps_the_extension_optional_and_protects_the_project",
+    "desktop::files::export::tests::disabled_picker_no_extension_and_overwrite_require_a_separate_choice",
+    "desktop::files::export::tests::generated_stems_are_portable_across_all_platforms",
+    "desktop::files::export::tests::invalid_paths_preserve_other_files_and_the_export_can_be_retried",
+    "desktop::files::export::tests::manual_export_keeps_the_open_project_and_generated_bytes",
+    "desktop::files::source::tests::report_and_script_readers_bound_the_data_before_conversion",
+    "desktop::files::tests::a_scrollable_dialog_grows_again_after_a_short_message",
+    "desktop::files::tests::appearance_tracks_the_os_until_an_explicit_choice_and_migrates_existing_preferences",
+    "desktop::files::tests::copy_does_not_replace_open_file_or_mark_project_saved",
+    "desktop::files::tests::decimal_copy_includes_live_edits_and_preserves_the_original_session",
+    "desktop::files::tests::folder_save_tracks_the_opened_tree_and_save_as_detaches",
+    "desktop::files::tests::lost_update_conflict_and_recovery",
+    "desktop::files::tests::pinned_files_survive_rotation_and_removal_leaves_disk_untouched",
+    "desktop::files::tests::ramus_copy_includes_pending_edits_keeps_the_open_session_and_never_overwrites",
+    "desktop::files::tests::theme_switch_preserves_user_settings_files_and_original_diagram",
+    "desktop::flow::tests::hovering_receiver_hides_other_branches_until_pointer_leaves",
+    "desktop::formulas::library::tests::insertion_wraps_only_the_selection_and_moves_to_the_next_argument",
+    "desktop::formulas::library::tests::menu_examples_and_names_cover_the_java_formula_registry",
+    "desktop::formulas::tests::formula_editor_applies_one_undoable_change",
+    "desktop::guide::tests::all_topics_fit_the_minimum_desktop_window",
+    "desktop::guide::tests::every_view_resolves_to_existing_content_and_the_manual_contains_no_empty_topics",
+    "desktop::guide::tests::help_accepts_both_command_names_and_keyboard_queries_in_russian",
+    "desktop::h2::rights::tests::rights_dialog_shows_omissions_and_both_memberships_in_a_small_window",
+    "desktop::h2::rights::tests::rights_list_keeps_unresolved_grants_separate_and_searches_disabled_profiles",
+    "desktop::h2::tests::failed_h2_check_never_replaces_or_saves_the_current_document",
+    "desktop::h2::tests::h2_form_needs_a_text_snapshot_and_user_selected_timezone",
+    "desktop::h2::tests::publishing_a_shared_folder_defers_window_close_even_with_no_document",
+    "desktop::hierarchy::pairing::tests::equal_names_are_not_a_match_and_two_matching_streams_are_ambiguous",
+    "desktop::hierarchy::pairing::tests::no_candidate_offers_a_new_segment_or_a_tunnel",
+    "desktop::hierarchy::pairing::tests::separate_names_are_preserved_on_both_sheets_and_reopen",
+    "desktop::hierarchy::tests::separate_parallel_flows_is_one_undo_step_and_noop_is_clean",
+    "desktop::hierarchy::tests::wrapping_preview_warns_about_a_single_block_on_the_new_sheet_without_editing",
+    "desktop::images::tests::background_image_export_does_not_save_or_replace_the_document",
+    "desktop::input::tests::fast_clicks_on_adjacent_buttons_are_applied_in_order",
+    "desktop::input::tests::mouse_drag_and_diagram_shortcuts_do_not_get_split",
+    "desktop::input::tests::paste_then_save_then_continue_typing_retains_event_order",
+    "desktop::input::tests::typing_and_clicking_apply_in_one_event_batch_keeps_every_character",
+    "desktop::navigation::tests::history_retains_zoom_selection_and_independent_undo",
+    "desktop::navigation::tests::opening_a_match_in_a_tab_records_exactly_one_location",
+    "desktop::navigator::tests::changing_ownership_and_undo_invalidate_a_visible_path",
+    "desktop::organize::tree_checks::folding_all_models_includes_nested_folders_and_locating_only_reopens_the_active_path",
+    "desktop::owners::tests::preview_recognizes_an_exact_match_without_assigning_or_editing",
+    "desktop::panels::docking::tests::both_window_modes_are_reachable_in_the_view_menu_and_survive_reopening",
+    "desktop::panels::docking::tests::docked_tabbed_and_floating_panels_render_with_an_active_sheet_and_undo_state",
+    "desktop::panels::docking::tests::drag_positions_and_floating_windows_survive_a_smaller_monitor",
+    "desktop::panels::docking::tests::simple_and_classic_modes_preserve_the_chosen_layout_without_changing_the_project",
+    "desktop::preview::tests::active_preview_tracks_revision_and_stops_on_switch_but_survives_a_failed_open",
+    "desktop::preview::tests::opening_dismissing_and_cancelling_a_preview_never_start_a_server",
+    "desktop::print::overview::tests::grid_and_column_preserve_sheet_parts_and_limit_rendering_to_visible_rows",
+    "desktop::print::overview::tests::one_column_adapts_to_the_actual_width_of_every_sheet",
+    "desktop::print::overview::tests::scrolling_the_column_keeps_short_first_and_last_sheets_reachable",
+    "desktop::print::tests::marks_start_in_tree_order_and_invalid_margins_block_output",
+    "desktop::print::tests::page_setup_updates_preview_dimensions_without_altering_diagram_sheets",
+    "desktop::print::tests::print_preview_survives_queue_failure_and_retries_without_a_physical_device",
+    "desktop::print::tests::printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview",
+    "desktop::processes::tests::choose_a_named_column_handle_multiline_cells_and_switch_back_to_all_cells",
+    "desktop::processes::tests::preserve_plain_quotes_and_refuse_to_truncate_large_inputs_silently",
+    "desktop::project_options::tests::project_dialog_keeps_an_invalid_draft_out_of_history",
+    "desktop::project_options::tests::project_options_target_the_base_function_from_a_child_and_undo_every_field_together",
+    "desktop::properties::tests::typed_coordinates_update_materialized_routes_and_reorder_once",
+    "desktop::readers::tests::child_frame_edits_shared_readers_or_a_deliberate_copy_without_changing_sheet",
+    "desktop::readers::tests::drafts_validate_dates_and_keep_older_and_same_day_reviews_through_save_and_undo",
+    "desktop::readers::tests::sheet_rows_follow_review_dates_on_all_paper_sizes",
+    "desktop::reports::compatibility::tests::outdated_link_check_cannot_change_a_newer_revision",
+    "desktop::reports::compatibility::tests::review_fits_a_small_window_and_converts_as_one_undo_step",
+    "desktop::reports::form::tests::report_selection_uses_character_offsets_and_whole_placeholders",
+    "desktop::reports::links::tests::compact_report_dialog_fits_both_dependency_lists",
+    "desktop::reports::links::tests::report_dialog_counts_pinned_and_uncertain_names_separately",
+    "desktop::reports::picker::tests::back_only_discards_columns_from_the_removed_step_and_cancel_is_safe",
+    "desktop::reports::picker::tests::chooser_fits_a_small_dark_and_light_window",
+    "desktop::reports::picker::tests::new_linked_table_preserves_earlier_sections_and_round_trips_in_one_undo",
+    "desktop::reports::source::tests::filtering_includes_every_line_of_a_split_match",
+    "desktop::reports::source::tests::formatting_and_filtering_preserve_original_source_and_character_boundaries",
+    "desktop::reports::tests::report_browser_draws_all_tabs_and_refreshes",
+    "desktop::reports::tree::tests::actions_open_the_correct_editors_and_nested_drafts_without_saving",
+    "desktop::reports::tree::tests::every_drop_indicator_matches_the_result_of_moving_that_branch",
+    "desktop::reports::tree::tests::movement_follows_selection_but_only_real_edits_enter_history",
+    "desktop::reports::tree::tests::search_keeps_only_paths_to_matches_then_recovers_folds_and_reveals_selected",
+    "desktop::scripts::tests::cancelling_export_does_not_discard_unsaved_code",
+    "desktop::scripts::tests::closing_a_window_keeps_an_unapplied_draft_open_for_confirmation",
+    "desktop::scripts::tests::formatting_a_template_can_be_undone_without_changing_the_project_or_formulas",
+    "desktop::scripts::tests::highlights_preserve_arbitrary_input_including_quotes_and_cyrillic",
+    "desktop::scripts::tests::module_and_report_drafts_only_touch_the_document_on_apply",
+    "desktop::scripts::tests::nested_jssp_is_created_only_on_apply_and_keeps_parent",
+    "desktop::scripts::tests::row_index_conversion_preserves_uncommitted_text_and_rejects_malformed_templates",
+    "desktop::scripts::tests::verify_shortcut_inside_the_code_does_not_insert_a_newline_or_commit",
+    "desktop::settings::tests::application_settings_apply_atomically_and_survive_restart_without_editing_the_model",
+    "desktop::settings::tests::independent_palettes_preserve_readability_and_never_tint_exported_paper",
+    "desktop::settings::tests::last_opened_project_is_opt_in_and_cannot_hide_recovery_or_replace_an_explicit_file",
+    "desktop::settings::tests::settings_window_previews_shapes_and_both_table_palettes_without_writing_the_document",
+    "desktop::spool::cups::tests::sends_pdf_and_exact_options_to_a_local_test_double_without_submitting_real_jobs",
+    "desktop::spool::raster::tests::raster_print_job_handles_cancel_page_failure_and_final_rejection",
+    "desktop::streams::join::tests::chosen_route_survives_and_undo_restores_the_original_selection_and_saved_state",
+    "desktop::streams::register::tests::filtered_selection_rechecks_users_and_one_undo_restores_the_register",
+    "desktop::streams::tests::creation_and_links_are_one_undo_without_reserving_an_element_on_cancel",
+    "desktop::streams::tests::disabled_automatic_caption_freezes_the_displayed_name_without_deleting_rows",
+    "desktop::streams::tests::hiding_a_picker_column_preserves_search_and_does_not_change_the_document",
+    "desktop::streams::tests::identify_homonyms_by_number_parent_and_column_while_filters_keep_the_selection",
+    "desktop::streams::tests::role_picker_cancel_and_undo_preserve_link_and_stream_allocation",
+    "desktop::streams::tests::segment_specific_name_does_not_replace_the_shared_caption",
+    "desktop::streams::tests::small_stream_form_can_continue_or_abandon_a_changed_selection",
+    "desktop::streams::tests::stream_form_adds_a_row_only_after_submission_and_one_undo_restores_the_project",
+    "desktop::style_copy::tests::appearance_window_copies_only_the_linked_arrows_and_cancel_and_undo_preserve_sources",
+    "desktop::table::tests::large_grid_only_builds_visible_cells_and_anchors_labels_when_scrolled",
+    "desktop::table::tests::narrowing_and_clearing_filter_preserves_order_and_changes_invalidate_cache",
+    "desktop::tabs::tests::detach_rejoin_and_undo_decomposition_never_leave_empty_or_stale_tab_groups",
+    "desktop::tabs::tests::inner_groups_restore_the_last_sheet_and_camera_without_duplicating_the_document",
+    "desktop::tabs::tests::tab_viewports_do_not_fork_document_history",
+    "desktop::team::branches::tests::child_uses_the_selected_server_version_and_switches_only_this_window",
+    "desktop::team::branches::tests::comment_updates_the_selected_row_without_leaving_the_active_draft",
+    "desktop::team::branches::tests::switch_previews_an_unchanged_head_and_uses_the_shared_save_prompt",
+    "desktop::team::personal::tests::changing_my_key_reconnects_without_losing_local_changes_or_authority",
+    "desktop::team::refresh::tests::refresh_downloads_a_verified_version_once_and_keeps_edits_for_review",
+    "desktop::team::tests::an_interrupted_reply_refreshes_only_the_journal_and_never_resends_the_draft",
+    "desktop::team::tests::background_updates_and_merge_require_an_explicit_publish",
+    "desktop::team::tests::catalog_only_editor_can_publish_values_and_review_restricted_edits_before_upload",
+    "desktop::team::tests::desktop_publication_is_explicit_conflict_and_undo_preserve_local_changes",
+    "desktop::team::tests::new_connection_does_not_replace_unsaved_work_without_confirmation",
+    "desktop::team::tests::personal_key_window_replaces_only_after_review_and_preserves_a_draft",
+    "desktop::team::tests::simultaneous_additions_keep_the_local_sheet_open_and_are_undoable",
+    "desktop::team::tests::team_window_allows_a_reader_to_disconnect_with_the_draft_intact",
+    "desktop::team::tests::team_window_joins_checks_branches_and_requires_a_message_before_publication",
+    "desktop::team::tests::team_window_resolves_one_field_without_overwriting_the_shared_version",
+    "desktop::team::tests::team_window_separates_the_order_title_and_external_table_before_publishing",
+    "desktop::templates::tests::library_actions_leave_the_document_clean_and_application_is_one_undo_step",
+    "desktop::templates::tests::templates_filter_the_notation_and_return_to_the_same_decomposition_draft",
+    "desktop::test_window::menus::about_copies_build_details_only_and_cancelled_exit_keeps_the_unsaved_edit",
+    "desktop::test_window::menus::aligning_a_block_or_sheet_and_switching_the_grid_respects_the_saved_project",
+    "desktop::test_window::menus::block_menu_copies_only_the_chosen_styles_and_switches_to_the_inner_sheet",
+    "desktop::test_window::menus::choose_a_block_count_before_creating_a_child_diagram_then_undo_in_one_step",
+    "desktop::test_window::menus::edit_menu_transfers_the_process_and_child_sheet_only_on_paste",
+    "desktop::test_window::menus::export_dialogs_explain_the_result_before_asking_for_a_destination",
+    "desktop::test_window::menus::properties_choose_each_standard_process_kind_and_a_sheet_status_in_the_visible_editor",
+    "desktop::test_window::menus::refreshing_a_browser_copy_keeps_its_address_and_emits_only_one_open_request",
+    "desktop::test_window::menus::settings_templates_streams_and_help_close_without_writing_to_the_model",
+    "desktop::test_window::menus::temporary_browser_copy_requires_an_explicit_start_and_stops_after_reopening_the_menu",
+    "desktop::test_window::report_files::block_actions_copy_a_branch_then_preview_and_undo_inserting_it_into_another_model",
+    "desktop::test_window::report_files::cancelled_source_and_module_removal_leave_the_last_saved_function_available",
+    "desktop::test_window::report_files::chart_xml_and_set_edits_keep_the_same_live_source_through_deletion_and_undo",
+    "desktop::test_window::report_files::comparing_two_versions_shows_extension_evidence_without_the_confidential_cells",
+    "desktop::test_window::report_files::jssp_import_rejects_bad_text_then_checks_the_draft_before_export",
+    "desktop::test_window::report_files::report_overview_exports_a_whole_workbook_and_preserves_a_nested_catalog",
+    "desktop::test_window::report_files::report_xml_can_be_repaired_before_import_and_exported_without_overwriting_its_source",
+    "desktop::test_window::report_files::shift_export_writes_idl_and_web_files_beside_the_project_and_checks_overwrites",
+    "desktop::test_window::workflows::accessible_catalog_and_report_trees_select_the_requested_entries_and_keep_the_model",
+    "desktop::test_window::workflows::accessible_catalog_removal_waits_for_confirmation_and_restores_the_original_order",
+    "desktop::test_window::workflows::accessible_matrix_distinguishes_the_active_empty_cell_and_both_kinds_of_link",
+    "desktop::test_window::workflows::accessible_project_tree_exposes_every_section_and_opens_sheets_separately_from_folding",
+    "desktop::test_window::workflows::accessible_value_identifies_column_and_row_for_repeated_quantities",
+    "desktop::test_window::workflows::applying_dfds_role_style_filters_by_shared_member_and_keeps_other_dimensions",
+    "desktop::test_window::workflows::arrow_label_background_switch_in_properties_survives_reopen_and_undo",
+    "desktop::test_window::workflows::chart_preferences_keep_the_live_series_when_the_type_changes_and_undo_cleanly",
+    "desktop::test_window::workflows::debugger_menu_steps_then_copies_the_actual_result_without_changing_the_project",
+    "desktop::test_window::workflows::editing_matrix_labels_preserves_links_and_deletion_waits_for_confirmation",
+    "desktop::test_window::workflows::group_menu_splits_and_joins_a_nested_list_after_the_preview",
+    "desktop::test_window::workflows::join_window_cancels_then_keeps_the_chosen_path_and_restores_both_on_undo",
+    "desktop::test_window::workflows::legacy_passport_can_preview_the_owner_catalog_before_a_single_undoable_change",
+    "desktop::test_window::workflows::matrix_menu_creates_a_relation_with_the_chosen_row_source_and_can_undo_it",
+    "desktop::test_window::workflows::missing_connection_becomes_a_local_then_inherited_tunnel_from_the_inspector",
+    "desktop::test_window::workflows::model_menu_creates_a_second_model_and_deletes_it_only_after_confirmation",
+    "desktop::test_window::workflows::nested_row_copy_creates_a_new_row_only_for_the_chosen_recipient",
+    "desktop::test_window::workflows::new_sheet_tab_keeps_the_parent_and_its_selection_when_the_child_closes",
+    "desktop::test_window::workflows::old_xml_connectors_are_changed_by_a_separate_button_in_one_undo_step",
+    "desktop::test_window::workflows::report_editor_offers_index_conversion_only_for_actual_decimal_positions",
+    "desktop::test_window::workflows::report_form_inserts_and_removes_one_column_or_a_whole_section",
+    "desktop::test_window::workflows::report_form_label_is_a_separate_persisted_section_and_an_undo_step",
+    "desktop::test_window::workflows::report_link_action_explains_a_missing_template_without_creating_one",
+    "desktop::test_window::workflows::report_link_action_keeps_the_caption_and_can_be_undone",
+    "desktop::test_window::workflows::report_row_indices_are_reviewed_in_the_draft_before_one_undoable_change",
+    "desktop::test_window::workflows::right_click_places_a_leader_and_copies_style_only_to_matching_streams",
+    "desktop::test_window::workflows::separate_reader_checkbox_copies_the_visible_list_only_after_apply",
+    "desktop::tests::a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event",
+    "desktop::tests::bottom_check_badge_stays_visible_during_notifications_and_follows_objects",
+    "desktop::tests::calendar_keys_confirm_day_then_apply_one_undoable_change_to_the_project",
+    "desktop::tests::cancel_cut_preserves_the_original_process_and_its_child_sheet",
+    "desktop::tests::center_all_is_one_undo_retains_selection_and_skips_a_repeat",
+    "desktop::tests::compact_diagram_keeps_large_window_preferences",
+    "desktop::tests::cycle_findings_forward_and_back_and_cancel_an_assisted_connection",
+    "desktop::tests::diagram_names_enter_accepts_a_selected_title_and_shift_enter_wraps_it",
+    "desktop::tests::duplicate_without_a_selection_is_idle_and_does_not_replace_the_clipboard",
+    "desktop::tests::editor_keyboard_pointer_and_navigation",
+    "desktop::tests::external_text_opens_a_list_preview_and_accepting_is_a_single_undo",
+    "desktop::tests::f1_guide_can_be_filtered_and_closed_without_touching_the_project",
+    "desktop::tests::follow_order_to_receiver_exit_and_refresh_on_undo",
+    "desktop::tests::full_search_refreshes_after_undo_and_navigates_results",
+    "desktop::tests::history_shortcut_returns_to_the_same_sheet_without_saving",
+    "desktop::tests::navigator_follows_a_card_and_restores_the_selected_process",
+    "desktop::tests::paste_into_decomposition_expands_the_preview_and_enter_stays_in_the_form",
+    "desktop::tests::paste_without_system_text_works_and_a_real_paste_is_not_doubled_on_key_release",
+    "desktop::tests::print_shortcut_previews_without_modifying_or_submitting",
+    "desktop::tests::quick_jump_keyboard_layout_commands_and_back",
+    "desktop::tests::ramus_keys_round_trip_without_replacing_shortcuts_or_touching_the_project",
+    "desktop::tests::reload_active_sheet_uses_current_work_keeps_camera_revision_undo_and_redo",
+    "desktop::tests::starter_cards_open_editable_copies_in_the_right_view",
+    "desktop::tests::tab_arrows_shortcuts_return_focus_to_the_diagram",
+    "desktop::transfer::tests::import_preview_has_no_side_effects_and_accept_is_undoable",
+    "desktop::trial::tests::another_document_with_revision_zero_cannot_receive_the_previous_result",
+    "desktop::trial::tests::closing_a_check_does_not_allow_a_second_snapshot_to_race_it",
+    "desktop::trial::tests::trial_dialog_copies_only_the_checked_revision_without_saving_it",
+    "desktop::versions::tests::comparison_never_changes_the_destination_or_writes_to_other_file",
+    "desktop::versions::tests::saving_twice_creates_a_local_revision_restore_is_undoable",
+    "desktop::window::tests::accessible_caption_buttons_invoke_the_same_commands_and_keep_unsaved_changes_safe",
+    "desktop::window::tests::caption_double_click_drag_theme_and_edge_resize",
+    "desktop::window::tests::native_caption_commands_are_independent_from_save_and_undo",
+    "desktop::window::tests::resize_hotspots_are_limited_to_the_perimeter",
+    "desktop::window::tests::restored_clean_project_closes_without_waiting_for_a_redraw",
+    "desktop::window::tests::slow_caption_click_cancels_on_drag_exit_or_focus_loss",
+    "desktop::window::tests::slow_caption_click_works_once_and_preserves_a_dirty_project",
+    "desktop_admin_issues_a_key_changes_scopes_and_roles_together_then_revokes_access",
+    "desktop_paste_finds_an_open_spot_with_one_translation_for_the_whole_group",
+    "detach_empty_column_preserves_shared_values_then_only_unbound_fields_can_be_retired",
+    "dfd_and_sheet_formats",
+    "dfd_leaf_levels",
+    "dfd_renders_local_process_numbers_and_preserves_global_navigation",
+    "dfd_with_history_variants_and_cell_formula_keeps_typed_values",
+    "dfds_labels_are_derived_without_rewriting_source_fields",
+    "dfds_role_detach_is_independent_of_stream_data_and_explicit_owner",
+    "dfds_role_is_centred_but_process_has_a_heading_and_diagonal_right_corner",
+    "dfds_role_links_and_automatic_titles_survive_the_library_and_later_import",
+    "dfds_roles_distinguish_ambiguous_names_and_follow_references_after_copy",
+    "diagonal_points_are_fixed_without_reconnecting_either_end",
+    "diagram_font_families_control_the_same_label_and_glyphs_in_scene_preview_and_export",
+    "differences_use_exact_decimal_digits_for_amounts_with_unlike_precision",
+    "different_operations_use_one_checked_batch_and_leave_other_links_alone",
+    "directions_distinguish_the_process_the_stream_and_its_contents",
+    "directory::ids::tests::java_fixture_ids",
+    "directory::update::tests::interruption_during_publication_returns_original_bytes_and_retains_concurrent_edit",
+    "directory::yaml::tests::literal_blocks",
+    "directory_and_rsf_preserve_binary_icon_and_default",
+    "distinguishes_both_ends_even_when_caption_is_elsewhere",
+    "do_not_skip_an_empty_line_or_a_quoted_tab_in_a_single_column",
+    "docbook_rejects_malformed_results_and_never_resolves_external_entities",
+    "draft_rolls_back_new_records_on_a_late_error_and_keeps_custom_names",
+    "dragged_blocks_do_not_swallow_inset_interface_ports_on_any_edge",
+    "drawing_and_type_size_are_independent_and_resizing_the_model_is_one_undo_step",
+    "duplicate_names_require_an_id_and_export_provides_one",
+    "duplicates_keep_local_labels_and_independent_stream_links_only_in_the_same_project",
+    "duplicating_a_fork_in_place_keeps_both_junctions_clear_and_both_paths_connected",
+    "dynamic_numeric_call_or_unrecognized_file_keeps_both_edits_for_review",
+    "dynamic_table_parent_and_order",
+    "edit_scalar_values_existing_options_links_names_and_derived_totals",
+    "edit_undo_and_save_boundary",
+    "editable_examples_are_complete_and_reopen",
+    "editable_idef0_across_encodings_and_archives",
+    "editable_passport_uses_live_data_and_selection_and_keeps_stream_names",
+    "editing_a_branch_comment_keeps_versions_and_detects_a_stale_annotation",
+    "editor_styles_and_character_offsets_round_trip_with_whitespace_and_entities",
+    "edits_from_function_grid_and_named_report_groups",
+    "empty_neighbors_retire_atomically_without_removing_shared_attribute_definitions",
+    "empty_values_populate_dependents_and_never_overwrite_an_empty_formula",
+    "enterprise_activity_reports_six_material_resources_links_in_their_own_rows",
+    "entrytbl_keeps_parent_cals_column_names_and_supports_nested_rowspans",
+    "every_legacy_flow_is_reachable_and_leaf_codes_resolve",
+    "exact_paste_keeps_the_block_offset_even_when_a_junction_has_to_move",
+    "excel_csv_and_tsv_matrix_exports_reimport_as_a_no_op",
+    "excel_refuses_overlong_cells_including_supplementary_characters",
+    "exchange_a_report_template_as_xml_then_generate_html_on_the_target",
+    "existing_template_relinks_two_new_numbers_without_rewriting_example_strings",
+    "explicit_and_missing_tunnels_and_linked_ports_with_different_names",
+    "explicit_cleanup_is_stable_and_preserves_a_manual_caption_and_link",
+    "explicit_js_command_reads_current_selection_and_keeps_source_project_intact",
+    "explicit_reference_captions_keep_their_field_and_shared_names_are_local",
+    "explicit_references_survive_a_refused_deletion_even_without_materializing_the_model",
+    "export_all_five_ramus_image_formats_with_real_sizes_and_original_sheet_numbers",
+    "export_docbook_writes_evaluated_xml_for_selected_rows_and_keeps_source",
+    "extended_original_sheet_is_wide_and_fixed_formats_can_shrink_it",
+    "externally_named_sources_cannot_be_emptied_or_retired_under_a_report_or_reference",
+    "failed_key_creation_neither_leaves_a_phantom_member_nor_invalidates_a_working_key",
+    "failed_upload_and_csv_escaping",
+    "failed_xml_update_keeps_the_model_name_and_every_report_unchanged",
+    "feedback_and_delete_subtree",
+    "feedback_follows_a_single_block_and_rebuilds_at_the_frame",
+    "feedback_sectors_separate_and_reopen_in_all_three_teaching_models",
+    "field_remapping_preserves_absolute_formulas_and_quotes_while_an_external_dependency_blocks_discard",
+    "field_values_formula_matrix_roles_and_attachment_replacement",
+    "files_and_unrelated_renames_keep_bytes_and_require_explicit_picks",
+    "filtered_out_parent_is_not_replaced_by_a_different_branch",
+    "first_project_reader_in_a_legacy_file_gets_non_null_project_options_in_ramus",
+    "folder_lock_and_untracked_links_cannot_be_overwritten",
+    "folders_need_a_separate_action_after_the_last_child_is_gone",
+    "footer_follows_ramus_context_object_and_not_the_first_nested_object",
+    "footer_wraps_titles_and_keeps_all_baselines_inside_the_frame",
+    "foreign_models_and_incompatible_flow_names_do_not_modify_the_source",
+    "forgiving_html_with_browser_only_features_is_previewed_as_content",
+    "forks_and_merges_follow_the_selected_direction",
+    "formulas_persist_and_follow_ids",
+    "formulas_use_the_combined_inputs",
+    "free_attribute_and_first_binding_are_separate_changes",
+    "group_replacement_is_explicit_atomic_and_only_offers_user_classifiers",
+    "groups_are_additive_reading_is_project_wide_and_role_is_independent",
+    "guide_contract_for_all_34_jssp_signatures",
+    "guide_sections_combine_in_project_order_without_resetting_process_codes",
+    "guide_style_functions_can_read_the_current_model_its_fields_and_its_children",
+    "h2::tests::h2_import_continues_both_nextval_sequences_across_another_rsf_save",
+    "h2::tests::h2_partial_or_damaged_memberships_cannot_become_whole_project_grants",
+    "h2::tests::h2_preview_links_omitted_grants_to_their_groups_without_activating_accounts",
+    "h2::tests::h2_profiles_have_no_credentials_and_keep_only_resolved_explicit_edit_rights",
+    "h2::tests::h2_rejects_partial_or_unsupported_snapshots_without_following_references",
+    "h2::tests::h2_script_preserves_the_model_and_only_the_expected_binary_streams",
+    "h2::tests::h2_stringdecode_binary_date_and_null_use_ramus_table_conventions",
+    "handle_legacy_pages_without_replacing_unknown_octets",
+    "headers_match_both_axes_by_casefolded_name_or_number_and_do_not_overwrite_by_default",
+    "hints_follow_empty_matrices_in_both_directions_and_escape_fields",
+    "history_is_opt_in_by_classifier_and_column_and_captures_final_formula_values",
+    "horizontal_panels_extend_paper_without_stretching_objects_or_losing_border_arrows",
+    "horizontal_panels_follow_ramus_sheet_sizes_and_survive_reopening",
+    "html_and_docbook_lists_keep_numbers_and_independent_nested_sequences",
+    "html_never_activates_content_or_links_from_the_source",
+    "http_clients_share_one_history_and_reject_outdated_changes",
+    "import::tests::java_idl_import_missing_cache_and_border_leave_raw_archive_untouched",
+    "import::tests::java_reordered_labels_keep_paint_order_and_do_not_conflict",
+    "import_remaps_display_fields_declared_after_the_link_and_rejects_reuse_conflicts",
+    "import_stays_detached_and_foreign_paths_are_not_replaced",
+    "imported_hierarchy_and_joint_ids_survive_undo",
+    "included_reports_use_their_own_base_and_preserve_typed_content",
+    "incompatible_fields_report_conflicts_without_partial_writes",
+    "incompatible_objects_and_full_pages_keep_the_group_in_place",
+    "incompatible_types_links_cross_group_refs_charts_and_table_contents_cannot_be_lost",
+    "incomplete_or_oversized_lists_and_full_sheets_are_atomic",
+    "independent_definitions_are_shared_by_number_and_keep_selection_order",
+    "independent_permutations_and_private_insertions_combine_around_their_anchors",
+    "independent_renames_in_one_caller_are_both_preserved",
+    "independent_swaps_and_parallel_insertions_are_composed_at_their_anchors",
+    "indirect_presentations_are_bounded_and_do_not_mutate_cyclic_data",
+    "initialize_destination_formulas_but_do_not_overwrite_moved_values",
+    "insert_between_connected_sheets_and_collapse",
+    "inserted_reports_inside_a_cell_do_not_turn_catalog_text_into_markup",
+    "inserting_over_a_junction_moves_it_and_the_drag_tool_respects_its_final_size",
+    "inserting_then_removing_a_level_on_a_leaf_preserves_sheet_absence_and_local_ports",
+    "internal_reader_shares_the_offline_export_directory_without_leaking_attachments_or_markup",
+    "invalid_last_endpoint_or_label_keeps_the_whole_matrix_unchanged",
+    "invalid_nested_schema_is_rejected_before_reserving_any_identifiers",
+    "invalid_options_never_change_a_model_and_smaller_paper_keeps_the_content_inside",
+    "invalid_paste_on_another_project_a_descendant_or_a_fresher_revision_is_atomic",
+    "invalid_picture_id_or_mixed_selection_does_not_change_any_row",
+    "invalid_preferences_and_unsafe_rename_do_not_change_either_side",
+    "invalid_requests_are_not_empty_successes",
+    "invalid_table_filter_never_shows_a_different_records_rows",
+    "invalid_targets_and_unsafe_names_leave_the_old_file_and_all_metadata_untouched",
+    "invalid_through_requests_never_reserve_ids_or_leave_half_a_flow",
+    "invalid_uploads_quota_and_damaged_objects_never_replace_the_head",
+    "item_icons_follow_their_rows_after_reorder_merge_and_classifier_move",
+    "iterator_index_qualifier_and_docbook",
+    "java_eval_contract_covers_every_standard_and_native_function",
+    "java_locale_roundtrip_preserves_formulas_values_and_date",
+    "java_preferences_and_validation",
+    "java_schema",
+    "json_browser",
+    "jssp_font_sizes_leave_an_empty_catalog_free_and_real_references_keep_it",
+    "jssp_live_data_filtered_output_and_ramus_round_trip",
+    "jssp_width_and_comments_are_not_references_but_code_and_escaped_names_are",
+    "keep_a_hand_moved_caption_when_another_author_changes_the_text",
+    "keep_a_reorder_and_an_edit_on_the_other_side_with_the_same_caption_after_reopen",
+    "keep_a_saved_route_if_the_new_block_can_fit_on_either_side",
+    "keep_all_levels_after_reopening_deep_collapsible_branches",
+    "keep_all_selected_matrices_if_a_report_needs_the_last_one",
+    "keep_an_empty_field_referenced_by_a_formula_and_recalculate_it_after_the_move",
+    "keep_aspect_transparency_and_share_normalized_icon_without_name_collisions",
+    "keep_automatic_captions_clear_of_panel_seams_but_respect_manual_positions",
+    "keep_ids_on_reorder_and_rename_across_catalogs_and_recalculate_formulas",
+    "keep_mode_preserves_named_columns_and_works_inside_a_group",
+    "keep_phone_plus_sign_and_an_out_of_range_integer_instead_of_rounding",
+    "keep_the_survivor_first_and_show_precise_values_even_if_the_table_rounded_them",
+    "keep_the_timeline_reachable_even_if_the_column_is_now_empty",
+    "language_examples",
+    "legacy::tests::null_dash_does_not_consume_the_following_font_and_color",
+    "legacy::tests::ramus_encoded_special_strokes",
+    "legacy::tests::rejects_partial_records",
+    "legacy_additions_retain_existing_pages_and_new_streams",
+    "legacy_branch_keeps_links_and_reopens",
+    "legacy_canvases_match_java_painter_rather_than_the_inaccurate_height_labels",
+    "legacy_connections_are_reciprocal_and_resolvable",
+    "legacy_edit_preserves_other_pages_and_streams",
+    "legacy_empty_classifier_removal_keeps_each_drawing_and_surviving_shortcuts",
+    "legacy_in_directory",
+    "legacy_live_dense_sheet_has_no_stale_marks",
+    "legacy_locale_duplicate_context_codes_and_forward_junctions",
+    "legacy_matrix_properties_labels_and_deletion_keep_the_project_readable",
+    "legacy_merge_independent_renames_preserves_routes",
+    "legacy_model_rename_preserves_tables_and_restores_all_report_bytes",
+    "legacy_partial_border_sectors_and_true_forks_stay_put",
+    "legacy_projects_and_repeated_model_scoped_edits_restore_exactly",
+    "legacy_projects_keep_all_interfaces_and_joints",
+    "legacy_projects_keep_their_own_classifier_order",
+    "legacy_renames_do_not_report_other_visual_changes",
+    "legacy_ru_file_only_relaxes_an_empty_dependency_and_preserves_every_other_entry",
+    "legacy_schema_upgrade_is_reproduced_without_granting_catalog_access",
+    "legacy_standard_reports",
+    "legacy_title_patch_cannot_hide_a_direct_edit_or_an_author_change",
+    "legacy_without_model_tree_is_upgraded_on_edit",
+    "legacy_xml_dates_distinguish_edits_from_format_changes",
+    "limits_and_structural_errors_are_reported",
+    "list_indentation_survives_paragraphs_and_export",
+    "live_layers_invalidate_on_drag_resize_content_theme_and_resolution_change",
+    "local_preview_rejects_wrong_host_cross_site_guesses_and_every_write",
+    "local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files",
+    "local_tunnels_and_missing_continuations_are_distinct",
+    "locates_missing_control_and_output_ports_without_changing_data",
+    "long_process_numbers_survive_rsf_directory_and_idl",
+    "lookup_is_passive_and_marks_dynamic_and_unknown_dependencies",
+    "loops_disconnected_joints_and_long_chains",
+    "malformed_archive",
+    "malformed_directory",
+    "malformed_or_huge_input_never_leaks_source_into_the_readable_text",
+    "malformed_report_ranges_stop_before_the_sheet_is_written",
+    "manual_example_typed_conversions_and_javascript_control_flow",
+    "many_candidates_collapse_equal_values_without_losing_their_original_order",
+    "margin_and_orientation_apply_to_physical_paper_not_the_model",
+    "matching_names_in_another_project_never_drop_chart_references",
+    "matching_status_text_on_different_sectors_keeps_the_stored_server_key",
+    "matrices_and_links_group_by_reference_even_for_duplicate_names",
+    "matrix_links_actual_model_processes",
+    "mechanism_assignments_are_dynamic_and_manual_assignments_take_precedence",
+    "merge::order::streams::tests::short_lists_with_additions_reorders_and_removals_keep_every_chosen_link_once",
+    "merge::order::tests::all_pairs_of_five_sibling_orders_keep_each_id_once_and_choices_stay_stable",
+    "merge::price_tests::ambiguous_rescheduling_preserves_whole_series_on_explicit_pick",
+    "merge::price_tests::deletion_and_unrelated_insertion_merge_without_a_prompt",
+    "merge::price_tests::deletion_and_value_on_separate_disputes_get_distinct_keys",
+    "merge::price_tests::different_dates_coexist_and_latest_recalculates",
+    "merge::price_tests::incomplete_timestamps_and_branch_rows_are_an_indivisible_choice",
+    "merge::price_tests::matching_instant_and_number_have_one_identity",
+    "merge::price_tests::repeated_instants_are_visible_in_diffs_and_cannot_be_silently_combined",
+    "merge::price_tests::same_new_step_competes_but_other_insertions_stay",
+    "merge::price_tests::selection_only_affects_the_disputed_step",
+    "merge::promoted::tests::two_different_bends_are_still_a_conflict",
+    "merge::promoted::tests::unchanged_route_on_first_save_does_not_override_a_bend",
+    "merging_unrecognized_row_annotations_is_lossless_or_explicitly_blocked",
+    "mixed_selection_keeps_the_manual_caption_at_a_fixed_distance",
+    "module_run_never_executes_a_script_on_import_and_returns_machine_readable_output",
+    "modules_cannot_shadow_the_existing_functions_or_change_stored_results",
+    "move_down_and_back_joins_only_the_two_halves_of_the_same_stream",
+    "move_overlapping_branches_in_source_order_and_keep_references",
+    "move_resize_and_center_separate_only_affected_runs",
+    "moving_an_existing_member_and_changing_the_same_list_requires_parent_review",
+    "moving_an_obstacle_detours_only_routes_that_it_blocks",
+    "moving_one_terminal_keeps_the_shared_junction_and_untouched_bends",
+    "moving_over_a_junction_relocates_it_once_for_all_three_segments",
+    "moving_part_of_a_branch_between_levels_keeps_the_fork_and_external_destination",
+    "moving_reports_on_both_sides_preserves_children_and_generated_data",
+    "moving_several_roots_from_different_parents_repairs_both_chains_in_order",
+    "moving_table_rows_keeps_their_ids_and_recomputes_dependent_cells_in_one_step",
+    "multi_page_headers_repeat_on_split_rows",
+    "multi_sheet_import_preserves_nested_rows_and_rolls_back_the_whole_group_on_error",
+    "name_collision_in_any_destination_rejects_the_whole_transaction",
+    "naming_collisions_need_a_lossless_choice_and_incompatible_schema_is_atomic",
+    "narrow_exits_do_not_double_back_between_two_ports_or_next_to_a_joint",
+    "negative_and_large_i64_values_are_ordered_without_float_precision_loss",
+    "nested_and_cross_catalog",
+    "nested_breakpoints_win_over_step_and_all_loop_visits_use_the_same_budget",
+    "nested_column_keeps_all_three_kinds_of_references_and_manual_calculation",
+    "nested_model_tree_survives_rsf_and_directory",
+    "nested_row_copy_keeps_chart_id_and_linked_data_is_not_counted_as_unlinked",
+    "nested_tables_become_a_single_hierarchy_with_the_union_of_fields",
+    "nested_tables_reject_crossed_boundaries_and_budget_exhaustion_before_export",
+    "nested_tables_retain_paragraphs_merges_and_each_value_once_in_every_export",
+    "nested_tables_reuse_columns",
+    "new_and_removed_items_have_correct_destinations",
+    "new_project_save_as_open_and_save_preserve_all_three_notations",
+    "night_display_keeps_paths_custom_hues_and_the_entire_original_export",
+    "no_active_content_and_no_external_calls_or_writes",
+    "no_blank_header_or_lost_rows_and_zero_span_ends_at_group_boundary",
+    "no_cycles_cross_tree_links_or_accidental_detachments",
+    "no_false_changes_from_serialization",
+    "no_host_access_unbounded_loops_deep_recursion_or_dynamic_calls",
+    "no_model_or_broken_report_can_still_be_browsed",
+    "normalizes_letters_layout_transpositions_and_titles",
+    "numbered_calls_survive_rename_and_protect_deletion_even_in_dead_code",
+    "offline_project_links_are_complete_and_downloads_are_optional",
+    "offline_verification_finds_corruption_in_old_versions_and_does_not_finish_backup",
+    "old_events_prevent_accidental_bulk_deletion_and_follow_an_explicit_merge",
+    "old_stream_reserves_its_number_even_without_an_element_row",
+    "one_group_can_edit_move_decompose_add_and_delete_on_assigned_sheets",
+    "one_scene_supplies_all_exports",
+    "one_template_renders_each_invoice_and_links_keep_their_own_source",
+    "opaque_local_plugin_data_stops_renumbering",
+    "ordered_bundle_is_separated_on_every_side_without_new_crossings",
+    "original_projects_have_no_missing_links",
+    "other_classifiers_diagrams_formula_targets_schema_and_files_stay_protected",
+    "outside_changes_never_reach_the_journal_even_when_mixed_with_an_allowed_edit",
+    "oversized_second_caller_rolls_back_first_caller_and_title",
+    "oversized_worksheet_is_rejected_before_expanding_it_and_does_not_block_other_tabs",
+    "paragraph_and_character_styles_inherit_and_can_be_turned_off_locally",
+    "parent_author_and_ramus_system_revision_reach_only_the_right_branch",
+    "parent_child_even_when_names_and_streams_differ",
+    "pasting_text_deadlines_into_a_date_column_is_atomic",
+    "path_like_model_letters_cannot_escape_the_image_directory",
+    "permissions_are_checked_on_every_use_and_secrets_stay_out_of_the_model",
+    "personal_library_persists_renames_and_deletion_without_overwriting_other_windows",
+    "pinned_caption_and_leader_survive_rerouting_and_import",
+    "placement_and_precision_do_not_hide_an_extra_digit_or_convert_an_amount",
+    "portable_row_access_rewrites_only_literal_indices_inside_code",
+    "preserve_roots_with_extra_data_and_start_each_new_table_with_its_own_sibling_list",
+    "preserve_unknown_properties_and_reject_malformed_or_wrong_sources",
+    "prevent_removing_occupied_list_fields_and_reject_system_or_invalid_edits_atomically",
+    "preview_accepts_only_unprivileged_ports_and_never_switches_a_busy_one_silently",
+    "preview_matches_decomposition_and_committed_rectangles_in_every_notation",
+    "preview_shows_remote_match_in_long_multiline_value",
+    "printing_subtree_in_model_order_without_blank_sheets",
+    "process_types_and_custom_colours_roundtrip_in_native_files",
+    "project_website_renders_jssp_without_embedding_the_source_or_markup_in_values",
+    "promotion_reuses_shortcuts_keeps_stream_status_and_combines_back_to_the_same_content",
+    "protect_absolute_cross_catalog_column_references_before_the_first_result_exists",
+    "protect_views_formulas_charts_and_declared_or_static_report_references",
+    "quota_counts_encoded_snapshots_and_a_new_full_file_becomes_a_checkpoint",
+    "raci_and_chart_sources_survive_serializing",
+    "ramus_properties_include_the_default_field_once_per_catalog",
+    "read_the_final_document_without_instructions_hidden_text_deleted_rows_or_active_content",
+    "readers_have_three_complete_rows_including_on_wide_sheets",
+    "real_interfaces_are_not_stream_ids",
+    "recheck_selection_after_preview_and_preserve_unrecognized_attached_data",
+    "reconnect_and_center_without_scrambling_order",
+    "references_and_hidden_saved_views_block_detach_even_when_all_rows_are_empty",
+    "references_and_tables_have_distinct_columns_and_a_compatibility_hint",
+    "reflow_dense_upstream_projects_without_overlapping_flow_text",
+    "refuse_a_cycle_populated_parent_foreign_node_or_data_in_a_group_without_changes",
+    "refuse_a_used_deletion_duplicates_unknown_identifiers_and_empty_entries_atomically",
+    "registered_system_fields_exchange_values_with_ramus",
+    "registered_user_fields_exchange_values_with_ramus",
+    "reject_cross_classifier_merges_descendant_survivors_and_unknown_files_without_side_effects",
+    "reject_overlaps_unknown_spans_and_excessive_or_invalid_ranges",
+    "reject_ragged_ranges_bad_controls_unmatched_quotes_and_excess_width",
+    "rejected_large_uploads_report_the_server_decision_before_transmitting_the_project",
+    "relocate_an_entire_branch_retains_ids_descendants_and_streams_across_save_and_undo",
+    "remove_a_link_while_the_other_side_moves_neighbors_and_edits_status",
+    "removing_a_group_never_expands_a_grant_and_never_reuses_ids",
+    "removing_a_level_preserves_an_explicit_empty_sheet_with_its_own_metadata",
+    "removing_free_variant_and_reference_definitions_cleans_their_own_properties_only",
+    "removing_unlinked_records_rechecks_the_whole_selection_and_keeps_sibling_order",
+    "rename_rewrites_only_literal_xml_values_even_with_comments_and_cdata",
+    "renaming_a_child_updates_both_kinds_of_template_without_touching_markup_or_numeric_calls",
+    "render_window_limits_and_crop_match_the_whole_drawing",
+    "render_window_live_drag_keeps_full_geometry_and_discards_stale_crops",
+    "reordering_fields_changes_only_the_chosen_classifier_and_survives_reload",
+    "repair_respects_obstacles_and_is_a_single_undo",
+    "repeated_headers_and_vertical_groups_continue_on_pages_without_duplicating_content",
+    "repeated_polygon_size_is_bounded_even_on_pathological_paths",
+    "replacing_renaming_and_clearing_recomputes_names_and_preserves_binary_data",
+    "report::catalog_links::tests::missing_registered_xml_is_reported_without_creating_a_template",
+    "report::catalog_links::tests::xml_character_references_and_split_text_are_checked_after_parsing",
+    "report::docx::tests::limit_counts_generated_markup_too",
+    "report::docx::tests::word_text_preserves_spaces_breaks_and_tabs_and_rejects_bad_xml",
+    "report::graph::tests::sector_chain_can_resume_after_a_missing_link_or_cycle",
+    "report::graph::tests::sector_chain_honours_predecessors_only_when_unambiguous",
+    "report::template::tests::updating_bindings_rejects_an_unrelated_structure_change",
+    "report::tree::tests::history_or_duplicate_link_in_destination_rolls_back_both_branches",
+    "report_component_editing_survives_save_undo_and_template_exchange",
+    "report_defaults_and_overrides_follow_reordered_templates",
+    "report_detail_uses_the_table_rows_and_their_own_fields_without_exposing_system_sources",
+    "report_font_metrics_alignment_and_colors_survive_storage_and_print",
+    "report_inclusion_is_local_bounded_lazy_and_detects_cycles",
+    "report_link_check_shows_unresolved_dynamic_ambiguous_and_unknown_templates",
+    "report_markup_keeps_inline_emphasis_on_exact_runs_through_nested_cells_and_lists",
+    "report_names_a_catalog_attached_to_a_stream_without_expanding_its_records",
+    "report_on_new_model_does_not_invent_legacy_attributes",
+    "report_queries_follow_real_process_connections_and_owners",
+    "report_review_distinguishes_manual_people_from_mechanism_assignments",
+    "report_source_exchange_preserves_unicode_and_escaped_values",
+    "report_tree_stable_sort_with_undo_and_diff_on_both_levels",
+    "report_workbook_repeats_the_entire_heading_preserves_styles_and_merged_cells",
+    "report_workbook_wraps_paragraphs_and_never_uses_unrelated_or_active_content",
+    "reserved_leaf_stubs_stop_at_the_process",
+    "resolve_one_name_once_and_apply_the_editors_other_fields",
+    "responsible_person_process_and_document_are_connected_in_both_directions",
+    "restricted_publication_rebuilds_cell_events_and_rejects_tampering",
+    "retain_typed_values_and_avoid_backfilling_malformed_legacy_files",
+    "retire_two_definitions_at_once_and_keep_other_fields_catalogs_and_records",
+    "retiring_the_last_model_in_a_group_never_restores_or_widens_access",
+    "reusing_a_catalog_respects_existing_cells_and_unrelated_branches",
+    "reversing_a_self_matrix_keeps_two_independent_directions",
+    "revision_compares_status_text_without_exposing_internal_sector_keys",
+    "revision_mentions_text_and_still_sees_style_only_changes",
+    "round_trip_and_decompose",
+    "roundtrip_nested_xlsx_and_csv",
+    "routing::tests::feedback_and_obstacles",
+    "same_day_readers_keep_their_order_across_ramus_and_tamus",
+    "same_new_id_must_not_create_a_chimera",
+    "save_only_changed_yaml_keep_comments_git_and_external_edits",
+    "save_only_the_active_drawing_and_optionally_include_referenced_names",
+    "save_renamed_catalog_deleted_stream_and_new_attachment",
+    "saved_captions_move_with_their_path_in_both_ramus_formats",
+    "saved_time_report_keeps_the_millisecond_and_the_previous_utc_day",
+    "saved_view_comparison_tracks_order_selection_and_children_without_touching_records",
+    "schema4_round_trip",
+    "script::markup::tests::bad_or_oversized_markup_fails_before_returning_a_replacement",
+    "script::markup::tests::indenting_blocks_keeps_inline_text_code_attributes_and_literal_regions",
+    "script::references::tests::a_shadowing_parameter_is_not_the_builtin_object",
+    "script::references::tests::only_actual_calls_have_source_positions",
+    "script::references::tests::quote_style_and_all_template_delimiters_roundtrip",
+    "script::runtime::tests::large_row_ids_are_compared_and_printed_without_casting_to_double",
+    "second_sector_agrees_with_draft_on_all_sheet_types",
+    "selecting_a_different_term_column_never_deletes_the_values",
+    "selecting_everything_does_not_pin_automatic_captions_after_reopen",
+    "selective_process_style_skips_special_nodes_and_keeps_saved_undo_history",
+    "separate_import_remaps_table_template_and_record_link_once_without_touching_same_name_chart",
+    "separate_names_same_sheet_reopen_both_ways",
+    "separate_two_blocks_and_their_streams_in_a_populated_model",
+    "server_rechecks_classifiers_over_http_and_combines_separate_grants",
+    "server_requires_local_binding_and_client_rejects_plaintext_and_secrets_in_urls",
+    "share_new_columns_remap_compatible_titles_and_keep_files_prices_and_type_identity",
+    "shared_columns_require_an_explicit_fresh_confirmation_before_discarding_any_cell",
+    "shared_role_records_style_across_models_and_validate_size_before_editing",
+    "shared_stream_name_requires_access_to_both_models_but_position_does_not",
+    "short_display_keeps_the_unrounded_value",
+    "short_last_legs_keep_the_ramus_arrowhead_without_a_reverse_stroke",
+    "short_paths_never_confuse_shared_container_with_business_relation",
+    "short_port_auto_leader_is_saved_and_can_be_edited_and_undone",
+    "shorthand_never_picks_arbitrarily_between_two_dotted_codes",
+    "sibling_position_uses_the_list_after_removing_the_source_and_sort_keeps_levels",
+    "sibling_positions_and_element_ids_keep_their_distinct_meanings_when_rows_move",
+    "simultaneous_decompositions_cannot_duplicate_inherited_ports",
+    "simultaneous_publications_do_not_discard_each_other",
+    "single_tall_vertical_cell_preserves_every_line_once_and_ends_on_last_page",
+    "six_ramus_patterns_and_basic_stroke_are_used_in_print",
+    "split_preview_clips_each_drawing_to_its_own_printable_rectangle",
+    "split_wide_sheets_keep_the_same_scale_and_reuse_a_vector_form",
+    "spreadsheet_safe_text_and_literal_multiplication_sign_survive_a_round_trip",
+    "stale_invalid_and_duplicate_dates_are_non_destructive",
+    "stale_preview_cannot_overwrite_a_new_value_or_a_reordered_axis",
+    "standalone_segment_labels_remain_distinct_without_the_original_stream_head",
+    "stationary_obstacle_reroutes_only_the_covered_paths_of_a_translated_group",
+    "status_keys_stay_out_of_labels_and_unchanged_legacy_values_keep_their_bytes",
+    "stepping_through_cyrillic_functions_exposes_the_stack_without_replaying_print",
+    "storage::tests::duplicate_records_and_history_do_not_change_lookup_order",
+    "storage::tests::new_row_branch_defaults_follow_the_actual_table_schema_before_saving",
+    "storage::tests::remove_only_copies_tables_with_affected_rows_and_references",
+    "storage::tests::writer_obeys_the_reader_node_budget_for_changed_and_untouched_tables",
+    "stream_names_match_java_and_keep_status_per_link",
+    "stream_title_from_rows_and_statuses",
+    "style_propagation_and_invalid_removals_do_not_lose_content",
+    "style_survives_rsf_directory_edits_and_replacement",
+    "switch_models_and_edit_both_without_losing_their_original_diagrams",
+    "switching_never_changes_another_client_or_inherits_main_model_numbers_as_grants",
+    "synchronize_both_directions_preserve_tunnels_and_repeat",
+    "tab_arrows_preview_exact_ports_keep_direction_and_reopen",
+    "team_combines_independent_assignments_to_one_icon_and_separates_new_ids",
+    "team_default_choice_is_one_per_classifier_even_when_the_values_live_on_different_icons",
+    "team_review_cli_checks_the_chosen_branch_and_preserves_every_rsf_and_existing_zip",
+    "template_exchange_selector_and_sorting",
+    "template_tags_are_distinct_from_values_and_numbering_survives_sorting",
+    "temporary_page_moves_actual_arrow_ports_and_matches_the_saved_edit",
+    "the_application_round_trips_newlines_tabs_and_all_combinations_of_marks",
+    "the_catalog_list_owns_distinct_fields_on_its_nodes_with_undo_and_roundtrip",
+    "the_default_is_independent_of_context_and_new_sheets_inherit_it_after_reopening",
+    "the_eleventh_process_and_the_first_child_of_the_first_process_are_different",
+    "the_english_xml_copy_corrects_nine_connectors_and_preserves_every_other_stream",
+    "the_presented_field_is_not_the_identity_of_a_relation",
+    "the_preview_and_actual_sheet_have_the_same_order_for_all_sizes",
+    "the_same_link_in_two_different_gaps_is_one_decision_and_one_link",
+    "the_same_new_order_with_independent_status_changes_has_no_dispute",
+    "the_server_rechecks_membership_after_a_client_has_prepared_a_publication",
+    "the_toolbar_offers_only_objects_available_in_the_current_notation",
+    "three_column_path_keeps_branch_positions_through_cursor_sort_and_reuse",
+    "three_copy_review_checks_the_second_download_and_never_leaves_a_partial_archive",
+    "three_parallel_flows_need_only_one_command",
+    "three_print_palettes_preserve_geometry_and_original_colours",
+    "three_upstream_examples_are_idempotent_after_a_real_edit",
+    "through_arrow_between_siblings_reopens_and_keeps_codes",
+    "title_rename_in_table_then_movement_keeps_two_part_values_in_both_formats",
+    "titles_and_available_roles_survive_a_round_trip_and_do_not_change_cell_values",
+    "toggling_the_label_background_never_removes_the_note_or_the_callout",
+    "transfer::charts::tests::copied_charts_reject_unmapped_xml_extensions_without_changing_either_file",
+    "transfer::charts::tests::nested_record_order_follows_the_source_file_instead_of_numeric_ids",
+    "transfer::charts::tests::omitted_static_table_rows_report_the_owner_without_importing_it",
+    "transient_model_removal_and_undo",
+    "transposed_workbook_and_clipboard_use_visible_coordinates_and_canonical_storage",
+    "truncated_csv_invalid_utf8_and_missing_headers_cannot_clear_a_link",
+    "two_authors_changing_code_get_a_named_conflict_with_a_unicode_excerpt",
+    "two_hand_moved_captions_still_require_a_choice_even_after_status_edits",
+    "two_junctions_move_together_until_a_terminal_is_left_out",
+    "two_moves_must_not_create_an_ancestry_cycle",
+    "two_moves_of_the_same_section_need_a_choice_but_keep_the_other_sections",
+    "two_neighbor_disputes_in_a_nested_catalog_can_be_decided_separately",
+    "two_up_preserves_order_keeps_mixed_sizes_separate_and_rejects_bad_margins",
+    "unchanged_attachments_are_reused_without_changing_client_bytes_or_model_groups",
+    "unnamed_stream_and_last_detachment_are_stable_across_reopening",
+    "unsupported_modules_have_no_effect_and_round_trip_unchanged",
+    "unverifiable_xml_does_not_get_a_partial_rewrite",
+    "upstream_diagrams",
+    "upstream_storage",
+    "usage_counts_records_once_for_matrices_prices_files_descriptions_and_nested_tables",
+    "usage_sees_live_diagram_and_both_ends_of_links_and_embedded_data",
+    "used_module_recalculation_rolls_back_and_survives_both_file_formats",
+    "utc_date_methods_agree_across_offsets_and_the_repeated_hour",
+    "values_are_live_missing_categories_and_negative_axes",
+    "version_comparison_detects_private_xml_markup_and_never_displays_the_payload",
+    "versions::tests::bounded_verified_history_is_local_to_one_path",
+    "views_survive_rsf_directory_and_preserve_unrelated_ramus_preferences",
+    "visible_description_is_searchable_and_reportable_but_raw_page_is_untouched",
+    "visible_sheets_in_their_original_order_ignore_both_kinds_of_hidden_tabs",
+    "whole_branch_keeps_its_bends_during_preview_commit_undo_and_save",
+    "word_has_real_repeating_headers_and_restarts_each_merged_group_once",
+    "word_preserves_two_dimensional_spans_and_separates_adjacent_tables",
+    "word_rejects_tables_wider_than_the_file_format",
+    "workbook_preserves_tree_codes_typed_dates_and_literal_formulas",
+    "workbook_uses_the_physical_sheet_and_preserves_raw_header_names",
+    "working::tests::exclusive_while_saving_then_no_sidecar",
+    "worksheet_errors_report_the_real_coordinate_of_the_source_cell",
+    "wrap_a_classifier_in_a_group_and_move_the_whole_branch_between_siblings",
+    "wrap_active_page_preserves_parent_name_and_all_previous_cross_sheet_connections",
+    "wrap_original_page_keeps_paired_ports_and_existing_tunnels_after_reopening",
+    "wrap_root_keeps_original_block_identity_subtrees_notes_and_reader_frame",
+    "wrong_table_owner_repeated_ids_and_calculation_errors_cannot_publish_half_a_transfer",
+    "xml_command_must_write_a_separate_new_copy",
+    "xml_conversion_respects_path_boundaries_literal_text_and_scripts",
+    "xml_report_form_uses_the_same_rename_and_duplicate_guard",
+    "xml_style_and_untrusted_values_are_inert",
+    "zero_or_deleted_rate_never_leaves_a_half_calculated_project"
+  ],
+  "command_lines": [
+    [
+      "rust/catalog/table_rows.rs",
+      97,
+      true,
+      [
+        [
+          "Action.MoveTableElementToOtherElement",
+          "moving_table_rows_keeps_their_ids_and_recomputes_dependent_cells_in_one_step"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/about.rs",
+      37,
+      true,
+      [
+        [
+          "About",
+          "only_a_build_number_and_abbreviated_revision_are_shown"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/admin/mod.rs",
+      486,
+      true,
+      [
+        [
+          "Action.EditUsers",
+          "administrator_changes_permissions_only_after_review_and_waits_for_the_host"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/browser/controls.rs",
+      100,
+      true,
+      [
+        [
+          "refresh_current_page",
+          "browser_refresh_replaces_the_page_without_extending_navigation_history"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/browser/mod.rs",
+      80,
+      true,
+      [
+        [
+          "GO_HOME",
+          "browser_home_uses_offline_articles_and_keeps_the_project_untouched"
+        ],
+        [
+          "toStart",
+          "browser_home_uses_offline_articles_and_keeps_the_project_untouched"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/browser/mod.rs",
+      83,
+      true,
+      [
+        [
+          "GO_TO_URL",
+          "browser_opens_an_explicit_url_handles_relative_links_and_never_fetches_passive_resources"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/browser/mod.rs",
+      210,
+      true,
+      [
+        [
+          "GO_BACK",
+          "browser_back_restores_filter_scroll_and_page_after_a_failed_visit"
+        ],
+        [
+          "GoBack",
+          "browser_back_restores_filter_scroll_and_page_after_a_failed_visit"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/browser/mod.rs",
+      215,
+      true,
+      [
+        [
+          "GO_NEXT",
+          "browser_forward_reuses_the_original_document_and_changes_branch_only_on_success"
+        ],
+        [
+          "GoForward",
+          "browser_forward_reuses_the_original_document_and_changes_branch_only_on_success"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/canvas.rs",
+      548,
+      true,
+      [
+        [
+          "EXTERNAL_REFERENCE_TOOL",
+          "toggling_the_label_background_never_removes_the_note_or_the_callout"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/canvas.rs",
+      549,
+      true,
+      [
+        [
+          "DATA_STORE_TOOL",
+          "toggling_the_label_background_never_removes_the_note_or_the_callout"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/canvas.rs",
+      555,
+      true,
+      [
+        [
+          "FUNCTION_TOOL",
+          "editor_keyboard_pointer_and_navigation"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/canvas.rs",
+      569,
+      true,
+      [
+        [
+          "TEXT_TOOL",
+          "toggling_the_label_background_never_removes_the_note_or_the_callout"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/canvas.rs",
+      864,
+      true,
+      [
+        [
+          "CURSOR_TOOL",
+          "fast_shift_click_toggles_the_second_block_using_event_modifiers"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/canvas.rs",
+      921,
+      true,
+      [
+        [
+          "TILDA_TOOL",
+          "leader_click_sets_a_point_keeps_text_fixed_and_shift_removes_it"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/canvas.rs",
+      927,
+      true,
+      [
+        [
+          "ARROW_TOOL",
+          "a_suggested_control_or_output_reaches_the_frame_and_reverses_as_needed"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/canvas/arrow_menu.rs",
+      106,
+      true,
+      [
+        [
+          "SET_ARROW_TILDA",
+          "leader_click_sets_a_point_keeps_text_fixed_and_shift_removes_it"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/canvas/brush.rs",
+      27,
+      true,
+      [
+        [
+          "Action.HandCopy",
+          "paintbrush_samples_once_across_tabs_and_shift_keeps_target_dimensions"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      389,
+      true,
+      [
+        [
+          "ADD",
+          "catalog_tree_attributes_and_projections"
+        ],
+        [
+          "CreateChildElement",
+          "catalog_tree_attributes_and_projections"
+        ],
+        [
+          "CreateElement",
+          "catalog_tree_attributes_and_projections"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      401,
+      true,
+      [
+        [
+          "CreateAttribute",
+          "independent_definitions_are_shared_by_number_and_keep_selection_order"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      419,
+      true,
+      [
+        [
+          "Action.ExportToExcel",
+          "workbook_preserves_tree_codes_typed_dates_and_literal_formulas"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      438,
+      true,
+      [
+        [
+          "EDIT",
+          "catalog_tree_attributes_and_projections"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      902,
+      true,
+      [
+        [
+          "INSERT",
+          "insert_key_targets_the_selected_record_instead_of_the_filtered_index"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      903,
+      true,
+      [
+        [
+          "ADD_CHILD",
+          "catalog_tree_attributes_and_projections"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      950,
+      true,
+      [
+        [
+          "AttributePreferencies",
+          "free_definition_can_be_created_edited_shared_detached_and_restored"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      969,
+      true,
+      [
+        [
+          "MoveAttributeUp",
+          "reordering_fields_changes_only_the_chosen_classifier_and_survives_reload"
+        ],
+        [
+          "MoveAttributeDown",
+          "reordering_fields_changes_only_the_chosen_classifier_and_survives_reload"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      1070,
+      true,
+      [
+        [
+          "Action.OpenQualifier",
+          "keyboard_explores_catalog_tree_and_opens_the_visible_name_without_an_edit"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      1085,
+      true,
+      [
+        [
+          "Action.Recalculate",
+          "formulas_persist_and_follow_ids"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      1361,
+      true,
+      [
+        [
+          "MOVE_UP",
+          "insert_on_either_side_then_change_depth_without_splitting_a_branch"
+        ],
+        [
+          "MOVE_DOWN",
+          "insert_on_either_side_then_change_depth_without_splitting_a_branch"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      1388,
+      true,
+      [
+        [
+          "LEVEL_UP",
+          "insert_on_either_side_then_change_depth_without_splitting_a_branch"
+        ],
+        [
+          "LEVEL_DOWN",
+          "insert_on_either_side_then_change_depth_without_splitting_a_branch"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      1406,
+      true,
+      [
+        [
+          "REMOVE",
+          "deleting_a_record_may_remove_its_own_formula_but_never_a_foreign_reference_to_its_table"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      1414,
+      true,
+      [
+        [
+          "JOIN_ROWS",
+          "consolidate_descendants_and_distinct_typed_values_without_reinterpreting_integer_ids"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog.rs",
+      1708,
+      true,
+      [
+        [
+          "Action.CreateElementList",
+          "catalog_tree_attributes_and_projections"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/combine.rs",
+      502,
+      true,
+      [
+        [
+          "Action.JoinElements",
+          "consolidate_descendants_and_distinct_typed_values_without_reinterpreting_integer_ids"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/description/external.rs",
+      92,
+      true,
+      [
+        [
+          "HTMLEditor.OpenInEditor",
+          "copy_does_not_replace_a_draft_until_review_and_an_explicit_save"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/description/external.rs",
+      159,
+      true,
+      [
+        [
+          "HTMLEditor.Options",
+          "external_editor_is_an_explicit_local_option_with_a_single_literal_path"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/history.rs",
+      257,
+      true,
+      [
+        [
+          "Action.ShowHistory",
+          "history_picker_finds_earlier_values_and_restores_as_a_new_undoable_change"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/icons/mod.rs",
+      540,
+      true,
+      [
+        [
+          "SetElementIcon",
+          "preset_for_multiple_records_is_one_reversible_edit_and_filter_never_changes_selection"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/library/mod.rs",
+      311,
+      true,
+      [
+        [
+          "DeleteAttribute",
+          "detach_empty_column_preserves_shared_values_then_only_unbound_fields_can_be_retired"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/matrix/axes.rs",
+      13,
+      true,
+      [
+        [
+          "Action.ElementList.Revert",
+          "swapping_axes_preserves_the_selection_and_writes_only_the_displayed_link"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/matrix/labels.rs",
+      125,
+      true,
+      [
+        [
+          "Action.EListProperties",
+          "titles_and_available_roles_survive_a_round_trip_and_do_not_change_cell_values"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/matrix/manage.rs",
+      86,
+      true,
+      [
+        [
+          "Action.DeleteElementList",
+          "deletion_is_one_undo_step_and_requires_review"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/matrix/manage.rs",
+      96,
+      true,
+      [
+        [
+          "Action.OpenElementList",
+          "opening_a_matrix_in_two_modes_does_not_change_its_links"
+        ],
+        [
+          "Action.OpenElementListInTable",
+          "opening_a_matrix_in_two_modes_does_not_change_its_links"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/options/list.rs",
+      95,
+      true,
+      [
+        [
+          "Action.QualifiersQualifierAttributes",
+          "the_catalog_list_owns_distinct_fields_on_its_nodes_with_undo_and_roundtrip"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/options/mod.rs",
+      239,
+      true,
+      [
+        [
+          "QualifierPreferencies",
+          "catalog_preferences_share_the_field_order_naming_icons_formula_and_history_editors"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/relocate.rs",
+      478,
+      true,
+      [
+        [
+          "Action.SetElementQualifier",
+          "move_overlapping_branches_in_source_order_and_keep_references"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/relocate.rs",
+      496,
+      true,
+      [
+        [
+          "MOVE_ROWS",
+          "move_overlapping_branches_in_source_order_and_keep_references"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/review.rs",
+      162,
+      true,
+      [
+        [
+          "DeleteElement",
+          "catalog_tree_attributes_and_projections"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/table_rows.rs",
+      242,
+      true,
+      [
+        [
+          "Action.CopyTableElementToOtherElement",
+          "copying_selected_table_rows_preserves_attachments_and_uses_the_new_rate"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/transform.rs",
+      239,
+      true,
+      [
+        [
+          "Action.ConvertQualifierToElements",
+          "nested_tables_become_a_single_hierarchy_with_the_union_of_fields"
+        ],
+        [
+          "Action.ElementsToQualifier",
+          "promotion_reuses_shortcuts_keeps_stream_status_and_combines_back_to_the_same_content"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/tree.rs",
+      151,
+      true,
+      [
+        [
+          "Action.SortByName",
+          "sorting_fields_keeps_titles_first_and_does_not_change_other_tables"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/tree.rs",
+      245,
+      true,
+      [
+        [
+          "TableViewPreferencies",
+          "saved_view_undo_redo_and_reordering_after_an_edit"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/unlinked.rs",
+      19,
+      true,
+      [
+        [
+          "Action.SelectUnconnected",
+          "select_unconnected_marks_only_visible_unlinked_leaves_and_rechecks_before_removing"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/catalog/workbook/mod.rs",
+      353,
+      true,
+      [
+        [
+          "Action.ImportFromExcel",
+          "multi_sheet_import_preserves_nested_rows_and_rolls_back_the_whole_group_on_error"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/charts.rs",
+      376,
+      true,
+      [
+        [
+          "Action.CreateChart",
+          "chart_set_and_files_roundtrip"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/charts.rs",
+      394,
+      true,
+      [
+        [
+          "Action.ChartPreferences",
+          "values_are_live_missing_categories_and_negative_axes"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/charts.rs",
+      439,
+      true,
+      [
+        [
+          "Action.DeleteChart",
+          "chart_set_and_files_roundtrip"
+        ],
+        [
+          "Action.DeleteChartSet",
+          "chart_set_and_files_roundtrip"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/charts.rs",
+      523,
+      true,
+      [
+        [
+          "Action.CreateChartSet",
+          "chart_set_and_files_roundtrip"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/charts.rs",
+      601,
+      true,
+      [
+        [
+          "Action.OpenChart",
+          "chart_set_and_files_roundtrip"
+        ],
+        [
+          "Action.OpenChartSet",
+          "chart_set_and_files_roundtrip"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/clipboard.rs",
+      30,
+      true,
+      [
+        [
+          "COPY",
+          "clipboard_remaps_edges_and_failed_edit_is_atomic"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/clipboard.rs",
+      49,
+      true,
+      [
+        [
+          "CUT",
+          "relocate_an_entire_branch_retains_ids_descendants_and_streams_across_save_and_undo"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/clipboard.rs",
+      67,
+      true,
+      [
+        [
+          "PASTE",
+          "clipboard_remaps_edges_and_failed_edit_is_atomic"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/companion.rs",
+      273,
+      true,
+      [
+        [
+          "OpenInNewWindows",
+          "second_table_window_shares_live_data_and_undo_but_keeps_its_own_selection"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/console.rs",
+      441,
+      true,
+      [
+        [
+          "RUN_JS_SCRIPT",
+          "explicit_js_command_reads_current_selection_and_keeps_source_project_intact"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/console/debugger.rs",
+      434,
+      true,
+      [
+        [
+          "JavaScriptConsole",
+          "debugger_stops_at_a_function_shows_data_and_preserves_the_unsaved_draft"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/decompose.rs",
+      21,
+      true,
+      [
+        [
+          "GO_TO_CHILD",
+          "rapid_double_clicks_enter_two_levels_and_accept_a_relaxed_second_click"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/exchange.rs",
+      259,
+      true,
+      [
+        [
+          "Action.CheckAll",
+          "bulk_checks_include_filtered_out_records_and_preserve_other_lists"
+        ],
+        [
+          "Action.UncheckAll",
+          "bulk_checks_include_filtered_out_records_and_preserve_other_lists"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/exchange.rs",
+      452,
+      true,
+      [
+        [
+          "Action.ImportQualifiers",
+          "catalog_import_matches_full_paths_and_updates_only_explicit_records_once"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/files.rs",
+      414,
+      true,
+      [
+        [
+          "OPEN_PROJECT",
+          "new_project_save_as_open_and_save_preserve_all_three_notations"
+        ],
+        [
+          "FileOpen",
+          "new_project_save_as_open_and_save_preserve_all_three_notations"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/files.rs",
+      441,
+      true,
+      [
+        [
+          "NEW_PROJECT",
+          "new_project_save_as_open_and_save_preserve_all_three_notations"
+        ],
+        [
+          "NewProject",
+          "new_project_save_as_open_and_save_preserve_all_three_notations"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/files.rs",
+      536,
+      true,
+      [
+        [
+          "SAVE_PROJECT",
+          "new_project_save_as_open_and_save_preserve_all_three_notations"
+        ],
+        [
+          "FileSave",
+          "new_project_save_as_open_and_save_preserve_all_three_notations"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/files.rs",
+      756,
+      true,
+      [
+        [
+          "SAVE_PROJECT_AS",
+          "new_project_save_as_open_and_save_preserve_all_three_notations"
+        ],
+        [
+          "FileSaveAs",
+          "new_project_save_as_open_and_save_preserve_all_three_notations"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/files.rs",
+      769,
+      true,
+      [
+        [
+          "ExportToIDL",
+          "editable_idef0_across_encodings_and_archives"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/files.rs",
+      844,
+      true,
+      [
+        [
+          "CreateFunction",
+          "nested_model_tree_survives_rsf_and_directory"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/formulas.rs",
+      33,
+      true,
+      [
+        [
+          "Action.SetFormula",
+          "nested_and_cross_catalog"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/guide.rs",
+      298,
+      true,
+      [
+        [
+          "Help.Content",
+          "every_view_resolves_to_existing_content_and_the_manual_contains_no_empty_topics"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/hierarchy.rs",
+      95,
+      true,
+      [
+        [
+          "CENTER_ADDED_SECTORS",
+          "reconnect_and_center_without_scrambling_order"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/hierarchy.rs",
+      113,
+      true,
+      [
+        [
+          "BRAKE_DFDSROLE_CONNECTION",
+          "dfds_role_detach_is_independent_of_stream_data_and_explicit_owner"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/hierarchy.rs",
+      131,
+      true,
+      [
+        [
+          "OPEN_TAB",
+          "opening_a_match_in_a_tab_records_exactly_one_location"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/hierarchy.rs",
+      159,
+      true,
+      [
+        [
+          "SET_LOOK_FOR_CHILDRENS_FONT",
+          "selective_process_style_skips_special_nodes_and_keeps_saved_undo_history"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/hierarchy.rs",
+      160,
+      true,
+      [
+        [
+          "SET_LOOK_FOR_CHILDRENS_BACKGROUND",
+          "selective_process_style_skips_special_nodes_and_keeps_saved_undo_history"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/hierarchy.rs",
+      161,
+      true,
+      [
+        [
+          "SET_LOOK_FOR_CHILDRENS_FOREGROUND",
+          "selective_process_style_skips_special_nodes_and_keeps_saved_undo_history"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/hierarchy.rs",
+      165,
+      true,
+      [
+        [
+          "SET_LOOK_FOR_CHILDRENS",
+          "style_propagation_and_invalid_removals_do_not_lose_content"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/hierarchy.rs",
+      180,
+      true,
+      [
+        [
+          "CREATE_PARALEL",
+          "branch_is_self_contained_and_keeps_only_reachable_data"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/hierarchy.rs",
+      188,
+      true,
+      [
+        [
+          "LOAD_FROM_PARALEL",
+          "imported_hierarchy_and_joint_ids_survive_undo"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/hierarchy.rs",
+      231,
+      true,
+      [
+        [
+          "CREATE_LEVEL",
+          "wrap_active_page_preserves_parent_name_and_all_previous_cross_sheet_connections"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/hierarchy.rs",
+      592,
+      true,
+      [
+        [
+          "TUNNEL_ARROW",
+          "explicit_and_missing_tunnels_and_linked_ports_with_different_names"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/images.rs",
+      274,
+      true,
+      [
+        [
+          "EXPORT_TO_IMAGES",
+          "export_all_five_ramus_image_formats_with_real_sizes_and_original_sheet_numbers"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/mod.rs",
+      465,
+      true,
+      [
+        [
+          "OpenFunction",
+          "switch_models_and_edit_both_without_losing_their_original_diagrams"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/mod.rs",
+      495,
+      true,
+      [
+        [
+          "GO_TO_PARENT",
+          "ramus_command_click_follows_a_process_and_empty_space_returns_to_parent"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/mod.rs",
+      534,
+      true,
+      [
+        [
+          "IDEF0_REDO",
+          "a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event"
+        ],
+        [
+          "Redo",
+          "a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/mod.rs",
+      536,
+      true,
+      [
+        [
+          "IDEF0_UNDO",
+          "a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event"
+        ],
+        [
+          "Undo",
+          "a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/mod.rs",
+      840,
+      true,
+      [
+        [
+          "RENAME",
+          "diagram_names_enter_accepts_a_selected_title_and_shift_enter_wraps_it"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/mod.rs",
+      932,
+      true,
+      [
+        [
+          "RELOAD_SAVE",
+          "reload_active_sheet_uses_current_work_keeps_camera_revision_undo_and_redo"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/organize.rs",
+      268,
+      true,
+      [
+        [
+          "DeleteModel",
+          "transient_model_removal_and_undo"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/organize.rs",
+      311,
+      true,
+      [
+        [
+          "CollapseAll",
+          "folding_all_models_includes_nested_folders_and_locating_only_reopens_the_active_path"
+        ],
+        [
+          "ExpandAll",
+          "folding_all_models_includes_nested_folders_and_locating_only_reopens_the_active_path"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/panels.rs",
+      137,
+      true,
+      [
+        [
+          "EXIT",
+          "native_caption_commands_are_independent_from_save_and_undo"
+        ],
+        [
+          "Action.Exit",
+          "native_caption_commands_are_independent_from_save_and_undo"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/panels.rs",
+      153,
+      true,
+      [
+        [
+          "Action.ExportToHTML",
+          "offline_project_links_are_complete_and_downloads_are_optional"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/panels.rs",
+      225,
+      true,
+      [
+        [
+          "FUNCTION_MOVE",
+          "edit_menu_transfers_the_process_and_child_sheet_only_on_paste"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/panels.rs",
+      311,
+      true,
+      [
+        [
+          "IDEF0_NET",
+          "ramus_keys_round_trip_without_replacing_shortcuts_or_touching_the_project"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/panels.rs",
+      410,
+      true,
+      [
+        [
+          "CENTER_ALL_SECTORS",
+          "center_all_is_one_undo_retains_selection_and_skips_a_repeat"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/panels.rs",
+      465,
+      true,
+      [
+        [
+          "CONTEXT",
+          "f1_guide_can_be_filtered_and_closed_without_touching_the_project"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/panels/docking.rs",
+      135,
+      true,
+      [
+        [
+          "WindowsControl.simple",
+          "simple_and_classic_modes_preserve_the_chosen_layout_without_changing_the_project"
+        ],
+        [
+          "WindowsControl.classic",
+          "simple_and_classic_modes_preserve_the_chosen_layout_without_changing_the_project"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/preview.rs",
+      140,
+      true,
+      [
+        [
+          "OPEN_WEB_SERVER",
+          "local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files"
+        ],
+        [
+          "open_web_server",
+          "local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/print.rs",
+      205,
+      true,
+      [
+        [
+          "PRINT",
+          "sends_pdf_and_exact_options_to_a_local_test_double_without_submitting_real_jobs"
+        ],
+        [
+          "Action.Print",
+          "sends_pdf_and_exact_options_to_a_local_test_double_without_submitting_real_jobs"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/print.rs",
+      323,
+      true,
+      [
+        [
+          "PAGE_SETUP",
+          "marks_start_in_tree_order_and_invalid_margins_block_output"
+        ],
+        [
+          "Action.PageSetup",
+          "marks_start_in_tree_order_and_invalid_margins_block_output"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/print.rs",
+      441,
+      true,
+      [
+        [
+          "PRINT_PREVIEW",
+          "printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview"
+        ],
+        [
+          "Action.PrintPreview",
+          "printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/print/overview.rs",
+      11,
+      true,
+      [
+        [
+          "Action.PreviewColumnLayout",
+          "grid_and_column_preserve_sheet_parts_and_limit_rendering_to_visible_rows"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/print/overview.rs",
+      80,
+      true,
+      [
+        [
+          "Action.PreviewGridLayout",
+          "printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/processes.rs",
+      380,
+      true,
+      [
+        [
+          "Action.CreateFromText",
+          "avoid_existing_blocks_labels_notes_and_forks_and_undo_the_whole_list_once"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/project_options.rs",
+      364,
+      true,
+      [
+        [
+          "PROJECT_OPTIONS",
+          "project_options_target_the_base_function_from_a_child_and_undo_every_field_together"
+        ],
+        [
+          "ProjectPreferences",
+          "project_options_target_the_base_function_from_a_child_and_undo_every_field_together"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/properties.rs",
+      359,
+      true,
+      [
+        [
+          "DFDS_ROLE_TOOL",
+          "role_picker_cancel_and_undo_preserve_link_and_stream_allocation"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/properties.rs",
+      470,
+      true,
+      [
+        [
+          "FUNCTION_TYPE",
+          "process_types_and_custom_colours_roundtrip_in_native_files"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/properties.rs",
+      588,
+      true,
+      [
+        [
+          "SET_TRANSPARENT_ARROW_TEXT",
+          "toggling_the_label_background_never_removes_the_note_or_the_callout"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/properties.rs",
+      703,
+      true,
+      [
+        [
+          "DIAGRAM_PROPETIES",
+          "round_trip_and_decompose"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/properties.rs",
+      836,
+      true,
+      [
+        [
+          "MODEL_PROPETIES",
+          "round_trip_and_decompose"
+        ],
+        [
+          "ModelProperties",
+          "round_trip_and_decompose"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/properties.rs",
+      890,
+      true,
+      [
+        [
+          "VISUAL_OPTIONS",
+          "process_types_and_custom_colours_roundtrip_in_native_files"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/reports/form.rs",
+      245,
+      true,
+      [
+        [
+          "Action.RemoveReportSelectedComponents",
+          "report_component_editing_survives_save_undo_and_template_exchange"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/reports/form.rs",
+      297,
+      true,
+      [
+        [
+          "Action.AddLabel",
+          "report_component_editing_survives_save_undo_and_template_exchange"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/reports/form.rs",
+      301,
+      true,
+      [
+        [
+          "Action.AddTable",
+          "new_linked_table_preserves_earlier_sections_and_round_trips_in_one_undo"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/reports/form.rs",
+      340,
+      true,
+      [
+        [
+          "Action.AddTableColumn",
+          "report_component_editing_survives_save_undo_and_template_exchange"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/reports/mod.rs",
+      306,
+      true,
+      [
+        [
+          "EXPORT_REPORT_TO_HTML",
+          "exchange_a_report_template_as_xml_then_generate_html_on_the_target"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/reports/mod.rs",
+      311,
+      true,
+      [
+        [
+          "Action.ExportReportToJSSP",
+          "report_source_exchange_preserves_unicode_and_escaped_values"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/reports/mod.rs",
+      314,
+      true,
+      [
+        [
+          "Action.ExportReportToXML",
+          "exchange_a_report_template_as_xml_then_generate_html_on_the_target"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/reports/mod.rs",
+      324,
+      true,
+      [
+        [
+          "IMPORT_REPORT_FROM_XML",
+          "exchange_a_report_template_as_xml_then_generate_html_on_the_target"
+        ],
+        [
+          "Action.ImportReportFromXML",
+          "exchange_a_report_template_as_xml_then_generate_html_on_the_target"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/reports/mod.rs",
+      349,
+      true,
+      [
+        [
+          "Action.OpenReport",
+          "report_browser_draws_all_tabs_and_refreshes"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/reports/mod.rs",
+      538,
+      true,
+      [
+        [
+          "EXPORT_REPORT_TO_XML",
+          "exchange_a_report_template_as_xml_then_generate_html_on_the_target"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/reports/mod.rs",
+      623,
+      true,
+      [
+        [
+          "GENARATE",
+          "exchange_a_report_template_as_xml_then_generate_html_on_the_target"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/scripts.rs",
+      205,
+      true,
+      [
+        [
+          "Action.ImportReportFromJSSP",
+          "report_source_exchange_preserves_unicode_and_escaped_values"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/scripts.rs",
+      225,
+      true,
+      [
+        [
+          "Format.HTML",
+          "formatting_a_template_can_be_undone_without_changing_the_project_or_formulas"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/scripts.rs",
+      530,
+      true,
+      [
+        [
+          "Action.SaveScript",
+          "module_and_report_drafts_only_touch_the_document_on_apply"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/scripts.rs",
+      569,
+      true,
+      [
+        [
+          "Action.AddModule",
+          "module_and_report_drafts_only_touch_the_document_on_apply"
+        ],
+        [
+          "Action.OpenModule",
+          "module_and_report_drafts_only_touch_the_document_on_apply"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/scripts.rs",
+      807,
+      true,
+      [
+        [
+          "Action.RemoveModule",
+          "unsupported_modules_have_no_effect_and_round_trip_unchanged"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/settings/mod.rs",
+      269,
+      true,
+      [
+        [
+          "PROGRAM_OPTIONS",
+          "application_settings_apply_atomically_and_survive_restart_without_editing_the_model"
+        ],
+        [
+          "ApplicationPreferences",
+          "application_settings_apply_atomically_and_survive_restart_without_editing_the_model"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/streams/join.rs",
+      178,
+      true,
+      [
+        [
+          "JOIN_ARROWS",
+          "union_by_id_keeps_primary_route_order_distinct_namesakes_and_original_keyed_status"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/streams/register.rs",
+      73,
+      true,
+      [
+        [
+          "SELECT_CLEAN",
+          "filtered_selection_rechecks_users_and_one_undo_restores_the_register"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/streams/register.rs",
+      221,
+      true,
+      [
+        [
+          "SHOW_STREAMS",
+          "register_tracks_unsaved_names_links_and_roles_and_removes_only_unreferenced_rows"
+        ],
+        [
+          "streams",
+          "register_tracks_unsaved_names_links_and_roles_and_removes_only_unreferenced_rows"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/style_copy.rs",
+      36,
+      true,
+      [
+        [
+          "DFDS_ROLE_COPY_VISUAL",
+          "shared_role_records_style_across_models_and_validate_size_before_editing"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/style_copy.rs",
+      46,
+      true,
+      [
+        [
+          "ARROW_COPY_VISUAL",
+          "copy_arrow_appearance_preserves_alternative_text_positions_and_stream_rows"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/tabs.rs",
+      192,
+      true,
+      [
+        [
+          "OPEN_IN_INNER_TAB",
+          "inner_groups_restore_the_last_sheet_and_camera_without_duplicating_the_document"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/team/branches.rs",
+      263,
+      true,
+      [
+        [
+          "Action.ActivateBranch",
+          "switch_previews_an_unchanged_head_and_uses_the_shared_save_prompt"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/team/branches.rs",
+      280,
+      true,
+      [
+        [
+          "Action.AddBranchChild",
+          "child_uses_the_selected_server_version_and_switches_only_this_window"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/team/branches.rs",
+      300,
+      true,
+      [
+        [
+          "Action.EditBranchComment",
+          "comment_updates_the_selected_row_without_leaving_the_active_draft"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/team/personal.rs",
+      53,
+      true,
+      [
+        [
+          "Action.ChangePassword",
+          "changing_my_key_reconnects_without_losing_local_changes_or_authority"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/team/refresh.rs",
+      32,
+      true,
+      [
+        [
+          "Refresh",
+          "refresh_downloads_a_verified_version_once_and_keeps_edits_for_review"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/templates.rs",
+      200,
+      true,
+      [
+        [
+          "ADD_MODEL_TO_TEMPLATE",
+          "save_only_the_active_drawing_and_optionally_include_referenced_names"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/templates.rs",
+      271,
+      true,
+      [
+        [
+          "USER_TEMPLATES",
+          "personal_library_persists_renames_and_deletion_without_overwriting_other_windows"
+        ]
+      ]
+    ],
+    [
+      "rust/desktop/transfer.rs",
+      83,
+      true,
+      [
+        [
+          "loadModelsFromFile",
+          "imported_hierarchy_and_joint_ids_survive_undo"
+        ]
+      ]
+    ],
+    [
+      "rust/hierarchy.rs",
+      427,
+      true,
+      [
+        [
+          "FUNCTION_ADD_LEVEL",
+          "insert_between_connected_sheets_and_collapse"
+        ]
+      ]
+    ],
+    [
+      "rust/hierarchy.rs",
+      498,
+      true,
+      [
+        [
+          "FUNCTION_REMOVE_LEVEL",
+          "insert_between_connected_sheets_and_collapse"
+        ]
+      ]
+    ],
+    [
+      "rust/idl/mod.rs",
+      92,
+      true,
+      [
+        [
+          "ImportFromIDL",
+          "editable_idef0_across_encodings_and_archives"
+        ]
+      ]
+    ],
+    [
+      "rust/model.rs",
+      27,
+      null,
+      [
+        [
+          "FUNCTION_TYPE_KOMPLEX",
+          "process_types_and_custom_colours_roundtrip_in_native_files"
+        ]
+      ]
+    ],
+    [
+      "rust/model.rs",
+      28,
+      null,
+      [
+        [
+          "FUNCTION_TYPE_PROCESS",
+          "process_types_and_custom_colours_roundtrip_in_native_files"
+        ]
+      ]
+    ],
+    [
+      "rust/model.rs",
+      29,
+      null,
+      [
+        [
+          "FUNCTION_TYPE_PROCESS_PART",
+          "process_types_and_custom_colours_roundtrip_in_native_files"
+        ]
+      ]
+    ],
+    [
+      "rust/model.rs",
+      30,
+      null,
+      [
+        [
+          "FUNCTION_TYPE_OPERATION",
+          "process_types_and_custom_colours_roundtrip_in_native_files"
+        ]
+      ]
+    ],
+    [
+      "rust/model.rs",
+      31,
+      null,
+      [
+        [
+          "FUNCTION_TYPE_ACTION",
+          "process_types_and_custom_colours_roundtrip_in_native_files"
+        ]
+      ]
+    ],
+    [
+      "rust/report/jssp/docbook.rs",
+      148,
+      true,
+      [
+        [
+          "Action.ExportReportToFile",
+          "export_docbook_writes_evaluated_xml_for_selected_rows_and_keeps_source"
+        ]
+      ]
+    ],
+    [
+      "rust/transfer/catalogs.rs",
+      132,
+      true,
+      [
+        [
+          "Action.ExportQualifiers",
+          "classifier_only_rsf_has_selected_records_and_required_links_but_no_diagrams_or_unrelated_files"
+        ]
+      ]
+    ]
+  ],
+  "compiler": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "files": {
+    "rust/appearance.rs": {
+      "covered": 93,
+      "total": 94
+    },
+    "rust/appearance/brush.rs": {
+      "covered": 94,
+      "total": 103
+    },
+    "rust/build_info.rs": {
+      "covered": 22,
+      "total": 23
+    },
+    "rust/catalog.rs": {
+      "covered": 705,
+      "total": 730
+    },
+    "rust/catalog/attachments.rs": {
+      "covered": 65,
+      "total": 68
+    },
+    "rust/catalog/attributes.rs": {
+      "covered": 217,
+      "total": 223
+    },
+    "rust/catalog/attributes/matrices.rs": {
+      "covered": 166,
+      "total": 173
+    },
+    "rust/catalog/attributes/names.rs": {
+      "covered": 220,
+      "total": 235
+    },
+    "rust/catalog/attributes/remove.rs": {
+      "covered": 281,
+      "total": 303
+    },
+    "rust/catalog/combine/apply.rs": {
+      "covered": 252,
+      "total": 262
+    },
+    "rust/catalog/combine/collect.rs": {
+      "covered": 240,
+      "total": 260
+    },
+    "rust/catalog/combine/mod.rs": {
+      "covered": 90,
+      "total": 93
+    },
+    "rust/catalog/currency.rs": {
+      "covered": 74,
+      "total": 78
+    },
+    "rust/catalog/groups.rs": {
+      "covered": 145,
+      "total": 166
+    },
+    "rust/catalog/hierarchy/build.rs": {
+      "covered": 179,
+      "total": 200
+    },
+    "rust/catalog/hierarchy/mod.rs": {
+      "covered": 124,
+      "total": 129
+    },
+    "rust/catalog/history.rs": {
+      "covered": 287,
+      "total": 305
+    },
+    "rust/catalog/icons.rs": {
+      "covered": 200,
+      "total": 215
+    },
+    "rust/catalog/join.rs": {
+      "covered": 172,
+      "total": 180
+    },
+    "rust/catalog/links.rs": {
+      "covered": 73,
+      "total": 74
+    },
+    "rust/catalog/list_fields.rs": {
+      "covered": 132,
+      "total": 138
+    },
+    "rust/catalog/numeric.rs": {
+      "covered": 43,
+      "total": 44
+    },
+    "rust/catalog/position.rs": {
+      "covered": 54,
+      "total": 55
+    },
+    "rust/catalog/prices.rs": {
+      "covered": 209,
+      "total": 212
+    },
+    "rust/catalog/reference.rs": {
+      "covered": 66,
+      "total": 71
+    },
+    "rust/catalog/register.rs": {
+      "covered": 137,
+      "total": 147
+    },
+    "rust/catalog/relocate/apply.rs": {
+      "covered": 154,
+      "total": 164
+    },
+    "rust/catalog/relocate/fields.rs": {
+      "covered": 163,
+      "total": 171
+    },
+    "rust/catalog/relocate/mod.rs": {
+      "covered": 121,
+      "total": 130
+    },
+    "rust/catalog/removal.rs": {
+      "covered": 372,
+      "total": 411
+    },
+    "rust/catalog/streams.rs": {
+      "covered": 169,
+      "total": 182
+    },
+    "rust/catalog/table_rows.rs": {
+      "covered": 167,
+      "total": 178
+    },
+    "rust/catalog/tables.rs": {
+      "covered": 29,
+      "total": 29
+    },
+    "rust/catalog/transform.rs": {
+      "covered": 418,
+      "total": 435
+    },
+    "rust/catalog/usage.rs": {
+      "covered": 292,
+      "total": 306
+    },
+    "rust/catalog/variants.rs": {
+      "covered": 117,
+      "total": 124
+    },
+    "rust/catalog_cli.rs": {
+      "covered": 58,
+      "total": 73
+    },
+    "rust/chart/draw.rs": {
+      "covered": 362,
+      "total": 382
+    },
+    "rust/chart/fields.rs": {
+      "covered": 130,
+      "total": 139
+    },
+    "rust/chart/mod.rs": {
+      "covered": 288,
+      "total": 301
+    },
+    "rust/chart/source.rs": {
+      "covered": 267,
+      "total": 283
+    },
+    "rust/compare.rs": {
+      "covered": 696,
+      "total": 741
+    },
+    "rust/compare/extensions.rs": {
+      "covered": 22,
+      "total": 22
+    },
+    "rust/compatibility.rs": {
+      "covered": 374,
+      "total": 389
+    },
+    "rust/compatibility/timestamps.rs": {
+      "covered": 57,
+      "total": 59
+    },
+    "rust/compatibility/trial.rs": {
+      "covered": 132,
+      "total": 147
+    },
+    "rust/dates.rs": {
+      "covered": 92,
+      "total": 92
+    },
+    "rust/decomposition.rs": {
+      "covered": 107,
+      "total": 110
+    },
+    "rust/description/mod.rs": {
+      "covered": 134,
+      "total": 139
+    },
+    "rust/description/parse.rs": {
+      "covered": 169,
+      "total": 178
+    },
+    "rust/description/word.rs": {
+      "covered": 182,
+      "total": 189
+    },
+    "rust/desktop/about.rs": {
+      "covered": 64,
+      "total": 66
+    },
+    "rust/desktop/admin/form.rs": {
+      "covered": 149,
+      "total": 337
+    },
+    "rust/desktop/admin/mod.rs": {
+      "covered": 101,
+      "total": 384
+    },
+    "rust/desktop/appearance.rs": {
+      "covered": 4,
+      "total": 46
+    },
+    "rust/desktop/autosave.rs": {
+      "covered": 162,
+      "total": 180
+    },
+    "rust/desktop/browser/article.rs": {
+      "covered": 230,
+      "total": 250
+    },
+    "rust/desktop/browser/controls.rs": {
+      "covered": 197,
+      "total": 255
+    },
+    "rust/desktop/browser/mod.rs": {
+      "covered": 132,
+      "total": 137
+    },
+    "rust/desktop/browser/picture.rs": {
+      "covered": 54,
+      "total": 146
+    },
+    "rust/desktop/browser/remote.rs": {
+      "covered": 133,
+      "total": 143
+    },
+    "rust/desktop/browser/trail.rs": {
+      "covered": 106,
+      "total": 109
+    },
+    "rust/desktop/calendar.rs": {
+      "covered": 219,
+      "total": 228
+    },
+    "rust/desktop/canvas.rs": {
+      "covered": 876,
+      "total": 1166
+    },
+    "rust/desktop/canvas/activation.rs": {
+      "covered": 47,
+      "total": 47
+    },
+    "rust/desktop/canvas/arrow_menu.rs": {
+      "covered": 72,
+      "total": 97
+    },
+    "rust/desktop/canvas/brush.rs": {
+      "covered": 74,
+      "total": 80
+    },
+    "rust/desktop/canvas/guides.rs": {
+      "covered": 96,
+      "total": 180
+    },
+    "rust/desktop/canvas/leader.rs": {
+      "covered": 86,
+      "total": 96
+    },
+    "rust/desktop/canvas/texture.rs": {
+      "covered": 76,
+      "total": 76
+    },
+    "rust/desktop/canvas/through.rs": {
+      "covered": 128,
+      "total": 156
+    },
+    "rust/desktop/catalog.rs": {
+      "covered": 1096,
+      "total": 1424
+    },
+    "rust/desktop/catalog/attachment.rs": {
+      "covered": 220,
+      "total": 316
+    },
+    "rust/desktop/catalog/chart_cell.rs": {
+      "covered": 119,
+      "total": 157
+    },
+    "rust/desktop/catalog/combine.rs": {
+      "covered": 236,
+      "total": 452
+    },
+    "rust/desktop/catalog/currency.rs": {
+      "covered": 49,
+      "total": 128
+    },
+    "rust/desktop/catalog/description/exchange.rs": {
+      "covered": 51,
+      "total": 135
+    },
+    "rust/desktop/catalog/description/external.rs": {
+      "covered": 124,
+      "total": 273
+    },
+    "rust/desktop/catalog/description/field.rs": {
+      "covered": 237,
+      "total": 247
+    },
+    "rust/desktop/catalog/description/mod.rs": {
+      "covered": 237,
+      "total": 293
+    },
+    "rust/desktop/catalog/grouping/dialog.rs": {
+      "covered": 100,
+      "total": 392
+    },
+    "rust/desktop/catalog/grouping/mod.rs": {
+      "covered": 145,
+      "total": 149
+    },
+    "rust/desktop/catalog/grouping/render.rs": {
+      "covered": 17,
+      "total": 143
+    },
+    "rust/desktop/catalog/groups/dialog.rs": {
+      "covered": 59,
+      "total": 169
+    },
+    "rust/desktop/catalog/groups/mod.rs": {
+      "covered": 228,
+      "total": 267
+    },
+    "rust/desktop/catalog/groups/sidebar.rs": {
+      "covered": 176,
+      "total": 205
+    },
+    "rust/desktop/catalog/history.rs": {
+      "covered": 231,
+      "total": 329
+    },
+    "rust/desktop/catalog/icons/mod.rs": {
+      "covered": 195,
+      "total": 447
+    },
+    "rust/desktop/catalog/icons/presets.rs": {
+      "covered": 9,
+      "total": 9
+    },
+    "rust/desktop/catalog/library/mod.rs": {
+      "covered": 212,
+      "total": 235
+    },
+    "rust/desktop/catalog/library/view.rs": {
+      "covered": 485,
+      "total": 599
+    },
+    "rust/desktop/catalog/matrix.rs": {
+      "covered": 306,
+      "total": 345
+    },
+    "rust/desktop/catalog/matrix/axes.rs": {
+      "covered": 13,
+      "total": 13
+    },
+    "rust/desktop/catalog/matrix/labels.rs": {
+      "covered": 182,
+      "total": 219
+    },
+    "rust/desktop/catalog/matrix/manage.rs": {
+      "covered": 227,
+      "total": 286
+    },
+    "rust/desktop/catalog/matrix/paste.rs": {
+      "covered": 263,
+      "total": 348
+    },
+    "rust/desktop/catalog/matrix/raci.rs": {
+      "covered": 145,
+      "total": 260
+    },
+    "rust/desktop/catalog/matrix/selection.rs": {
+      "covered": 113,
+      "total": 152
+    },
+    "rust/desktop/catalog/names.rs": {
+      "covered": 75,
+      "total": 262
+    },
+    "rust/desktop/catalog/options/list.rs": {
+      "covered": 129,
+      "total": 164
+    },
+    "rust/desktop/catalog/options/mod.rs": {
+      "covered": 111,
+      "total": 268
+    },
+    "rust/desktop/catalog/pairing.rs": {
+      "covered": 87,
+      "total": 297
+    },
+    "rust/desktop/catalog/prices/history.rs": {
+      "covered": 144,
+      "total": 269
+    },
+    "rust/desktop/catalog/prices/list.rs": {
+      "covered": 93,
+      "total": 245
+    },
+    "rust/desktop/catalog/prices/mod.rs": {
+      "covered": 213,
+      "total": 268
+    },
+    "rust/desktop/catalog/record/mod.rs": {
+      "covered": 232,
+      "total": 261
+    },
+    "rust/desktop/catalog/record/view.rs": {
+      "covered": 260,
+      "total": 367
+    },
+    "rust/desktop/catalog/reference.rs": {
+      "covered": 114,
+      "total": 317
+    },
+    "rust/desktop/catalog/relocate.rs": {
+      "covered": 269,
+      "total": 470
+    },
+    "rust/desktop/catalog/removal.rs": {
+      "covered": 104,
+      "total": 368
+    },
+    "rust/desktop/catalog/review.rs": {
+      "covered": 108,
+      "total": 172
+    },
+    "rust/desktop/catalog/table_rows.rs": {
+      "covered": 215,
+      "total": 236
+    },
+    "rust/desktop/catalog/tables.rs": {
+      "covered": 118,
+      "total": 271
+    },
+    "rust/desktop/catalog/transform.rs": {
+      "covered": 225,
+      "total": 246
+    },
+    "rust/desktop/catalog/tree.rs": {
+      "covered": 365,
+      "total": 409
+    },
+    "rust/desktop/catalog/unlinked.rs": {
+      "covered": 58,
+      "total": 184
+    },
+    "rust/desktop/catalog/variants.rs": {
+      "covered": 71,
+      "total": 190
+    },
+    "rust/desktop/catalog/workbook/form.rs": {
+      "covered": 260,
+      "total": 382
+    },
+    "rust/desktop/catalog/workbook/mod.rs": {
+      "covered": 241,
+      "total": 277
+    },
+    "rust/desktop/charts.rs": {
+      "covered": 479,
+      "total": 703
+    },
+    "rust/desktop/checks.rs": {
+      "covered": 254,
+      "total": 295
+    },
+    "rust/desktop/checks/project.rs": {
+      "covered": 175,
+      "total": 195
+    },
+    "rust/desktop/clipboard.rs": {
+      "covered": 67,
+      "total": 78
+    },
+    "rust/desktop/companion.rs": {
+      "covered": 113,
+      "total": 323
+    },
+    "rust/desktop/compatibility.rs": {
+      "covered": 96,
+      "total": 108
+    },
+    "rust/desktop/console.rs": {
+      "covered": 254,
+      "total": 368
+    },
+    "rust/desktop/console/debugger.rs": {
+      "covered": 309,
+      "total": 355
+    },
+    "rust/desktop/dates.rs": {
+      "covered": 170,
+      "total": 189
+    },
+    "rust/desktop/decompose.rs": {
+      "covered": 239,
+      "total": 267
+    },
+    "rust/desktop/decompose/list.rs": {
+      "covered": 57,
+      "total": 64
+    },
+    "rust/desktop/exchange.rs": {
+      "covered": 396,
+      "total": 454
+    },
+    "rust/desktop/files.rs": {
+      "covered": 615,
+      "total": 773
+    },
+    "rust/desktop/files/export.rs": {
+      "covered": 195,
+      "total": 231
+    },
+    "rust/desktop/files/source.rs": {
+      "covered": 91,
+      "total": 107
+    },
+    "rust/desktop/find.rs": {
+      "covered": 784,
+      "total": 875
+    },
+    "rust/desktop/flow.rs": {
+      "covered": 304,
+      "total": 329
+    },
+    "rust/desktop/formulas.rs": {
+      "covered": 112,
+      "total": 237
+    },
+    "rust/desktop/formulas/library.rs": {
+      "covered": 38,
+      "total": 146
+    },
+    "rust/desktop/guide.rs": {
+      "covered": 316,
+      "total": 338
+    },
+    "rust/desktop/h2.rs": {
+      "covered": 56,
+      "total": 262
+    },
+    "rust/desktop/h2/rights.rs": {
+      "covered": 151,
+      "total": 162
+    },
+    "rust/desktop/hierarchy.rs": {
+      "covered": 242,
+      "total": 482
+    },
+    "rust/desktop/hierarchy/pairing.rs": {
+      "covered": 88,
+      "total": 308
+    },
+    "rust/desktop/images.rs": {
+      "covered": 197,
+      "total": 290
+    },
+    "rust/desktop/input.rs": {
+      "covered": 73,
+      "total": 74
+    },
+    "rust/desktop/mod.rs": {
+      "covered": 516,
+      "total": 659
+    },
+    "rust/desktop/navigation.rs": {
+      "covered": 121,
+      "total": 154
+    },
+    "rust/desktop/navigator.rs": {
+      "covered": 478,
+      "total": 824
+    },
+    "rust/desktop/organize.rs": {
+      "covered": 163,
+      "total": 265
+    },
+    "rust/desktop/owners.rs": {
+      "covered": 130,
+      "total": 155
+    },
+    "rust/desktop/panels.rs": {
+      "covered": 824,
+      "total": 1054
+    },
+    "rust/desktop/panels/docking.rs": {
+      "covered": 220,
+      "total": 286
+    },
+    "rust/desktop/preview.rs": {
+      "covered": 149,
+      "total": 161
+    },
+    "rust/desktop/print.rs": {
+      "covered": 423,
+      "total": 529
+    },
+    "rust/desktop/print/overview.rs": {
+      "covered": 118,
+      "total": 133
+    },
+    "rust/desktop/processes.rs": {
+      "covered": 319,
+      "total": 409
+    },
+    "rust/desktop/project_options.rs": {
+      "covered": 203,
+      "total": 340
+    },
+    "rust/desktop/properties.rs": {
+      "covered": 620,
+      "total": 835
+    },
+    "rust/desktop/properties/dfds.rs": {
+      "covered": 19,
+      "total": 88
+    },
+    "rust/desktop/readers.rs": {
+      "covered": 230,
+      "total": 252
+    },
+    "rust/desktop/reports/compatibility.rs": {
+      "covered": 172,
+      "total": 179
+    },
+    "rust/desktop/reports/form.rs": {
+      "covered": 261,
+      "total": 334
+    },
+    "rust/desktop/reports/links.rs": {
+      "covered": 90,
+      "total": 103
+    },
+    "rust/desktop/reports/mod.rs": {
+      "covered": 347,
+      "total": 509
+    },
+    "rust/desktop/reports/picker.rs": {
+      "covered": 270,
+      "total": 328
+    },
+    "rust/desktop/reports/source.rs": {
+      "covered": 176,
+      "total": 196
+    },
+    "rust/desktop/reports/tree.rs": {
+      "covered": 273,
+      "total": 396
+    },
+    "rust/desktop/scripts.rs": {
+      "covered": 545,
+      "total": 656
+    },
+    "rust/desktop/settings/defaults.rs": {
+      "covered": 127,
+      "total": 137
+    },
+    "rust/desktop/settings/mod.rs": {
+      "covered": 179,
+      "total": 244
+    },
+    "rust/desktop/settings/samples.rs": {
+      "covered": 203,
+      "total": 205
+    },
+    "rust/desktop/sheets.rs": {
+      "covered": 101,
+      "total": 129
+    },
+    "rust/desktop/spool.rs": {
+      "covered": 46,
+      "total": 80
+    },
+    "rust/desktop/start.rs": {
+      "covered": 484,
+      "total": 725
+    },
+    "rust/desktop/streams/form.rs": {
+      "covered": 358,
+      "total": 439
+    },
+    "rust/desktop/streams/join.rs": {
+      "covered": 150,
+      "total": 204
+    },
+    "rust/desktop/streams/mod.rs": {
+      "covered": 327,
+      "total": 354
+    },
+    "rust/desktop/streams/register.rs": {
+      "covered": 221,
+      "total": 270
+    },
+    "rust/desktop/style_copy.rs": {
+      "covered": 87,
+      "total": 92
+    },
+    "rust/desktop/table.rs": {
+      "covered": 157,
+      "total": 160
+    },
+    "rust/desktop/tabs.rs": {
+      "covered": 369,
+      "total": 412
+    },
+    "rust/desktop/team.rs": {
+      "covered": 943,
+      "total": 1171
+    },
+    "rust/desktop/team/branches.rs": {
+      "covered": 229,
+      "total": 271
+    },
+    "rust/desktop/team/copies.rs": {
+      "covered": 82,
+      "total": 98
+    },
+    "rust/desktop/team/personal.rs": {
+      "covered": 89,
+      "total": 110
+    },
+    "rust/desktop/team/refresh.rs": {
+      "covered": 65,
+      "total": 74
+    },
+    "rust/desktop/templates.rs": {
+      "covered": 187,
+      "total": 326
+    },
+    "rust/desktop/theme.rs": {
+      "covered": 494,
+      "total": 533
+    },
+    "rust/desktop/transfer.rs": {
+      "covered": 151,
+      "total": 176
+    },
+    "rust/desktop/trees.rs": {
+      "covered": 45,
+      "total": 51
+    },
+    "rust/desktop/trial.rs": {
+      "covered": 84,
+      "total": 91
+    },
+    "rust/desktop/versions.rs": {
+      "covered": 568,
+      "total": 703
+    },
+    "rust/desktop/window.rs": {
+      "covered": 272,
+      "total": 295
+    },
+    "rust/dfds.rs": {
+      "covered": 228,
+      "total": 237
+    },
+    "rust/directory/codec.rs": {
+      "covered": 205,
+      "total": 215
+    },
+    "rust/directory/ids.rs": {
+      "covered": 65,
+      "total": 68
+    },
+    "rust/directory/read.rs": {
+      "covered": 212,
+      "total": 228
+    },
+    "rust/directory/update.rs": {
+      "covered": 204,
+      "total": 221
+    },
+    "rust/directory/write.rs": {
+      "covered": 255,
+      "total": 264
+    },
+    "rust/directory/yaml.rs": {
+      "covered": 152,
+      "total": 158
+    },
+    "rust/editing.rs": {
+      "covered": 319,
+      "total": 343
+    },
+    "rust/editing/clipboard.rs": {
+      "covered": 236,
+      "total": 260
+    },
+    "rust/editing/clipboard/placement.rs": {
+      "covered": 257,
+      "total": 273
+    },
+    "rust/editing/clipboard/relocation.rs": {
+      "covered": 267,
+      "total": 284
+    },
+    "rust/exchange.rs": {
+      "covered": 147,
+      "total": 171
+    },
+    "rust/formula/calc.rs": {
+      "covered": 322,
+      "total": 334
+    },
+    "rust/formula/mod.rs": {
+      "covered": 29,
+      "total": 31
+    },
+    "rust/formula/parser.rs": {
+      "covered": 323,
+      "total": 331
+    },
+    "rust/formula/portable.rs": {
+      "covered": 54,
+      "total": 56
+    },
+    "rust/formula/references.rs": {
+      "covered": 194,
+      "total": 232
+    },
+    "rust/formula/value.rs": {
+      "covered": 228,
+      "total": 256
+    },
+    "rust/h2/access.rs": {
+      "covered": 193,
+      "total": 198
+    },
+    "rust/h2/mod.rs": {
+      "covered": 319,
+      "total": 361
+    },
+    "rust/h2/sql.rs": {
+      "covered": 303,
+      "total": 327
+    },
+    "rust/hierarchy.rs": {
+      "covered": 419,
+      "total": 444
+    },
+    "rust/hierarchy/through.rs": {
+      "covered": 119,
+      "total": 126
+    },
+    "rust/hierarchy/wrap.rs": {
+      "covered": 91,
+      "total": 92
+    },
+    "rust/idl/mod.rs": {
+      "covered": 45,
+      "total": 58
+    },
+    "rust/idl/parse.rs": {
+      "covered": 314,
+      "total": 339
+    },
+    "rust/idl/read.rs": {
+      "covered": 290,
+      "total": 313
+    },
+    "rust/idl/write.rs": {
+      "covered": 276,
+      "total": 290
+    },
+    "rust/import.rs": {
+      "covered": 343,
+      "total": 366
+    },
+    "rust/layout.rs": {
+      "covered": 724,
+      "total": 735
+    },
+    "rust/legacy.rs": {
+      "covered": 168,
+      "total": 175
+    },
+    "rust/line.rs": {
+      "covered": 116,
+      "total": 128
+    },
+    "rust/main.rs": {
+      "covered": 550,
+      "total": 792
+    },
+    "rust/merge.rs": {
+      "covered": 565,
+      "total": 595
+    },
+    "rust/merge/captions.rs": {
+      "covered": 105,
+      "total": 109
+    },
+    "rust/merge/extensions.rs": {
+      "covered": 35,
+      "total": 37
+    },
+    "rust/merge/icons.rs": {
+      "covered": 107,
+      "total": 112
+    },
+    "rust/merge/order.rs": {
+      "covered": 213,
+      "total": 221
+    },
+    "rust/merge/order/streams.rs": {
+      "covered": 122,
+      "total": 129
+    },
+    "rust/merge/prices.rs": {
+      "covered": 112,
+      "total": 120
+    },
+    "rust/merge/promoted.rs": {
+      "covered": 41,
+      "total": 42
+    },
+    "rust/merge/renumber.rs": {
+      "covered": 308,
+      "total": 330
+    },
+    "rust/merge/reports.rs": {
+      "covered": 205,
+      "total": 217
+    },
+    "rust/model.rs": {
+      "covered": 519,
+      "total": 531
+    },
+    "rust/navigator.rs": {
+      "covered": 343,
+      "total": 401
+    },
+    "rust/organize.rs": {
+      "covered": 273,
+      "total": 292
+    },
+    "rust/paper.rs": {
+      "covered": 51,
+      "total": 53
+    },
+    "rust/persist.rs": {
+      "covered": 550,
+      "total": 557
+    },
+    "rust/print_cli.rs": {
+      "covered": 32,
+      "total": 34
+    },
+    "rust/printing.rs": {
+      "covered": 155,
+      "total": 157
+    },
+    "rust/printing/output.rs": {
+      "covered": 112,
+      "total": 117
+    },
+    "rust/project.rs": {
+      "covered": 340,
+      "total": 346
+    },
+    "rust/render.rs": {
+      "covered": 813,
+      "total": 823
+    },
+    "rust/render/batch.rs": {
+      "covered": 178,
+      "total": 189
+    },
+    "rust/render/dfds.rs": {
+      "covered": 66,
+      "total": 79
+    },
+    "rust/render/emf.rs": {
+      "covered": 157,
+      "total": 170
+    },
+    "rust/render/pdf.rs": {
+      "covered": 115,
+      "total": 118
+    },
+    "rust/render/preview.rs": {
+      "covered": 112,
+      "total": 119
+    },
+    "rust/report/catalog_links.rs": {
+      "covered": 106,
+      "total": 106
+    },
+    "rust/report/compatibility.rs": {
+      "covered": 136,
+      "total": 142
+    },
+    "rust/report/docx/mod.rs": {
+      "covered": 144,
+      "total": 151
+    },
+    "rust/report/docx/table.rs": {
+      "covered": 139,
+      "total": 149
+    },
+    "rust/report/format.rs": {
+      "covered": 103,
+      "total": 113
+    },
+    "rust/report/graph.rs": {
+      "covered": 411,
+      "total": 447
+    },
+    "rust/report/inline.rs": {
+      "covered": 146,
+      "total": 157
+    },
+    "rust/report/jssp.rs": {
+      "covered": 435,
+      "total": 483
+    },
+    "rust/report/jssp/console.rs": {
+      "covered": 114,
+      "total": 121
+    },
+    "rust/report/jssp/docbook.rs": {
+      "covered": 88,
+      "total": 95
+    },
+    "rust/report/jssp/include.rs": {
+      "covered": 64,
+      "total": 68
+    },
+    "rust/report/jssp/table.rs": {
+      "covered": 143,
+      "total": 166
+    },
+    "rust/report/links.rs": {
+      "covered": 144,
+      "total": 148
+    },
+    "rust/report/markup.rs": {
+      "covered": 311,
+      "total": 325
+    },
+    "rust/report/markup/table.rs": {
+      "covered": 171,
+      "total": 185
+    },
+    "rust/report/mod.rs": {
+      "covered": 198,
+      "total": 202
+    },
+    "rust/report/nested.rs": {
+      "covered": 205,
+      "total": 207
+    },
+    "rust/report/output.rs": {
+      "covered": 178,
+      "total": 182
+    },
+    "rust/report/print.rs": {
+      "covered": 262,
+      "total": 268
+    },
+    "rust/report/print/spans.rs": {
+      "covered": 150,
+      "total": 156
+    },
+    "rust/report/query.rs": {
+      "covered": 481,
+      "total": 503
+    },
+    "rust/report/route.rs": {
+      "covered": 212,
+      "total": 235
+    },
+    "rust/report/template.rs": {
+      "covered": 237,
+      "total": 240
+    },
+    "rust/report/tree.rs": {
+      "covered": 89,
+      "total": 90
+    },
+    "rust/report/xlsx.rs": {
+      "covered": 244,
+      "total": 255
+    },
+    "rust/responsibility.rs": {
+      "covered": 158,
+      "total": 163
+    },
+    "rust/routing.rs": {
+      "covered": 272,
+      "total": 296
+    },
+    "rust/routing/displace.rs": {
+      "covered": 171,
+      "total": 174
+    },
+    "rust/routing/lanes.rs": {
+      "covered": 329,
+      "total": 341
+    },
+    "rust/routing/lanes/parallel.rs": {
+      "covered": 110,
+      "total": 116
+    },
+    "rust/script/debug.rs": {
+      "covered": 87,
+      "total": 96
+    },
+    "rust/script/lexer.rs": {
+      "covered": 109,
+      "total": 121
+    },
+    "rust/script/markup.rs": {
+      "covered": 127,
+      "total": 130
+    },
+    "rust/script/methods.rs": {
+      "covered": 127,
+      "total": 275
+    },
+    "rust/script/mod.rs": {
+      "covered": 249,
+      "total": 260
+    },
+    "rust/script/references.rs": {
+      "covered": 75,
+      "total": 78
+    },
+    "rust/script/runtime.rs": {
+      "covered": 226,
+      "total": 281
+    },
+    "rust/script/syntax.rs": {
+      "covered": 526,
+      "total": 546
+    },
+    "rust/script_cli.rs": {
+      "covered": 44,
+      "total": 55
+    },
+    "rust/search.rs": {
+      "covered": 507,
+      "total": 537
+    },
+    "rust/storage.rs": {
+      "covered": 782,
+      "total": 812
+    },
+    "rust/tabular.rs": {
+      "covered": 433,
+      "total": 453
+    },
+    "rust/tabular/matrix.rs": {
+      "covered": 370,
+      "total": 377
+    },
+    "rust/tabular/prices.rs": {
+      "covered": 100,
+      "total": 104
+    },
+    "rust/tabular/source.rs": {
+      "covered": 169,
+      "total": 189
+    },
+    "rust/team/access.rs": {
+      "covered": 162,
+      "total": 169
+    },
+    "rust/team/access/cells.rs": {
+      "covered": 133,
+      "total": 140
+    },
+    "rust/team/branches.rs": {
+      "covered": 16,
+      "total": 16
+    },
+    "rust/team/client.rs": {
+      "covered": 250,
+      "total": 275
+    },
+    "rust/team/http.rs": {
+      "covered": 195,
+      "total": 216
+    },
+    "rust/team/mod.rs": {
+      "covered": 107,
+      "total": 113
+    },
+    "rust/team/review.rs": {
+      "covered": 50,
+      "total": 51
+    },
+    "rust/team/store.rs": {
+      "covered": 555,
+      "total": 568
+    },
+    "rust/team/store/admin.rs": {
+      "covered": 99,
+      "total": 101
+    },
+    "rust/team/store/compact.rs": {
+      "covered": 148,
+      "total": 154
+    },
+    "rust/team/store/groups.rs": {
+      "covered": 184,
+      "total": 185
+    },
+    "rust/team/store/tracks.rs": {
+      "covered": 164,
+      "total": 165
+    },
+    "rust/team_cli.rs": {
+      "covered": 162,
+      "total": 350
+    },
+    "rust/templates.rs": {
+      "covered": 226,
+      "total": 227
+    },
+    "rust/templates/library.rs": {
+      "covered": 111,
+      "total": 116
+    },
+    "rust/templates/sheet.rs": {
+      "covered": 154,
+      "total": 169
+    },
+    "rust/trace.rs": {
+      "covered": 228,
+      "total": 282
+    },
+    "rust/transfer/catalogs.rs": {
+      "covered": 261,
+      "total": 275
+    },
+    "rust/transfer/charts.rs": {
+      "covered": 196,
+      "total": 217
+    },
+    "rust/transfer/diagrams.rs": {
+      "covered": 215,
+      "total": 229
+    },
+    "rust/transfer/mod.rs": {
+      "covered": 127,
+      "total": 136
+    },
+    "rust/transfer/plan.rs": {
+      "covered": 176,
+      "total": 188
+    },
+    "rust/transfer/schema.rs": {
+      "covered": 359,
+      "total": 394
+    },
+    "rust/transfer/values.rs": {
+      "covered": 161,
+      "total": 192
+    },
+    "rust/validate.rs": {
+      "covered": 129,
+      "total": 169
+    },
+    "rust/validate/help.rs": {
+      "covered": 91,
+      "total": 110
+    },
+    "rust/versions.rs": {
+      "covered": 117,
+      "total": 127
+    },
+    "rust/web/data.rs": {
+      "covered": 335,
+      "total": 365
+    },
+    "rust/web/diagrams.rs": {
+      "covered": 236,
+      "total": 253
+    },
+    "rust/web/mod.rs": {
+      "covered": 235,
+      "total": 257
+    },
+    "rust/web/preview.rs": {
+      "covered": 129,
+      "total": 138
+    },
+    "rust/web/results.rs": {
+      "covered": 84,
+      "total": 96
+    },
+    "rust/working.rs": {
+      "covered": 78,
+      "total": 79
+    }
+  },
+  "command_tests": [
+    [
+      "Action.MoveTableElementToOtherElement",
+      "table_transfer",
+      "moving_table_rows_keeps_their_ids_and_recomputes_dependent_cells_in_one_step",
+      true
+    ],
+    [
+      "About",
+      "desktop",
+      "desktop::about::tests::only_a_build_number_and_abbreviated_revision_are_shown",
+      false
+    ],
+    [
+      "Action.EditUsers",
+      "desktop",
+      "desktop::admin::form::tests::administrator_changes_permissions_only_after_review_and_waits_for_the_host",
+      true
+    ],
+    [
+      "refresh_current_page",
+      "desktop",
+      "desktop::browser::tests::browser_refresh_replaces_the_page_without_extending_navigation_history",
+      false
+    ],
+    [
+      "GO_HOME",
+      "desktop",
+      "desktop::browser::tests::browser_home_uses_offline_articles_and_keeps_the_project_untouched",
+      true
+    ],
+    [
+      "toStart",
+      "desktop",
+      "desktop::browser::tests::browser_home_uses_offline_articles_and_keeps_the_project_untouched",
+      true
+    ],
+    [
+      "GO_TO_URL",
+      "desktop",
+      "desktop::browser::tests::browser_opens_an_explicit_url_handles_relative_links_and_never_fetches_passive_resources",
+      true
+    ],
+    [
+      "GO_BACK",
+      "desktop",
+      "desktop::browser::tests::browser_back_restores_filter_scroll_and_page_after_a_failed_visit",
+      true
+    ],
+    [
+      "GoBack",
+      "desktop",
+      "desktop::browser::tests::browser_back_restores_filter_scroll_and_page_after_a_failed_visit",
+      true
+    ],
+    [
+      "GO_NEXT",
+      "desktop",
+      "desktop::browser::tests::browser_forward_reuses_the_original_document_and_changes_branch_only_on_success",
+      true
+    ],
+    [
+      "GoForward",
+      "desktop",
+      "desktop::browser::tests::browser_forward_reuses_the_original_document_and_changes_branch_only_on_success",
+      true
+    ],
+    [
+      "EXTERNAL_REFERENCE_TOOL",
+      "port_commands",
+      "toggling_the_label_background_never_removes_the_note_or_the_callout",
+      false
+    ],
+    [
+      "DATA_STORE_TOOL",
+      "port_commands",
+      "toggling_the_label_background_never_removes_the_note_or_the_callout",
+      false
+    ],
+    [
+      "FUNCTION_TOOL",
+      "desktop",
+      "desktop::tests::editor_keyboard_pointer_and_navigation",
+      true
+    ],
+    [
+      "TEXT_TOOL",
+      "port_commands",
+      "toggling_the_label_background_never_removes_the_note_or_the_callout",
+      false
+    ],
+    [
+      "CURSOR_TOOL",
+      "desktop",
+      "desktop::canvas::tests::fast_shift_click_toggles_the_second_block_using_event_modifiers",
+      true
+    ],
+    [
+      "TILDA_TOOL",
+      "desktop",
+      "desktop::canvas::activation::tests::leader_click_sets_a_point_keeps_text_fixed_and_shift_removes_it",
+      true
+    ],
+    [
+      "ARROW_TOOL",
+      "desktop",
+      "desktop::canvas::tests::a_suggested_control_or_output_reaches_the_frame_and_reverses_as_needed",
+      false
+    ],
+    [
+      "SET_ARROW_TILDA",
+      "desktop",
+      "desktop::canvas::activation::tests::leader_click_sets_a_point_keeps_text_fixed_and_shift_removes_it",
+      false
+    ],
+    [
+      "Action.HandCopy",
+      "desktop",
+      "desktop::canvas::activation::tests::paintbrush_samples_once_across_tabs_and_shift_keeps_target_dimensions",
+      true
+    ],
+    [
+      "ADD",
+      "catalog",
+      "catalog_tree_attributes_and_projections",
+      false
+    ],
+    [
+      "CreateChildElement",
+      "catalog",
+      "catalog_tree_attributes_and_projections",
+      false
+    ],
+    [
+      "CreateElement",
+      "catalog",
+      "catalog_tree_attributes_and_projections",
+      false
+    ],
+    [
+      "CreateAttribute",
+      "attribute_set",
+      "independent_definitions_are_shared_by_number_and_keep_selection_order",
+      false
+    ],
+    [
+      "Action.ExportToExcel",
+      "workbook",
+      "workbook_preserves_tree_codes_typed_dates_and_literal_formulas",
+      false
+    ],
+    [
+      "EDIT",
+      "catalog",
+      "catalog_tree_attributes_and_projections",
+      false
+    ],
+    [
+      "INSERT",
+      "desktop",
+      "desktop::catalog::position_tests::insert_key_targets_the_selected_record_instead_of_the_filtered_index",
+      true
+    ],
+    [
+      "ADD_CHILD",
+      "catalog",
+      "catalog_tree_attributes_and_projections",
+      false
+    ],
+    [
+      "AttributePreferencies",
+      "desktop",
+      "desktop::catalog::library::tests::free_definition_can_be_created_edited_shared_detached_and_restored",
+      true
+    ],
+    [
+      "MoveAttributeUp",
+      "plugin_actions",
+      "reordering_fields_changes_only_the_chosen_classifier_and_survives_reload",
+      false
+    ],
+    [
+      "MoveAttributeDown",
+      "plugin_actions",
+      "reordering_fields_changes_only_the_chosen_classifier_and_survives_reload",
+      false
+    ],
+    [
+      "Action.OpenQualifier",
+      "desktop",
+      "desktop::catalog::tree::tests::keyboard_explores_catalog_tree_and_opens_the_visible_name_without_an_edit",
+      true
+    ],
+    [
+      "Action.Recalculate",
+      "formula",
+      "formulas_persist_and_follow_ids",
+      false
+    ],
+    [
+      "MOVE_UP",
+      "units",
+      "catalog::position::tests::insert_on_either_side_then_change_depth_without_splitting_a_branch",
+      null
+    ],
+    [
+      "MOVE_DOWN",
+      "units",
+      "catalog::position::tests::insert_on_either_side_then_change_depth_without_splitting_a_branch",
+      null
+    ],
+    [
+      "LEVEL_UP",
+      "units",
+      "catalog::position::tests::insert_on_either_side_then_change_depth_without_splitting_a_branch",
+      null
+    ],
+    [
+      "LEVEL_DOWN",
+      "units",
+      "catalog::position::tests::insert_on_either_side_then_change_depth_without_splitting_a_branch",
+      null
+    ],
+    [
+      "REMOVE",
+      "catalog_usage",
+      "deleting_a_record_may_remove_its_own_formula_but_never_a_foreign_reference_to_its_table",
+      false
+    ],
+    [
+      "JOIN_ROWS",
+      "catalog_combine",
+      "consolidate_descendants_and_distinct_typed_values_without_reinterpreting_integer_ids",
+      false
+    ],
+    [
+      "Action.CreateElementList",
+      "catalog",
+      "catalog_tree_attributes_and_projections",
+      false
+    ],
+    [
+      "Action.JoinElements",
+      "catalog_combine",
+      "consolidate_descendants_and_distinct_typed_values_without_reinterpreting_integer_ids",
+      false
+    ],
+    [
+      "HTMLEditor.OpenInEditor",
+      "desktop",
+      "desktop::catalog::description::external::tests::copy_does_not_replace_a_draft_until_review_and_an_explicit_save",
+      false
+    ],
+    [
+      "HTMLEditor.Options",
+      "desktop",
+      "desktop::catalog::description::external::tests::external_editor_is_an_explicit_local_option_with_a_single_literal_path",
+      true
+    ],
+    [
+      "Action.ShowHistory",
+      "desktop",
+      "desktop::catalog::history::tests::history_picker_finds_earlier_values_and_restores_as_a_new_undoable_change",
+      false
+    ],
+    [
+      "SetElementIcon",
+      "desktop",
+      "desktop::catalog::icons::tests::preset_for_multiple_records_is_one_reversible_edit_and_filter_never_changes_selection",
+      true
+    ],
+    [
+      "DeleteAttribute",
+      "attribute_set",
+      "detach_empty_column_preserves_shared_values_then_only_unbound_fields_can_be_retired",
+      false
+    ],
+    [
+      "Action.ElementList.Revert",
+      "desktop",
+      "desktop::catalog::matrix::paste::tests::swapping_axes_preserves_the_selection_and_writes_only_the_displayed_link",
+      true
+    ],
+    [
+      "Action.EListProperties",
+      "matrices",
+      "titles_and_available_roles_survive_a_round_trip_and_do_not_change_cell_values",
+      false
+    ],
+    [
+      "Action.DeleteElementList",
+      "desktop",
+      "desktop::catalog::matrix::manage::tests::deletion_is_one_undo_step_and_requires_review",
+      false
+    ],
+    [
+      "Action.OpenElementList",
+      "desktop",
+      "desktop::catalog::matrix::manage::tests::opening_a_matrix_in_two_modes_does_not_change_its_links",
+      true
+    ],
+    [
+      "Action.OpenElementListInTable",
+      "desktop",
+      "desktop::catalog::matrix::manage::tests::opening_a_matrix_in_two_modes_does_not_change_its_links",
+      true
+    ],
+    [
+      "Action.QualifiersQualifierAttributes",
+      "catalog_list",
+      "the_catalog_list_owns_distinct_fields_on_its_nodes_with_undo_and_roundtrip",
+      false
+    ],
+    [
+      "QualifierPreferencies",
+      "desktop",
+      "desktop::catalog::options::tests::catalog_preferences_share_the_field_order_naming_icons_formula_and_history_editors",
+      true
+    ],
+    [
+      "Action.SetElementQualifier",
+      "catalog_relocate",
+      "move_overlapping_branches_in_source_order_and_keep_references",
+      false
+    ],
+    [
+      "MOVE_ROWS",
+      "catalog_relocate",
+      "move_overlapping_branches_in_source_order_and_keep_references",
+      false
+    ],
+    [
+      "DeleteElement",
+      "catalog",
+      "catalog_tree_attributes_and_projections",
+      false
+    ],
+    [
+      "Action.CopyTableElementToOtherElement",
+      "table_transfer",
+      "copying_selected_table_rows_preserves_attachments_and_uses_the_new_rate",
+      false
+    ],
+    [
+      "Action.ConvertQualifierToElements",
+      "catalog_transform",
+      "nested_tables_become_a_single_hierarchy_with_the_union_of_fields",
+      false
+    ],
+    [
+      "Action.ElementsToQualifier",
+      "catalog_transform",
+      "promotion_reuses_shortcuts_keeps_stream_status_and_combines_back_to_the_same_content",
+      false
+    ],
+    [
+      "Action.SortByName",
+      "desktop",
+      "desktop::catalog::tree::tests::sorting_fields_keeps_titles_first_and_does_not_change_other_tables",
+      true
+    ],
+    [
+      "TableViewPreferencies",
+      "desktop",
+      "desktop::catalog::grouping::dialog::tests::saved_view_undo_redo_and_reordering_after_an_edit",
+      false
+    ],
+    [
+      "Action.SelectUnconnected",
+      "desktop",
+      "desktop::catalog::unlinked::tests::select_unconnected_marks_only_visible_unlinked_leaves_and_rechecks_before_removing",
+      true
+    ],
+    [
+      "Action.ImportFromExcel",
+      "workbook",
+      "multi_sheet_import_preserves_nested_rows_and_rolls_back_the_whole_group_on_error",
+      false
+    ],
+    [
+      "Action.CreateChart",
+      "charts",
+      "chart_set_and_files_roundtrip",
+      false
+    ],
+    [
+      "Action.ChartPreferences",
+      "charts",
+      "values_are_live_missing_categories_and_negative_axes",
+      false
+    ],
+    [
+      "Action.DeleteChart",
+      "charts",
+      "chart_set_and_files_roundtrip",
+      false
+    ],
+    [
+      "Action.DeleteChartSet",
+      "charts",
+      "chart_set_and_files_roundtrip",
+      false
+    ],
+    [
+      "Action.CreateChartSet",
+      "charts",
+      "chart_set_and_files_roundtrip",
+      false
+    ],
+    [
+      "Action.OpenChart",
+      "charts",
+      "chart_set_and_files_roundtrip",
+      false
+    ],
+    [
+      "Action.OpenChartSet",
+      "charts",
+      "chart_set_and_files_roundtrip",
+      false
+    ],
+    [
+      "COPY",
+      "editing",
+      "clipboard_remaps_edges_and_failed_edit_is_atomic",
+      false
+    ],
+    [
+      "CUT",
+      "relocation",
+      "relocate_an_entire_branch_retains_ids_descendants_and_streams_across_save_and_undo",
+      false
+    ],
+    [
+      "PASTE",
+      "editing",
+      "clipboard_remaps_edges_and_failed_edit_is_atomic",
+      false
+    ],
+    [
+      "OpenInNewWindows",
+      "desktop",
+      "desktop::companion::tests::second_table_window_shares_live_data_and_undo_but_keeps_its_own_selection",
+      true
+    ],
+    [
+      "RUN_JS_SCRIPT",
+      "commands",
+      "explicit_js_command_reads_current_selection_and_keeps_source_project_intact",
+      false
+    ],
+    [
+      "JavaScriptConsole",
+      "desktop",
+      "desktop::console::debugger::tests::debugger_stops_at_a_function_shows_data_and_preserves_the_unsaved_draft",
+      false
+    ],
+    [
+      "GO_TO_CHILD",
+      "desktop",
+      "desktop::canvas::activation::tests::rapid_double_clicks_enter_two_levels_and_accept_a_relaxed_second_click",
+      true
+    ],
+    [
+      "Action.CheckAll",
+      "desktop",
+      "desktop::exchange::tests::bulk_checks_include_filtered_out_records_and_preserve_other_lists",
+      true
+    ],
+    [
+      "Action.UncheckAll",
+      "desktop",
+      "desktop::exchange::tests::bulk_checks_include_filtered_out_records_and_preserve_other_lists",
+      true
+    ],
+    [
+      "Action.ImportQualifiers",
+      "transfer",
+      "catalog_exchange::catalog_import_matches_full_paths_and_updates_only_explicit_records_once",
+      false
+    ],
+    [
+      "OPEN_PROJECT",
+      "port_commands",
+      "new_project_save_as_open_and_save_preserve_all_three_notations",
+      false
+    ],
+    [
+      "FileOpen",
+      "port_commands",
+      "new_project_save_as_open_and_save_preserve_all_three_notations",
+      false
+    ],
+    [
+      "NEW_PROJECT",
+      "port_commands",
+      "new_project_save_as_open_and_save_preserve_all_three_notations",
+      false
+    ],
+    [
+      "NewProject",
+      "port_commands",
+      "new_project_save_as_open_and_save_preserve_all_three_notations",
+      false
+    ],
+    [
+      "SAVE_PROJECT",
+      "port_commands",
+      "new_project_save_as_open_and_save_preserve_all_three_notations",
+      false
+    ],
+    [
+      "FileSave",
+      "port_commands",
+      "new_project_save_as_open_and_save_preserve_all_three_notations",
+      false
+    ],
+    [
+      "SAVE_PROJECT_AS",
+      "port_commands",
+      "new_project_save_as_open_and_save_preserve_all_three_notations",
+      false
+    ],
+    [
+      "FileSaveAs",
+      "port_commands",
+      "new_project_save_as_open_and_save_preserve_all_three_notations",
+      false
+    ],
+    [
+      "ExportToIDL",
+      "idl",
+      "editable_idef0_across_encodings_and_archives",
+      false
+    ],
+    [
+      "CreateFunction",
+      "organize",
+      "nested_model_tree_survives_rsf_and_directory",
+      false
+    ],
+    [
+      "Action.SetFormula",
+      "formula",
+      "nested_and_cross_catalog",
+      false
+    ],
+    [
+      "Help.Content",
+      "desktop",
+      "desktop::guide::tests::every_view_resolves_to_existing_content_and_the_manual_contains_no_empty_topics",
+      false
+    ],
+    [
+      "CENTER_ADDED_SECTORS",
+      "hierarchy",
+      "reconnect_and_center_without_scrambling_order",
+      false
+    ],
+    [
+      "BRAKE_DFDSROLE_CONNECTION",
+      "dfds",
+      "dfds_role_detach_is_independent_of_stream_data_and_explicit_owner",
+      false
+    ],
+    [
+      "OPEN_TAB",
+      "desktop",
+      "desktop::navigation::tests::opening_a_match_in_a_tab_records_exactly_one_location",
+      false
+    ],
+    [
+      "SET_LOOK_FOR_CHILDRENS_FONT",
+      "hierarchy",
+      "selective_process_style_skips_special_nodes_and_keeps_saved_undo_history",
+      false
+    ],
+    [
+      "SET_LOOK_FOR_CHILDRENS_BACKGROUND",
+      "hierarchy",
+      "selective_process_style_skips_special_nodes_and_keeps_saved_undo_history",
+      false
+    ],
+    [
+      "SET_LOOK_FOR_CHILDRENS_FOREGROUND",
+      "hierarchy",
+      "selective_process_style_skips_special_nodes_and_keeps_saved_undo_history",
+      false
+    ],
+    [
+      "SET_LOOK_FOR_CHILDRENS",
+      "hierarchy",
+      "style_propagation_and_invalid_removals_do_not_lose_content",
+      false
+    ],
+    [
+      "CREATE_PARALEL",
+      "transfer",
+      "branch_is_self_contained_and_keeps_only_reachable_data",
+      false
+    ],
+    [
+      "LOAD_FROM_PARALEL",
+      "transfer",
+      "imported_hierarchy_and_joint_ids_survive_undo",
+      false
+    ],
+    [
+      "CREATE_LEVEL",
+      "hierarchy",
+      "wrap_active_page_preserves_parent_name_and_all_previous_cross_sheet_connections",
+      false
+    ],
+    [
+      "TUNNEL_ARROW",
+      "hierarchy",
+      "explicit_and_missing_tunnels_and_linked_ports_with_different_names",
+      false
+    ],
+    [
+      "EXPORT_TO_IMAGES",
+      "image_batch",
+      "export_all_five_ramus_image_formats_with_real_sizes_and_original_sheet_numbers",
+      false
+    ],
+    [
+      "OpenFunction",
+      "plugin_actions",
+      "switch_models_and_edit_both_without_losing_their_original_diagrams",
+      false
+    ],
+    [
+      "GO_TO_PARENT",
+      "desktop",
+      "desktop::canvas::activation::tests::ramus_command_click_follows_a_process_and_empty_space_returns_to_parent",
+      true
+    ],
+    [
+      "IDEF0_REDO",
+      "desktop",
+      "desktop::tests::a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event",
+      true
+    ],
+    [
+      "Redo",
+      "desktop",
+      "desktop::tests::a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event",
+      true
+    ],
+    [
+      "IDEF0_UNDO",
+      "desktop",
+      "desktop::tests::a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event",
+      true
+    ],
+    [
+      "Undo",
+      "desktop",
+      "desktop::tests::a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event",
+      true
+    ],
+    [
+      "RENAME",
+      "desktop",
+      "desktop::tests::diagram_names_enter_accepts_a_selected_title_and_shift_enter_wraps_it",
+      true
+    ],
+    [
+      "RELOAD_SAVE",
+      "desktop",
+      "desktop::tests::reload_active_sheet_uses_current_work_keeps_camera_revision_undo_and_redo",
+      true
+    ],
+    [
+      "DeleteModel",
+      "organize",
+      "transient_model_removal_and_undo",
+      false
+    ],
+    [
+      "CollapseAll",
+      "desktop",
+      "desktop::organize::tree_checks::folding_all_models_includes_nested_folders_and_locating_only_reopens_the_active_path",
+      true
+    ],
+    [
+      "ExpandAll",
+      "desktop",
+      "desktop::organize::tree_checks::folding_all_models_includes_nested_folders_and_locating_only_reopens_the_active_path",
+      true
+    ],
+    [
+      "EXIT",
+      "desktop",
+      "desktop::window::tests::native_caption_commands_are_independent_from_save_and_undo",
+      false
+    ],
+    [
+      "Action.Exit",
+      "desktop",
+      "desktop::window::tests::native_caption_commands_are_independent_from_save_and_undo",
+      false
+    ],
+    [
+      "Action.ExportToHTML",
+      "web",
+      "offline_project_links_are_complete_and_downloads_are_optional",
+      false
+    ],
+    [
+      "FUNCTION_MOVE",
+      "desktop",
+      "desktop::test_window::menus::edit_menu_transfers_the_process_and_child_sheet_only_on_paste",
+      true
+    ],
+    [
+      "IDEF0_NET",
+      "desktop",
+      "desktop::tests::ramus_keys_round_trip_without_replacing_shortcuts_or_touching_the_project",
+      false
+    ],
+    [
+      "CENTER_ALL_SECTORS",
+      "desktop",
+      "desktop::tests::center_all_is_one_undo_retains_selection_and_skips_a_repeat",
+      false
+    ],
+    [
+      "CONTEXT",
+      "desktop",
+      "desktop::tests::f1_guide_can_be_filtered_and_closed_without_touching_the_project",
+      false
+    ],
+    [
+      "WindowsControl.simple",
+      "desktop",
+      "desktop::panels::docking::tests::simple_and_classic_modes_preserve_the_chosen_layout_without_changing_the_project",
+      false
+    ],
+    [
+      "WindowsControl.classic",
+      "desktop",
+      "desktop::panels::docking::tests::simple_and_classic_modes_preserve_the_chosen_layout_without_changing_the_project",
+      false
+    ],
+    [
+      "OPEN_WEB_SERVER",
+      "local_preview",
+      "local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files",
+      false
+    ],
+    [
+      "open_web_server",
+      "local_preview",
+      "local_preview_reloads_the_explicit_snapshot_without_exposing_attachments_or_writing_files",
+      false
+    ],
+    [
+      "PRINT",
+      "desktop",
+      "desktop::spool::cups::tests::sends_pdf_and_exact_options_to_a_local_test_double_without_submitting_real_jobs",
+      false
+    ],
+    [
+      "Action.Print",
+      "desktop",
+      "desktop::spool::cups::tests::sends_pdf_and_exact_options_to_a_local_test_double_without_submitting_real_jobs",
+      false
+    ],
+    [
+      "PAGE_SETUP",
+      "desktop",
+      "desktop::print::tests::marks_start_in_tree_order_and_invalid_margins_block_output",
+      false
+    ],
+    [
+      "Action.PageSetup",
+      "desktop",
+      "desktop::print::tests::marks_start_in_tree_order_and_invalid_margins_block_output",
+      false
+    ],
+    [
+      "PRINT_PREVIEW",
+      "desktop",
+      "desktop::print::tests::printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview",
+      true
+    ],
+    [
+      "Action.PrintPreview",
+      "desktop",
+      "desktop::print::tests::printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview",
+      true
+    ],
+    [
+      "Action.PreviewColumnLayout",
+      "desktop",
+      "desktop::print::overview::tests::grid_and_column_preserve_sheet_parts_and_limit_rendering_to_visible_rows",
+      true
+    ],
+    [
+      "Action.PreviewGridLayout",
+      "desktop",
+      "desktop::print::tests::printed_pages_keep_physical_selection_and_cannot_reuse_a_wrong_preview",
+      false
+    ],
+    [
+      "Action.CreateFromText",
+      "process_list",
+      "avoid_existing_blocks_labels_notes_and_forks_and_undo_the_whole_list_once",
+      false
+    ],
+    [
+      "PROJECT_OPTIONS",
+      "desktop",
+      "desktop::project_options::tests::project_options_target_the_base_function_from_a_child_and_undo_every_field_together",
+      false
+    ],
+    [
+      "ProjectPreferences",
+      "desktop",
+      "desktop::project_options::tests::project_options_target_the_base_function_from_a_child_and_undo_every_field_together",
+      false
+    ],
+    [
+      "DFDS_ROLE_TOOL",
+      "desktop",
+      "desktop::streams::tests::role_picker_cancel_and_undo_preserve_link_and_stream_allocation",
+      false
+    ],
+    [
+      "FUNCTION_TYPE",
+      "port_commands",
+      "process_types_and_custom_colours_roundtrip_in_native_files",
+      false
+    ],
+    [
+      "SET_TRANSPARENT_ARROW_TEXT",
+      "port_commands",
+      "toggling_the_label_background_never_removes_the_note_or_the_callout",
+      false
+    ],
+    [
+      "DIAGRAM_PROPETIES",
+      "project",
+      "round_trip_and_decompose",
+      false
+    ],
+    [
+      "MODEL_PROPETIES",
+      "project",
+      "round_trip_and_decompose",
+      false
+    ],
+    [
+      "ModelProperties",
+      "project",
+      "round_trip_and_decompose",
+      false
+    ],
+    [
+      "VISUAL_OPTIONS",
+      "port_commands",
+      "process_types_and_custom_colours_roundtrip_in_native_files",
+      false
+    ],
+    [
+      "Action.RemoveReportSelectedComponents",
+      "plugin_actions",
+      "report_component_editing_survives_save_undo_and_template_exchange",
+      false
+    ],
+    [
+      "Action.AddLabel",
+      "plugin_actions",
+      "report_component_editing_survives_save_undo_and_template_exchange",
+      false
+    ],
+    [
+      "Action.AddTable",
+      "desktop",
+      "desktop::reports::picker::tests::new_linked_table_preserves_earlier_sections_and_round_trips_in_one_undo",
+      false
+    ],
+    [
+      "Action.AddTableColumn",
+      "plugin_actions",
+      "report_component_editing_survives_save_undo_and_template_exchange",
+      false
+    ],
+    [
+      "EXPORT_REPORT_TO_HTML",
+      "port_commands",
+      "exchange_a_report_template_as_xml_then_generate_html_on_the_target",
+      false
+    ],
+    [
+      "Action.ExportReportToJSSP",
+      "plugin_actions",
+      "report_source_exchange_preserves_unicode_and_escaped_values",
+      false
+    ],
+    [
+      "Action.ExportReportToXML",
+      "port_commands",
+      "exchange_a_report_template_as_xml_then_generate_html_on_the_target",
+      false
+    ],
+    [
+      "IMPORT_REPORT_FROM_XML",
+      "port_commands",
+      "exchange_a_report_template_as_xml_then_generate_html_on_the_target",
+      false
+    ],
+    [
+      "Action.ImportReportFromXML",
+      "port_commands",
+      "exchange_a_report_template_as_xml_then_generate_html_on_the_target",
+      false
+    ],
+    [
+      "Action.OpenReport",
+      "desktop",
+      "desktop::reports::tests::report_browser_draws_all_tabs_and_refreshes",
+      true
+    ],
+    [
+      "EXPORT_REPORT_TO_XML",
+      "port_commands",
+      "exchange_a_report_template_as_xml_then_generate_html_on_the_target",
+      false
+    ],
+    [
+      "GENARATE",
+      "port_commands",
+      "exchange_a_report_template_as_xml_then_generate_html_on_the_target",
+      false
+    ],
+    [
+      "Action.ImportReportFromJSSP",
+      "plugin_actions",
+      "report_source_exchange_preserves_unicode_and_escaped_values",
+      false
+    ],
+    [
+      "Format.HTML",
+      "desktop",
+      "desktop::scripts::tests::formatting_a_template_can_be_undone_without_changing_the_project_or_formulas",
+      true
+    ],
+    [
+      "Action.SaveScript",
+      "desktop",
+      "desktop::scripts::tests::module_and_report_drafts_only_touch_the_document_on_apply",
+      true
+    ],
+    [
+      "Action.AddModule",
+      "desktop",
+      "desktop::scripts::tests::module_and_report_drafts_only_touch_the_document_on_apply",
+      false
+    ],
+    [
+      "Action.OpenModule",
+      "desktop",
+      "desktop::scripts::tests::module_and_report_drafts_only_touch_the_document_on_apply",
+      false
+    ],
+    [
+      "Action.RemoveModule",
+      "script",
+      "unsupported_modules_have_no_effect_and_round_trip_unchanged",
+      false
+    ],
+    [
+      "PROGRAM_OPTIONS",
+      "desktop",
+      "desktop::settings::tests::application_settings_apply_atomically_and_survive_restart_without_editing_the_model",
+      false
+    ],
+    [
+      "ApplicationPreferences",
+      "desktop",
+      "desktop::settings::tests::application_settings_apply_atomically_and_survive_restart_without_editing_the_model",
+      false
+    ],
+    [
+      "JOIN_ARROWS",
+      "units",
+      "catalog::join::tests::union_by_id_keeps_primary_route_order_distinct_namesakes_and_original_keyed_status",
+      null
+    ],
+    [
+      "SELECT_CLEAN",
+      "desktop",
+      "desktop::streams::register::tests::filtered_selection_rechecks_users_and_one_undo_restores_the_register",
+      true
+    ],
+    [
+      "SHOW_STREAMS",
+      "units",
+      "catalog::register::tests::register_tracks_unsaved_names_links_and_roles_and_removes_only_unreferenced_rows",
+      null
+    ],
+    [
+      "streams",
+      "units",
+      "catalog::register::tests::register_tracks_unsaved_names_links_and_roles_and_removes_only_unreferenced_rows",
+      null
+    ],
+    [
+      "DFDS_ROLE_COPY_VISUAL",
+      "appearance",
+      "shared_role_records_style_across_models_and_validate_size_before_editing",
+      false
+    ],
+    [
+      "ARROW_COPY_VISUAL",
+      "appearance",
+      "copy_arrow_appearance_preserves_alternative_text_positions_and_stream_rows",
+      false
+    ],
+    [
+      "OPEN_IN_INNER_TAB",
+      "desktop",
+      "desktop::tabs::tests::inner_groups_restore_the_last_sheet_and_camera_without_duplicating_the_document",
+      true
+    ],
+    [
+      "Action.ActivateBranch",
+      "desktop",
+      "desktop::team::branches::tests::switch_previews_an_unchanged_head_and_uses_the_shared_save_prompt",
+      true
+    ],
+    [
+      "Action.AddBranchChild",
+      "desktop",
+      "desktop::team::branches::tests::child_uses_the_selected_server_version_and_switches_only_this_window",
+      true
+    ],
+    [
+      "Action.EditBranchComment",
+      "desktop",
+      "desktop::team::branches::tests::comment_updates_the_selected_row_without_leaving_the_active_draft",
+      true
+    ],
+    [
+      "Action.ChangePassword",
+      "desktop",
+      "desktop::team::personal::tests::changing_my_key_reconnects_without_losing_local_changes_or_authority",
+      false
+    ],
+    [
+      "Refresh",
+      "desktop",
+      "desktop::team::refresh::tests::refresh_downloads_a_verified_version_once_and_keeps_edits_for_review",
+      true
+    ],
+    [
+      "ADD_MODEL_TO_TEMPLATE",
+      "personal_templates",
+      "save_only_the_active_drawing_and_optionally_include_referenced_names",
+      false
+    ],
+    [
+      "USER_TEMPLATES",
+      "personal_templates",
+      "personal_library_persists_renames_and_deletion_without_overwriting_other_windows",
+      false
+    ],
+    [
+      "loadModelsFromFile",
+      "transfer",
+      "imported_hierarchy_and_joint_ids_survive_undo",
+      false
+    ],
+    [
+      "FUNCTION_ADD_LEVEL",
+      "hierarchy",
+      "insert_between_connected_sheets_and_collapse",
+      true
+    ],
+    [
+      "FUNCTION_REMOVE_LEVEL",
+      "hierarchy",
+      "insert_between_connected_sheets_and_collapse",
+      true
+    ],
+    [
+      "ImportFromIDL",
+      "idl",
+      "editable_idef0_across_encodings_and_archives",
+      true
+    ],
+    [
+      "FUNCTION_TYPE_KOMPLEX",
+      "port_commands",
+      "process_types_and_custom_colours_roundtrip_in_native_files",
+      null
+    ],
+    [
+      "FUNCTION_TYPE_PROCESS",
+      "port_commands",
+      "process_types_and_custom_colours_roundtrip_in_native_files",
+      null
+    ],
+    [
+      "FUNCTION_TYPE_PROCESS_PART",
+      "port_commands",
+      "process_types_and_custom_colours_roundtrip_in_native_files",
+      null
+    ],
+    [
+      "FUNCTION_TYPE_OPERATION",
+      "port_commands",
+      "process_types_and_custom_colours_roundtrip_in_native_files",
+      null
+    ],
+    [
+      "FUNCTION_TYPE_ACTION",
+      "port_commands",
+      "process_types_and_custom_colours_roundtrip_in_native_files",
+      null
+    ],
+    [
+      "Action.ExportReportToFile",
+      "jssp",
+      "export_docbook_writes_evaluated_xml_for_selected_rows_and_keeps_source",
+      true
+    ],
+    [
+      "Action.ExportQualifiers",
+      "transfer",
+      "catalog_exchange::classifier_only_rsf_has_selected_records_and_required_links_but_no_diagrams_or_unrelated_files",
+      true
+    ]
+  ],
+  "control_tests": [
+    [
+      "refresh_current_page",
+      "desktop",
+      "desktop::browser::tests::refresh_button_loads_new_text_once_into_the_same_history_entry",
+      true
+    ],
+    [
+      "SET_ARROW_TILDA",
+      "desktop",
+      "desktop::test_window::workflows::right_click_places_a_leader_and_copies_style_only_to_matching_streams",
+      true
+    ],
+    [
+      "MoveAttributeUp",
+      "desktop",
+      "desktop::catalog::tests::header_moves_shared_columns_in_both_directions_only_when_applied",
+      true
+    ],
+    [
+      "MoveAttributeDown",
+      "desktop",
+      "desktop::catalog::tests::header_moves_shared_columns_in_both_directions_only_when_applied",
+      true
+    ],
+    [
+      "Action.Recalculate",
+      "desktop",
+      "desktop::catalog::tests::catalog_recalculate_updates_manual_cells_and_can_be_undone_after_a_quantity_change",
+      true
+    ],
+    [
+      "Action.EListProperties",
+      "desktop",
+      "desktop::test_window::workflows::editing_matrix_labels_preserves_links_and_deletion_waits_for_confirmation",
+      true
+    ],
+    [
+      "Action.DeleteElementList",
+      "desktop",
+      "desktop::test_window::workflows::editing_matrix_labels_preserves_links_and_deletion_waits_for_confirmation",
+      true
+    ],
+    [
+      "Action.QualifiersQualifierAttributes",
+      "desktop",
+      "desktop::test_window::workflows::group_menu_splits_and_joins_a_nested_list_after_the_preview",
+      true
+    ],
+    [
+      "Action.CopyTableElementToOtherElement",
+      "desktop",
+      "desktop::test_window::workflows::nested_row_copy_creates_a_new_row_only_for_the_chosen_recipient",
+      true
+    ],
+    [
+      "Action.ConvertQualifierToElements",
+      "desktop",
+      "desktop::test_window::workflows::group_menu_splits_and_joins_a_nested_list_after_the_preview",
+      true
+    ],
+    [
+      "Action.ElementsToQualifier",
+      "desktop",
+      "desktop::test_window::workflows::group_menu_splits_and_joins_a_nested_list_after_the_preview",
+      true
+    ],
+    [
+      "TableViewPreferencies",
+      "desktop",
+      "desktop::catalog::tests::restoring_hidden_columns_keeps_the_selection_filter_and_saved_order",
+      true
+    ],
+    [
+      "JavaScriptConsole",
+      "desktop",
+      "desktop::test_window::workflows::debugger_menu_steps_then_copies_the_actual_result_without_changing_the_project",
+      true
+    ],
+    [
+      "CreateFunction",
+      "desktop",
+      "desktop::test_window::workflows::model_menu_creates_a_second_model_and_deletes_it_only_after_confirmation",
+      true
+    ],
+    [
+      "CENTER_ADDED_SECTORS",
+      "desktop",
+      "desktop::test_window::menus::aligning_a_block_or_sheet_and_switching_the_grid_respects_the_saved_project",
+      true
+    ],
+    [
+      "TUNNEL_ARROW",
+      "desktop",
+      "desktop::test_window::workflows::missing_connection_becomes_a_local_then_inherited_tunnel_from_the_inspector",
+      true
+    ],
+    [
+      "DeleteModel",
+      "desktop",
+      "desktop::test_window::workflows::model_menu_creates_a_second_model_and_deletes_it_only_after_confirmation",
+      true
+    ],
+    [
+      "CENTER_ALL_SECTORS",
+      "desktop",
+      "desktop::test_window::menus::aligning_a_block_or_sheet_and_switching_the_grid_respects_the_saved_project",
+      true
+    ],
+    [
+      "FUNCTION_TYPE",
+      "desktop",
+      "desktop::test_window::menus::properties_choose_each_standard_process_kind_and_a_sheet_status_in_the_visible_editor",
+      true
+    ],
+    [
+      "MODEL_PROPETIES",
+      "desktop",
+      "desktop::test_window::menus::properties_choose_each_standard_process_kind_and_a_sheet_status_in_the_visible_editor",
+      true
+    ],
+    [
+      "Action.RemoveReportSelectedComponents",
+      "desktop",
+      "desktop::test_window::workflows::report_form_inserts_and_removes_one_column_or_a_whole_section",
+      true
+    ],
+    [
+      "Action.AddTableColumn",
+      "desktop",
+      "desktop::test_window::workflows::report_form_inserts_and_removes_one_column_or_a_whole_section",
+      true
+    ],
+    [
+      "JOIN_ARROWS",
+      "desktop",
+      "desktop::test_window::workflows::join_window_cancels_then_keeps_the_chosen_path_and_restores_both_on_undo",
+      true
+    ],
+    [
+      "ARROW_COPY_VISUAL",
+      "desktop",
+      "desktop::test_window::workflows::right_click_places_a_leader_and_copies_style_only_to_matching_streams",
+      true
+    ],
+    [
+      "Action.ChangePassword",
+      "desktop",
+      "desktop::team::tests::personal_key_window_replaces_only_after_review_and_preserves_a_draft",
+      true
+    ]
+  ]
+}

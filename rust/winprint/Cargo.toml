@@ -1,0 +1,13 @@
+[package]
+name = "tamus-winprint"
+version = "0.2.0"
+license = "GPL-3.0-only"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_Controls_Dialogs"] }
