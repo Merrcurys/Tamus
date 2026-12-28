@@ -3,7 +3,9 @@
 
 Run with /usr/bin/python3 -B checks/desktop_access.py path/to/tamus. Needs
 python3-gi, at-spi2-core, dbus, Xvfb and xauth. Use --forms with xdotool
-for additional catalog and matrix checks. No desktop session is reused.
+for additional catalog and matrix checks. Use --types to select all five
+IDEF0 process types and check their saved codes. Add --java after building
+the Ramus reference in checks/. No desktop session is reused.
 """
 import argparse
 from collections import deque
@@ -34,7 +36,41 @@ def editor(binary, path, *, modified=False):
     assert (path.read_bytes() != before) == modified, "Неверное состояние сохранённого файла"
 
 
-def run_session(binary, forms=False, *, spool=None):
+BLOCK_TYPES = ("Комплекс процессов", "Процесс", "Часть процесса", "Операция", "Действие")
+
+
+def block_values(path):
+    # Read the example archive independently of the export code. Attribute
+    # F_TYPE has id 34, A1 has id 17. Verify both before checking the edit.
+    from xml.etree import ElementTree as ET
+    from zipfile import ZipFile
+
+    def rows(name):
+        table = ET.fromstring(archive.read("data/" + name + ".xml"))
+        return [{int(f.attrib["id"]): f.text for f in row.findall("f")}
+                for row in table.findall("data/row")]
+
+    with ZipFile(path) as archive:
+        assert archive.testzip() is None
+        assert [r[0] for r in rows("attributes") if r[1] == "F_TYPE"] == ["34"]
+        assert [r[0] for r in rows("elements") if r[1] == "Принять заказ"] == ["17"]
+        types = rows("IDEF0/attribute_function_types")
+        assert all(r[0] == "34" for r in types)
+        result = {int(r[1]): int(r[2]) for r in types}
+        assert len(result) == len(types)
+        return result
+
+
+def check_block_types_in_java(work):
+    from ramus_copies import CHECKS, prepare_java, run
+
+    java = prepare_java(work)
+    run("javac", "-encoding", "UTF-8", "-cp", java[-1], "-d", work,
+        CHECKS / "BlockTypes.java", cwd=work)
+    print(run(*java, "BlockTypes", cwd=work).strip())
+
+
+def run_session(binary, forms=False, *, spool=None, types=False):
     from gi.repository import Gio, GLib
 
     def call(bus, node, interface, method, signature=None, *args):
@@ -188,8 +224,70 @@ def run_session(binary, forms=False, *, spool=None):
             finish()
         return
 
+    def save_and_close(path):
+        original = path.read_bytes()
+        activate("Файл", "Сохранить Ctrl+S")
+        wait("Сохранить Ctrl+S", click=True)
+        stop = time.monotonic() + 24
+        while path.read_bytes() == original:
+            assert time.monotonic() < stop, "Не появилась изменённая копия"
+            time.sleep(.10)
+        finish()
+
     order, sales = Path("order.rsf"), Path("sales.rsf")
     subprocess.run([binary, "demo", order, "--example", "order"], check=True, timeout=30)
+    if types:
+        def open_types():
+            def rect(key):
+                return call(connection, key, base + "Component", "GetExtents", "(u)", 0)[0]
+
+            activate("Диаграммы", "A-0 · Выполнить заказ")
+            activate("A0 · Выполнить заказ", "IDEF0  ·  A0")
+            activate("A1 · Принять заказ", "Тип блока")
+            items = snapshot()
+            anchor, = [k for k, label in items.items() if label == "Тип блока"]
+            x, y, w, h = rect(anchor)
+            # The first combo box directly under the label, in the same column.
+            choices = []
+            for key in items:
+                try:
+                    if call(connection, key, acc, "GetRole")[0] == 11:
+                        left, top, width, height = rect(key)
+                        if left <= x + w // 2 < left + width and top >= y + h and height > 0:
+                            choices.append((top, key))
+                except GLib.Error:
+                    pass
+            assert choices, "Не нашёл список типов блока"
+            _, box = min(choices)
+            assert call(connection, box, base + "Action", "DoAction", "(i)", 0)[0]
+            wait(BLOCK_TYPES[-1])
+            labels = list(snapshot().values())
+            assert all(labels.count(name) == 1 for name in BLOCK_TYPES)
+            return box
+
+        start = order.read_bytes()
+        original = block_values(order)
+        assert original[17] == 3
+        previous = start
+        # Each copy is opened from the preceding save, including the default
+        # type 3 after a different value. Re-selecting it would not test a write.
+        for value, name in enumerate(BLOCK_TYPES):
+            saved = Path(f"type-{value}.rsf")
+            saved.write_bytes(previous)
+            with editor(binary, saved, modified=True) as app:
+                combo = open_types()
+                wait(name, click=True)
+                time.sleep(.28)
+                if name in snapshot().values():
+                    assert call(connection, combo, base + "Action", "DoAction", "(i)", 0)[0]
+                wait(name, absent=True)
+                save_and_close(saved)
+            assert block_values(saved) == {**original, 17: value}, name
+            previous = saved.read_bytes()
+            print(f"A1 · {name} → F_TYPE = {value}", flush=True)
+        assert order.read_bytes() == start
+        return
+
     Path("items.tsv").write_text(
         "Название\tКоличество\nМонтаж\t4\nДоставка\t4\nСборка\t2\n", encoding="utf-8"
     )
@@ -241,16 +339,6 @@ def run_session(binary, forms=False, *, spool=None):
         activate("Отменить замену", "Индексы для Ramus")
         wait("Закрыть", click=True)
         wait("Индексы для Ramus", absent=True)
-        finish()
-
-    def save_and_close(path):
-        original = path.read_bytes()
-        activate("Файл", "Сохранить Ctrl+S")
-        wait("Сохранить Ctrl+S", click=True)
-        stop = time.monotonic() + 24
-        while path.read_bytes() == original:
-            assert time.monotonic() < stop, "Не появилась изменённая копия"
-            time.sleep(.10)
         finish()
 
     copy = Path("edited.rsf")
@@ -393,8 +481,13 @@ def run_session(binary, forms=False, *, spool=None):
 def main():
     parser = argparse.ArgumentParser(description="Сверить окно приложения в отдельном сеансе Linux")
     parser.add_argument("binary", type=Path, help="Путь к исполняемому файлу Tamus")
-    parser.add_argument("--forms", action="store_true", help="Дополнительно проверить формы через xdotool")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--types", action="store_true", help="Проверить пять типов блоков IDEF0 и их коды в RSF")
+    parser.add_argument("--java", action="store_true", help="Открыть все пять копий в Ramus после --types")
+    mode.add_argument("--forms", action="store_true", help="Дополнительно проверить формы через xdotool")
     args = parser.parse_args()
+    if args.java and not args.types:
+        parser.error("--java применяется только с --types")
     binary = args.binary.resolve(strict=True)
     with tempfile.TemporaryDirectory() as work:
         env = {k: v for k, v in os.environ.items()
@@ -404,9 +497,13 @@ def main():
         subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1600x1080x24 -nolisten tcp",
                         "dbus-run-session", "--", sys.executable, "-B", "-c",
                         "import sys; sys.path.insert(0,sys.argv[1]); "
-                        "from desktop_access import run_session; run_session(sys.argv[2], sys.argv[3] == '1')",
-                        str(Path(__file__).resolve().parent), binary, "1" if args.forms else "0"],
+                        "from desktop_access import run_session; "
+                        "run_session(sys.argv[2], sys.argv[3] == 'forms', types=sys.argv[3] == 'types')",
+                        str(Path(__file__).resolve().parent), binary,
+                        "forms" if args.forms else "types" if args.types else "basic"],
                        check=True, cwd=work, env=env, timeout=180)
+        if args.java:
+            check_block_types_in_java(Path(work))
 
 
 if __name__ == "__main__":
