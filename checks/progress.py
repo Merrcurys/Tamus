@@ -198,6 +198,21 @@ def show(part):
     return f"{count(part['hit'])} из {count(part['total'])} · {percent}%"
 
 
+def with_profiles(data, profiles):
+    """Keep the original assignments comparable. Count the union only once."""
+    from ui_scenarios import audit
+    result = summarize(data)
+    require("matched_actions" in result, "Для проверки сценариев нужен замер с отдельными тестами команд")
+    extra = audit(profiles, data)
+    result["scenarios"] = {
+        "combined": fraction(extra["combined"], extra["total"]),
+        "rechecked": fraction(extra["confirmed"], extra["count"]),
+        "additional": extra["additional"],
+        "missing": extra["without_match"],
+    }
+    return result
+
+
 def display(result, missing=False):
     print(f"Tamus · {result['revision']} · {result['system']} {result['arch']}")
     print(f"Тестов приложения · {result['tests']}. Файлов с измерениями · {result['files']}.")
@@ -213,10 +228,14 @@ def display(result, missing=False):
     if "controls" in result:
         print(f"Из пропусков №48 проверено в редакторе и общем прогоне · {show(result['controls'])}")
         matched = result["matched_actions"]
-        print(f"Одна и та же ссылка в общем и закреплённом отдельном тесте · {show(result['matched'])}")
+        print(f"Совпадения по двум исходным перечням тестов · {show(result['matched'])}")
         print(f"  По основной таблице · {len(matched['primary'])}. "
               f"Дополнительно · {len(matched['additional'])}. "
-              f"Без совпадения · {len(matched['missing'])}.")
+              f"Вне этих перечней · {len(matched['missing'])}.")
+    if "scenarios" in result:
+        extra = result["scenarios"]
+        print(f"Отдельная сверка сценариев редактора · {show(extra['rechecked'])}")
+        print(f"Общая строка кода с выбранным тестом, без повторов · {show(extra['combined'])}")
     print(f"Без счётчика · {len(result['without_counter'])}. "
           f"Без аналога · {len(result['without_action'])}.")
     windows = result["window_checks"]
@@ -234,7 +253,9 @@ def display(result, missing=False):
         ("Без счётчика", result["without_counter"]),
         ("Без попаданий в общем прогоне", result["without_hit"]),
     ]
-    if "matched_actions" in result:
+    if "scenarios" in result:
+        sections.append(("Нет совпадения после проверки сценариев", result["scenarios"]["missing"]))
+    elif "matched_actions" in result:
         sections.append(("Нет совпадения с основным или дополнительным тестом",
                          result["matched_actions"]["missing"]))
     elif "groups" in result:
@@ -257,12 +278,14 @@ def display(result, missing=False):
 def main():
     parser = argparse.ArgumentParser(description="Сверка сохранённых результатов LLVM по коду Tamus")
     parser.add_argument("report", type=Path, help="Сохранённый JSON со строками и командами")
+    parser.add_argument("--profiles", type=Path, help="Учитывать отдельные сценарии редактора того же коммита")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true", help="Выдать сводку в JSON")
     output.add_argument("--missing", action="store_true", help="Показать имена команд и файлы")
     args = parser.parse_args()
     try:
-        result = summarize(read(args.report))
+        data = read(args.report)
+        result = with_profiles(data, read(args.profiles)) if args.profiles else summarize(data)
     except (OSError, KeyError, TypeError, ValueError, AttributeError) as error:
         parser.error(f"Нельзя подтвердить замер · {error}")
     if args.json:

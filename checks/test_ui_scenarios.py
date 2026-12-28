@@ -1,11 +1,32 @@
 """Cross-check selected action names against the frozen baseline."""
+from contextlib import redirect_stdout
+from io import StringIO
 import unittest
 
-from progress import read, summarize
+from progress import display, read, summarize, with_profiles
 from ui_scenarios import assignments, baseline, find_matches, ROOT
 
 
 class TestUiScenarios(unittest.TestCase):
+    def test_summary_retains_the_original_sets_and_matches_the_remaining_commands(self):
+        data = read(ROOT / "coverage_55.json")
+        profiles = read(ROOT / "ui_profiles_55.json")
+        result = with_profiles(data, profiles)
+        self.assertEqual(result["matched"]["hit"], 74)
+        self.assertEqual(result["scenarios"]["additional"], 82)
+        self.assertEqual(result["scenarios"]["combined"]["hit"], 156)
+        self.assertEqual(result["scenarios"]["combined"]["total"], 156)
+        self.assertEqual(result["scenarios"]["missing"], [])
+        text = StringIO()
+        with redirect_stdout(text):
+            display(result, True)
+        self.assertIn("156 из 156", text.getvalue())
+        self.assertIn("Регистрация демоверсии", text.getvalue())
+        self.assertNotIn("  Action.AddLabel · ", text.getvalue())
+        profiles["revision"] = "0" * 40
+        with self.assertRaisesRegex(ValueError, "Разные коммиты"):
+            with_profiles(data, profiles)
+
     def test_require_the_named_test_on_the_same_measured_line(self):
         names = {"open": ("selected", "Карточка открыта")}
         info = {"references": {"open": ["x", "y"]}}

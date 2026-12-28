@@ -127,12 +127,14 @@ GITHUB_RUN_NUMBER=55 GITHUB_SHA=7ac2323ea117f5ae3e99ce9c5d3a900b485e6375 python3
 В корне репозитория запустите [скрипт сводки](checks/progress.py). Нужен Python 3.10 или новее. Git, компилятор Rust и сам Ramus здесь не требуются.
 
 ```sh
-python3 -B checks/progress.py checks/coverage_55.json
-python3 -B checks/progress.py checks/coverage_55.json --missing
-python3 -B checks/progress.py checks/coverage_55.json --json
+python3 -B checks/progress.py checks/coverage_55.json --profiles checks/ui_profiles_55.json
+python3 -B checks/progress.py checks/coverage_55.json --profiles checks/ui_profiles_55.json --missing
+python3 -B checks/progress.py checks/coverage_55.json --profiles checks/ui_profiles_55.json --json
 ```
 
 Первая команда сводит счётчики отдельных файлов, вторая перечисляет действия, ссылки на строки и остаток по файлам. В третьей вывод пригоден для обработки программами. Ссылки относятся к [измеренной версии](https://github.com/Merrcurys/Tamus/tree/7ac2323ea117f5ae3e99ce9c5d3a900b485e6375). Для пересчёта используйте таблицы команд, с которыми опубликован JSON. Скрипт проверяет набор команд и имена тестов. Результат показывает выполненный код и проверенные действия. Единого процента завершения переноса из этих чисел получить нельзя.
+
+Опция `--profiles` добавляет к исходным перечням [отдельные сценарии редактора](UI_SCENARIOS.md). В сводке сохраняются оба результата. Если убрать опцию, получится результат по двум исходным перечням. Для объединения проверяются коммит, версия компилятора, названия всех тестов редактора и адреса строк.
 
 ## Что получилось по действиям без повторов
 
