@@ -214,6 +214,14 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "quick" => app.quick_open("план"),
                         "commands" => app.quick_open("> "),
                         "search" => app.test_search(),
+                        "first-child" => {
+                            let child = app.doc.model().and_then(|m| {
+                                m.tree().into_iter().skip(1)
+                                    .find(|n| m.pages.get(&n.id).is_some_and(Page::has_content))
+                                    .map(|n| n.id)
+                            }).expect("Для снимка нужен заполненный дочерний лист");
+                            app.go(child, None);
+                        }
                         "tabs" | "inner-tabs" => app.test_tabs(view=="inner-tabs"),
                         "trace" => app.test_trace(),
                         "join-arrows" => {

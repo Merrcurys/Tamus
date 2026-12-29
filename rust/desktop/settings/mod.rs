@@ -196,7 +196,7 @@ impl Form {
             Tab::Objects => style.brushes[self.brush] = Default::default(),
             Tab::Tables => style.tables[index] = default.options.tables[index],
             Tab::Screen => {
-                style.paper[index] = default.options.paper[index];
+                style.paper[0] = default.options.paper[0];
                 style.smooth = default.options.smooth;
                 style.cache = default.options.cache;
                 style.secondary = default.options.secondary;

@@ -1111,6 +1111,7 @@ mod tests {
             assert_eq!(ctx.style().visuals.dark_mode, dark);
             assert_eq!(palette().dark, dark);
             assert_eq!(ctx.style().visuals.panel_fill, palette().paper);
+            assert_eq!(theme::sheet_style(), render::SheetStyle::Original);
             assert_eq!(source, editor.project().rsf().unwrap());
             assert!(!editor.doc.dirty());
         }

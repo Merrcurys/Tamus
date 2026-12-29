@@ -122,6 +122,7 @@ pub(in crate::desktop) struct Options {
     pub smooth: bool,
     pub cache: bool,
     pub secondary: u8,
+    // Keep the legacy pair in preferences. Both UI themes use the light paper.
     pub paper: [u32; 2],
     pub tables: [Tables; 2],
     pub brushes: [Brush; 6],
@@ -188,18 +189,13 @@ impl Options {
         }
     }
 
-    pub fn style(&self, dark: bool) -> render::SheetStyle {
-        let background = self.paper[usize::from(dark)];
-        if self.secondary == 2 && background == if dark { 0x1a2738 } else { 0xffffeb } {
-            if dark {
-                render::SheetStyle::Dark
-            } else {
-                render::SheetStyle::Original
-            }
+    pub fn sheet_style(&self) -> render::SheetStyle {
+        let background = self.paper[0];
+        if self.secondary == 2 && background == 0xffffeb {
+            render::SheetStyle::Original
         } else {
             render::SheetStyle::Display {
-                // The user can choose light paper in a dark UI or vice
-                // versa. Base line and text colours on the actual paper.
+                // Contrast follows an explicitly chosen paper colour only.
                 dark: luminance(rgb(background)) < 0.175,
                 background: background & 0xffffff,
                 secondary: self.secondary.clamp(1, 20),

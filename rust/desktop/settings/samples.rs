@@ -4,7 +4,7 @@ use super::*;
 use defaults::NAMES;
 use properties::color;
 
-fn sample(o: &Options, dark: bool, index: usize) -> Result<String> {
+fn sample(o: &Options, index: usize) -> Result<String> {
     let dfd = matches!(index, 1 | 2);
     let mut p = Project::new("Образец", if dfd { Notation::Dfd } else { Notation::Dfds });
     let id = p.models[0].root;
@@ -42,7 +42,7 @@ fn sample(o: &Options, dark: bool, index: usize) -> Result<String> {
         color: o.note().ink,
     });
     let m = &p.models[0];
-    Ok(render::display_sheet(m, &m.pages[&id], o.style(dark))?.0)
+    Ok(render::display_sheet(m, &m.pages[&id], o.sheet_style())?.0)
 }
 
 fn palette_selector(ui: &mut Ui, dark: &mut bool) {
@@ -55,7 +55,7 @@ fn palette_selector(ui: &mut Ui, dark: &mut bool) {
 
 impl Form {
     pub(super) fn appearance(&mut self, ui: &mut Ui) {
-        let old = (self.dark, self.brush, self.draft.options.clone());
+        let old = (self.brush, self.draft.options.clone());
         let o = &mut self.draft.options;
         let objects = self.tab == Tab::Objects;
         if objects {
@@ -82,7 +82,7 @@ impl Form {
                     ));
                 } else {
                     section(ui, "Лист");
-                    color(ui, "Цвет бумаги", &mut o.paper[usize::from(self.dark)]);
+                    color(ui, "Цвет бумаги", &mut o.paper[0]);
                     ui.horizontal_wrapped(|ui| {
                         ui.label("Уменьшить описание DFDS на");
                         ui.add(
@@ -101,13 +101,13 @@ impl Form {
             });
             ui.vertical(|ui| {
                 ui.set_width(right);
-                palette_selector(ui, &mut self.dark);
+                ui.label(subtle("Образец для обеих тем"));
                 let choice = if objects { self.brush } else { 0 };
-                if old.0 != self.dark || old.1 != self.brush || old.2 != *o {
+                if old.0 != self.brush || old.1 != *o {
                     self.sample = None;
                 }
                 let texture = self.sample.get_or_insert_with(|| {
-                    let svg = sample(o, self.dark, choice)?;
+                    let svg = sample(o, choice)?;
                     let image = render::pixmap_window(
                         &svg,
                         3.,

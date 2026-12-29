@@ -101,18 +101,17 @@ fn independent_palettes_preserve_readability_and_never_tint_exported_paper() {
     let d = &m.pages[&m.root];
     let export = render::svg(m, m.root).unwrap();
     let mut o = Options::default();
-    assert_eq!(o.style(false), render::SheetStyle::Original);
-    assert_eq!(o.style(true), render::SheetStyle::Dark);
+    assert_eq!(o.sheet_style(), render::SheetStyle::Original);
     o.paper = [0x090d11, 0xfefefa];
     assert!(matches!(
-        o.style(false),
+        o.sheet_style(),
         render::SheetStyle::Display { dark: true, .. }
     ));
+    o.paper = [0xfefefa, 0x22334b];
     assert!(matches!(
-        o.style(true),
+        o.sheet_style(),
         render::SheetStyle::Display { dark: false, .. }
     ));
-    o.paper = [0xffffeb, 0x22334b];
     o.smooth = false;
     o.cache = false;
     assert!(o.tables[0].row(1).is_none());
@@ -129,18 +128,15 @@ fn independent_palettes_preserve_readability_and_never_tint_exported_paper() {
     assert_eq!(t.row(2), t.row(1));
     let ctx = Context::default();
     theme::activate(&ctx, true);
+    assert_eq!(sheet_style(), render::SheetStyle::Original);
     theme::screen_options(&o);
     assert_eq!(theme::quality(), (false, false));
-    assert!(
-        render::display_sheet(m, d, sheet_style())
-            .unwrap()
-            .0
-            .contains("#22334b")
-    );
+    let night = render::display_sheet(m, d, sheet_style()).unwrap().0;
+    assert!(night.contains("#fefefa"));
     assert_eq!(render::svg(m, m.root).unwrap(), export);
     theme::activate(&ctx, false);
     theme::screen_options(&o);
-    assert_eq!(sheet_style(), render::SheetStyle::Original);
+    assert_eq!(render::display_sheet(m, d, sheet_style()).unwrap().0, night);
     assert_eq!(o.rows(), o.tables[0]);
     theme::activate(&ctx, false);
 }
@@ -163,9 +159,12 @@ fn settings_window_previews_shapes_and_both_table_palettes_without_writing_the_d
         assert!(f.sample.as_ref().is_some_and(Result::is_ok));
     }
     ui.click(&mut app, "Экран");
-    ui.click(&mut app, "Тёмная");
-    assert!(matches!(&app.dialog,Some(Dialog::Settings(f)) if f.tab==Tab::Screen&&f.dark));
+    assert!(
+        matches!(&app.dialog,Some(Dialog::Settings(f)) if f.tab==Tab::Screen && f.sample.as_ref().is_some_and(Result::is_ok))
+    );
     ui.click(&mut app, "Таблицы и матрицы");
+    ui.click(&mut app, "Тёмная");
+    assert!(matches!(&app.dialog,Some(Dialog::Settings(f)) if f.tab==Tab::Tables&&f.dark));
     ui.click(&mut app, "Светлая");
     assert!(matches!(&app.dialog,Some(Dialog::Settings(f)) if f.tab==Tab::Tables&&!f.dark));
     ui.click(&mut app, "Отмена");

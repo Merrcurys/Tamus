@@ -66,21 +66,14 @@ pub fn palette() -> &'static Palette {
     CURRENT.get()
 }
 pub(super) fn screen_options(options: &super::settings::Options) {
-    CUSTOM.set(Some(options.style(palette().dark)));
+    CUSTOM.set(Some(options.sheet_style()));
     QUALITY.set((options.smooth, options.cache));
 }
 pub(super) fn quality() -> (bool, bool) {
     QUALITY.get()
 }
 pub fn sheet_style() -> render::SheetStyle {
-    if let Some(style) = CUSTOM.get() {
-        return style;
-    }
-    if palette().dark {
-        render::SheetStyle::Dark
-    } else {
-        render::SheetStyle::Original
-    }
+    CUSTOM.get().unwrap_or(render::SheetStyle::Original)
 }
 pub fn tone(light: [u8; 3], dark: [u8; 3]) -> Color {
     let [r, g, b] = if palette().dark { dark } else { light };
