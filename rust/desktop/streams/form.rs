@@ -353,7 +353,9 @@ impl Draft {
                 }
                 if ui
                     .add_enabled(self.lines.len() > 1, Button::new("По номеру"))
-                    .on_hover_text("Расположить как в Ramus при повторном сохранении проекта")
+                    .on_hover_text(
+                        "Упорядочить записи по номеру, записи без номера поместить в конец",
+                    )
                     .clicked()
                 {
                     self.order();

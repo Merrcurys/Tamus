@@ -1287,7 +1287,14 @@ fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
                 writeln!(output_stream, "{}", serde_json::to_string_pretty(&issues)?)?;
             } else {
                 for i in &issues {
-                    writeln!(output_stream, "Лист {} · {}", i.page, i.message)?;
+                    writeln!(
+                        output_stream,
+                        "Лист {} · {} · {}\n  {}",
+                        i.page,
+                        i.severity.title(),
+                        i.message,
+                        i.rule.advice()
+                    )?;
                 }
                 writeln!(output_stream, "Замечаний: {}", issues.len())?;
             }

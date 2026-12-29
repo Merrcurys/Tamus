@@ -28,7 +28,7 @@ impl Editor {
         self.prefs.ramus_keys = ramus;
         self.prefs.persist();
         self.notify(if ramus {
-            "Клавиши Ramus    Z · X · C · V · B · N"
+            "Классические клавиши    Z · X · C · V · B · N"
         } else {
             "Клавиши Tamus    V · B · A · L · T · G"
         });
@@ -307,7 +307,7 @@ impl Editor {
                     if menu(ui,"Настройки Tamus…","Ctrl+,",true){self.open_settings();}
                     ui.menu_button("Тема", |ui| self.theme_menu(ui));
                     let mut keys=self.prefs.ramus_keys;
-                    if ui.checkbox(&mut keys,"Клавиши Ramus").on_hover_text("Z · X · C · V · B · N для инструментов и сетки. Ctrl + щелчок для перехода между уровнями.").changed(){self.set_ramus_keys(keys);}
+                    if ui.checkbox(&mut keys,"Классические клавиши").on_hover_text("Z · X · C · V · B · N для инструментов и сетки. Ctrl + щелчок для перехода между уровнями.").changed(){self.set_ramus_keys(keys);}
                     ui.checkbox(&mut self.prefs.grid, "Показать сетку");
                     ui.checkbox(&mut self.prefs.snap, "Привязка к сетке");
                     ui.checkbox(&mut self.prefs.guides, "Направляющие блоков")

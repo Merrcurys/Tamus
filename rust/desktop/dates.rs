@@ -139,7 +139,7 @@ impl Form {
                             !self.fields[i].trim().is_empty(),
                             egui::Button::new("Наследовать"),
                         )
-                        .on_hover_text("Брать значение из проекта по правилам Ramus")
+                        .on_hover_text("Убрать дату листа и использовать унаследованное значение")
                         .clicked()
                 {
                     self.fields[i].clear();

@@ -2,9 +2,23 @@
 //! or the actual project changes. Panning and selection are intentionally cheap.
 use super::*;
 use egui::{Align, Frame, Layout, Margin, ScrollArea, TopBottomPanel};
-use tamus::validate::{Issue, Rule};
+use tamus::validate::{Issue, Rule, Severity};
 
 mod project;
+
+const MANUAL: &str = "Смысловую корректность диаграммы проверьте вручную.";
+
+fn issue_symbol(p: &egui::Painter, c: Pos2, issue: &Issue) {
+    if issue.severity == Severity::Hint {
+        let color = palette().accent;
+        let pen = Stroke::new(1.5_f32, color);
+        p.circle_stroke(c, 7., pen);
+        p.line_segment([c, c + vec2(0., 4.)], pen);
+        p.circle_filled(c - vec2(0., 3.), 1., color);
+    } else {
+        symbol(p, c, false, palette().amber);
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Sheet {
@@ -57,12 +71,14 @@ impl Sheet {
 
     pub fn badge(&mut self, ui: &mut Ui) {
         let ok = self.rows.is_empty();
-        let label = if ok {
-            "Ошибок нет".to_owned()
+        let hints_only = !ok && self.rows[0].severity == Severity::Hint;
+        let (label, color) = if ok {
+            ("Ошибок нет".to_owned(), palette().ocean)
+        } else if hints_only {
+            (format!("Подсказки · {}", self.rows.len()), palette().accent)
         } else {
-            format!("Замечания · {}", self.rows.len())
+            (format!("Замечания · {}", self.rows.len()), palette().amber)
         };
-        let color = if ok { palette().ocean } else { palette().amber };
         let galley = ui
             .painter()
             .layout_no_wrap(label.clone(), bold_font(13.), color);
@@ -76,7 +92,12 @@ impl Sheet {
         if self.open || response.hovered() {
             p.rect_filled(r, 5., color.gamma_multiply(0.10));
         }
-        symbol(p, r.left_center() + vec2(14., 0.), ok, color);
+        let center = r.left_center() + vec2(14., 0.);
+        if let Some(first) = self.rows.first() {
+            issue_symbol(p, center, first);
+        } else {
+            symbol(p, center, true, color);
+        }
         p.galley(
             r.left_center() + vec2(29., -galley.size().y * 0.5),
             galley,
@@ -93,7 +114,7 @@ impl Sheet {
             .on_hover_text(if self.open {
                 "Свернуть проверку листа"
             } else {
-                "Открыть проверку листа  ·  F8 — следующее замечание"
+                "Открыть проверку листа  ·  F8 — следующее замечание\nСмысловую корректность диаграммы проверьте вручную."
             });
     }
 }
@@ -101,8 +122,16 @@ impl Sheet {
 fn action(rule: Rule) -> Option<&'static str> {
     match rule {
         Rule::BlockName | Rule::FlowName => Some("Задать имя"),
-        Rule::MissingControl | Rule::MissingOutput => Some("Провести стрелку"),
-        Rule::EmptyPage => Some("Добавить блок"),
+        Rule::ActionName
+        | Rule::FlowForm
+        | Rule::ObjectName
+        | Rule::GenericLabel
+        | Rule::DuplicateAction => Some("Изменить имя"),
+        Rule::HiddenLabel | Rule::BrokenLine | Rule::NotationObject => Some("Свойства"),
+        Rule::MissingControl | Rule::MissingOutput | Rule::DfdOutput | Rule::ReviewInput => {
+            Some("Провести стрелку")
+        }
+        Rule::DfdNoProcess | Rule::EmptyPage => Some("Добавить блок"),
         Rule::MissingContinuation => Some("Сопоставить…"),
         Rule::SideMismatch => Some("Связи с листами"),
         Rule::BlockOutside => Some("Вернуть на лист"),
@@ -117,7 +146,13 @@ fn tip(issue: &Issue) -> String {
         Some(1) => " · конец стрелки",
         _ => "",
     };
-    format!("{}{}\n{}", issue.message, extra, issue.rule.advice())
+    format!(
+        "{} · {}{}\n{}",
+        issue.severity.title(),
+        issue.message,
+        extra,
+        issue.rule.advice()
+    )
 }
 
 impl Editor {
@@ -159,22 +194,29 @@ impl Editor {
             return;
         }
         match issue.rule {
-            Rule::BlockName | Rule::FlowName => {
+            Rule::HiddenLabel | Rule::BrokenLine | Rule::NotationObject => self.open_properties(),
+            Rule::BlockName
+            | Rule::FlowName
+            | Rule::ActionName
+            | Rule::FlowForm
+            | Rule::ObjectName
+            | Rule::GenericLabel
+            | Rule::DuplicateAction => {
                 self.open_properties();
                 self.focus_name = true;
             }
-            Rule::MissingControl | Rule::MissingOutput => {
+            Rule::MissingControl | Rule::MissingOutput | Rule::ReviewInput | Rule::DfdOutput => {
                 if let Some(Selection::Block(id)) = selection {
-                    let side = if issue.rule == Rule::MissingControl {
-                        Side::Top
-                    } else {
-                        Side::Right
+                    let side = match issue.rule {
+                        Rule::MissingControl => Side::Top,
+                        Rule::ReviewInput => Side::Left,
+                        _ => Side::Right,
                     };
                     self.canvas.begin_arrow(End::Block(id, side, 0.5));
                     self.notify("Укажите другой конец стрелки  ·  Esc — отменить");
                 }
             }
-            Rule::EmptyPage => {
+            Rule::DfdNoProcess | Rule::EmptyPage => {
                 self.canvas.select_tool(Tool::Block(3));
                 self.notify("Укажите место для блока  ·  Esc — отменить");
             }
@@ -221,10 +263,34 @@ impl Editor {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(bold("Проверка листа", 14.));
+                    let profile = match self.doc.page().map(|p| p.notation) {
+                        Some(Notation::Idef0) => {
+                            "IDEF0 · Р 50.1.028-2001 и ISO/IEC/IEEE 31320-1:2012"
+                        }
+                        Some(Notation::Dfd) => {
+                            "DFD Гейна — Сарсона · ГОСТ 19.701-90 и ГОСТ 34332.5-2021"
+                        }
+                        _ => "DFDS · связи ролей и потоков",
+                    };
+                    ui.label(bold("Проверка листа", 14.))
+                        .on_hover_text(format!("{profile}\n{MANUAL}"));
                     let count = self.checks.rows.len();
                     if count > 0 {
-                        ui.label(bold(count.to_string(), 13.).color(palette().amber));
+                        let errors = self
+                            .checks
+                            .rows
+                            .partition_point(|i| i.severity == Severity::Error);
+                        if errors > 0 {
+                            ui.label(
+                                bold(format!("Ошибки · {errors}"), 13.).color(palette().amber),
+                            );
+                        }
+                        if count > errors {
+                            ui.label(
+                                bold(format!("Подсказки · {}", count - errors), 13.)
+                                    .color(palette().accent),
+                            );
+                        }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.button("×").on_hover_text("Свернуть").clicked() {
@@ -253,6 +319,7 @@ impl Editor {
                 ui.separator();
                 if self.checks.rows.is_empty() {
                     ui.label(RichText::new("На этом листе ошибок нет").color(palette().ocean));
+                    ui.label(subtle(MANUAL));
                     return;
                 }
                 let d = self.doc.page().unwrap();
@@ -294,7 +361,7 @@ impl Editor {
                                 },
                             );
                         }
-                        symbol(p, r.left_center() + vec2(14., 0.), false, palette().amber);
+                        issue_symbol(p, r.left_center() + vec2(14., 0.), issue);
                         let what = match selection {
                             Some(Selection::Block(_)) => "Блок",
                             Some(Selection::Arrow(_)) if issue.end == Some(0) => "Начало",
@@ -321,11 +388,7 @@ impl Editor {
                             palette().ink,
                         );
                         response.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::WidgetType::Button,
-                                true,
-                                &issue.message,
-                            )
+                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip(issue))
                         });
                         if response
                             .on_hover_cursor(egui::CursorIcon::PointingHand)

@@ -20,6 +20,8 @@ fn about_copies_build_details_only_and_cancelled_exit_keeps_the_unsaved_edit() {
     w.redraw(&mut app);
     w.menu(&mut app, "Справка", "О программе");
     assert!(w.shows("Редактор моделей IDEF0 и DFD на Rust"));
+    assert!(w.shows("Безридный Илья") && w.shows("Себежко Александр"));
+    assert!(!w.shows("Ramus"));
     w.click(&mut app, "Скопировать сведения");
     assert!(w.shows("Скопировано"));
     assert_eq!(w.copied.len(), 1);

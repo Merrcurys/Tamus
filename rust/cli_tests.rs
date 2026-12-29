@@ -615,3 +615,27 @@ fn check_copy_agrees_with_the_live_model_and_leaves_the_folder_untouched() {
     let output = ["check-copy", path, "--output", "@test.rsf"];
     assert!(files.parse(&output).is_err());
 }
+
+#[test]
+fn cli_validation_matches_the_sheet_and_preserves_russian_names() {
+    let f = Files::new();
+    let mut p = Project::demo();
+    let root = p.models[0].root;
+    let d = p.page_mut(root).unwrap();
+    d.blocks[0].name = "Проверка данных".into();
+    // A local label changes just this segment, even on a shared stream.
+    d.arrows[0].alternative = true;
+    d.arrows[0].name = "Вход".into();
+    let original = p.rsf().unwrap();
+    fs::write(f.path("схема.rsf"), &original).unwrap();
+    let rows = f.json(&["check", "@схема.rsf", "--json"]);
+    let m = &f.project("схема.rsf").models[0];
+    assert_eq!(rows, serde_json::to_value(m.page_issues(root)).unwrap());
+    assert_eq!(rows[0]["severity"], "error");
+    assert_eq!(rows[0]["rule"], "generic_label");
+    assert_eq!(rows[1]["severity"], "hint");
+    assert_eq!(rows[1]["rule"], "action_name");
+    let report = f.run(&["check", "@схема.rsf"]);
+    assert!(report.contains("Проверить данные") && report.contains("Подсказка"));
+    assert_eq!(original, f.read("схема.rsf"));
+}

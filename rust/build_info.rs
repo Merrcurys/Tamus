@@ -27,6 +27,13 @@ pub fn current() -> Option<Build<'static>> {
     from_parts(option_env!("GITHUB_RUN_NUMBER"), option_env!("GITHUB_SHA"))
 }
 
+pub fn credits() -> String {
+    format!(
+        "Tamus разработали {}.",
+        env!("CARGO_PKG_AUTHORS").replace(':', " и ")
+    )
+}
+
 pub fn label(build: Option<Build<'_>>) -> String {
     build.map_or_else(
         || "Сборка без номера".to_owned(),
