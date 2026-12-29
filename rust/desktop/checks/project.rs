@@ -109,6 +109,8 @@ impl Review {
                 });
             }
         }
+        self.rows
+            .sort_by_key(|r| r.issue.severity == Severity::Hint);
         self.filter();
         true
     }

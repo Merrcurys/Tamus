@@ -322,6 +322,9 @@ impl Editor {
                     if menu(ui, "Добавить модель…", "", true) {
                         self.dialog = Some(Dialog::model(false));
                     }
+                    if menu(ui, "Схема с ИИ…", "", true) {
+                        self.open_assistant();
+                    }
                     if menu(ui, "Новая папка…", "", true) {
                         self.dialog = Some(Dialog::Organize(organize::Form::Folder {
                             parent: -1,

@@ -4,6 +4,7 @@ mod about;
 mod admin;
 #[cfg(target_os = "linux")]
 mod appearance;
+mod assistant;
 mod autosave;
 mod browser;
 mod calendar;
@@ -131,6 +132,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "console" =>app.test_console(),
                         "debugger" | "debug-stack" | "debug-start" =>app.test_debugger(&view),
                         "about" => app.dialog=Some(Dialog::About),
+                        "assistant" | "assistant-review" | "assistant-mcp" => app.test_assistant(&view),
                         "report-table" =>app.test_table_picker(),
                         "report-rename" | "report-delete" =>app.test_report_links(&view),
                         "report-links"=>{app.switch(View::Reports);app.check_report_links();}
@@ -1360,6 +1362,11 @@ impl eframe::App for Editor {
                     Ok("console" | "debugger" | "debug-stack" | "debug-start")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Console(_))));
+                } else if matches!(
+                    std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                    Ok("assistant" | "assistant-review" | "assistant-mcp")
+                ) {
+                    assert!(matches!(self.dialog, Some(Dialog::Assistant(_))));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("about") {
                     assert!(matches!(self.dialog, Some(Dialog::About)));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("report-table") {

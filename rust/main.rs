@@ -151,6 +151,12 @@ impl TransferFlags {
 // even --version. Flattening keeps the public command line unchanged.
 #[derive(Subcommand)]
 enum Command {
+    /// Запустить MCP-сервер для создания схем через стандартные потоки ввода и вывода
+    Mcp {
+        /// Каталог новых файлов RSF и предложений для редактора
+        #[arg(long)]
+        output_dir: Option<PathBuf>,
+    },
     /// Обмен выбранными классификаторами через RSF
     Catalogs {
         #[command(subcommand)]
@@ -723,6 +729,10 @@ mod cli_tests;
 
 fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
     match cli.cmd {
+        Some(Command::Mcp { output_dir }) => {
+            let dir = tamus::assistant::output_directory(output_dir)?;
+            tamus::assistant::mcp::serve(std::io::stdin().lock(), &mut output_stream, &dir)
+        }
         Some(Command::Catalogs { action }) => action.run(&mut output_stream),
         Some(Command::Print(job)) => job.run(&mut output_stream),
         Some(Command::Module { action }) => script_cli::run(action, &mut output_stream),
@@ -1282,7 +1292,8 @@ fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
         }
         Some(Command::Inspect(InspectCmd::Check { input, json })) => {
             let p = load(&input)?;
-            let issues = p.models.iter().flat_map(|m| m.issues()).collect::<Vec<_>>();
+            let mut issues = p.models.iter().flat_map(|m| m.issues()).collect::<Vec<_>>();
+            issues.sort_by_key(|i| i.severity == tamus::validate::Severity::Hint);
             if json {
                 writeln!(output_stream, "{}", serde_json::to_string_pretty(&issues)?)?;
             } else {

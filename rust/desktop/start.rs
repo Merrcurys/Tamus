@@ -752,7 +752,18 @@ impl Editor {
                 });
         }
         ui.add_space(gap * 0.8);
-        ui.label(bold("Начать с примера", 19.));
+        ui.horizontal(|ui| {
+            ui.label(bold("Начать с примера", 19.));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .link(bold("Схема с ИИ…", 15.).color(palette().accent))
+                    .on_hover_text("Построить модель по описанию или открыть черновик агента MCP")
+                    .clicked()
+                {
+                    self.open_assistant();
+                }
+            });
+        });
         ui.add_space(4.);
         let h = if small {
             79.

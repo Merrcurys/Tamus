@@ -75,6 +75,7 @@ impl FileTask {
 }
 
 pub(super) enum Dialog {
+    Assistant(Box<assistant::Form>),
     Model {
         create: bool,
         parent: Id,
@@ -1011,6 +1012,7 @@ impl Editor {
                 Dialog::Quick=>{keep=self.quick_dialog(ui);}
                 Dialog::Help(f)=>{keep=f.show(ui);}
                 Dialog::About=>{keep=about::show(ui);}
+                Dialog::Assistant(f)=>{keep=self.assistant_dialog(ui,f);}
                 Dialog::Stream(d)=>{keep=self.stream_dialog(ui,d);}
                 Dialog::StreamRegister(d)=>{keep=self.register_dialog(ui,d);}
                 Dialog::JoinArrows(d)=>{keep=self.join_dialog(ui,d);}
