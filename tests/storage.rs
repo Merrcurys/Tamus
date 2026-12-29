@@ -32,7 +32,7 @@ fn roundtrip(bytes: &[u8]) {
 }
 #[test]
 fn java_schema() {
-    roundtrip(include_bytes!("../src/base.rsf"));
+    roundtrip(include_bytes!("../rust/base.rsf"));
 }
 #[test]
 fn malformed_archive() {

@@ -798,7 +798,7 @@ impl Editor {
                 return;
             }
         };
-        let row = |ui: &mut Ui, cells: &[String], header| {
+        let row = |ui: &mut Ui, cells: &[String], header: bool| {
             ui.horizontal(|ui| {
                 for (i, s) in cells.iter().enumerate() {
                     let text = if !header && i > 0 {

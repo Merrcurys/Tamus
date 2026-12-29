@@ -26,7 +26,7 @@ def source_tree():
 
 
 def clean():
-    paths = ["rust", "Cargo.toml", "Cargo.lock", "build.rs", "src/base.rsf",
+    paths = ["rust", "Cargo.toml", "Cargo.lock", "build.rs",
              "PORTING.md", "ACTIONS.md", "tests"]
     require(not command("git", "status", "--porcelain", "--", *paths),
             "Для замера нужна чистая копия исходников и таблиц команд")

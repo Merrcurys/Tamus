@@ -14,7 +14,7 @@ class TargetScope(unittest.TestCase):
                 file = Path(folder) / name / (name + "-id.rmeta")
                 file.parent.mkdir()
                 dep = file.with_name(name.removeprefix("lib") + "-id.d")
-                dep.write_text(f"{dep}: {root} {inputs} src/base.rsf\n\n# env-dep:VALUE=test.rs\n",
+                dep.write_text(f"{dep}: {root} {inputs} rust/base.rsf\n\n# env-dep:VALUE=test.rs\n",
                                encoding="utf-8")
                 return dict(reason="compiler-artifact", target={"src_path": str(ROOT / root)},
                             filenames=[str(file)], profile={"test": False})

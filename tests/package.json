@@ -1,0 +1,7 @@
+{
+  "name": "tamus-html-export-tests",
+  "private": true,
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

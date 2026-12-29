@@ -112,7 +112,7 @@ pub fn format_template(source: &str) -> Result<String> {
     let lower = source.to_ascii_lowercase();
     let mut stack = Vec::<(&str, bool)>::new();
     let mut out = String::with_capacity(source.len());
-    let mut previous = None;
+    let mut previous: Option<bool> = None;
     let mut offset = 0;
     let newline = if source.contains("\r\n") {
         "\r\n"

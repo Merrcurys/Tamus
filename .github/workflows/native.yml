@@ -11,7 +11,6 @@ on:
       - tests/**
       - packaging/**
       - examples/**
-      - src/base.rsf
       - .github/workflows/native.yml
       - .github/actions/archive/**
   pull_request:
@@ -24,7 +23,6 @@ on:
       - tests/**
       - packaging/**
       - examples/**
-      - src/base.rsf
       - .github/workflows/native.yml
       - .github/actions/archive/**
   workflow_dispatch:

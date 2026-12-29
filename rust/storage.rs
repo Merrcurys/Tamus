@@ -18,7 +18,7 @@ const NODE_LIMIT: &str =
     "Слишком много данных для повторного открытия RSF. Разделите таблицу на несколько проектов.";
 pub const LIVE: Id = 2147483647;
 pub(crate) static BASE: LazyLock<Database> = LazyLock::new(|| {
-    Database::decode(include_bytes!("../src/base.rsf")).expect("invalid bundled Ramus schema")
+    Database::decode(include_bytes!("base.rsf")).expect("invalid bundled Ramus schema")
 });
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
