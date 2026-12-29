@@ -257,8 +257,8 @@ def across_windows(sites, groups, evidence):
     require(n == len(frame) + len(actions) - len(pairs), "Ошибка при объединении перечней")
     yield f"## Действия без повторов · {states['+']} из {n} · {percent(states['+'], n)}"
     yield ""
-    yield ("**Это доля действий с проверяемым аналогом среди двух перечней команд Ramus.** "
-           "Она не измеряет долю переписанного кода, трудоёмкость остатка и готовность всего приложения. "
+    yield ("Одинаковые команды главного окна и плагинов учтены один раз. "
+           "Процент показывает, для какой доли команд найден проверяемый аналог в Tamus. "
            f"Осталось {n - states['+']}. Частичный аналог есть у {states['~']}, прямого аналога нет у {states['-']}.")
     yield ""
     yield "| Источник | Всего | Есть | Часть | Нет |"
@@ -342,6 +342,9 @@ def report(sites, dynamic, groups, evidence):
     fixed = sum(map(len, sites.values()))
     yield "# Команды окон и плагинов Ramus"
     yield ""
+    yield ("[Сравнение с Ramus](PORTING.md) · [Ограничения](STATUS.md) · "
+           "[Обновление таблиц](AGENTS.md#отчёты-из-скриптов)")
+    yield ""
     yield from across_windows(sites, groups, evidence)
     yield f"## Фиксированные имена команд · {covered} из {total} · {percent(covered, total)}"
     yield ""
@@ -412,7 +415,7 @@ if __name__ == "__main__":
     if args.write:
         DOC.write_text(result, encoding="utf-8")
     require(result == read(DOC), "Ссылки или статусы устарели. Проверьте ACTIONS.md")
-    print(lines[2])
+    print(next(line for line in lines if line.startswith("## Действия без повторов")))
     print(next(line for line in lines if line.startswith("## Фиксированные имена")))
     if args.log:
         print(f"Тестов из таблицы найдено в журнале · {len(evidence.used)}")

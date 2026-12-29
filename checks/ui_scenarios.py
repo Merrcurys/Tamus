@@ -272,7 +272,9 @@ def markdown(data, result, version):
     evidence = Evidence(None)
     base = f"https://github.com/Merrcurys/Tamus/blob/{result['revision']}/"
     lines = [
-        f"# Какие действия сверены в редакторе · №{version}", "",
+        f"# Проверка команд редактора · сборка №{version}", "",
+        "В таблице для каждой команды указан ожидаемый результат и тест, который его проверяет. "
+        "Для поиска других тестов того же обработчика откройте [список тестов](UI_TESTS.md).", "",
         f"Из **{result['count']}** действий, для которых в [замере №54](checks/coverage_54.json) "
         "назначенный тест не дошёл до указанной строки, в новом прогоне совпадение найдено "
         f"для **{result['confirmed']}**. Число разных тестов в дополнительном списке — {result['distinct_tests']}. "
@@ -298,8 +300,8 @@ def markdown(data, result, version):
         locations = " · ".join(f"[{r.split('/')[-1]}]({base}{r})" for r in row["matched"])
         lines.append(f"| `{key}` | {row['expected']} | [Код]({base}{link}) | {locations or '—'} |")
     lines.extend(["", "## Как пересчитать", "",
-                  "Используйте Python 3.10 или новее в корне этой версии репозитория. "
-                  "Для проверки покрытия по адресам достаточно двух сохранённых профилей этой сборки и исходного списка №54.",
+                  "Используйте Python 3.10 или новее. Для вывода Markdown дерево `rust/` должно совпадать с ревизией замера. "
+                  "Понадобятся два профиля этой сборки и исходный список №54. См. [подготовку исходников](AGENTS.md#отчёты-из-скриптов).",
                   "", "```sh",
                   f"python3 -B checks/ui_scenarios.py {version}",
                   f"python3 -B checks/ui_scenarios.py {version} --json",

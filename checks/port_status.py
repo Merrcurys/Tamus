@@ -597,13 +597,15 @@ def modules(evidence):
 def report(evidence):
     yield "# Что перенесено из Ramus"
     yield ""
-    yield ("Основание — [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/"
-           f"{VERSION}). В таблицах шесть независимых показателей. Их нельзя складывать или усреднять. "
-           "Объём Java и Rust в строках, доля успешных тестов и готовность установщиков измеряют разные вещи.")
+    yield ("Сравнение с [Ramus 209dd81](https://github.com/Vitaliy-Yakovchuk/ramus/tree/"
+           f"{VERSION}). Каждая таблица отвечает на отдельный вопрос. "
+           "Для проверки конкретной функции откройте ссылку на код и связанный тест.")
     yield ""
-    yield ("[Сводка без повторов и команды окон и плагинов Ramus](ACTIONS.md) проверяются по регистрациям Java. "
+    yield ("В [сводке команд](ACTIONS.md) учтены регистрации действий в Java. "
            "Этот список пересекается с командами главного окна и охватывает дополнительные действия, "
            "например, операции с матрицами и вложенными таблицами.")
+    yield ""
+    yield "Таблицы создаёт [port_status.py](checks/port_status.py). [Порядок обновления](AGENTS.md#отчёты-из-скриптов)."
     yield ""
     yield from commands(evidence)
     yield ""
