@@ -693,6 +693,7 @@ impl Editor {
                 if action(ui, false) {
                     self.file_task(FileTask::Open);
                 }
+                self.update_button(ui);
                 if ui
                     .link(bold("Общий проект", 15.).color(palette().accent))
                     .on_hover_text("Подключиться к серверу Tamus · Ctrl+Shift+J")

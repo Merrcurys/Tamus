@@ -54,10 +54,10 @@ impl FileTask {
             | Self::RamusCopy
             | Self::Ramus202Copy
             | Self::RamusDecimalCopy
-            | Self::Save
             | Self::Import(_)
             | Self::ImportCatalogs
             | Self::Branch(..) => "rsf",
+            Self::Save => "tamus",
             Self::Print => "pdf",
             Self::Export(ext, _) => ext,
             Self::Idl(_) => "idl",
@@ -70,7 +70,8 @@ impl FileTask {
             Self::Import(_) => "Вставить из файла",
             Self::ImportCatalogs => "Классификаторы из другого проекта",
             Self::Branch(..) => "Копировать в файл",
-            Self::Save => "Сохранить проект",
+            Self::Save => "Сохранить проект Tamus",
+            Self::Export("tamus", _) => "Экспортировать копию проекта Tamus",
             Self::RamusCopy => "Сохранить новую копию для Java Ramus",
             Self::Ramus202Copy => "Ramus 2.0.2 · даты с точностью до минуты",
             Self::RamusDecimalCopy => "Сохранить копию с явным разделителем дробей",
@@ -125,6 +126,7 @@ pub(super) enum Dialog {
     Help(guide::Guide),
     Quick,
     About,
+    Update,
     Data(catalog::Form),
     CombineItems(Box<catalog::Combine>),
     RelocateItems(Box<catalog::Relocation>),
@@ -403,6 +405,7 @@ impl Editor {
         }
     }
     fn close_local_views(&mut self) {
+        self.saved_at = None;
         self.stop_preview();
         // Another project may also start at revision zero. Drop the
         // receiver before changing the editor session.
@@ -535,6 +538,7 @@ impl Editor {
         self.last_save = Instant::now();
     }
     pub(super) fn save(&mut self, save_as: bool) -> bool {
+        self.saved_at = None;
         if !save_as && let Some(path) = self.file.clone() {
             return self.save_current(path);
         }
@@ -578,6 +582,10 @@ impl Editor {
     }
     fn finish_save(&mut self, path: PathBuf) {
         self.doc.mark_saved();
+        self.saved_at = Some((
+            Instant::now(),
+            chrono::Local::now().format("%H:%M:%S").to_string(),
+        ));
         self.prefs.remember(&path);
         self.file = Some(path);
         self.clear_backup();
@@ -606,10 +614,15 @@ impl Editor {
             d = d.set_directory(dir);
         }
         let picked = if task.is_open() {
-            d.add_filter("Ramus, Tamus и IDL", &["rsf", "ramus", "tamus", "idl"])
-                .add_filter("Диаграммы IDEF0", &["idl"])
-                .add_filter("Все файлы", &["*"])
-                .pick_file()
+            d.add_filter(
+                "Проекты Tamus, Ramus и IDL",
+                &["tamus", "rsf", "ramus", "idl"],
+            )
+            .add_filter("Проект Tamus", &["tamus"])
+            .add_filter("Проект Ramus", &["rsf", "ramus"])
+            .add_filter("Диаграммы IDEF0", &["idl"])
+            .add_filter("Все файлы", &["*"])
+            .pick_file()
         } else {
             d.set_file_name(self.default_name(task))
                 .add_filter(task.ext().to_uppercase(), &[task.ext()])
@@ -635,7 +648,7 @@ impl Editor {
         if task.is_ramus_copy() {
             stem.push_str(" — для Ramus");
         }
-        if matches!(task, FileTask::Branch(..)) {
+        if matches!(task, FileTask::Branch(..) | FileTask::Export("tamus", _)) {
             stem.push_str(" — копия");
         }
         format!("{stem}.{}", task.ext())
@@ -700,6 +713,15 @@ impl Editor {
             self.request(Request::Open(path));
             return true;
         }
+        if matches!(
+            task,
+            FileTask::Export(..) | FileTask::Idl(_) | FileTask::Print
+        ) && self
+            .result(check_destination(self.file.as_deref(), &path))
+            .is_none()
+        {
+            return false;
+        }
         if task.is_ramus_copy() {
             let result = if task == FileTask::Ramus202Copy {
                 self.project().write_ramus202_copy(&path)
@@ -762,7 +784,7 @@ impl Editor {
             {
                 return self.save_current(path);
             }
-            let Some(copy) = self.result(WorkingCopy::save_as_rsf(&path, self.project())) else {
+            let Some(copy) = self.result(WorkingCopy::save_as_tamus(&path, self.project())) else {
                 return false;
             };
             self.working = Some(copy);
@@ -792,6 +814,9 @@ impl Editor {
         true
     }
     fn export(&self, ext: &str, all: bool) -> Result<Vec<u8>> {
+        if ext == "tamus" {
+            return self.project().native_bytes();
+        }
         if ext == "html" {
             return Ok(self
                 .project()
@@ -802,15 +827,6 @@ impl Editor {
             .doc
             .model()
             .context("Выберите диаграмму для экспорта")?;
-        if ext == "tamus" {
-            return self.project().tamus(
-                self.project()
-                    .models
-                    .iter()
-                    .position(|v| v.root == m.root)
-                    .unwrap(),
-            );
-        }
         if all {
             let ids = m
                 .tree()
@@ -1020,6 +1036,7 @@ impl Editor {
                 Dialog::Quick=>{keep=self.quick_dialog(ui);}
                 Dialog::Help(f)=>{keep=f.show(ui);}
                 Dialog::About=>{keep=about::show(ui);}
+                Dialog::Update=>{keep=self.update_dialog(ui);}
                 Dialog::Assistant(f)=>{keep=self.assistant_dialog(ui,f);}
                 Dialog::Stream(d)=>{keep=self.stream_dialog(ui,d);}
                 Dialog::StreamRegister(d)=>{keep=self.register_dialog(ui,d);}
@@ -1029,6 +1046,7 @@ impl Editor {
         });
         if keep
             && (!modal.should_close()
+                || (matches!(dialog, Dialog::Update) && self.updater.installing())
                 || (matches!(dialog, Dialog::Team) && self.team.writing())
                 || (matches!(dialog, Dialog::Print) && self.printing.busy())
                 || dialog.guard_draft())
@@ -1206,7 +1224,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
         editor.request(Request::Demo);
-        let source = dir.path().join("Модель.rsf");
+        let source = dir.path().join("Модель.tamus");
         assert!(editor.choose_path(FileTask::Save, source.clone(), false));
         let before = fs::read(&source).unwrap();
         let target = editor
@@ -1250,9 +1268,9 @@ mod tests {
     fn ramus_copy_includes_pending_edits_keeps_the_open_session_and_never_overwrites() {
         let dir = tempfile::tempdir().unwrap();
         let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
-        editor.request(Request::Demo);
         let source = dir.path().join("Модель.rsf");
-        assert!(editor.choose_path(FileTask::Save, source.clone(), false));
+        WorkingCopy::save_as_rsf(&source, &Project::demo()).unwrap();
+        editor.request(Request::Open(source.clone()));
         let before = fs::read(&source).unwrap();
         editor.edit_page("Черновик", |d| d.status = 1);
         editor.open_ramus_copy();
@@ -1278,7 +1296,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
         editor.request(Request::Demo);
-        let file = dir.path().join("Модель.rsf");
+        let file = dir.path().join("Модель.tamus");
         assert!(editor.choose_path(FileTask::Save, file.clone(), false));
         let content = fs::read(&file).unwrap();
         editor.edit_page("Черновик", |d| d.status = 1);
@@ -1311,7 +1329,7 @@ mod tests {
         assert!(!editor.doc.dirty());
         editor.history(false);
         assert!(editor.doc.dirty());
-        let target = dir.path().join("Копия.rsf");
+        let target = dir.path().join("Копия.tamus");
         assert!(editor.choose_path(FileTask::Save, target.clone(), false));
         assert_eq!(
             Project::open(&target).unwrap().page(page).unwrap().status,
@@ -1340,7 +1358,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
         editor.request(Request::Demo);
-        let path = dir.path().join("Пример.rsf");
+        let path = dir.path().join("Пример.tamus");
         assert!(editor.choose_path(FileTask::Save, path.clone(), false));
         assert!(editor.file.as_ref() == Some(&path) && !editor.doc.dirty());
         editor.edit_page("Черновик", |d| d.status = 1);
@@ -1359,7 +1377,7 @@ mod tests {
         let original = fs::read(&path).unwrap();
         let mut external = Project::open(&path).unwrap();
         external.models[0].author = "Другой редактор".into();
-        fs::write(&path, external.rsf().unwrap()).unwrap();
+        fs::write(&path, external.native_bytes().unwrap()).unwrap();
         assert!(!editor.save(false));
         assert!(matches!(editor.dialog, Some(Dialog::Error(_))));
         assert_eq!(
@@ -1387,5 +1405,76 @@ mod tests {
                 .status,
             1
         );
+    }
+}
+
+#[cfg(test)]
+mod native_tests {
+    use super::*;
+    use crate::desktop::test_window::Window;
+
+    #[test]
+    fn new_file_defaults_to_tamus_and_exports_are_independent() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
+        editor.request(Request::Demo);
+        assert!(editor.default_name(FileTask::Save).ends_with(".tamus"));
+        let source = dir.path().join("Проверка");
+        assert!(editor.choose_path(FileTask::Save, source.clone(), false));
+        let source = source.with_extension("tamus");
+        let before = fs::read(&source).unwrap();
+        assert!(before.starts_with(b"TAMUS"));
+        editor.edit_page("Черновик", |d| d.status = 2);
+        let copy = dir.path().join("Копия.tamus");
+        let task = FileTask::Export("tamus", false);
+        assert!(editor.choose_path(task, copy.clone(), false));
+        assert_eq!(
+            Project::open(&copy)
+                .unwrap()
+                .page(editor.doc.page_id())
+                .unwrap()
+                .status,
+            2
+        );
+        assert!(!editor.choose_path(task, source.clone(), true));
+        assert_eq!(fs::read(&source).unwrap(), before);
+        assert_eq!(editor.file, Some(source));
+        assert!(editor.doc.dirty());
+    }
+
+    #[test]
+    fn shortcut_acknowledges_each_saved_file_and_keeps_its_format() {
+        let dir = tempfile::tempdir().unwrap();
+        for ext in ["rsf", "tamus"] {
+            let path = dir.path().join("Заявки").with_extension(ext);
+            let mut editor = Editor::new(Preferences::from_dir(dir.path().into()));
+            if ext == "rsf" {
+                WorkingCopy::save_as_rsf(&path, &Project::demo()).unwrap();
+            } else {
+                WorkingCopy::save_as_tamus(&path, &Project::demo()).unwrap();
+            }
+            editor.request(Request::Open(path.clone()));
+            editor.edit_page("Статус", |d| d.status = 2);
+            let mut w = Window::new(&mut editor, vec2(1024., 700.));
+            w.key(&mut editor, Key::S, egui::Modifiers::COMMAND);
+            assert!(w.shows("Сохранено в "));
+            assert!(!editor.doc.dirty());
+            assert_eq!(
+                Project::open(&path)
+                    .unwrap()
+                    .page(editor.doc.page_id())
+                    .unwrap()
+                    .status,
+                2
+            );
+            assert_eq!(fs::read(&path).unwrap().starts_with(b"PK"), ext == "rsf");
+            editor.edit_page("Черновик", |d| d.status = 3);
+            w.redraw(&mut editor);
+            assert!(!w.shows("Сохранено в "));
+            fs::write(&path, b"external").unwrap();
+            w.key(&mut editor, Key::S, egui::Modifiers::COMMAND);
+            assert!(editor.doc.dirty() && !w.shows("Сохранено в "));
+            assert_eq!(fs::read(&path).unwrap(), b"external");
+        }
     }
 }

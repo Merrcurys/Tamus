@@ -138,25 +138,39 @@ impl Editor {
         }
     }
     fn export_menu(&mut self, ui: &mut Ui) {
-        ui.set_min_width(238.);
-        if menu(
-            ui,
-            "Классификаторы · RSF…",
-            "",
-            !self.project().catalogs().is_empty(),
-        ) {
-            self.begin_exchange(None);
+        ui.set_min_width(248.);
+        let sheet = self.doc.page().is_some();
+        ui.label(subtle("Копия всего проекта"));
+        if menu(ui, "Проект Tamus · .tamus…", "", true) {
+            self.pick_task(ui, FileTask::Export("tamus", false));
         }
-        if menu(ui, "Копия для Java Ramus · RSF…", "", true) {
+        if menu(ui, "Проект Ramus · .rsf…", "", true) {
             self.open_ramus_copy();
         }
-        if menu(ui, "Проект для браузера · HTML…", "", true) {
-            self.dialog = Some(Dialog::Web(false));
+        ui.separator();
+        ui.label(subtle("Текущий лист"));
+        for (name, ext) in [
+            ("Фото · JPEG…", "jpg"),
+            ("Векторная графика · SVG…", "svg"),
+            ("Изображение · PNG…", "png"),
+            ("Документ · PDF…", "pdf"),
+        ] {
+            if menu(ui, name, "", sheet) {
+                self.pick_task(ui, FileTask::Export(ext, false));
+            }
         }
         ui.separator();
-        if self.view == View::Charts && self.charts.id > 0 {
-            self.chart_export_menu(ui);
-            ui.separator();
+        ui.label(subtle("Несколько листов"));
+        if menu(ui, "Листы в изображения…", "", self.doc.model().is_some()) {
+            self.open_images();
+        }
+        if menu(ui, "Модель целиком · PDF…", "", sheet) {
+            self.pick_task(ui, FileTask::Export("pdf", true));
+        }
+        ui.separator();
+        ui.label(subtle("Обмен данными"));
+        if menu(ui, "Проект для браузера · HTML…", "", true) {
+            self.dialog = Some(Dialog::Web(false));
         }
         let idef = self
             .doc
@@ -165,21 +179,60 @@ impl Editor {
         if menu(ui, "Диаграммы IDEF0 · IDL…", "", idef) {
             self.dialog = Some(Dialog::Idl(tamus::idl::Encoding::Windows1251));
         }
-        if menu(ui, "Листы в изображения…", "", self.doc.model().is_some()) {
-            self.open_images();
+        if menu(
+            ui,
+            "Классификаторы · RSF…",
+            "",
+            !self.project().catalogs().is_empty(),
+        ) {
+            self.begin_exchange(None);
         }
-        for (name, ext, all) in [
-            ("Модель целиком · PDF", "pdf", true),
-            ("Текущий лист · PDF", "pdf", false),
-            ("Векторная графика · SVG", "svg", false),
-            ("Изображение · PNG", "png", false),
-            ("Изображение · JPEG", "jpg", false),
-            ("Диаграммы IDEF0 · Tamus", "tamus", false),
-            ("Каталог проекта · Ramus", "ramus", false),
-        ] {
-            if menu(ui, name, "", ext == "ramus" || self.doc.page().is_some()) {
-                self.pick_task(ui, FileTask::Export(ext, all));
-            }
+        if menu(ui, "Каталог проекта · Ramus…", "", true) {
+            self.pick_task(ui, FileTask::Export("ramus", false));
+        }
+        if self.view == View::Charts && self.charts.id > 0 {
+            ui.separator();
+            self.chart_export_menu(ui);
+        }
+    }
+
+    fn save_button(&mut self, ui: &mut Ui) {
+        if self.doc.dirty()
+            || self
+                .saved_at
+                .as_ref()
+                .is_some_and(|(t, _)| t.elapsed() >= Duration::from_secs(3))
+        {
+            self.saved_at = None;
+        }
+        let icon = if self.saved_at.is_some() {
+            Glyph::Check
+        } else {
+            Glyph::Save
+        };
+        let response = tool(ui, icon, "Сохранить  ·  Ctrl+S", self.saved_at.is_some());
+        if response.clicked() {
+            self.save(false);
+        }
+        if let Some((then, time)) = &self.saved_at {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs(3).saturating_sub(then.elapsed()));
+            let palette = palette();
+            egui::Area::new("save-finished".into())
+                .order(egui::Order::Foreground)
+                .interactable(false)
+                .pivot(egui::Align2::RIGHT_TOP)
+                .fixed_pos(response.rect.right_bottom() + vec2(0., 6.))
+                .show(ui.ctx(), |ui| {
+                    Frame::NONE
+                        .fill(palette.mint)
+                        .corner_radius(8.)
+                        .stroke(Stroke::new(1_f32, palette.ocean.gamma_multiply(0.5)))
+                        .inner_margin(Margin::symmetric(12, 7))
+                        .show(ui, |ui| {
+                            ui.label(bold(format!("Сохранено в {time}"), 14.).color(palette.ocean));
+                        });
+                });
         }
     }
     fn edit_menu(&mut self, ui: &mut Ui) {
@@ -475,9 +528,8 @@ impl Editor {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (_, rect) = ui.allocate_space(Vec2::splat(30.));
                     self.theme_button(ui, rect);
-                    if tool(ui, Glyph::Save, "Сохранить  ·  Ctrl+S", false).clicked() {
-                        self.save(false);
-                    }
+                    self.save_button(ui);
+                    self.update_button(ui);
                     if tool(ui, Glyph::Folder, "Открыть  ·  Ctrl+O", false).clicked() {
                         self.pick_task(ui, FileTask::Open);
                     }

@@ -637,8 +637,7 @@ fn save(p: &Project, path: &Path) -> Result<()> {
     {
         "rsf" => write_new(path, &p.desktop_rsf()?),
         "ramus" => p.write_directory(path),
-        "tamus" if p.models.len() == 1 => write_new(path, &p.tamus(0)?),
-        "tamus" => bail!("Для экспорта .tamus нужна одна модель"),
+        "tamus" => write_new(path, &p.native_bytes()?),
         _ => bail!("Укажите расширение .rsf, .ramus или .tamus"),
     }
 }
@@ -654,8 +653,8 @@ fn selected_node(p: &Project, model: usize, code: Option<&str>) -> Result<tamus:
 }
 
 fn save_transfer(p: &Project, output: &Path) -> Result<()> {
-    if !matches!(extension(output).as_str(), "rsf" | "ramus") {
-        bail!("Для переноса данных нужен .rsf или .ramus")
+    if !matches!(extension(output).as_str(), "tamus" | "rsf" | "ramus") {
+        bail!("Для переноса данных нужен .tamus, .rsf или .ramus")
     }
     save(p, output)
 }

@@ -6,6 +6,8 @@ ManifestDPIAware true
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "WinVer.nsh"
+!include "FileFunc.nsh"
+Var PortableUpdate
 
 !define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\Tamus.Native"
 !define ProgKey "Software\Classes\Tamus.Native"
@@ -53,6 +55,27 @@ Function .onInit
 !endif
   SetRegView 64
   SetShellVarContext current
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/PORTABLE" $1
+  ${IfNot} ${Errors}
+    StrCpy $PortableUpdate "yes"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $0 "/WAITPID=" $1
+  ${IfNot} ${Errors}
+    ; Only request SYNCHRONIZE. No polling and no forced termination.
+    System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i r1) p.r2'
+    ${If} $2 P<> 0
+      System::Call 'kernel32::WaitForSingleObject(p r2, i 60000) i.r3'
+      System::Call 'kernel32::CloseHandle(p r2)'
+      ${If} $3 != 0
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
 FunctionEnd
 
 Section "Tamus"
@@ -63,6 +86,9 @@ Section "Tamus"
   File "${STAGE}\LICENSE"
   File "${STAGE}\Liberation-OFL.txt"
   File "${STAGE}\Golos-OFL.txt"
+  ${If} $PortableUpdate == "yes"
+    Return
+  ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Tamus.lnk" "$INSTDIR\Tamus.exe"
 

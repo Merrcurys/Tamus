@@ -57,6 +57,19 @@ if ($window.ExitCode -ne 0) { throw "Installed Tamus exited with $($window.ExitC
 if ((Get-FileHash -LiteralPath "$base\Проверка проекта.rsf" -Algorithm SHA256).Hash -ne $before) {
     throw 'Window controls changed the test project'
 }
+# Re-run the installer exactly as the in-app updater does. A portable
+# upgrade must not redirect the installed copy's registry entries.
+$portable = Join-Path $env:RUNNER_TEMP ('Tamus portable ' + [System.Guid]::NewGuid().ToString('N'))
+$upgrade = Start-Process -FilePath $installer -ArgumentList "/S /WAITPID=$($window.Id) /PORTABLE /D=$portable" -PassThru -Wait
+if ($upgrade.ExitCode -ne 0 -or -not (Test-Path -LiteralPath "$portable\tamus-cli.exe") -or (Test-Path -LiteralPath "$portable\Uninstall.exe")) {
+    throw 'Portable upgrade registered an installation or failed to write the program'
+}
+$installed = Get-ItemPropertyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tamus.Native' -Name InstallLocation
+if ($installed -ne $base) { throw 'Portable upgrade changed the installed copy' }
+$upgrade = Start-Process -FilePath $installer -ArgumentList "/S /WAITPID=$($window.Id) /D=$base" -PassThru -Wait
+if ($upgrade.ExitCode -ne 0 -or (Get-FileHash -LiteralPath "$base\Проверка проекта.rsf" -Algorithm SHA256).Hash -ne $before) {
+    throw 'Upgrade failed or modified a project'
+}
 $uninstall = Start-Process -FilePath "$base\Uninstall.exe" -ArgumentList "/S _?=$base" -PassThru -Wait
 if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath "$base\Tamus.exe") -or -not (Test-Path -LiteralPath "$base\Проверка проекта.rsf")) {
     throw "Failed to remove Tamus and retain user data ($($uninstall.ExitCode))"

@@ -57,6 +57,7 @@ mod theme;
 mod transfer;
 mod trees;
 mod trial;
+mod update;
 mod versions;
 mod window;
 
@@ -115,6 +116,9 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
         Box::new(move |cc| {
             theme::install(&cc.egui_ctx);
             let mut app = Editor::new(Preferences::load());
+            if !cfg!(test) && !(cfg!(feature="screenshot") && std::env::var_os("TAMUS_SCREENSHOT_TO").is_some()) {
+                app.updater.check(&cc.egui_ctx);
+            }
             #[cfg(target_os = "linux")]
             app.appearance.listen(&cc.egui_ctx);
             #[cfg(feature = "screenshot")]
@@ -132,6 +136,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "console" =>app.test_console(),
                         "debugger" | "debug-stack" | "debug-start" =>app.test_debugger(&view),
                         "about" => app.dialog=Some(Dialog::About),
+                        "updates" => app.review_update(),
                         "assistant" | "assistant-review" | "assistant-mcp" => app.test_assistant(&view),
                         "report-table" =>app.test_table_picker(),
                         "report-rename" | "report-delete" =>app.test_report_links(&view),
@@ -334,6 +339,7 @@ enum Tool {
 
 struct Editor {
     doc: Session,
+    updater: update::Updater,
     windows: companion::Windows,
     file: Option<PathBuf>,
     working: Option<tamus::working::WorkingCopy>,
@@ -366,6 +372,7 @@ struct Editor {
     folded: std::collections::BTreeSet<Id>,
     ordered: input::OrderedInput,
     last_save: Instant,
+    saved_at: Option<(Instant, String)>,
     recovery: autosave::Recovery,
     quitting: bool,
     focus_name: bool,
@@ -381,6 +388,7 @@ impl Editor {
     fn new(prefs: Preferences) -> Self {
         Self {
             doc: Session::new(Project::empty(), true),
+            updater: Default::default(),
             windows: Default::default(),
             file: None,
             working: None,
@@ -413,6 +421,7 @@ impl Editor {
             folded: Default::default(),
             ordered: Default::default(),
             last_save: Instant::now(),
+            saved_at: None,
             recovery: Default::default(),
             quitting: false,
             focus_name: false,
@@ -975,6 +984,7 @@ impl Editor {
             };
         }
         self.compact = compact;
+        self.poll_updates();
         self.check_team(ctx);
         if self
             .pending_move
@@ -1367,6 +1377,8 @@ impl eframe::App for Editor {
                     Ok("assistant" | "assistant-review" | "assistant-mcp")
                 ) {
                     assert!(matches!(self.dialog, Some(Dialog::Assistant(_))));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("updates") {
+                    assert!(matches!(self.dialog, Some(Dialog::Update)));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("about") {
                     assert!(matches!(self.dialog, Some(Dialog::About)));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("report-table") {

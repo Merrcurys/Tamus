@@ -50,6 +50,18 @@ pub(super) fn show(ui: &mut Ui) -> bool {
     ui.separator();
     ui.label(build_info::credits());
     ui.label(subtle("GNU GPL v3 · Golos Text и Liberation, SIL OFL 1.1"));
+    let source = egui::Button::new(bold("Исходный код на GitHub  ↗", 15.).color(palette().accent))
+        .fill(palette().select)
+        .corner_radius(7.)
+        .min_size(vec2(ui.available_width(), 34.));
+    if ui
+        .add(source)
+        .on_hover_text(env!("CARGO_PKG_REPOSITORY"))
+        .clicked()
+    {
+        ui.ctx()
+            .open_url(egui::OpenUrl::new_tab(env!("CARGO_PKG_REPOSITORY")));
+    }
     let mut keep = true;
     ui.horizontal_wrapped(|ui| {
         if primary(ui, "Закрыть").clicked() {

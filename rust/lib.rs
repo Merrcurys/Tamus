@@ -19,6 +19,7 @@ pub mod layout;
 mod legacy;
 pub mod line;
 pub mod merge;
+mod native;
 pub mod organize;
 pub mod paper;
 mod persist;

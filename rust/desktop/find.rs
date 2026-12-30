@@ -356,7 +356,7 @@ impl Command {
             true,
             SaveAs,
             "Сохранить проект как…",
-            "копия save as rsf",
+            "копия save as tamus",
             "Ctrl+Shift+S",
             Glyph::Save,
         );

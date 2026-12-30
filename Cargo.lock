@@ -3805,7 +3805,7 @@ dependencies = [
 
 [[package]]
 name = "tamus"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -3830,6 +3830,7 @@ dependencies = [
  "rfd",
  "roxmltree 0.21.3",
  "rust_xlsxwriter",
+ "semver",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -3859,7 +3860,7 @@ dependencies = [
 
 [[package]]
 name = "tamus-winprint"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]

@@ -40,7 +40,7 @@ fn writer_guard(path: &Path) -> std::io::Result<fs::File> {
 
 #[derive(Debug)]
 enum Origin {
-    File([u8; 32]),
+    File { expected: [u8; 32], native: bool },
     Folder(Snapshot),
 }
 
@@ -72,18 +72,27 @@ impl WorkingCopy {
                 }),
             ));
         }
-        if path
-            .extension()
-            .is_some_and(|s| s.eq_ignore_ascii_case("rsf"))
-        {
+        let extension = path.extension().unwrap_or_default();
+        let native = extension.eq_ignore_ascii_case("tamus");
+        if native || extension.eq_ignore_ascii_case("rsf") {
             let path = path.canonicalize()?;
             let data = read_file(&path)?;
-            if data.starts_with(b"PK") {
+            if (native && data.starts_with(crate::native::MAGIC))
+                || (!native && data.starts_with(b"PK"))
+            {
+                let project = if native {
+                    Project::from_tamus(&data)?
+                } else {
+                    Project::from_rsf(&data)?
+                };
                 return Ok((
-                    Project::from_rsf(&data)?,
+                    project,
                     Some(Self {
                         path,
-                        origin: Origin::File(digest(&data)),
+                        origin: Origin::File {
+                            expected: digest(&data),
+                            native,
+                        },
                     }),
                 ));
             }
@@ -98,11 +107,24 @@ impl WorkingCopy {
                 .is_some_and(|e| e.eq_ignore_ascii_case("rsf")),
             "Укажите имя файла с расширением .rsf"
         );
-        let bytes = project.desktop_rsf()?;
+        Self::publish(path, project.desktop_rsf()?, false)
+    }
+    pub fn save_as_tamus(path: &Path, project: &Project) -> Result<Self> {
+        ensure!(
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("tamus")),
+            "Укажите имя файла с расширением .tamus"
+        );
+        Self::publish(path, project.native_bytes()?, true)
+    }
+    fn publish(path: &Path, bytes: Vec<u8>, native: bool) -> Result<Self> {
         write_file(path, &bytes)?;
         Ok(Self {
             path: path.canonicalize()?,
-            origin: Origin::File(digest(&bytes)),
+            origin: Origin::File {
+                expected: digest(&bytes),
+                native,
+            },
         })
     }
     pub fn path(&self) -> &Path {
@@ -121,8 +143,12 @@ impl WorkingCopy {
         );
         match &mut self.origin {
             Origin::Folder(files) => crate::directory::save_changes(&self.path, files, project),
-            Origin::File(expected) => {
-                let bytes = project.desktop_rsf()?;
+            Origin::File { expected, native } => {
+                let bytes = if *native {
+                    project.native_bytes()?
+                } else {
+                    project.desktop_rsf()?
+                };
                 let _guard = writer_guard(&self.path)
                     .context("Проект занят или нет прав на запись. Повторите сохранение или выберите другое имя.")?;
                 let old = read_file(&self.path)?;
@@ -133,10 +159,16 @@ impl WorkingCopy {
                 if bytes == old {
                     return Ok(Saved::default());
                 }
+                // Local version storage expects the original database ZIP.
+                let previous = if *native {
+                    crate::native::snapshot(&old)?.to_vec()
+                } else {
+                    old
+                };
                 write_file(&self.path, &bytes)?;
                 *expected = digest(&bytes);
                 Ok(Saved {
-                    previous: Some(old),
+                    previous: Some(previous),
                     changed: vec![
                         self.path
                             .file_name()

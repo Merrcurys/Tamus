@@ -8,6 +8,15 @@
   <key>CFBundleIdentifier</key><string>org.tamus.Tamus</string>
   <key>CFBundleDisplayName</key><string>Tamus</string>
   <key>CFBundleName</key><string>Tamus</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Проект Tamus</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>CFBundleTypeExtensions</key><array><string>tamus</string></array>
+      <key>LSHandlerRank</key><string>Owner</string>
+    </dict>
+  </array>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>CFBundleVersion</key><string>@VERSION@</string>

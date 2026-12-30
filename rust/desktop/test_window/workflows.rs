@@ -669,7 +669,7 @@ fn old_xml_connectors_are_changed_by_a_separate_button_in_one_undo_step() {
     let mut app = editor(dir.path(), p, View::Diagram);
     let mut w = show(&mut app);
     w.menu(&mut app, "Файл", "Экспорт");
-    w.click(&mut app, "Копия для Java Ramus · RSF…");
+    w.click(&mut app, "Проект Ramus · .rsf…");
     w.click(&mut app, "Ссылки для Ramus…");
     assert!(matches!(app.view, View::Reports));
     assert!(w.shows("Qualifiers → Catalogs · 9"));
@@ -697,7 +697,7 @@ fn legacy_passport_can_preview_the_owner_catalog_before_a_single_undoable_change
     app.report.id = 767;
     let mut w = show(&mut app);
     w.menu(&mut app, "Файл", "Экспорт");
-    w.click(&mut app, "Копия для Java Ramus · RSF…");
+    w.click(&mut app, "Проект Ramus · .rsf…");
     w.click(&mut app, "Проверить ответственных…");
     assert!(w.shows("Проверить для Java Ramus · 22"));
     w.click(&mut app, "Трудовые ресурсы");

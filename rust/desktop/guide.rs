@@ -87,7 +87,7 @@ fn aliases(title: &str) -> &'static str {
 }
 
 // The offline reader displays and indexes link labels, not Markdown destinations.
-fn link_labels(value: &str) -> String {
+pub(super) fn link_labels(value: &str) -> String {
     let mut text = value.to_owned();
     while let Some(end) = text.find("](") {
         let Some(start) = text[..end].rfind('[') else {

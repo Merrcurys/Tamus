@@ -119,7 +119,9 @@ impl Project {
             return Self::open_directory(path);
         }
         let bytes = read_file(path)?;
-        if bytes.starts_with(b"PK") {
+        if bytes.starts_with(crate::native::MAGIC) {
+            Self::from_tamus(&bytes)
+        } else if bytes.starts_with(b"PK") {
             Self::from_rsf(&bytes)
         } else if path
             .extension()
@@ -132,6 +134,9 @@ impl Project {
         }
     }
     pub fn from_tamus(bytes: &[u8]) -> Result<Self> {
+        if bytes.starts_with(crate::native::MAGIC) {
+            return Self::from_rsf(crate::native::snapshot(bytes)?);
+        }
         ensure!(bytes.len() as u64 <= MAX_BYTES, "Слишком большой файл");
         let f: File = serde_json::from_slice(bytes).context("Неверный проект Tamus")?;
         ensure!(

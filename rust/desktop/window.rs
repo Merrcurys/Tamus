@@ -203,7 +203,8 @@ impl Editor {
     // same checks for pending writes and drafts (including a modal opened
     // during the same frame).
     pub(super) fn defer_close(&mut self) -> bool {
-        self.team.writing()
+        self.updater.installing()
+            || self.team.writing()
             || self.printing.busy()
             || self.dialog.as_mut().is_some_and(Dialog::guard_draft)
     }
