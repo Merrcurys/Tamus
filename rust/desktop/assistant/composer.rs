@@ -128,7 +128,7 @@ impl Chat {
                     .clicked()
             {
                 if api {
-                    self.configure(&prefs.providers);
+                    self.setup = Some(Setup::Api);
                 } else {
                     self.connect(prefs);
                 }
@@ -168,7 +168,7 @@ impl Chat {
             ui.label("Опишите процесс. Проверьте черновик на схеме и добавьте его в проект, когда будете готовы.");
             if self.active.choice.is_none() && primary(ui, "Подключить провайдера").clicked()
             {
-                self.configure(&prefs.providers);
+                self.setup = Some(Setup::Api);
             }
         } else {
             ui.label("Подключите внешний агент через stdio. Передайте запрос командой get_chat_request, ответ верните через reply_chat.");
@@ -266,7 +266,7 @@ impl Chat {
                     ui.close();
                 }
                 if ui.button("Настроить модели…").clicked() {
-                    self.configure(profiles);
+                    self.setup = Some(Setup::Api);
                     ui.close();
                 }
                 if ui.button("Подключение MCP").clicked() {
@@ -285,6 +285,17 @@ impl Chat {
     }
 
     fn consent(&mut self, ui: &mut Ui, editor: &Editor) {
+        if self.active.source == Source::Api
+            && self
+                .active
+                .choice
+                .as_ref()
+                .and_then(|c| c.resolve(&editor.prefs.providers))
+                .is_some_and(|(p, _)| p.json_only)
+        {
+            ui.label(subtle("JSON · изолированный черновик"));
+            return;
+        }
         let mut share = self.active.share;
         let change=ui.add_enabled(editor.doc.page().is_some() && !self.locked(),egui::Checkbox::new(&mut share,"Доступ к проекту"))
             .on_disabled_hover_text("Откройте диаграмму и завершите текущую операцию.")
@@ -381,7 +392,7 @@ impl Chat {
                     .clicked()
                 {
                     if api {
-                        self.configure(&editor.prefs.providers);
+                        self.setup = Some(Setup::Api);
                     } else {
                         self.connect(&editor.prefs);
                     }
@@ -422,7 +433,7 @@ impl Chat {
                 .as_ref()
                 .is_some_and(|c| c.resolve(&editor.prefs.providers).is_some())
         {
-            self.configure(&editor.prefs.providers);
+            self.setup = Some(Setup::Api);
         } else if self.active.source == Source::Mcp && self.channel.is_none() {
             self.connect(&editor.prefs);
         } else if !self.active.input.trim().is_empty() {

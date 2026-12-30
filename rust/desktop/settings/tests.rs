@@ -149,6 +149,7 @@ fn settings_window_previews_shapes_and_both_table_palettes_without_writing_the_d
     let current = app.prefs.options.clone();
     app.open_settings();
     let mut ui = crate::desktop::test_window::Window::new(&mut app, vec2(1110., 760.));
+    ui.click(&mut app, "Редактор");
     ui.click(&mut app, "Новые объекты");
     for (index, title) in defaults::NAMES.iter().enumerate() {
         ui.click(&mut app, title);
@@ -158,6 +159,7 @@ fn settings_window_previews_shapes_and_both_table_palettes_without_writing_the_d
         assert!(f.tab == Tab::Objects && f.brush == index);
         assert!(f.sample.as_ref().is_some_and(Result::is_ok));
     }
+    ui.click(&mut app, "Внешний вид");
     ui.click(&mut app, "Экран");
     assert!(
         matches!(&app.dialog,Some(Dialog::Settings(f)) if f.tab==Tab::Screen && f.sample.as_ref().is_some_and(Result::is_ok))
@@ -171,4 +173,40 @@ fn settings_window_previews_shapes_and_both_table_palettes_without_writing_the_d
     assert!(app.dialog.is_none());
     assert!(app.prefs.options == current);
     assert_eq!(app.project().rsf().unwrap(), before);
+}
+
+#[test]
+fn narrow_settings_search_and_discard_keep_document_and_panels_intact() {
+    use crate::desktop::test_window::Window;
+    let mut app = Editor::new(Preferences::default());
+    app.request(Request::Demo);
+    let initial = app.project().rsf().unwrap();
+    let revision = app.doc.revision();
+    let grid = app.prefs.grid;
+    let mut w = Window::new(&mut app, vec2(820., 560.));
+    let sides = app.visible_sides();
+    assert_ne!(sides.0, sides.1);
+    w.key(&mut app, Key::Comma, egui::Modifiers::COMMAND);
+    w.click(&mut app, "Поиск по настройкам");
+    w.text(&mut app, "рамка");
+    assert!(!w.shows("Модели API"));
+    w.click(&mut app, "Редактор");
+    w.click(&mut app, "Исходный лист с рамкой");
+    w.click(&mut app, "Сетка");
+    w.key(&mut app, Key::Escape, egui::Modifiers::NONE);
+    assert!(w.shows("Закрыть без сохранения"));
+    w.click(&mut app, "Продолжить правку");
+    w.click(&mut app, "Применить");
+    assert!(app.dialog.is_none() && app.prefs.original_sheet && app.prefs.grid != grid);
+    app.open_settings();
+    w.redraw(&mut app);
+    w.click(&mut app, "Внешний вид");
+    w.click(&mut app, "Тёмная");
+    w.accessible_button(&mut app, "Закрыть настройки");
+    w.click(&mut app, "Закрыть без сохранения");
+    assert!(app.dialog.is_none());
+    assert_eq!(app.project().rsf().unwrap(), initial);
+    assert_eq!(app.doc.revision(), revision);
+    assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
+    assert_eq!(app.visible_sides(), sides);
 }

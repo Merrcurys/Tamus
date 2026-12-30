@@ -4,6 +4,15 @@ mod composer;
 mod connections;
 mod review;
 mod settings;
+pub(super) use connections::Connection;
+use settings::Credential;
+pub(super) use settings::Profiles;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Setup {
+    Api,
+    McpChat,
+    McpInbox,
+}
 #[cfg(test)]
 mod tests;
 
@@ -159,8 +168,6 @@ impl Drop for Worker {
 enum Screen {
     #[default]
     Chat,
-    Settings,
-    Connection,
     Review,
 }
 
@@ -169,15 +176,14 @@ pub(super) struct Chat {
     active: Thread,
     other: Vec<Thread>,
     screen: Screen,
-    keys: BTreeMap<String, Zeroizing<String>>,
-    settings: Option<settings::Form>,
+    keys: BTreeMap<String, Credential>,
+    verified: Option<Choice>,
+    setup: Option<Setup>,
     worker: Option<Worker>,
     channel: Option<Channel>,
-    inbox: Vec<tamus::assistant::Proposal>,
     review: Option<Review>,
     previous: Vec<Version>,
     error: Option<String>,
-    copied: bool,
     focus: bool,
 }
 
@@ -188,7 +194,7 @@ impl Chat {
             ..Default::default()
         };
     }
-    fn busy(&self) -> bool {
+    pub(super) fn busy(&self) -> bool {
         self.worker.is_some() || self.channel.as_ref().is_some_and(Channel::waiting)
     }
     fn can_message(&self) -> bool {
@@ -356,7 +362,11 @@ impl Chat {
                     .as_ref()
                     .and_then(|c| c.resolve(&prefs.providers))
                     .context("Подключите провайдера и выберите модель.")?;
-                let key = self.keys.get(&profile.id).cloned().unwrap_or_default();
+                ensure!(
+                    !(profile.json_only && shared.is_some()),
+                    "Режим JSON использует только изолированный черновик."
+                );
+                let key = self.key_for(profile);
                 let label = format!("{} · {}", profile.name, model.id);
                 let profile = profile.clone();
                 let id = model.id.clone();
@@ -466,6 +476,9 @@ impl Chat {
                 let Some(worker) = self.worker.take() else {
                     return;
                 };
+                if result.is_ok() {
+                    self.verified = self.active.choice.clone();
+                }
                 self.complete(worker.label.clone(), result, worker.progress.usage);
             }
         }
@@ -493,11 +506,7 @@ impl Chat {
     }
     fn show(&mut self, ui: &mut Ui, editor: &mut Editor) {
         self.resume(&editor.doc);
-        match self.screen {
-            Screen::Settings => self.settings_view(ui, &mut editor.prefs),
-            Screen::Connection => self.connection_view(ui, editor),
-            Screen::Review | Screen::Chat => self.conversation(ui, editor),
-        }
+        self.conversation(ui, editor);
     }
 }
 
@@ -506,6 +515,9 @@ impl Editor {
         let mut chat = std::mem::take(&mut self.chat);
         chat.show(ui, self);
         self.chat = chat;
+        if let Some(setup) = self.chat.setup.take() {
+            self.open_ai_settings(setup);
+        }
     }
     pub(super) fn poll_chat(&mut self, ctx: &Context) {
         let pending = self.chat.busy();
@@ -535,17 +547,6 @@ fn sample_plan() -> serde_json::Value {
                      {"from":"p","to":"u","name":"Ответ"}]})
 }
 
-fn card(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
-    Frame::NONE
-        .fill(palette().paper)
-        .stroke(Stroke::new(1_f32, palette().line))
-        .corner_radius(12)
-        .inner_margin(egui::Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            contents(ui);
-        });
-}
 fn action_label(name: &str) -> &'static str {
     match name {
         "inspect_diagram" => "Просмотр листа",
@@ -585,13 +586,23 @@ fn sample_order_plan() -> serde_json::Value {
 #[cfg(feature = "screenshot")]
 impl Editor {
     pub(super) fn test_assistant(&mut self, view: &str) {
-        self.switch(View::Chat);
+        if matches!(view, "assistant-settings" | "assistant-mcp") {
+            self.test_tabs(false);
+            if let Some(a) = self.doc.page().and_then(|p| {
+                p.arrows
+                    .iter()
+                    .find(|a| matches!((a.a, a.b), (End::Block(..), End::Block(..))))
+            }) {
+                self.doc.select(Some(Selection::Arrow(a.id)));
+            }
+        } else {
+            self.switch(View::Chat);
+        }
         if view == "assistant-empty" {
             return;
         }
         if view == "assistant-mcp" {
-            self.chat.active.source = Source::Mcp;
-            self.chat.connect(&self.prefs);
+            self.open_ai_settings(Setup::McpInbox);
             return;
         }
         let api = provider::Api::Compatible;
@@ -607,7 +618,21 @@ impl Editor {
         self.prefs.providers = vec![p];
         self.chat.active.choice = Choice::first(&self.prefs.providers);
         if view == "assistant-settings" {
-            self.chat.configure(&self.prefs.providers);
+            let mut profile = Profile {
+                id: "work".into(),
+                name: "Рабочий".into(),
+                api,
+                base_url: api.example().into(),
+                json_only: false,
+                models: vec![Model::manual(api, "gpt-4.1-mini").unwrap()],
+            };
+            profile.models[0].enabled = true;
+            self.prefs.providers.push(profile);
+            self.chat.active.choice = Some(Choice::new(
+                &self.prefs.providers[1],
+                &self.prefs.providers[1].models[0],
+            ));
+            self.open_ai_settings(Setup::Api);
             return;
         }
         let mut work = Workspace::empty();

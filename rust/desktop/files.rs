@@ -848,7 +848,23 @@ impl Editor {
             return;
         };
         let mut keep = true;
-        let modal=egui::Modal::new("dialog".into()).show(ctx,|ui|{
+        let modal = if matches!(dialog, Dialog::Settings(_)) {
+            egui::Modal::new("settings-modal".into())
+                .frame(
+                    egui::Frame::NONE
+                        .fill(palette().paper)
+                        .stroke(Stroke::new(1_f32, palette().edge))
+                        .corner_radius(11),
+                )
+                .backdrop_color(Color::from_black_alpha(if palette().dark {
+                    105
+                } else {
+                    78
+                }))
+        } else {
+            egui::Modal::new("dialog".into())
+        };
+        let modal=modal.show(ctx,|ui|{
             ui.set_width(420.);
             // A modal area remembers its *previous* size. A short progress
             // message or confirmation must not cap the next scroll area at

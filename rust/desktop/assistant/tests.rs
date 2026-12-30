@@ -45,10 +45,10 @@ fn editor_tab_mcp_request_to_review_edit_and_undo() {
     let before = app.doc.page().unwrap().author.clone();
     let mut w = Window::new(&mut app, vec2(1250., 810.));
     assert!(!w.shows("Схема с ИИ"));
-    w.click(&mut app, "Чат с ИИ");
+    w.click(&mut app, "Ассистент");
     assert!(app.view == View::Diagram && app.board.assistant);
     w.click(&mut app, "Агент MCP");
-    w.click(&mut app, "Подключение MCP");
+    w.click(&mut app, "Настроить MCP");
     w.click(&mut app, "Скопировать конфигурацию");
     let json: Value = serde_json::from_str(w.copied.last().unwrap()).unwrap();
     let config = &json["mcpServers"]["tamus"];
@@ -137,12 +137,15 @@ fn autonomous_mcp_inbox_can_be_rejected_or_added_in_one_action() {
     w.click(&mut app, "Агент MCP");
     w.click(&mut app, "Настроить MCP");
     agent(&dir, None, &[("propose_diagram", sample_plan())]);
+    w.click(&mut app, "Черновики");
     w.click(&mut app, "Обновить список");
     w.click(&mut app, "Предпросмотр");
     assert!(w.shows("Приём заявок"));
     w.click(&mut app, "Отклонить");
     assert_eq!(app.project().models.len(), count);
-    w.click(&mut app, "Подключение MCP");
+    w.key(&mut app, Key::Comma, egui::Modifiers::COMMAND);
+    w.click(&mut app, "Агент MCP");
+    w.click(&mut app, "Черновики");
     w.click(&mut app, "Предпросмотр");
     assert_eq!(app.project().models.len(), count);
     w.click(&mut app, "Добавить модель");
@@ -158,27 +161,33 @@ fn provider_profiles_keep_keys_and_conversations_out_of_preferences() {
     let temp = tempfile::tempdir().unwrap();
     let mut app = editing(temp.path());
     let mut w = Window::new(&mut app, vec2(1290., 905.));
-    w.click(&mut app, "Чат с ИИ");
+    w.click(&mut app, "Ассистент");
     w.click(&mut app, "Подключить провайдера");
-    w.click(&mut app, "Ollama");
-    w.click(&mut app, "Можно оставить пустым для локальных моделей");
+    assert!(w.shows("Ollama"));
+    w.click(&mut app, "Необязательно для локальных моделей");
     w.text(&mut app, "local-private-key");
     w.click(&mut app, "ID модели вручную");
     w.text(&mut app, "qwen-local");
-    w.click(&mut app, "Добавить");
-    w.click(&mut app, "Сохранить провайдера");
+    w.click(&mut app, "Сохранить профиль");
+    assert!(w.shows("qwen-local"), "Модель не выбрана");
+    assert_eq!(app.prefs.providers.len(), 1);
     assert_eq!(app.prefs.providers[0].name, "Ollama");
     assert_eq!(app.prefs.providers[0].models[0].id, "qwen-local");
-    assert_eq!(app.chat.keys["ollama"].as_str(), "local-private-key");
+    assert_eq!(
+        app.chat.key_for(&app.prefs.providers[0]).as_str(),
+        "local-private-key"
+    );
     w.click(&mut app, "Новая IDEF0");
     assert!(app.chat.active.input.contains("Построй"));
     let saved = std::fs::read_to_string(temp.path().join("preferences.json")).unwrap();
     assert!(!saved.contains("local-private-key") && !saved.contains("Построй"));
     let prefs = Preferences::from_dir(temp.path().to_owned());
     assert!(prefs.providers[0].selected("qwen-local").is_some());
-    w.click(&mut app, "Провайдеры");
-    w.click(&mut app, "Удалить");
+    w.key(&mut app, Key::Comma, egui::Modifiers::COMMAND);
+    w.click(&mut app, "Модели API");
+    w.accessible_button(&mut app, "Удалить профиль");
     w.click(&mut app, "Подтвердить удаление");
+    w.click(&mut app, "Сохранить профиль");
     assert!(app.prefs.providers.is_empty() && app.chat.keys.is_empty());
 }
 
@@ -270,8 +279,10 @@ fn switching_provider_does_not_forward_history_and_project_switch_disposes_mcp_c
     channel
         .send("Декомпозируй", Some(app.project()), None)
         .unwrap();
-    chat.keys
-        .insert("test".into(), Zeroizing::new("memory-only".into()));
+    chat.keys.insert(
+        "test".into(),
+        Credential::new(&Profile::default(), Zeroizing::new("memory-only".into())),
+    );
     app.chat = chat;
     app.request(Request::New("Другая".into(), Notation::Idef0));
     assert!(!path.exists());
@@ -367,7 +378,7 @@ fn no_preferences_directory_still_has_a_private_temporary_mcp_connection() {
     app.switch(View::Chat);
     let mut w = Window::new(&mut app, vec2(1024., 720.));
     w.click(&mut app, "Агент MCP");
-    w.click(&mut app, "Подключение MCP");
+    w.click(&mut app, "Настроить MCP");
     assert!(!w.shows("Папка данных Tamus недоступна"));
     w.click(&mut app, "Скопировать конфигурацию");
     let channel = app.chat.channel.as_ref().unwrap().path().to_owned();
@@ -555,4 +566,197 @@ fn a_cancelled_worker_cannot_deliver_over_a_new_draft() {
         chat.review.as_ref().unwrap().doc.page().unwrap().notation,
         Notation::Idef0
     );
+}
+
+#[test]
+fn mcp_directory_configuration_copies_absolute_paths_and_skips_a_broken_proposal() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = editing(dir.path());
+    let original = app.project().rsf().unwrap();
+    let inbox = dir.path().join("mcp");
+    app.open_ai_settings(Setup::McpInbox);
+    let mut w = Window::new(&mut app, vec2(1280., 800.));
+    w.click(&mut app, "Показать JSON");
+    assert!(w.shows("--output-dir"));
+    w.click(&mut app, "Скопировать конфигурацию");
+    let config: Value = serde_json::from_str(w.copied.last().unwrap()).unwrap();
+    let server = &config["mcpServers"]["tamus"];
+    assert_eq!(server["args"], json!(["mcp", "--output-dir", inbox]));
+    assert!(Path::new(server["command"].as_str().unwrap()).is_absolute());
+    assert!(app.chat.channel.is_none());
+    w.accessible_button(&mut app, "Скопировать команду");
+    assert!(w.copied.last().unwrap().contains(" mcp --output-dir "));
+    w.accessible_button(&mut app, "Скопировать путь к папке");
+    assert_eq!(Path::new(w.copied.last().unwrap()), inbox);
+    w.click(&mut app, "Инструменты");
+    for name in ["preview_diagram", "create_diagram", "propose_diagram"] {
+        assert!(w.shows(name));
+    }
+    w.click(&mut app, "Черновики");
+    assert!(w.shows("Черновиков пока нет"));
+    let file = agent(&inbox, None, &[("propose_diagram", sample_plan())]);
+    let path = inbox.join(file[0]["file"].as_str().unwrap());
+    std::fs::write(&path, b"{").unwrap();
+    w.click(&mut app, "Обновить список");
+    w.click(&mut app, "Предпросмотр");
+    assert!(w.shows("Не удалось открыть черновик"));
+    assert!(!app.chat.has_draft());
+    std::fs::write(&path, sample_plan().to_string()).unwrap();
+    w.click(&mut app, "Обновить список");
+    w.click(&mut app, "Предпросмотр");
+    assert!(app.in_draft() && app.dialog.is_none());
+    std::fs::write(path, b"{}").unwrap();
+    assert_eq!(app.project().rsf().unwrap(), original);
+    w.click(&mut app, "Добавить модель");
+    assert_eq!(app.doc.page().unwrap().arrows.len(), 2);
+    app.history(false);
+    assert_eq!(app.project().rsf().unwrap(), original);
+}
+
+#[test]
+fn manual_profile_probe_is_get_only_and_an_address_change_forgets_the_session_key() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+    };
+    fn server() -> (TcpListener, String) {
+        let s = TcpListener::bind("127.0.0.1:0").unwrap();
+        s.set_nonblocking(true).unwrap();
+        let address = format!("http://{}/v1/chat/completions", s.local_addr().unwrap());
+        (s, address)
+    }
+    fn probe(window: &mut Window, editor: &mut Editor, server: &TcpListener, authorized: bool) {
+        assert!(server.accept().is_err(), "Незапрошенное подключение");
+        window.click(editor, "Проверить подключение");
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let mut client = loop {
+            if let Ok((c, _)) = server.accept() {
+                break c;
+            }
+            assert!(Instant::now() < deadline, "Нет запроса списка моделей");
+            std::thread::yield_now();
+        };
+        client.set_nonblocking(false).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut reader = BufReader::new(&client);
+        let mut headers = String::new();
+        while !headers.ends_with("\r\n\r\n") {
+            assert_ne!(reader.read_line(&mut headers).unwrap(), 0);
+        }
+        assert!(headers.starts_with("GET /v1/models "));
+        assert_eq!(
+            headers.to_ascii_lowercase().contains("authorization:"),
+            authorized
+        );
+        client
+            .write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+            .unwrap();
+        for _ in 0..50 {
+            window.redraw(editor);
+            if window.shows("Доступно") {
+                break;
+            }
+        }
+        assert!(window.shows("Сервер ответил без списка моделей"));
+        assert!(!window.shows("Модель ответила в этом сеансе"));
+        assert!(
+            server.accept().is_err(),
+            "Проверка не должна запускать генерацию"
+        );
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = editing(dir.path());
+    let (a, url) = server();
+    let (b, second) = server();
+    let key = fastrand::u128(..).to_string();
+    app.open_ai_settings(Setup::Api);
+    let mut w = Window::new(&mut app, vec2(1550., 992.));
+    w.click(&mut app, "Добавить");
+    w.click(&mut app, "Имя профиля");
+    w.text(&mut app, "Рабочий");
+    w.click(&mut app, "https://…/v1/chat/completions");
+    w.text(&mut app, &url);
+    w.click(&mut app, "Необязательно для локальных моделей");
+    w.text(&mut app, &key);
+    assert!(!w.shows(&key));
+    w.click(&mut app, "ID модели вручную");
+    w.text(&mut app, "custom-model");
+    w.click(&mut app, "JSON без вызова функций");
+    probe(&mut w, &mut app, &a, true);
+    w.click(&mut app, "Сохранить профиль");
+    assert_eq!(app.prefs.providers.len(), 1);
+    let provider = &app.prefs.providers[0];
+    assert!(provider.json_only && provider.selected("custom-model").is_some());
+    assert!(app.chat.key_for(provider).as_str() == key);
+    let choice = app.chat.active.choice.clone();
+    app.chat.verified = choice;
+    app.chat
+        .active
+        .entries
+        .push(Entry::User("Первый узел".into()));
+    assert!(
+        !std::fs::read_to_string(dir.path().join("preferences.json"))
+            .unwrap()
+            .contains(&key)
+    );
+    app.open_ai_settings(Setup::Api);
+    w.redraw(&mut app);
+    w.click(&mut app, &url);
+    w.key(&mut app, Key::A, egui::Modifiers::COMMAND);
+    w.text(&mut app, &second);
+    assert!(w.shows("Необязательно для локальных моделей"));
+    probe(&mut w, &mut app, &b, false);
+    w.click(&mut app, "Сохранить профиль");
+    assert_eq!(app.prefs.providers[0].base_url, second);
+    assert!(app.chat.keys.is_empty());
+    assert!(app.chat.verified.is_none());
+    assert!(app.chat.active.entries.is_empty() && app.chat.other.is_empty());
+    assert!(!app.doc.dirty());
+}
+
+#[test]
+fn failed_save_preserves_previous_profile_key_and_active_conversation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let prefs = tmp.path().join("preferences.json");
+    let mut app = editing(tmp.path());
+    let api = provider::Api::Compatible;
+    let p = Profile {
+        name: "Домашний".into(),
+        id: "private".into(),
+        api,
+        base_url: "http://127.0.0.1:1234/v1".into(),
+        models: vec![Model::manual(api, "a").unwrap()],
+        json_only: false,
+    };
+    let secret = fastrand::u128(..).to_string();
+    app.chat.keys.insert(
+        p.id.clone(),
+        Credential::new(&p, Zeroizing::new(secret.clone())),
+    );
+    app.prefs.providers.push(p);
+    app.prefs.try_persist().unwrap();
+    app.chat.active.choice = Choice::first(&app.prefs.providers);
+    app.chat
+        .active
+        .entries
+        .push(Entry::User("Первый вопрос".into()));
+    let before = std::fs::read(&prefs).unwrap();
+    app.prefs.dir = Some(prefs.clone());
+    app.open_ai_settings(Setup::Api);
+    let mut w = Window::new(&mut app, vec2(1440., 900.));
+    w.click(&mut app, "http://127.0.0.1:1234/v1/chat/completions");
+    w.key(&mut app, Key::A, egui::Modifiers::COMMAND);
+    w.text(&mut app, "http://127.0.0.1:11434/v1");
+    w.click(&mut app, "Сохранить профиль");
+    assert!(w.shows("Не удалось записать настройки"));
+    assert!(!w.shows(&secret));
+    assert_eq!(std::fs::read(&prefs).unwrap(), before);
+    assert_eq!(app.prefs.providers[0].base_url, "http://127.0.0.1:1234/v1");
+    assert!(app.chat.key_for(&app.prefs.providers[0]).as_str() == secret);
+    assert_eq!(app.chat.active.entries.len(), 1);
+    w.click(&mut app, "Отмена");
+    assert!(app.dialog.is_none());
 }

@@ -1429,7 +1429,14 @@ impl eframe::App for Editor {
                         | "assistant-settings"
                         | "assistant-empty")
                 ) {
-                    assert!(self.view == View::Chat || self.board.assistant);
+                    if matches!(
+                        std::env::var("TAMUS_TEST_VIEW").as_deref(),
+                        Ok("assistant-mcp" | "assistant-settings")
+                    ) {
+                        assert!(matches!(self.dialog, Some(Dialog::Settings(_))));
+                    } else {
+                        assert!(self.view == View::Chat || self.board.assistant);
+                    }
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("updates") {
                     assert!(matches!(self.dialog, Some(Dialog::Update)));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("about") {

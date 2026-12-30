@@ -1000,10 +1000,12 @@ pub(super) fn disclosure(hit: &egui::Response, open: bool) -> bool {
 }
 
 pub fn nav_item(ui: &mut Ui, icon: Glyph, name: &str, active: bool) -> egui::Response {
-    let (r, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 31.), egui::Sense::click());
+    let (r, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), ui.spacing().interact_size.y.max(31.)),
+        egui::Sense::click(),
+    );
     selectable_name(&response, name, active);
-    if active || response.hovered() {
+    if active || response.hovered() || response.has_focus() {
         ui.painter().rect_filled(
             r,
             5.,
@@ -1021,18 +1023,18 @@ pub fn nav_item(ui: &mut Ui, icon: Glyph, name: &str, active: bool) -> egui::Res
     };
     glyph(
         ui.painter(),
-        Rect::from_min_size(pos2(r.left() + 8., r.top() + 6.), Vec2::splat(18.)),
+        Rect::from_center_size(r.left_center() + vec2(19., 0.), Vec2::splat(18.)),
         c,
         icon,
     );
     label_at(
         ui,
-        r.left_center() + vec2(35., 0.),
+        r.left_center() + vec2(39., 0.),
         r.right() - 6.,
         name,
         14.,
         active,
-        c,
+        palette().ink,
     );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -1159,4 +1161,132 @@ impl super::Editor {
             self.toggle_theme(ui.ctx());
         }
     }
+}
+
+/// A shared settings row. The field receives all the space after the label.
+pub(super) fn setting<R>(
+    ui: &mut Ui,
+    name: &str,
+    width: f32,
+    contents: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.;
+        let (r, _) = ui.allocate_exact_size(vec2(width - 6., 32.), egui::Sense::hover());
+        label_at(
+            ui,
+            r.left_center() + vec2(2., 0.),
+            r.right() - 1.,
+            name,
+            14.,
+            false,
+            palette().ink,
+        );
+        contents(ui)
+    })
+    .inner
+}
+
+pub(super) fn input(value: &mut String, width: f32) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(value)
+        .margin(egui::Margin::symmetric(10, 7))
+        .desired_width((width - 20.).max(40.))
+}
+
+pub(super) fn dialog_button(
+    ui: &mut Ui,
+    icon: Option<Glyph>,
+    label: &str,
+    main: bool,
+) -> egui::Response {
+    let c = palette();
+    let color = if main { Color::WHITE } else { c.ink };
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), FontId::proportional(14.), color);
+    let extra = if icon.is_some() { 26. } else { 0. };
+    let w = (text.size().x + extra + 30.)
+        .min(ui.available_width())
+        .max(24.);
+    let (r, hit) = ui.allocate_exact_size(vec2(w, 34.), egui::Sense::click());
+    hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, hit.enabled(), label));
+    let hot = hit.hovered() || hit.has_focus();
+    let fill = match (main, hot) {
+        (true, true) => c.accent,
+        (true, false) => c.primary,
+        (false, true) => c.board,
+        (false, false) => c.paper,
+    };
+    ui.painter().rect(
+        r,
+        5.,
+        fill,
+        Stroke::new(1_f32, if main || hot { c.accent } else { c.edge }),
+        StrokeKind::Inside,
+    );
+    let mut at = r.center() - vec2(((text.size().x + extra) * 0.5).min(w / 2. - 6.), 0.);
+    if let Some(icon) = icon {
+        glyph(
+            ui.painter(),
+            Rect::from_center_size(at + vec2(9., 0.), Vec2::splat(18.)),
+            color,
+            icon,
+        );
+        at.x += extra;
+    }
+    let short = label_at(ui, at, r.right() - 4., label, 14., false, color);
+    let hit = hit.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if short { hit.on_hover_text(label) } else { hit }
+}
+
+/// Keep the divider flush with the selected tab underline.
+pub(super) fn settings_tabs(ui: &mut Ui, buttons: impl FnOnce(&mut Ui)) {
+    let line = ui.painter().add(egui::Shape::Noop);
+    let response = ui
+        .horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8., 3.);
+            buttons(ui);
+        })
+        .response;
+    let r = response.rect;
+    ui.painter().set(
+        line,
+        egui::Shape::hline(
+            ui.max_rect().x_range(),
+            r.bottom() - 0.5,
+            Stroke::new(1_f32, palette().edge),
+        ),
+    );
+    ui.add_space(11.);
+}
+
+/// A text entry and its list button share a border, but keep independent
+/// keyboard focus and accessibility actions.
+pub(super) fn drop_input(
+    ui: &mut Ui,
+    edit: egui::TextEdit<'_>,
+    help: &str,
+) -> (egui::Response, egui::Response) {
+    let c = palette();
+    let w = ui.available_width();
+    let background = ui.painter().add(egui::Shape::Noop);
+    let response = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        let entry = ui.add(edit.frame(false));
+        let button = tool(ui, Glyph::Chevron, help, false);
+        (entry, button)
+    });
+    let (entry, button) = response.inner;
+    let active = entry.has_focus() || button.has_focus() || entry.hovered() || button.hovered();
+    let mut r = response.response.rect;
+    r.set_width(w);
+    let border = Stroke::new(1_f32, if active { c.accent } else { c.edge });
+    ui.painter().set(
+        background,
+        egui::Shape::Vec(vec![
+            egui::Shape::rect_filled(r, 5., c.base),
+            egui::Shape::rect_stroke(r, 5., border, StrokeKind::Inside),
+        ]),
+    );
+    (entry, button)
 }
