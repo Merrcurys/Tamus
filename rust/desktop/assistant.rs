@@ -92,6 +92,9 @@ enum Access {
     Isolated,
     Project,
     Revoked,
+    // A changed or removed endpoint must not get a pending draft or
+    // a conversation belonging to its predecessor, even on an ID match.
+    Archived,
 }
 
 struct Thread {
@@ -225,7 +228,7 @@ impl Chat {
     }
     fn can_message(&self) -> bool {
         !self.busy()
-            && self.active.access != Access::Revoked
+            && matches!(self.active.access, Access::Isolated | Access::Project)
             && self.active.parked.is_none()
             && self
                 .review
@@ -291,7 +294,8 @@ impl Chat {
         self.error = None;
     }
     fn set_access(&mut self, share: bool) {
-        if self.locked() || share == self.active.shared() {
+        if self.locked() || self.active.access == Access::Archived || share == self.active.shared()
+        {
             return;
         }
         if share {
@@ -312,6 +316,10 @@ impl Chat {
         if self.busy() {
             return;
         }
+        if self.active.access == Access::Archived {
+            self.fresh(Source::Api, choice);
+            return;
+        }
         if self.active.choice.as_ref().map(|c| &c.provider) != choice.as_ref().map(|c| &c.provider)
             && (!self.active.entries.is_empty()
                 || self.active.shared()
@@ -329,7 +337,11 @@ impl Chat {
         if self.active.source == source || self.busy() {
             return;
         }
-        if let Some(i) = self.other.iter().position(|t| t.source == source) {
+        if let Some(i) = self
+            .other
+            .iter()
+            .position(|t| t.source == source && t.access != Access::Archived)
+        {
             self.activate_thread(i);
         } else {
             self.fresh(source, self.active.choice.clone());
@@ -350,7 +362,9 @@ impl Chat {
             let title = |t: &Thread| {
                 format!(
                     "{}  ·  {}",
-                    if t.source == Source::Mcp {
+                    if t.access == Access::Archived {
+                        "Архив"
+                    } else if t.source == Source::Mcp {
                         "MCP"
                     } else {
                         "ИИ"

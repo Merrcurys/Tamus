@@ -938,9 +938,15 @@ impl Review {
             .clicked()
     }
 
-    fn card_actions(&mut self, ui: &mut Ui, preview: bool, action: &mut ResponseAction) {
+    fn card_actions(
+        &mut self,
+        ui: &mut Ui,
+        preview: bool,
+        refine: bool,
+        action: &mut ResponseAction,
+    ) {
         ui.horizontal(|ui| {
-            if self.from_inbox {
+            if !refine {
                 if ui.button("Отклонить").clicked() {
                     *action = ResponseAction::Reject;
                 }
@@ -983,7 +989,13 @@ impl Review {
         });
     }
 
-    pub(super) fn card(&mut self, ui: &mut Ui, preview: bool, history: bool) -> ResponseAction {
+    pub(super) fn card(
+        &mut self,
+        ui: &mut Ui,
+        preview: bool,
+        history: bool,
+        refine: bool,
+    ) -> ResponseAction {
         let c = palette();
         let mut action = ResponseAction::None;
         let mut select = None;
@@ -1037,7 +1049,7 @@ impl Review {
                     });
                 }
                 ui.separator();
-                self.card_actions(ui, preview, &mut action);
+                self.card_actions(ui, preview, refine, &mut action);
             });
         if let Some(target) = select {
             self.select(page, Some(target));

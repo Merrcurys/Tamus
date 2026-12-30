@@ -761,7 +761,7 @@ impl Profiles {
         old: &[Profile],
         next: &[Profile],
         select: bool,
-    ) {
+    ) -> bool {
         let active = self
             .fields
             .get(self.active)
@@ -776,16 +776,34 @@ impl Profiles {
                 })
             })
         };
-        let attached = |t: &Thread| {
+        let lost_endpoint = |t: &Thread| {
             t.source == Source::Api && t.choice.as_ref().is_some_and(|c| !valid(&c.provider))
         };
-        chat.other.retain(|t| !attached(t));
-        if attached(&chat.active) {
-            chat.active = Thread::default();
-            chat.review = None;
-            chat.previous.clear();
-            chat.show_project();
+        // Preserve the reviewed version locally on an endpoint change,
+        // including a draft in a background conversation. Do not retain
+        // a provider ID which may later be reused for a different server.
+        if lost_endpoint(&chat.active) {
+            if chat.has_draft() || chat.active.parked.is_some() {
+                chat.fresh(Source::Api, None);
+            } else {
+                chat.active = Thread::default();
+                chat.error = None;
+                chat.show_project();
+            }
         }
+        let mut archived = false;
+        chat.other.retain_mut(|t| {
+            if !lost_endpoint(t) {
+                return true;
+            }
+            if t.parked.is_none() {
+                return false;
+            }
+            t.choice = None;
+            t.access = Access::Archived;
+            archived = true;
+            true
+        });
         if chat.verified.as_ref().is_some_and(|c| {
             !valid(&c.provider)
                 || !self
@@ -824,5 +842,6 @@ impl Profiles {
             chat.switch_provider(choice);
             chat.focus = true;
         }
+        archived
     }
 }

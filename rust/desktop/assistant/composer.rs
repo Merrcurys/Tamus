@@ -324,6 +324,13 @@ impl Chat {
     }
 
     fn compose(&mut self, ui: &mut Ui, editor: &Editor) {
+        if self.active.access == Access::Archived {
+            ui.label(subtle("Профиль изменён или удалён. Архив доступен только на этом устройстве до закрытия проекта."));
+            if dialog_button(ui, Some(Glyph::Plus), "Новый чат", false).clicked() {
+                self.fresh(Source::Api, Choice::first(&editor.prefs.providers));
+            }
+            return;
+        }
         let api = self.active.source == Source::Api;
         let ready = if api {
             self.active
@@ -457,7 +464,7 @@ impl Chat {
 
     fn messages(&mut self, ui: &mut Ui) -> ResponseAction {
         let busy = self.busy();
-        let retry = self.can_message();
+        let can_message = self.can_message();
         let preview = self.screen == Screen::Review;
         let mut action = ResponseAction::None;
         let entries = &self.active.entries;
@@ -491,7 +498,7 @@ impl Chat {
                     }
                     if let Some(r) = card {
                         ui.add_space(3.);
-                        let result = r.card(ui, preview, !self.previous.is_empty());
+                        let result = r.card(ui, preview, !self.previous.is_empty(), can_message);
                         if result != ResponseAction::None {
                             action = result;
                         }
@@ -501,7 +508,9 @@ impl Chat {
                         {
                             ui.ctx().copy_text(text.clone());
                         }
-                        if compact && tool(ui, Glyph::Remove, "Отклонить черновик", false).clicked()
+                        if compact
+                            && can_message
+                            && tool(ui, Glyph::Remove, "Отклонить черновик", false).clicked()
                         {
                             action = ResponseAction::Reject;
                         }
@@ -521,7 +530,7 @@ impl Chat {
                 }
                 Entry::Error(message) => {
                     ui.colored_label(palette().danger, message);
-                    if retry && i == last && ui.button("Повторить").clicked() {
+                    if can_message && i == last && ui.button("Повторить").clicked() {
                         action = ResponseAction::Retry;
                     }
                 }
@@ -537,14 +546,14 @@ impl Chat {
                 },
             );
             let steps = r.steps(ui);
-            let result = r.card(ui, preview, !self.previous.is_empty());
+            let result = r.card(ui, preview, !self.previous.is_empty(), can_message);
             if steps != ResponseAction::None {
                 action = steps;
             }
             if result != ResponseAction::None {
                 action = result;
             }
-            if !r.from_inbox && ui.button("Отклонить").clicked() {
+            if can_message && ui.button("Отклонить").clicked() {
                 action = ResponseAction::Reject;
             }
         }
@@ -573,7 +582,10 @@ impl Chat {
     }
 
     pub(super) fn conversation(&mut self, ui: &mut Ui, editor: &mut Editor) {
-        if self.active.choice.is_none() && self.active.entries.is_empty() {
+        if self.active.choice.is_none()
+            && self.active.entries.is_empty()
+            && self.active.access != Access::Archived
+        {
             self.active.choice = Choice::first(&editor.prefs.providers);
         }
         if editor.view == View::Chat {

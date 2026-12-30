@@ -865,6 +865,63 @@ fn manual_profile_probe_is_get_only_and_an_address_change_forgets_the_session_ke
 }
 
 #[test]
+fn changing_an_endpoint_preserves_active_and_parked_drafts_offline_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = editing(dir.path());
+    let api = provider::Api::Compatible;
+    app.prefs.providers.push(Profile {
+        name: "Локальный".into(),
+        id: "local".into(),
+        api,
+        base_url: "http://127.0.0.1:1234/v1".into(),
+        models: vec![Model::manual(api, "first").unwrap()],
+        json_only: false,
+    });
+    let choice = Choice::first(&app.prefs.providers);
+    app.switch(View::Chat);
+    app.chat.active.choice = choice.clone();
+    complete_draft(&mut app.chat, "фоновый", order_draft());
+    app.chat.fresh(Source::Api, choice);
+    complete_draft(&mut app.chat, "активный", order_draft());
+    app.chat.active.input = "Не отправлять".into();
+    let before = app.project().rsf().unwrap();
+    app.open_ai_settings(Setup::Api);
+    let mut w = Window::new(&mut app, vec2(1440., 900.));
+    w.click(&mut app, "http://127.0.0.1:1234/v1/chat/completions");
+    w.key(&mut app, Key::A, egui::Modifiers::COMMAND);
+    w.text(&mut app, "http://127.0.0.1:11434/v1");
+    w.click(&mut app, "Сохранить профиль");
+    assert!(app.dialog.is_none());
+    assert_eq!(app.chat.other.len(), 2);
+    assert!(
+        app.chat
+            .other
+            .iter()
+            .all(|t| t.access == Access::Archived && t.choice.is_none() && t.parked.is_some())
+    );
+    assert!(app.chat.active.entries.is_empty() && app.chat.active.input.is_empty());
+    assert!(!app.chat.active.shared() && !app.chat.has_draft());
+    w.accessible_button(&mut app, "Чаты проекта");
+    w.click(&mut app, "Архив  ·  Вопрос активный");
+    w.redraw(&mut app);
+    assert!(app.in_draft() && w.shows("Архив доступен"));
+    assert!(!w.shows("Уточнить") && !w.shows("Доступ к проекту"));
+    assert!(app.chat.active.choice.is_none() && !app.chat.can_message());
+    let ctx = Context::default();
+    assert!(app.chat.start(&ctx, &app.doc, &app.prefs).is_err());
+    assert_eq!(app.project().rsf().unwrap(), before);
+    w.click(&mut app, "Добавить модель");
+    assert_eq!(app.doc.page().unwrap().blocks[1].name, "Собрать заказ");
+    app.chat.set_access(true);
+    assert!(!app.chat.can_message() && !app.chat.active.shared());
+    w.click(&mut app, "Новый чат");
+    assert!(app.chat.active.input.is_empty() && app.chat.can_message());
+    assert_eq!(app.chat.active.turns("Другая задача").len(), 1);
+    assert!(app.doc.undo() && !app.doc.dirty());
+    assert_eq!(app.project().rsf().unwrap(), before);
+}
+
+#[test]
 fn failed_save_preserves_previous_profile_key_and_active_conversation() {
     let tmp = tempfile::tempdir().unwrap();
     let prefs = tmp.path().join("preferences.json");

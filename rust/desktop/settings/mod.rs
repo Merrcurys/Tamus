@@ -362,11 +362,13 @@ impl Editor {
             }
             return Err(e);
         }
-        if let Some(old) = old {
+        let archived = old.is_some_and(|old| {
             f.api
-                .saved(&mut self.chat, &old, &self.prefs.providers, api);
-        }
-        self.notify(if self.prefs.dir.is_some() {
+                .saved(&mut self.chat, &old, &self.prefs.providers, api)
+        });
+        self.notify(if archived {
+            "Профиль изменён. Прежние черновики доступны в «Чатах проекта» до закрытия проекта."
+        } else if self.prefs.dir.is_some() {
             "Настройки сохранены"
         } else {
             "Настройки действуют до выхода из Tamus"
