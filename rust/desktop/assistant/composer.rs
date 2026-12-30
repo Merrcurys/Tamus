@@ -183,7 +183,7 @@ impl Chat {
         }
         ui.add_space(12.);
         section(ui, "Примеры запросов");
-        for (g, title, prompt) in [
+        let examples = [
             (
                 Glyph::Process,
                 "Новая IDEF0",
@@ -194,12 +194,13 @@ impl Chat {
                 "Потоки данных",
                 "Создай DFD для библиотеки. Покажи читателя, выдачу книг и каталог.",
             ),
-            (
-                Glyph::File,
-                "Правка листа",
-                "На текущем листе измени формат на A3 и предложи единый стиль блоков и стрелок.",
-            ),
-        ] {
+        ];
+        let edit = self.active.shared().then_some((
+            Glyph::File,
+            "Правка листа",
+            "На текущем листе измени формат на A3 и предложи единый стиль блоков и стрелок.",
+        ));
+        for (g, title, prompt) in examples.into_iter().chain(edit) {
             if theme::action(ui, g, title, "")
                 .on_hover_text(prompt)
                 .clicked()

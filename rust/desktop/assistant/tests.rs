@@ -57,8 +57,9 @@ fn editor_tab_mcp_request_to_review_edit_and_undo() {
     assert!(Path::new(config["command"].as_str().unwrap()).is_absolute());
     assert!(channel.starts_with(&dir));
     w.click(&mut app, "Перейти в чат");
+    assert!(!w.shows("Правка листа"));
     w.click(&mut app, "Доступ к проекту");
-    assert!(app.chat.active.shared());
+    assert!(app.chat.active.shared() && w.shows("Правка листа"));
     app.chat.active.input = "Укажи новое имя автора и статус".to_owned();
     w.redraw(&mut app);
     w.accessible_button(&mut app, "Отправить");
@@ -259,6 +260,7 @@ fn json_mode_has_one_isolation_label_and_missing_usage_is_not_a_zero_cost() {
     app.switch(View::Chat);
     let mut w = Window::new(&mut app, vec2(1440., 900.));
     assert!(w.shows("JSON · изолированный черновик"));
+    assert!(w.shows("Новая IDEF0") && !w.shows("Правка листа"));
     assert!(!w.shows("Только черновик") && !w.shows("Доступ к проекту"));
     app.chat.complete(
         "Тест".into(),
