@@ -50,7 +50,7 @@ impl CanvasStyle {
         let header = (r.h * 0.37).min(28.);
         let space = body.h - header;
         let size = if plain {
-            (15. / zoom).clamp(14., 18.)
+            (16. / zoom).clamp(15., 18.)
         } else {
             f64::from(font.size.clamp(4, 240))
         };
@@ -176,7 +176,7 @@ impl CanvasStyle {
             };
             if a.font == Font::default() && a.name.lines().count() == 1 {
                 // A manual caption is also a mouse target. Its box is fixed.
-                for size in [14, 13, 12] {
+                for size in [15, 14, 13, 12] {
                     if path.label.h >= f64::from(size) * 1.06
                         && measure(&a.name, f64::from(size), 0) <= path.label.w - 3.
                     {

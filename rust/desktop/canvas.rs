@@ -1337,7 +1337,17 @@ impl Editor {
                         ),
                     );
                     dot(*first, palette().accent);
-                    dot(*last, palette().accent);
+                    // In the working view the coloured arrowhead is itself
+                    // the target. An opaque handle would obscure its direction.
+                    if self.canvas.original || matches!(a.b, End::Joint(..) | End::Free(..)) {
+                        dot(*last, palette().accent);
+                    } else if self
+                        .canvas
+                        .cursor
+                        .is_some_and(|q| q.distance(*last) < t.threshold())
+                    {
+                        p.circle_stroke(t.point(*last), 6., pen);
+                    }
                 }
                 if a.hidden
                     || a.name.is_empty()

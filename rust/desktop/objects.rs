@@ -345,7 +345,7 @@ impl Objects {
                 b.left_center() + vec2(10., 0.),
                 b.right() - 3.,
                 t,
-                13.,
+                if w >= 675. { 14. } else { 13. },
                 true,
                 palette().ink,
             );
@@ -379,9 +379,14 @@ impl Objects {
                 let row = &self.rows[index];
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
                 let edit = self.edit.as_ref().is_some_and(|e| e.target == row.target);
+                let object = match row.target {
+                    Selection::Arrow(id) | Selection::Block(id) => id,
+                    Selection::Note(_) => unreachable!(),
+                };
+                let key = (doc.page_id(), self.blocks, object);
                 let hit = ui.interact(
                     r,
-                    ui.id().with(("row", index)),
+                    ui.id().with(("row", key)),
                     if edit { Sense::hover() } else { Sense::click() },
                 );
                 let selected = doc.selection().contains(&row.target);
@@ -423,7 +428,7 @@ impl Objects {
                         && let Some(e) = &mut self.edit
                     {
                         let field = egui::TextEdit::singleline(&mut e.name)
-                            .id_salt(("object-name", index))
+                            .id_salt(("object-name", key, e.revision))
                             .desired_width(b.width() - 6.)
                             .clip_text(true);
                         let response = ui.put(b.shrink(1.), field);
@@ -477,7 +482,7 @@ impl Objects {
                         at,
                         b.right() - 6.,
                         &v.replace(['\r', '\n'], " "),
-                        13.,
+                        if w >= 675. { 14. } else { 13. },
                         false,
                         palette().ink,
                     );

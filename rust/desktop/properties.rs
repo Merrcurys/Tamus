@@ -55,85 +55,136 @@ pub(super) fn font(ui: &mut Ui, font: &mut model::Font, ink: &mut u32) {
             }
         });
 }
-fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
+fn stroke_preview(ui: &Ui, r: egui::Rect, kind: &tamus::line::Kind, dash: &str) {
     use tamus::line::Kind;
-    section(ui, "Линия");
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 5.;
-        let w = (ui.available_width() - 10.) / 3.;
-        for kind in [Kind::Basic, Kind::Way, Kind::Arrowed] {
-            let (r, response) = ui.allocate_exact_size(vec2(w, 31.), egui::Sense::click());
-            let active = a.stroke.kind == kind;
-            let col = if active {
-                palette().accent
-            } else {
-                palette().ink
+    let c = palette().ink;
+    let start = r.left_center() + vec2(12., 0.);
+    let end = r.right_center() - vec2(31., 0.);
+    if !kind.repeated() {
+        let pen = Stroke::new(1.7_f32, c);
+        if dash.is_empty() {
+            ui.painter().line_segment([start, end], pen);
+        } else {
+            let (marks, gaps): (&[f32], &[f32]) = match dash {
+                "2,3" => (&[2.], &[3.]),
+                "10,4,2,4" => (&[10., 2.], &[4., 4.]),
+                _ => (&[8.], &[5.]),
             };
-            let bg = if active {
-                palette().select
-            } else if response.hovered() {
-                palette().base
-            } else {
-                palette().paper
-            };
-            let p = ui.painter();
-            p.rect(
-                r,
-                6.,
-                bg,
-                Stroke::new(
-                    1_f32,
-                    if active {
-                        palette().accent
-                    } else {
-                        palette().line
-                    },
-                ),
-                StrokeKind::Inside,
-            );
-            let start = r.left_center() + vec2(8., 0.);
-            let end = r.right_center() - vec2(8., 0.);
-            if !kind.repeated() {
-                p.line_segment([start, end - vec2(4., 0.)], Stroke::new(1.7_f32, col));
-                p.add(egui::Shape::convex_polygon(
-                    vec![end, end - vec2(8., 4.), end - vec2(8., -4.)],
-                    col,
+            let pieces = egui::Shape::dashed_line_with_offset(&[start, end], pen, marks, gaps, 0.);
+            ui.painter().extend(pieces);
+        }
+        return;
+    }
+    let step = (end.x - start.x) / 5.;
+    for i in 0..5 {
+        let a = start + vec2(i as f32 * step, 0.);
+        let tip = a + vec2(step - 1., 0.);
+        if *kind == Kind::Way {
+            let mid = a + vec2(step * 0.44, 0.);
+            for side in [-4_f32, 4.] {
+                let dy = vec2(0., side);
+                ui.painter().add(egui::Shape::convex_polygon(
+                    vec![a + dy, mid + dy, tip, mid],
+                    c,
                     Stroke::NONE,
                 ));
-            } else {
-                let step = (end.x - start.x) / 4.;
-                for i in 0..4 {
-                    let a = start + vec2(i as f32 * step, 0.);
-                    let tip = a + vec2(step - 1., 0.);
-                    if kind == Kind::Way {
-                        let mid = a + vec2(step * 0.44, 0.);
-                        for side in [-4_f32, 4.] {
-                            let dy = vec2(0., side);
-                            p.add(egui::Shape::convex_polygon(
-                                vec![a + dy, mid + dy, tip, mid],
-                                col,
-                                Stroke::NONE,
-                            ));
-                        }
-                    } else {
-                        p.add(egui::Shape::convex_polygon(
-                            vec![a + vec2(0., -4.), tip, a + vec2(0., 4.)],
-                            col,
-                            Stroke::NONE,
-                        ));
-                    }
+            }
+        } else {
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![a + vec2(0., -4.), tip, a + vec2(0., 4.)],
+                c,
+                Stroke::NONE,
+            ));
+        }
+    }
+}
+
+fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
+    use tamus::line::Kind;
+    let patterns = [
+        ("", "Сплошная"),
+        ("8,5", "Штриховая"),
+        ("2,3", "Точки"),
+        ("10,4,2,4", "Штрихпунктир"),
+    ];
+    ui.horizontal(|ui| {
+        ui.spacing_mut().interact_size.y = 30.;
+        let basic = a.stroke.kind == Kind::Basic;
+        let width = (ui.available_width() - if basic { 82. } else { 0. }).max(87.);
+        let (r, hit) = ui.allocate_exact_size(vec2(width, 30.), egui::Sense::click());
+        let title = if basic {
+            patterns
+                .iter()
+                .find(|p| a.dash == p.0)
+                .map_or("Другая линия", |p| p.1)
+        } else {
+            a.stroke.kind.title()
+        };
+        let hint = format!("Стиль линии · {title}");
+        hit.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, hit.enabled(), &hint)
+        });
+        let color = if hit.hovered() || hit.has_focus() {
+            palette().accent
+        } else {
+            palette().edge
+        };
+        ui.painter().rect(
+            r,
+            5.,
+            palette().base,
+            Stroke::new(1_f32, color),
+            StrokeKind::Inside,
+        );
+        glyph(
+            ui.painter(),
+            egui::Rect::from_center_size(r.right_center() - vec2(15., 0.), Vec2::splat(15.)),
+            palette().ink,
+            Glyph::Chevron,
+        );
+        stroke_preview(ui, r, &a.stroke.kind, &a.dash);
+        egui::Popup::menu(&hit).show(|ui| {
+            ui.set_min_width(width.max(164.));
+            for (pattern, title) in patterns {
+                if ui
+                    .selectable_label(basic && a.dash == pattern, title)
+                    .clicked()
+                {
+                    a.stroke.kind = Kind::Basic;
+                    a.dash = pattern.to_owned();
+                    ui.close();
                 }
             }
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(egui::WidgetType::Button, true, active, kind.title())
-            });
-            if response
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(kind.title())
-                .clicked()
+            if !basic
+                && !patterns.iter().any(|p| p.0 == a.dash)
+                && ui.button("Сохранённый штрих").clicked()
             {
-                a.stroke.kind = kind;
+                a.stroke.kind = Kind::Basic;
+                ui.close();
             }
+            ui.separator();
+            for kind in [Kind::Way, Kind::Arrowed] {
+                if ui
+                    .selectable_label(a.stroke.kind == kind, kind.title())
+                    .clicked()
+                {
+                    a.stroke.kind = kind;
+                    ui.close();
+                }
+            }
+        });
+        hit.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(hint);
+        if basic {
+            ui.add_sized(
+                vec2(ui.available_width(), 30.),
+                DragValue::new(&mut a.width)
+                    .range(0.1..=50.)
+                    .clamp_existing_to_range(false)
+                    .speed(0.1)
+                    .suffix(" пт"),
+            )
+            .on_hover_text("Толщина линии в пунктах");
         }
     });
     if a.stroke.kind.repeated() {
@@ -159,33 +210,6 @@ fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
             a.stroke.kind.title()
         )));
     } else {
-        ui.horizontal(|ui| {
-            ui.add(
-                DragValue::new(&mut a.width)
-                    .range(0.1..=50.)
-                    .speed(0.1)
-                    .suffix(" пт"),
-            );
-            let options = [
-                ("", "Сплошная"),
-                ("8,5", "Штриховая"),
-                ("2,3", "Точки"),
-                ("10,4,2,4", "Штрихпунктир"),
-            ];
-            ComboBox::from_id_salt("dash")
-                .width(ui.available_width())
-                .selected_text(
-                    options
-                        .iter()
-                        .find(|opt| opt.0 == a.dash)
-                        .map_or("Другая", |o| o.1),
-                )
-                .show_ui(ui, |ui| {
-                    for (value, title) in options {
-                        ui.selectable_value(&mut a.dash, value.into(), title);
-                    }
-                });
-        });
         CollapsingHeader::new("Концы и стыки")
             .id_salt(("stroke", a.id))
             .show(ui, |ui| {
@@ -550,8 +574,17 @@ impl Editor {
             CollapsingHeader::new(bold("Маршрут", 15.))
                 .default_open(true)
                 .show_unindented(ui, |ui| {
+                    let branched = route.ends.iter().any(|set| set.len() > 1);
                     let mut last = None;
                     for (i, items) in route.ends.iter().enumerate() {
+                        if branched {
+                            let group = if i == 0 {
+                                "Источники"
+                            } else {
+                                "Получатели"
+                            };
+                            ui.label(subtle(format!("{group} · {}", items.len())));
+                        }
                         let color = if i == 0 { c.success } else { c.accent };
                         if items.is_empty() {
                             ui.label(subtle("Нет конечного объекта"));
@@ -567,7 +600,7 @@ impl Editor {
                                 "Получатель".into()
                             };
                             let (r, hit) = ui.allocate_exact_size(
-                                vec2(ui.available_width(), 53.),
+                                vec2(ui.available_width(), if branched { 41. } else { 53. }),
                                 egui::Sense::click(),
                             );
                             let p = ui.painter();
@@ -575,7 +608,9 @@ impl Editor {
                                 p.rect_filled(r, 4., c.board);
                             }
                             let center = r.left_center() + vec2(39., 0.);
-                            if let Some(prev) = last {
+                            if let Some(prev) = last
+                                && !branched
+                            {
                                 let end = center - vec2(0., 10.);
                                 let pen = Stroke::new(1.4_f32, c.muted);
                                 p.line_segment([prev, end], pen);
@@ -627,7 +662,7 @@ impl Editor {
                             }
                         }
                         if i == 0 {
-                            ui.add_space(22.);
+                            ui.add_space(if branched { 6. } else { 22. });
                         }
                     }
                     ui.add_space(3.);
@@ -1067,6 +1102,46 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn line_menu_keeps_customizations_and_creates_one_undo_for_each_choice() {
+        use crate::desktop::test_window::Window;
+        use tamus::line::Kind;
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let sheet = app.doc.page().unwrap().blocks[0].id;
+        let id = app
+            .project()
+            .page(sheet)
+            .unwrap()
+            .arrows
+            .iter()
+            .find(|a| a.name == "Заявка")
+            .unwrap()
+            .id;
+        app.go_tab(sheet, Some(Selection::Arrow(id)), true);
+        let mut w = Window::new(&mut app, vec2(1440., 900.));
+        let arrow = |app: &Editor| app.doc.page().unwrap().arrow(id).unwrap().clone();
+        let original = arrow(&app);
+        w.accessible_button(&mut app, "Стиль линии · Сплошная");
+        w.click(&mut app, "Штриховая");
+        let mut expected = original.clone();
+        expected.dash = "8,5".into();
+        assert_eq!(arrow(&app), expected);
+        w.accessible_button(&mut app, "Стиль линии · Штриховая");
+        w.click(&mut app, "Шевроны");
+        assert_eq!(arrow(&app).stroke.kind, Kind::Way);
+        assert!(arrow(&app).dash == expected.dash);
+        app.history(false);
+        assert_eq!(arrow(&app), expected);
+        app.history(false);
+        assert_eq!(arrow(&app), original);
+        assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
+        app.history(true);
+        assert_eq!(arrow(&app), expected);
+        app.history(true);
+        assert_eq!(arrow(&app).stroke.kind, Kind::Way);
+    }
+
     #[test]
     fn typed_coordinates_update_materialized_routes_and_reorder_once() {
         let project = Project::demo();
