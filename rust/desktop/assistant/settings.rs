@@ -444,7 +444,10 @@ impl Fields {
             // resurrect a previous provider's secret in a new form.
             let field = input(&mut self.key, w)
                 .password(true)
-                .hint_text("Необязательно для локальных моделей")
+                .hint_text(match self.preset {
+                    Preset::OpenAI | Preset::Responses | Preset::Anthropic => "Введите ключ API",
+                    _ => "Необязательно для локальных моделей",
+                })
                 .id_salt((
                     "provider-key",
                     self.profile.id.as_str(),

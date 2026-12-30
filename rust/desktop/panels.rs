@@ -57,7 +57,12 @@ pub(super) fn tree_row(
         );
     }
     let indent = ((r.width() - 172.) / 4.).clamp(10., 16.);
-    let origin = r.left_center() + vec2(10. + depth as f32 * indent, 0.);
+    let inset = if open.is_none() && r.width() < 235. {
+        3.
+    } else {
+        10.
+    };
+    let origin = r.left_center() + vec2(inset + depth as f32 * indent, 0.);
     if let Some(open) = open {
         glyph(
             ui.painter(),
@@ -77,7 +82,7 @@ pub(super) fn tree_row(
         origin + vec2(38., 0.),
         r.right() - 3.,
         name,
-        14.,
+        if r.width() < 200. { 13. } else { 14. },
         depth == 0 || selected,
         palette().ink,
     );

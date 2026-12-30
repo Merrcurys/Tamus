@@ -142,6 +142,33 @@ impl CanvasStyle {
         svg.1 = style;
     }
 
+    /// Make a regular tip legible at fit-to-window zoom. Keep its apex
+    /// on the Ramus port and stay inside the final straight segment.
+    fn tip(self, svg: &mut Svg, points: &[Point], color: u32, selected: bool) {
+        let Some(&tip) = points.last() else { return };
+        let Some(&start) = points.iter().rev().find(|p| p.distance(tip) > 0.01) else {
+            return;
+        };
+        let length = tip.distance(start);
+        let zoom = f64::from(self.zoom);
+        let size = (if selected { 12. } else { 10. } / zoom)
+            .min(14.)
+            .min(length - 1.);
+        if size <= 8. {
+            return;
+        }
+        let dir = (tip - start) * (1. / length);
+        let normal = Point::new(dir.y, -dir.x) * (size * 0.46);
+        let base = tip - dir * size;
+        let (a, b) = (base + normal, base - normal);
+        write!(
+            svg.0,
+            r##"<path d="M{} {}L{} {}L{} {}Z" fill="#{color:06x}" stroke="none"/>"##,
+            tip.x, tip.y, a.x, a.y, b.x, b.y
+        )
+        .unwrap();
+    }
+
     fn compose(self, m: &Model, p: &Page) -> (String, Vec<ArrowGeometry>, preview::Parts) {
         let (w, h) = (p.area().w, p.area().h + TOP + BOTTOM);
         let mut svg = Svg(
@@ -177,6 +204,16 @@ impl CanvasStyle {
                 line.width = (if selected { 2.35 } else { 1.65 } / zoom).clamp(1.2, 3.2);
             }
             svg.arrow(p.id, &line, &path.points, &links, &nodes);
+            if a.width == 1.
+                && !a.stroke.kind.repeated()
+                && matches!(a.b, End::Block(..) | End::Border(..))
+                && matches!(
+                    links.state(Port::new(p.id, a.id, 1)),
+                    Interface::Local | Interface::Linked(_)
+                )
+            {
+                self.tip(&mut svg, &path.points, line.color, selected);
+            }
             parts.breaks.push(svg.0.len());
         }
         let mut stores = 0;
@@ -212,11 +249,13 @@ impl CanvasStyle {
             };
             if a.font == Font::default() && a.name.lines().count() == 1 {
                 // A manual caption is also a mouse target. Its box is fixed.
+                let weight = i32::from(self.arrow == Some(a.id));
                 for size in [15, 14, 13, 12] {
-                    if path.label.h >= f64::from(size) * 1.06
-                        && measure(&a.name, f64::from(size), 0) <= path.label.w - 3.
+                    if path.label.h >= f64::from(size) * 1.08
+                        && measure(&a.name, f64::from(size), weight) <= path.label.w - 3.
                     {
                         label.font.size = size;
+                        label.font.style = weight;
                         break;
                     }
                 }
