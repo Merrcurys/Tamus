@@ -760,3 +760,30 @@ fn failed_save_preserves_previous_profile_key_and_active_conversation() {
     w.click(&mut app, "Отмена");
     assert!(app.dialog.is_none());
 }
+
+#[test]
+fn start_with_assistant_needs_no_placeholder_sheet_and_import_undo_returns_to_empty() {
+    for size in [vec2(1440., 900.), vec2(820., 560.)] {
+        let mut app = Editor::new(Preferences::default());
+        let mut window = Window::new(&mut app, size);
+        window.click(&mut app, "Схема с ИИ…");
+        assert!(
+            app.board.assistant && app.visible_sides().1 && window.shows("Здесь появится черновик")
+        );
+        assert!(app.project().models.is_empty() && !app.doc.dirty() && !app.chat.active.share);
+        assert!(app.doc.can_undo().is_none());
+        let mut draft = Workspace::empty();
+        draft.invoke("create_diagram", &sample_plan()).unwrap();
+        complete_draft(&mut app.chat, "Без проекта", draft);
+        window.redraw(&mut app);
+        assert!(app.in_draft() && app.project().models.is_empty());
+        window.click(&mut app, "Добавить модель");
+        assert_eq!(app.project().models.len(), 1);
+        assert!(app.doc.page().is_some() && app.doc.dirty());
+        app.history(false);
+        window.redraw(&mut app);
+        assert!(app.project().models.is_empty() && !app.doc.dirty());
+        app.history(true);
+        assert_eq!(app.project().models.len(), 1);
+    }
+}

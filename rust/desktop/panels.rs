@@ -478,11 +478,12 @@ impl Editor {
                 if ui.available_width() > 75. {
                     self.update_button(ui);
                 }
-                if ui.available_width() > 210. && self.view == View::Diagram && !draft {
-                    if tool(ui, Glyph::Search, "Быстрый переход  ·  Ctrl+K", false).clicked()
-                    {
-                        self.quick_open("");
-                    }
+                if ui.available_width() > 210.
+                    && self.view == View::Diagram
+                    && !draft
+                    && tool(ui, Glyph::Search, "Быстрый переход  ·  Ctrl+K", false).clicked()
+                {
+                    self.quick_open("");
                 }
                 if self.custom_frame {
                     self.caption(
@@ -1684,7 +1685,10 @@ impl Editor {
         if self.view == View::Diagram && self.doc.page().is_some() && !self.board.focus {
             self.object_panel(ctx);
         }
-        if self.view == View::Diagram || self.view == View::Matrix && self.board.matrix {
+        let empty = self.view == View::Diagram && self.doc.page().is_none();
+        if self.view == View::Diagram && (!empty || self.chat.has_draft())
+            || self.view == View::Matrix && self.board.matrix
+        {
             TopBottomPanel::top("documents")
                 .frame(panel(palette().paper, 0, 0))
                 .show(ctx, |ui| {
@@ -1711,10 +1715,12 @@ impl Editor {
                     }
                 });
         }
-        TopBottomPanel::top("tools")
-            .exact_height(39.)
-            .frame(panel(palette().paper, 9, 3))
-            .show(ctx, |ui| self.tools(ui));
+        if !empty {
+            TopBottomPanel::top("tools")
+                .exact_height(39.)
+                .frame(panel(palette().paper, 9, 3))
+                .show(ctx, |ui| self.tools(ui));
+        }
         let margin = if self.view == View::Diagram { 0 } else { 18 };
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(palette().base).inner_margin(margin))

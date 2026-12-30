@@ -33,7 +33,7 @@ fn example_art(ui: &Ui, r: BoxRect, example: Example, hover: bool) {
         ),
     };
     let p = ui.painter().with_clip_rect(ui.clip_rect().intersect(r));
-    p.rect_filled(r, 9., wash);
+    p.rect_filled(r, 4., wash);
     let s = (r.width() / 202.).min(r.height() / 104.).min(1.3);
     let pt = |x, y| r.center() + vec2(x, y) * s;
     let rect = |x, y, w, h| BoxRect::from_center_size(pt(x, y), vec2(w, h) * s);
@@ -185,19 +185,14 @@ fn example_art(ui: &Ui, r: BoxRect, example: Example, hover: bool) {
 
 fn example_card(ui: &mut Ui, example: Example, h: f32) -> bool {
     let w = ui.available_width();
-    let (r, response) = ui.allocate_exact_size(vec2(w, h + 75.), Sense::click());
+    let (r, response) = ui.allocate_exact_size(vec2(w, h + 65.), Sense::click());
     let hover = response.hovered() || response.has_focus();
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, example.title()));
     let p = ui.painter();
-    p.rect_filled(
-        r.translate(vec2(0., 2.)),
-        12.,
-        Color::from_black_alpha(if hover { 14 } else { 5 }),
-    );
     p.rect(
         r,
-        12.,
+        6.,
         palette().paper,
         Stroke::new(
             if hover { 1.5_f32 } else { 1_f32 },
@@ -222,13 +217,13 @@ fn example_card(ui: &mut Ui, example: Example, h: f32) -> bool {
         Example::Cost => "Формула и графики",
     };
     let compact = w < 214.;
-    let a = r.left_bottom() + vec2(if compact { 11. } else { 15. }, -43.);
+    let a = r.left_bottom() + vec2(if compact { 10. } else { 13. }, -38.);
     label_at(
         ui,
         a,
         r.right() - 7.,
         example.title(),
-        if compact { 14. } else { 16. },
+        if compact { 14. } else { 15. },
         true,
         if hover {
             palette().accent
@@ -257,68 +252,6 @@ fn example_card(ui: &mut Ui, example: Example, h: f32) -> bool {
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text("Открыть редактируемую копию")
-        .clicked()
-}
-
-fn action(ui: &mut Ui, create: bool) -> bool {
-    let (icon, label, key) = if create {
-        (Glyph::Plus, "Создать проект", "N")
-    } else {
-        (Glyph::Folder, "Открыть файл", "O")
-    };
-    let (r, res) = ui.allocate_exact_size(vec2(222., 43.), Sense::click());
-    res.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-    let hover = res.hovered() || res.has_focus();
-    let (bg, fg, stroke) = match (create, hover) {
-        (true, true) => (
-            tone([18, 65, 161], [158, 200, 255]),
-            palette().paper,
-            palette().accent,
-        ),
-        (true, _) => (palette().accent, palette().paper, palette().accent),
-        (_, true) => (palette().select, palette().accent, palette().accent),
-        _ => (palette().paper, palette().ink, palette().line),
-    };
-    let p = ui.painter();
-    p.rect(r, 8., bg, Stroke::new(1_f32, stroke), StrokeKind::Inside);
-    let a = r.left_center();
-    glyph(
-        p,
-        BoxRect::from_center_size(a + vec2(22., 0.), Vec2::splat(21.)),
-        fg,
-        icon,
-    );
-    label_at(ui, a + vec2(40., 0.), r.right() - 54., label, 14., true, fg);
-    let shortcut = format!(
-        "{}{key}",
-        if cfg!(target_os = "macos") {
-            "⌘"
-        } else {
-            "Ctrl+"
-        }
-    );
-    let badge = BoxRect::from_center_size(r.right_center() - vec2(32., 0.), vec2(45., 22.));
-    p.rect_filled(
-        badge,
-        4.,
-        if create {
-            Color::from_white_alpha(34)
-        } else {
-            palette().base
-        },
-    );
-    p.text(
-        badge.center(),
-        Align2::CENTER_CENTER,
-        shortcut,
-        FontId::proportional(11.5),
-        if create {
-            palette().paper
-        } else {
-            palette().muted
-        },
-    );
-    res.on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
 }
 
@@ -367,34 +300,31 @@ fn star(p: &egui::Painter, c: Pos2, pinned: bool, hover: bool) {
 impl Editor {
     pub(super) fn banner(&mut self, ui: &mut Ui) {
         let w = ui.available_width();
-        let (r, _) = ui.allocate_exact_size(
-            vec2(w, if self.custom_frame { 55. } else { 60. }),
-            Sense::hover(),
-        );
-        let margin = if self.custom_frame { 14. } else { inset(w) };
+        let (r, _) = ui.allocate_exact_size(vec2(w, BAR_HEIGHT), Sense::hover());
+        let margin = 14.;
         let a = r.left_center() + vec2(margin, 0.);
         let p = ui.painter();
         glyph(
             p,
-            BoxRect::from_center_size(a + vec2(16., 0.), Vec2::splat(33.)),
-            palette().paper,
+            BoxRect::from_center_size(a + vec2(12., 0.), Vec2::splat(25.)),
+            palette().accent,
             Glyph::Logo,
         );
         p.text(
-            a + vec2(44., -1.),
+            a + vec2(33., -1.),
             Align2::LEFT_CENTER,
             "Tamus",
-            bold_font(23.),
+            bold_font(18.),
             palette().ink,
         );
         p.line_segment(
-            [a + vec2(135., -10.), a + vec2(135., 10.)],
+            [a + vec2(110., -10.), a + vec2(110., 10.)],
             Stroke::new(1_f32, palette().line),
         );
         p.text(
-            a + vec2(151., 0.),
+            a + vec2(126., 0.),
             Align2::LEFT_CENTER,
-            if w > 738. {
+            if w > 790. {
                 "Моделирование процессов"
             } else {
                 ""
@@ -405,10 +335,12 @@ impl Editor {
         let b = r.right_center() - vec2(margin, 0.);
         if self.custom_frame {
             let mut grab = r;
-            grab.max.x = b.x - 366.;
+            grab.max.x = b.x - 408.;
             grab.min.y += 4.;
             self.drag_strip(ui, grab);
         }
+        let update = BoxRect::from_center_size(b - vec2(389., 0.), Vec2::splat(30.));
+        self.update_button(&mut ui.new_child(egui::UiBuilder::new().max_rect(update)));
         self.theme_button(
             ui,
             BoxRect::from_center_size(b - vec2(234., 0.), Vec2::splat(34.)),
@@ -453,7 +385,7 @@ impl Editor {
     }
 
     fn drop_area(&mut self, ui: &mut Ui, small: bool) {
-        let h = if small { 109. } else { 151. };
+        let h = if small { 83. } else { 112. };
         let (r, hit) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
         hit.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Открыть файл")
@@ -537,7 +469,7 @@ impl Editor {
 
     fn project_row(&mut self, ui: &mut Ui, path: PathBuf) {
         let pinned = self.prefs.pinned.contains(&path);
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.), Sense::hover());
         let (left, right) = (r.left_center(), r.right_center());
         let pin_box = BoxRect::from_center_size(right - vec2(31., 0.), Vec2::splat(36.));
         let mut area = r;
@@ -563,9 +495,9 @@ impl Editor {
         let hover = open.hovered() || open.has_focus();
         p.rect(
             r,
-            9.,
+            5.,
             if hover {
-                tone([240, 246, 255], [31, 51, 79])
+                palette().select
             } else {
                 palette().paper
             },
@@ -607,7 +539,7 @@ impl Editor {
                 palette().accent
             },
         );
-        let a = left + vec2(83., -11.);
+        let a = left + vec2(83., -10.);
         label_at(
             ui,
             a,
@@ -677,27 +609,49 @@ impl Editor {
 
     fn start_body(&mut self, ui: &mut Ui, small: bool, height: f32) {
         let gap = if small {
-            12.
+            10.
         } else {
-            ((height - 483.) / 8.).clamp(20., 40.)
+            ((height - 416.) / 12.).clamp(16., 32.)
         };
-        ui.spacing_mut().item_spacing = vec2(12., 6.);
+        ui.spacing_mut().item_spacing = vec2(10., 6.);
         ui.add_space(gap);
         ui.horizontal(|ui| {
-            ui.set_height(44.);
-            ui.label(bold("Проекты", if small { 27. } else { 32. }));
+            ui.set_height(38.);
+            ui.label(bold("Проекты", 21.));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if action(ui, true) {
+                if dialog_button(ui, Some(Glyph::Plus), "Создать проект", true)
+                    .on_hover_text(guide::shortcut("Ctrl+N"))
+                    .clicked()
+                {
                     self.dialog = Some(Dialog::model(true));
                 }
-                if action(ui, false) {
+                if dialog_button(ui, Some(Glyph::Folder), "Открыть файл", false)
+                    .on_hover_text(guide::shortcut("Ctrl+O"))
+                    .clicked()
+                {
                     self.file_task(FileTask::Open);
                 }
-                self.update_button(ui);
-                if ui
-                    .link(bold("Общий проект", 15.).color(palette().accent))
-                    .on_hover_text("Подключиться к серверу Tamus · Ctrl+Shift+J")
-                    .clicked()
+                if command(
+                    ui,
+                    Glyph::Chat,
+                    "Схема с ИИ…",
+                    "Создать черновик с помощью API или MCP",
+                    palette().accent,
+                    false,
+                )
+                .clicked()
+                {
+                    self.request(Request::Assistant);
+                }
+                if command(
+                    ui,
+                    Glyph::Links,
+                    "Общий проект",
+                    "Подключиться к серверу Tamus · Ctrl+Shift+J",
+                    palette().purple,
+                    false,
+                )
+                .clicked()
                 {
                     self.open_team();
                 }
@@ -756,9 +710,9 @@ impl Editor {
         ui.label(bold("Начать с примера", 19.));
         ui.add_space(4.);
         let h = if small {
-            79.
+            68.
         } else {
-            (height * 0.16).clamp(94., 133.)
+            (height * 0.135).clamp(76., 108.)
         };
         ui.columns(4, |cols| {
             for (ui, ex) in cols.iter_mut().zip(Example::ALL) {
@@ -800,7 +754,7 @@ impl Editor {
                 });
         }
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(palette().base))
+            .frame(Frame::NONE.fill(palette().board))
             .show(ctx, |ui| {
                 let h = ui.available_height();
                 let x = inset(ui.available_width());

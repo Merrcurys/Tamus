@@ -15,6 +15,7 @@ pub(super) enum Request {
     Recover(PathBuf),
     New(String, Notation),
     Demo,
+    Assistant,
     Example(Example),
     Home,
     Quit,
@@ -422,6 +423,7 @@ impl Editor {
         let mut example = None;
         let mut working = None;
         let shared = matches!(action, Request::Shared);
+        let assistant = matches!(action, Request::Assistant);
         let (project, path, clean) = match action {
             Request::Open(path) => {
                 let Some((p, binding)) = self.result(
@@ -457,6 +459,7 @@ impl Editor {
                 (p, None, false)
             }
             Request::Demo => (Project::demo(), None, true),
+            Request::Assistant => (Project::empty(), None, true),
             Request::Example(ex) => {
                 let Some(p) = self.result(ex.build()) else {
                     return;
@@ -523,6 +526,11 @@ impl Editor {
         self.report = Default::default();
         self.charts = Default::default();
         self.sync_catalog();
+        if assistant {
+            self.switch(View::Diagram);
+            self.board.assistant = true;
+            self.set_side(true, true);
+        }
         match example {
             Some(Example::Team) => self.switch(View::Matrix),
             Some(Example::Cost) => {

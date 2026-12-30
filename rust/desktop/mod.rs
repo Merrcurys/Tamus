@@ -490,7 +490,7 @@ impl Editor {
         if view == View::Matrix {
             self.board.matrix = true;
         }
-        if view == View::Chat && self.doc.page().is_some() {
+        if view == View::Chat && (self.doc.page().is_some() || self.view == View::Diagram) {
             if self.view != View::Diagram {
                 self.switch(View::Diagram);
             }

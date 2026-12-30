@@ -290,7 +290,7 @@ impl Editor {
 
     pub(super) fn window_bar(&mut self, ctx: &Context) {
         let home = self.view == View::Home;
-        let h = if home { 55. } else { 44. };
+        let h = 44.;
         let full = maximized(ctx);
         egui::TopBottomPanel::top("window-bar")
             .exact_height(h)

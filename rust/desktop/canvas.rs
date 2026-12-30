@@ -1472,8 +1472,29 @@ impl Editor {
 
     pub(super) fn diagram(&mut self, ui: &mut Ui) {
         let Some(d) = self.doc.page() else {
-            ui.centered_and_justified(|ui| {
-                ui.label("Создайте или выберите модель");
+            let space = ui.available_rect_before_wrap();
+            ui.painter().rect_filled(space, 0., palette().board);
+            ui.vertical_centered(|ui| {
+                ui.add_space((space.height() * 0.43 - 38.).max(8.));
+                let (_, r) = ui.allocate_space(Vec2::splat(28.));
+                glyph(ui.painter(), r, palette().accent, Glyph::Process);
+                ui.add_space(6.);
+                if self.board.assistant && self.visible_sides().1 {
+                    ui.label(bold("Здесь появится черновик", 16.));
+                    ui.label(subtle(
+                        "Опишите процесс в чате и проверьте готовую схему перед добавлением.",
+                    ));
+                } else {
+                    ui.label(bold("Создайте или выберите модель", 16.));
+                    if dialog_button(ui, Some(Glyph::Chat), "Схема с ИИ…", false).clicked()
+                    {
+                        self.switch(View::Chat);
+                    }
+                }
+                ui.add_space(9.);
+                if ui.link("Создать модель вручную").clicked() {
+                    self.dialog = Some(Dialog::model(false));
+                }
             });
             return;
         };
