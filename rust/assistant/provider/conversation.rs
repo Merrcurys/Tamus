@@ -120,8 +120,29 @@ fn payload(profile: &Profile, model: &Model, history: &[Turn], work: &Workspace)
     if api == Api::Compatible {
         messages.push(json!({"role":"system","content":instructions}));
     }
+    // JSON replies are displayed as local status messages. Do not send
+    // them as model output, or put two assistant roles next to one another
+    // (some compatible chat templates require strictly alternating roles).
+    // Only the active draft and the request which produced it are relevant.
+    let history = if profile.json_only {
+        let turns = if work.changed()
+            && matches!(
+                history,
+                [.., Turn::User(_), Turn::Assistant(_), Turn::User(_)]
+            ) {
+            3
+        } else {
+            1
+        };
+        &history[history.len().saturating_sub(turns)..]
+    } else {
+        history
+    };
     let mut bytes = 0;
     for msg in history {
+        if profile.json_only && matches!(msg, Turn::Assistant(_)) {
+            continue;
+        }
         let (role, text) = match msg {
             Turn::User(s) => ("user", s),
             Turn::Assistant(s) => ("assistant", s),
@@ -146,10 +167,16 @@ fn payload(profile: &Profile, model: &Model, history: &[Turn], work: &Workspace)
             changes.next().is_none(),
             "Сначала завершите черновик с вызовами функций."
         );
-        messages.insert(
-            messages.len() - 1,
-            json!({"role":"assistant","content":plan.to_string()}),
-        );
+        let last = messages.len() - 1;
+        if history.len() == 3 {
+            messages.insert(last, json!({"role":"assistant","content":plan.to_string()}));
+        } else {
+            // A standalone client may provide just the next prompt.
+            let request = messages[last]["content"].as_str().unwrap_or_default();
+            messages[last]["content"] = json!(format!(
+                "Предыдущий план JSON:\n{plan}\nУточнение:\n{request}"
+            ));
+        }
     }
     let mut v = match api {
         Api::Compatible if profile.json_only => json!({

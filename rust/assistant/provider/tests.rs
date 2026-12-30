@@ -362,6 +362,7 @@ fn json_mode_refines_one_isolated_plan_and_never_uses_tools_or_project_data() {
     let (url, received) = mock(vec![
         ("200 OK", reply(&original)),
         ("200 OK", reply(&revision)),
+        ("200 OK", reply(&revision)),
     ]);
     let mut p = local(Api::Compatible, url, "manual");
     assert!(!serde_json::to_string(&p).unwrap().contains("json_only"));
@@ -381,23 +382,52 @@ fn json_mode_refines_one_isolated_plan_and_never_uses_tools_or_project_data() {
     assert!(ask_plan(shared, "Не отправлять").is_err());
     let first = ask_plan(Workspace::empty(), "Создай IDEF0").unwrap();
     let draft = first.draft.unwrap();
-    let second = ask_plan(draft.clone(), "Уточни название")
-        .unwrap()
-        .draft
-        .unwrap();
+    let turns = [
+        Turn::User("Предыдущая завершённая схема".into()),
+        Turn::Assistant("Устаревший ответ".into()),
+        Turn::User("Создай IDEF0".into()),
+        Turn::Assistant(first.message),
+        Turn::User("Уточни название".into()),
+    ];
+    let second = ask(
+        &p,
+        "",
+        "manual",
+        &turns,
+        draft.clone(),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap()
+    .draft
+    .unwrap();
     assert_eq!(draft.project().models[0].name, "Заявки");
     assert_eq!(second.project().models.len(), 1);
     assert_eq!(second.project().models[0].name, "Обработать заявку");
+    assert!(ask_plan(draft, "Уточни без истории").is_ok());
     let requests = received.join().unwrap();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(requests.len(), 3);
     for (_, body) in &requests {
         assert!(body.get("tools").is_none() && body.get("tool_choice").is_none());
         assert_eq!(body["response_format"]["type"], "json_object");
         assert!(!body.to_string().contains("Выполнить заказ"));
     }
     let history = requests[1].1["messages"].as_array().unwrap();
+    assert_eq!(
+        history
+            .iter()
+            .map(|m| m["role"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["system", "user", "assistant", "user"]
+    );
+    assert_eq!(history[1]["content"], "Создай IDEF0");
     assert_eq!(history.last().unwrap()["content"], "Уточни название");
     assert_eq!(history[history.len() - 2]["content"], original.to_string());
+    let direct = requests[2].1["messages"].as_array().unwrap();
+    assert_eq!(direct.len(), 2);
+    assert_eq!(direct[1]["role"], "user");
+    let prompt = direct[1]["content"].as_str().unwrap();
+    assert!(prompt.contains(&original.to_string()) && prompt.ends_with("Уточни без истории"));
 }
 
 #[test]
