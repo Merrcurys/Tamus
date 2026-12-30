@@ -56,7 +56,8 @@ pub(super) fn tree_row(
             },
         );
     }
-    let origin = r.left_center() + vec2(10. + depth as f32 * 16., 0.);
+    let indent = ((r.width() - 172.) / 4.).clamp(10., 16.);
+    let origin = r.left_center() + vec2(10. + depth as f32 * indent, 0.);
     if let Some(open) = open {
         glyph(
             ui.painter(),
@@ -1350,7 +1351,13 @@ impl Editor {
                                 },
                             );
                         }
-                        let x = r.left() + 32. + ((entry.depth + n.depth).min(6) as f32) * 13.;
+                        let tight = r.width() < 200.;
+                        let (inset, indent, size) = if tight {
+                            (18., 9., 13.)
+                        } else {
+                            (32., 13., 13.5)
+                        };
+                        let x = r.left() + inset + ((entry.depth + n.depth).min(6) as f32) * indent;
                         let icon = egui::Rect::from_center_size(
                             pos2(x + 7., r.center().y),
                             Vec2::splat(14.),
@@ -1387,7 +1394,7 @@ impl Editor {
                             pos2(x + off + 3., r.center().y),
                             r.right() - 3.,
                             &n.name,
-                            13.5,
+                            size,
                             selected,
                             palette().ink,
                         );

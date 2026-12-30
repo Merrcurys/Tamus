@@ -162,9 +162,14 @@ fn short_settings_expose_the_model_probe_and_the_mcp_configuration_without_scrol
     let mut app = editing(dir.path());
     app.open_ai_settings(Setup::Api);
     let mut w = Window::new(&mut app, vec2(820., 560.));
-    let probe = w.text_bounds("Проверить подключение").unwrap();
-    let save = w.text_bounds("Сохранить профиль").unwrap();
-    assert!(probe.bottom() < save.top() - 12.);
+    for size in [vec2(1280., 800.), vec2(1180., 720.), vec2(820., 560.)] {
+        w.resize(&mut app, size);
+        let probe = w.text_bounds("Проверить подключение").unwrap();
+        let more = w.text_bounds("Модели и параметры").unwrap();
+        let save = w.text_bounds("Сохранить профиль").unwrap();
+        assert!(probe.bottom() < more.top());
+        assert!(more.height() > 12. && more.bottom() < save.top() - 12.);
+    }
     w.click(&mut app, "Агент MCP");
     w.click(&mut app, "Показать JSON");
     assert!(w.shows("mcpServers"));

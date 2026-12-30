@@ -1135,6 +1135,12 @@ impl Editor {
     }
 }
 impl eframe::App for Editor {
+    // At fractional DPI the clipped edge of a panel can expose a pixel
+    // of the native framebuffer between two neighbouring surfaces.
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.panel_fill.to_normalized_gamma_f32()
+    }
+
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
         self.ordered.prepare(ctx, input);
         self.tab_shortcuts(ctx, input);

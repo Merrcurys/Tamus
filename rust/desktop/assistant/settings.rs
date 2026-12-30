@@ -399,8 +399,15 @@ impl Fields {
     fn show(&mut self, ui: &mut Ui) {
         self.poll();
         let col = (ui.available_width() * 0.219).clamp(112., 152.);
-        let short = ui.ctx().screen_rect().height() < 660.;
-        ui.spacing_mut().item_spacing.y = if short { 5. } else { 11. };
+        let height = ui.ctx().screen_rect().height();
+        let short = height < 660.;
+        ui.spacing_mut().item_spacing.y = if short {
+            5.
+        } else if height < 840. {
+            8.
+        } else {
+            11.
+        };
         ui.spacing_mut().interact_size.y = 30.;
         setting(ui, "Провайдер", col, |ui| {
             let mut selected = self.preset;
@@ -471,7 +478,7 @@ impl Fields {
                     .changed();
             });
         }
-        if !short {
+        if height >= 840. {
             ui.add_space(6.);
         }
         setting(ui, "", col, |ui| {
