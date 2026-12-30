@@ -85,7 +85,15 @@ struct Parked {
     from_inbox: bool,
 }
 
-#[derive(Default)]
+/// Permission belongs to this conversation and never follows a profile change.
+/// An archived conversation may contain values the model read from the project.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Isolated,
+    Project,
+    Revoked,
+}
+
 struct Thread {
     parked: Option<Parked>,
     choice: Option<Choice>,
@@ -93,11 +101,29 @@ struct Thread {
     input: String,
     entries: Vec<Entry>,
     usage: Usage,
-    share: bool,
+    access: Access,
     id: u64,
 }
 
+impl Default for Thread {
+    fn default() -> Self {
+        Self {
+            parked: None,
+            choice: None,
+            source: Source::default(),
+            input: String::new(),
+            entries: Vec::new(),
+            usage: Usage::default(),
+            access: Access::Isolated,
+            id: fastrand::u64(..),
+        }
+    }
+}
+
 impl Thread {
+    fn shared(&self) -> bool {
+        self.access == Access::Project
+    }
     fn label(&self) -> String {
         let first = self.entries.iter().find_map(|entry| match entry {
             Entry::User(s) => Some(s),
@@ -199,11 +225,12 @@ impl Chat {
     }
     fn can_message(&self) -> bool {
         !self.busy()
+            && self.active.access != Access::Revoked
             && self.active.parked.is_none()
             && self
                 .review
                 .as_ref()
-                .is_none_or(|r| !r.from_inbox && self.active.share == r.draft.edits_original())
+                .is_none_or(|r| !r.from_inbox && self.active.shared() == r.draft.edits_original())
     }
     pub(super) fn locked(&self) -> bool {
         self.busy() || self.review.is_some()
@@ -252,7 +279,6 @@ impl Chat {
             Thread {
                 choice,
                 source,
-                id: fastrand::u64(..),
                 ..Default::default()
             },
         );
@@ -264,13 +290,31 @@ impl Chat {
         self.screen = Screen::Chat;
         self.error = None;
     }
+    fn set_access(&mut self, share: bool) {
+        if self.locked() || share == self.active.shared() {
+            return;
+        }
+        if share {
+            self.active.access = Access::Project;
+        } else if self.active.entries.is_empty() {
+            self.active.access = Access::Isolated;
+        } else {
+            // Preserve a readable history, but neither a project grant nor
+            // prior responses can be reused by returning to the old chat.
+            self.active.access = Access::Revoked;
+            let input = std::mem::take(&mut self.active.input);
+            self.fresh(self.active.source, self.active.choice.clone());
+            self.active.input = input;
+        }
+    }
+
     fn switch_provider(&mut self, choice: Option<Choice>) {
         if self.busy() {
             return;
         }
         if self.active.choice.as_ref().map(|c| &c.provider) != choice.as_ref().map(|c| &c.provider)
             && (!self.active.entries.is_empty()
-                || self.active.share
+                || self.active.shared()
                 || self.review.is_some()
                 || self.active.parked.is_some())
         {
@@ -344,7 +388,7 @@ impl Chat {
             "Введите сообщение длиной до 24 000 байт."
         );
         let page = doc.page().map(|d| d.id);
-        let shared = self.active.share.then(|| doc.project());
+        let shared = self.active.shared().then(|| doc.project());
         let pending = self.review.as_ref().map(|r| &r.draft);
         match self.active.source {
             Source::Mcp => {

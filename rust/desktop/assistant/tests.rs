@@ -58,7 +58,7 @@ fn editor_tab_mcp_request_to_review_edit_and_undo() {
     assert!(channel.starts_with(&dir));
     w.click(&mut app, "Перейти в чат");
     w.click(&mut app, "Доступ к проекту");
-    assert!(app.chat.active.share);
+    assert!(app.chat.active.shared());
     app.chat.active.input = "Укажи новое имя автора и статус".to_owned();
     w.redraw(&mut app);
     w.accessible_button(&mut app, "Отправить");
@@ -124,6 +124,37 @@ fn editor_tab_mcp_request_to_review_edit_and_undo() {
     assert!(!app.doc.dirty());
     app.history(true);
     assert_eq!(app.doc.page().unwrap().author, "Новый автор");
+
+    w.redraw(&mut app);
+    assert!(app.chat.active.shared());
+    app.chat.active.input = "Независимый запрос".to_owned();
+    w.click(&mut app, "Доступ к проекту");
+    assert!(!app.chat.active.shared() && app.chat.active.entries.is_empty());
+    assert_eq!(app.chat.active.input, "Независимый запрос");
+    assert_eq!(std::fs::read_dir(&channel).unwrap().count(), 0);
+    w.accessible_button(&mut app, "Отправить");
+    let isolated = agent(
+        &dir,
+        Some(&channel),
+        &[
+            ("get_chat_request", json!({})),
+            ("inspect_diagram", json!({})),
+        ],
+    );
+    assert_eq!(isolated[0]["attached"], false);
+    assert_eq!(isolated[0]["has_draft"], false);
+    assert!(isolated[0]["page"].is_null());
+    assert_eq!(isolated[1], json!({"models":[]}));
+    assert_eq!(std::fs::read_dir(&channel).unwrap().count(), 1);
+    w.click(&mut app, "Остановить");
+    assert_eq!(std::fs::read_dir(&channel).unwrap().count(), 0);
+
+    app.chat.activate_thread(0);
+    w.redraw(&mut app);
+    assert!(w.shows("Доступ отозван") && !app.chat.can_message());
+    assert!(!app.chat.active.shared());
+    w.click(&mut app, "Доступ к проекту");
+    assert!(app.chat.active.shared() && app.chat.can_message());
 }
 
 #[test]
@@ -286,11 +317,11 @@ fn switching_provider_does_not_forward_history_and_project_switch_disposes_mcp_c
         usage: Usage::default(),
         calls: 0,
     });
-    chat.active.share = true;
+    chat.set_access(true);
     chat.active.input = "Новый вопрос".into();
     chat.switch_provider(choice("second"));
     assert_eq!(chat.active.turns(&chat.active.input).len(), 1);
-    assert!(!chat.active.share);
+    assert!(!chat.active.shared());
     assert_eq!(chat.active.input, "Новый вопрос");
     assert_eq!(chat.other.len(), 1);
     chat.change_source(Source::Mcp);
@@ -319,6 +350,10 @@ fn chat_api_button_sends_to_local_provider_and_applies_confirmed_functions() {
     };
     let temp = tempfile::tempdir().unwrap();
     let mut app = editing(temp.path());
+    let author = fastrand::u128(..).to_string();
+    let filename = format!("project-{}.rsf", fastrand::u128(..));
+    app.file = Some(temp.path().join(&filename));
+    app.edit_page("Автор", |p| p.author.clone_from(&author));
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = server.local_addr().unwrap();
     let api = provider::Api::Compatible;
@@ -355,7 +390,10 @@ fn chat_api_button_sends_to_local_provider_and_applies_confirmed_functions() {
             reader.read_exact(&mut body).unwrap();
             let body: Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(body["model"], "editor");
-            assert!(body.to_string().contains("Создать схему"));
+            let request = body.to_string();
+            assert!(request.contains("Создать схему"));
+            assert!(!request.contains(&filename) && !request.contains(&author));
+            assert!(!request.contains("Выполнить заказ") && !request.contains("Интернет-магазин"));
             let message = if i == 0 {
                 json!({"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"create_diagram","arguments":sample.to_string()}}]})
             } else {
@@ -574,7 +612,7 @@ fn parked_draft_is_not_sent_to_a_different_provider_or_another_source() {
     chat.active.choice = choice("first");
     complete_draft(&mut chat, "1", order_draft());
     chat.switch_provider(choice("second"));
-    assert!(!chat.has_draft() && !chat.active.share);
+    assert!(!chat.has_draft() && !chat.active.shared());
     assert_eq!(chat.active.turns("Только другой чат").len(), 1);
     chat.change_source(Source::Mcp);
     assert!(!chat.has_draft());
@@ -732,6 +770,8 @@ fn manual_profile_probe_is_get_only_and_an_address_change_forgets_the_session_ke
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = editing(dir.path());
+    let rsf = app.project().rsf().unwrap();
+    let native = app.project().native_bytes().unwrap();
     let (a, url) = server();
     let (b, second) = server();
     let key = fastrand::u128(..).to_string();
@@ -754,6 +794,8 @@ fn manual_profile_probe_is_get_only_and_an_address_change_forgets_the_session_ke
     let provider = &app.prefs.providers[0];
     assert!(provider.json_only && provider.selected("custom-model").is_some());
     assert!(app.chat.key_for(provider).as_str() == key);
+    assert_eq!(app.project().rsf().unwrap(), rsf);
+    assert_eq!(app.project().native_bytes().unwrap(), native);
     let choice = app.chat.active.choice.clone();
     app.chat.verified = choice;
     app.chat
@@ -765,8 +807,11 @@ fn manual_profile_probe_is_get_only_and_an_address_change_forgets_the_session_ke
             .unwrap()
             .contains(&key)
     );
-    app.open_ai_settings(Setup::Api);
+    app.open_ai_settings(Setup::McpInbox);
     w.redraw(&mut app);
+    w.click(&mut app, "Скопировать конфигурацию");
+    assert!(!w.copied.last().unwrap().contains(&key));
+    w.click(&mut app, "Модели API");
     w.click(&mut app, &url);
     w.key(&mut app, Key::A, egui::Modifiers::COMMAND);
     w.text(&mut app, &second);
@@ -833,7 +878,7 @@ fn start_with_assistant_needs_no_placeholder_sheet_and_import_undo_returns_to_em
         assert!(
             app.board.assistant && app.visible_sides().1 && window.shows("Здесь появится черновик")
         );
-        assert!(app.project().models.is_empty() && !app.doc.dirty() && !app.chat.active.share);
+        assert!(app.project().models.is_empty() && !app.doc.dirty() && !app.chat.active.shared());
         assert!(app.doc.can_undo().is_none());
         let mut draft = Workspace::empty();
         draft.invoke("create_diagram", &sample_plan()).unwrap();

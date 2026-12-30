@@ -296,18 +296,17 @@ impl Chat {
             ui.label(subtle("JSON · изолированный черновик"));
             return;
         }
-        let mut share = self.active.share;
-        let change=ui.add_enabled(editor.doc.page().is_some() && !self.locked(),egui::Checkbox::new(&mut share,"Доступ к проекту"))
+        let mut share = self.active.shared();
+        let change = ui
+            .add_enabled(
+                editor.doc.page().is_some() && !self.locked(),
+                egui::Checkbox::new(&mut share, "Доступ к проекту"),
+            )
             .on_disabled_hover_text("Откройте диаграмму и завершите текущую операцию.")
             .on_hover_text("Разрешает читать и изменять копию диаграмм и рамок, включая ФИО. Данные листов могут попасть к провайдеру. Исходный файл остаётся у вас.")
             .changed();
         if change {
-            if !share && !self.active.entries.is_empty() {
-                let input = std::mem::take(&mut self.active.input);
-                self.fresh(self.active.source, self.active.choice.clone());
-                self.active.input = input;
-            }
-            self.active.share = share;
+            self.set_access(share);
         }
     }
 
@@ -322,20 +321,28 @@ impl Chat {
             self.channel.is_some()
         };
         let locked = self.locked();
-        let can_message = self.can_message();
         let mut send = false;
-        if !locked || self.active.share {
+        if !locked || self.active.shared() {
             ui.horizontal_wrapped(|ui| {
                 self.consent(ui, editor);
-                if self.active.share {
+                if self.active.access == Access::Revoked {
+                    ui.label(subtle("Только просмотр"));
+                } else if self.active.shared() {
                     ui.label(subtle("Разрешена работа с копией").color(palette().amber));
                 } else if ui.available_width() > 112. {
                     ui.label(subtle("Только черновик"));
                 }
             });
         }
+        if self.active.access == Access::Revoked {
+            ui.label(subtle(
+                "Доступ отозван. Для продолжения снова разрешите доступ или начните новый чат.",
+            ));
+        }
+        let can_message = self.can_message();
         let c = palette();
-        let id = ui.make_persistent_id("chat-composer");
+        // Keep undo, caret and selection local to the current conversation.
+        let id = ui.make_persistent_id(("chat-composer", self.active.id));
         let has_focus = ui.memory(|m| m.has_focus(id));
         if has_focus && can_message {
             send = ui.input_mut(|i| {
@@ -369,7 +376,7 @@ impl Chat {
                     Key::Enter,
                 ));
             ScrollArea::vertical()
-                .id_salt("chat-input-scroll")
+                .id_salt(("chat-input-scroll", self.active.id))
                 .max_height(66.)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
@@ -446,6 +453,7 @@ impl Chat {
 
     fn messages(&mut self, ui: &mut Ui) -> ResponseAction {
         let busy = self.busy();
+        let retry = self.can_message();
         let preview = self.screen == Screen::Review;
         let mut action = ResponseAction::None;
         let entries = &self.active.entries;
@@ -509,7 +517,7 @@ impl Chat {
                 }
                 Entry::Error(message) => {
                     ui.colored_label(palette().danger, message);
-                    if !busy && i == last && ui.button("Повторить").clicked() {
+                    if retry && i == last && ui.button("Повторить").clicked() {
                         action = ResponseAction::Retry;
                     }
                 }
