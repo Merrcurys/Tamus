@@ -333,13 +333,28 @@ impl Editor {
             palette().muted,
         );
         let b = r.right_center() - vec2(margin, 0.);
+        let compact = w <= 790.;
+        let offset = if compact { 318. } else { 389. };
         if self.custom_frame {
             let mut grab = r;
-            grab.max.x = b.x - 408.;
+            grab.max.x = b.x - offset - 19.;
             grab.min.y += 4.;
             self.drag_strip(ui, grab);
         }
-        let update = BoxRect::from_center_size(b - vec2(389., 0.), Vec2::splat(30.));
+        if compact {
+            let settings = BoxRect::from_center_size(b - vec2(276., 0.), Vec2::splat(30.));
+            if tool(
+                &mut ui.new_child(egui::UiBuilder::new().max_rect(settings)),
+                Glyph::Settings,
+                "Настройки",
+                false,
+            )
+            .clicked()
+            {
+                self.open_settings();
+            }
+        }
+        let update = BoxRect::from_center_size(b - vec2(offset, 0.), Vec2::splat(30.));
         self.update_button(&mut ui.new_child(egui::UiBuilder::new().max_rect(update)));
         self.theme_button(
             ui,
@@ -356,6 +371,9 @@ impl Editor {
                 Some(Dialog::Help(guide::Guide::new(View::Home))),
             ),
         ] {
+            if compact && dialog.is_none() {
+                continue;
+            }
             let rc = BoxRect::from_center_size(b - vec2(x + w / 2., 0.), vec2(w, 34.));
             let hit = ui
                 .interact(rc, ui.id().with(label), Sense::click())
