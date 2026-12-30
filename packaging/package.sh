@@ -65,7 +65,7 @@ Package: tamus
 Version: $version
 Architecture: $(dpkg --print-architecture)
 Maintainer: Tamus contributors <36565723+Sareff@users.noreply.github.com>
-Description: Native IDEF0 and DFD modeller for Ramus projects
+Description: Native IDEF0 and DFD model editor
 Section: graphics
 Priority: optional
 Depends: libc6 (>= $minimum), libgcc-s1, libgl1, libegl1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0

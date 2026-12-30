@@ -960,3 +960,31 @@ fn report_link_action_explains_a_missing_template_without_creating_one() {
     assert!(app.doc.can_undo().is_none());
     assert_eq!(app.project().rsf().unwrap(), before);
 }
+
+#[test]
+fn naming_hint_opens_the_block_and_refreshes_when_edited_and_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = editor(dir.path(), Project::demo(), View::Diagram);
+    let mut w = show(&mut app);
+    assert!(w.shows("Ошибок нет"));
+    let block = app.doc.page().unwrap().blocks[0].id;
+    app.edit_page("Черновик", |d| {
+        d.blocks[0].name = "Проверка данных".into()
+    });
+    w.redraw(&mut app);
+    w.click(&mut app, "Подсказки · 1");
+    assert!(w.shows("Проверить данные"));
+    w.click(&mut app, "Изменить имя");
+    assert_eq!(app.doc.selected(), Some(Selection::Block(block)));
+    assert_eq!(app.doc.page().unwrap().blocks[0].name, "Проверка данных");
+    w.text(&mut app, "Проверить данные");
+    assert_eq!(app.doc.page().unwrap().blocks[0].name, "Проверить данные");
+    assert!(w.shows("Ошибок нет") && w.shows("Смысловую корректность"));
+    app.history(false);
+    w.redraw(&mut app);
+    assert!(w.shows("Проверить данные") && w.shows("Подсказки · 1"));
+    w.click(&mut app, "Проверить весь проект");
+    assert!(w.shows("Проверить данные"));
+    w.click(&mut app, "Скопировать список");
+    assert!(w.copied.last().unwrap().contains("Подсказка"));
+}

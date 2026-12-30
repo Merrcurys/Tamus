@@ -12,7 +12,7 @@
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>CFBundleVersion</key><string>@VERSION@</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>Ramus © Vitaliy Yakovchuk, Tamus contributors. GPL v3.</string>
+  <key>NSHumanReadableCopyright</key><string>© Tamus contributors. GNU GPL v3. Разработали Безридный Илья и Себежко Александр.</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>

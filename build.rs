@@ -1,6 +1,14 @@
 //! Windows resources are needed for the double-clickable desktop build only.
 //! The default CLI binary also supports launching the editor from a terminal.
 fn main() -> std::io::Result<()> {
+    // Keep source credits in the distributed manual. Embed only the help chapters.
+    println!("cargo:rerun-if-changed=RUST.md");
+    let manual = std::fs::read_to_string("RUST.md")?;
+    let (guide, _) = manual
+        .split_once("<!-- end-of-app-guide -->")
+        .ok_or_else(|| std::io::Error::other("В RUST.md нет границы встроенной справки"))?;
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    std::fs::write(out.join("guide.md"), guide)?;
     for file in ["packaging/tamus.ico", "packaging/windows.manifest"] {
         println!("cargo:rerun-if-changed={file}");
     }
@@ -17,6 +25,10 @@ fn main() -> std::io::Result<()> {
     if std::env::var_os("CARGO_FEATURE_WINDOWED").is_some() {
         winresource::WindowsResource::new()
             .set("ProductName", "Tamus")
+            .set(
+                "CompanyName",
+                &env!("CARGO_PKG_AUTHORS").replace(':', " и "),
+            )
             .set("FileDescription", "Tamus — IDEF0 и DFD")
             .set("OriginalFilename", "Tamus.exe")
             .set_icon("packaging/tamus.ico")

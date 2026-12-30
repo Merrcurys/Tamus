@@ -97,9 +97,9 @@ impl Saved {
         );
         section(ui, "Редактор");
         ui.horizontal_wrapped(|ui| {
-            ui.label("Инструменты");
+            ui.label("Клавиши инструментов");
             ui.selectable_value(&mut self.ramus_keys, false, "Tamus");
-            ui.selectable_value(&mut self.ramus_keys, true, "Ramus");
+            ui.selectable_value(&mut self.ramus_keys, true, "Классические");
             ui.label(subtle(if self.ramus_keys {
                 "Z · X · C · V · B · N"
             } else {

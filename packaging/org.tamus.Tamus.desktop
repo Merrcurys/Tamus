@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Tamus
-Comment=Ramus IDEF0 and DFD model editor
-Comment[ru]=Редактор моделей Ramus, IDEF0 и DFD
+Comment=IDEF0 and DFD model editor
+Comment[ru]=Редактор моделей IDEF0 и DFD
 Exec=tamus %f
 Terminal=false
 Icon=org.tamus.Tamus

@@ -248,7 +248,7 @@ impl Draft {
         };
         let h = &mut self.views.views[i];
         ui.checkbox(&mut h.show_base, "Показывать дочерние записи")
-            .on_hover_text("Повторять исходные ветки под записями группы, как в Ramus.");
+            .on_hover_text("Повторять исходные ветки под записями группы.");
         let mut drop = None;
         let mut swap = None;
         let len = h.fields.len();

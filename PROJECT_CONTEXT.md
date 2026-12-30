@@ -21,6 +21,8 @@ Tamus — настольный редактор IDEF0 и DFD. Пользоват
 | --- | --- | --- |
 | Геометрия листа и стрелок | [Компоновка](rust/layout.rs), [маршруты](rust/routing.rs), [отрисовка](rust/render.rs) | Привязки при перемещении и совпадение экрана с экспортом |
 | Вложенные модели | [Декомпозиция](rust/decomposition.rs), [трассировка](rust/trace.rs), [проверки](rust/validate.rs) | Продолжения стрелок на обоих уровнях, неоднозначные связи, отмена |
+| Проверка диаграмм | [Правила](rust/validate.rs), [блоки](rust/validate/blocks.rs), [потоки](rust/validate/flows.rs), [русские названия](rust/validate/russian.rs), [панель](rust/desktop/checks.rs) | Уровни `error` и `hint`, выбор объекта, отмена и результат `check --json` |
+| Схема с ИИ | [Создание модели](rust/assistant/plan.rs), [MCP по stdio](rust/assistant/mcp.rs), [Chat Completions](rust/assistant/provider.rs), [предпросмотр](rust/desktop/assistant.rs) | Ограничения схемы, связи A-0 и A0, отсутствие записи при проверке, добавление и отмена, [проверка через SDK](checks/mcp_smoke.py) |
 | Данные и расчёты | [Классификаторы](rust/catalog.rs), [формулы](rust/formula), [таблицы](rust/tabular.rs) | Пустые значения, ссылки на записи, локаль и пересчёт |
 | Отчёты | [Отчёты](rust/report), [скрипты](rust/script), [графики](rust/chart) | Значения и порядок строк на одном наборе данных |
 | Обмен | [Каталог Ramus](rust/directory), [IDL](rust/idl), [H2](rust/h2), [перенос объектов](rust/transfer) | Список перенесённых данных и ограничения целевого формата |

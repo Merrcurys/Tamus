@@ -241,7 +241,7 @@ impl Draft {
         ui.label(subtle(if self.policy == MovePolicy::Preserve {
             "Недостающие столбцы с данными добавятся в целевой классификатор."
         } else {
-            "Как в Ramus. Значения необщих полей удалятся только после подтверждения."
+            "Значения необщих полей удалятся только после подтверждения."
         }));
         let mut list = ScrollArea::vertical()
             .id_salt("move-records")

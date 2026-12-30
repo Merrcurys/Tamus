@@ -48,7 +48,7 @@ pub(super) fn show(ui: &mut Ui) -> bool {
     ui.label(&info[2]);
     ui.label(subtle(&info[3]));
     ui.separator();
-    ui.label("Совместимость с Ramus основана на работе Виталия Яковчука и участников проекта.");
+    ui.label(build_info::credits());
     ui.label(subtle("GNU GPL v3 · Golos Text и Liberation, SIL OFL 1.1"));
     let mut keep = true;
     ui.horizontal_wrapped(|ui| {

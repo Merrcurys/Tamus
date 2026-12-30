@@ -71,6 +71,7 @@ fn offline_project_links_are_complete_and_downloads_are_optional() {
     let set = p.add_chart_set("Поступления", &layout(&[chart])).unwrap();
     let html = p.web(Default::default()).unwrap();
     assert!(links(&html) > 75);
+    assert!(html.contains("Tamus разработали Безридный Илья и Себежко Александр."));
     for target in [
         format!("page-{root}"),
         format!("page-{first}"),

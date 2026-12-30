@@ -23,7 +23,8 @@ struct Row {
 impl Row {
     fn summary(&self) -> String {
         format!(
-            "{} · {} — {}\n{}",
+            "{} · {} · {} — {}\n{}",
+            self.issue.severity.title(),
             self.origin,
             self.title,
             self.issue.message,
@@ -92,8 +93,13 @@ impl Review {
                 } else {
                     (Group::Sheet, "Лист".to_owned())
                 };
-                let search = format!("{origin} {title} {} {}", issue.message, issue.rule.advice())
-                    .to_lowercase();
+                let search = format!(
+                    "{origin} {title} {} {} {}",
+                    issue.severity.title(),
+                    issue.message,
+                    issue.rule.advice()
+                )
+                .to_lowercase();
                 self.rows.push(Row {
                     group,
                     origin,
@@ -103,6 +109,8 @@ impl Review {
                 });
             }
         }
+        self.rows
+            .sort_by_key(|r| r.issue.severity == Severity::Hint);
         self.filter();
         true
     }
@@ -157,6 +165,7 @@ impl Editor {
         if review.rows.is_empty() {
             ui.add_space(12.);
             ui.label(bold("В проекте нет замечаний", 16.).color(palette().ocean));
+            ui.label(subtle(MANUAL));
             return;
         }
         ui.add_space(8.);
@@ -214,14 +223,19 @@ impl Editor {
                         palette().paper
                     },
                 );
-                symbol(p, r.left_center() + vec2(18., 0.), false, palette().amber);
+                issue_symbol(p, r.left_center() + vec2(18., 0.), &row.issue);
                 let start = r.left_top() + vec2(38., 0.);
                 let right = r.right() - 12.;
                 label_at(
                     ui,
                     start + vec2(0., 15.),
                     right,
-                    &format!("{}   ·   {}", row.origin, row.title),
+                    &format!(
+                        "{}   ·   {}   ·   {}",
+                        row.issue.severity.title(),
+                        row.origin,
+                        row.title
+                    ),
                     13.,
                     false,
                     palette().muted,

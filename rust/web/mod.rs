@@ -153,8 +153,9 @@ impl Book {
         out.push_str(if options.attachments{"<p>Вложения доступны в карточках по ссылке «Скачать». Открывайте файлы только из доверенных источников.</p>"}else{"<p>Вложенные файлы не включены. В карточках приведены их имена.</p>"});
         write!(
             out,
-            "<p>Создано в Tamus {} · Rust · GPL-3.0. На основе Ramus, © 2005–2026 Vitaliy Yakovchuk.</p><details><summary>Шрифты Liberation · SIL Open Font License</summary><pre>{}</pre></details></article>",
+            "<p>Создано в Tamus {} · Rust · GPL-3.0. {}</p><details><summary>Шрифты Liberation · SIL Open Font License</summary><pre>{}</pre></details></article>",
             env!("CARGO_PKG_VERSION"),
+            escape(&crate::build_info::credits()),
             escape(include_str!("../fonts/LICENSE.txt"))
         )?;
         write!(

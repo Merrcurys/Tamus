@@ -1,11 +1,32 @@
 //! Structural errors fail import. Modelling errors remain editable and
 //! carry a page/object address for navigation in the desktop editor.
 use crate::hierarchy::{Interface, Interfaces, Port};
-use crate::{End, Id, Model, Notation, Side, routing::crosses};
+use crate::{End, Id, Model, Notation, routing::crosses};
+mod blocks;
+mod crossings;
+mod flows;
 mod help;
+mod names;
+mod russian;
 use Rule::*;
 use serde::Serialize;
 use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    Error,
+    Hint,
+}
+
+impl Severity {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Error => "Ошибка",
+            Self::Hint => "Подсказка",
+        }
+    }
+}
 
 /// Machine-readable check identifiers are independent of the UI language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -14,6 +35,23 @@ pub enum Rule {
     EmptyPage,
     ContextCount,
     DecompositionCount,
+    DecompositionLimit,
+    HiddenLabel,
+    DfdNoProcess,
+    NotationObject,
+    ActionName,
+    ObjectName,
+    DuplicateAction,
+    ReviewInput,
+    GenericLabel,
+    FlowForm,
+    Corner,
+    BrokenLine,
+    DfdInput,
+    DfdOutput,
+    DfdSameData,
+    DfdCrossing,
+    DfdSelfFlow,
     DetachedJoint,
     BlockName,
     BlockOutside,
@@ -32,12 +70,23 @@ pub enum Rule {
     MissingProcess,
 }
 
+impl Rule {
+    pub fn severity(self) -> Severity {
+        match self {
+            HiddenLabel | DecompositionCount | ReviewInput | ActionName | ObjectName | FlowForm
+            | DfdSameData | DfdCrossing => Severity::Hint,
+            _ => Severity::Error,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Issue {
     pub page: Id,
     pub object: Option<Id>,
     pub message: String,
     pub rule: Rule,
+    pub severity: Severity,
     /// Path endpoint, 0 for the beginning and 1 for the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end: Option<usize>,
@@ -68,14 +117,26 @@ impl Model {
                     page,
                     object,
                     rule,
+                    severity: rule.severity(),
                     end,
                     message: message.into(),
                 })
             };
             let idef = d.notation == Notation::Idef0;
+            let dfd = d.notation == Notation::Dfd;
             let n = d.blocks.len();
+            let flows = flows::Flows::new(d);
+            let mut routes = vec![];
             if n == 0 {
                 add(EmptyPage, None, None, "Добавьте функциональный блок");
+            }
+            if dfd && n > 0 && !d.blocks.iter().any(crate::Block::process) {
+                add(
+                    DfdNoProcess,
+                    None,
+                    None,
+                    "На листе DFD нет ни одного процесса",
+                );
             }
             if idef && page == self.root && n > 1 {
                 add(
@@ -86,12 +147,23 @@ impl Model {
                 );
             }
             if idef && page != self.root && n != 0 && !(3..=6).contains(&n) {
-                add(
-                    DecompositionCount,
-                    None,
-                    None,
-                    "Для декомпозиции рекомендуется от 3 до 6 блоков",
-                );
+                if (2..=9).contains(&n) {
+                    add(
+                        DecompositionCount,
+                        None,
+                        None,
+                        &format!("Число блоков ({n}) вне диапазона 3–6 по Р 50.1.028-2001"),
+                    );
+                } else {
+                    add(
+                        DecompositionLimit,
+                        None,
+                        None,
+                        &format!(
+                            "Сейчас блоков — {n}. Оставьте от 3 до 6 по Р 50.1.028 или от 2 до 9 по модели ISO"
+                        ),
+                    );
+                }
             }
             let mut joints = BTreeMap::new();
             for a in &d.arrows {
@@ -110,56 +182,62 @@ impl Model {
                     }
                 }
             }
-            for (i, b) in d.blocks.iter().enumerate() {
-                let id = Some(b.id);
-                let linked_role = d.notation == Notation::Dfds
-                    && b.dfds_role()
-                    && d.block(b.owner).is_some_and(|p| p.process());
-                if self.role_title(b).trim().is_empty() {
-                    add(BlockName, id, None, "Не задано название блока");
-                }
-                if !d.area().contains(b.rect.min()) || !d.area().contains(b.rect.max()) {
-                    add(BlockOutside, id, None, "Блок выходит за границы листа");
-                }
-                if d.blocks[i + 1..]
-                    .iter()
-                    .any(|other| b.rect.overlaps(other.rect))
-                {
-                    add(
-                        BlockOverlap,
-                        id,
-                        None,
-                        &format!("Блок «{}» перекрывает другой блок", b.name),
-                    );
-                }
-                if idef {
-                    for side in [Side::Top, Side::Right] {
-                        if !d.arrows.iter().any(|a|matches!(if side==Side::Right {a.a}else{a.b},End::Block(n,s,_) if n==b.id&&s==side)){
-                            let name=if side==Side::Top{"управления"}else{"выхода"};
-                            add(if side==Side::Top{MissingControl}else{MissingOutput},id,None,&format!("Нет {name} у блока «{}»",b.name));
-                        }
-                    }
-                } else if !linked_role
-                    && !d
-                        .arrows
-                        .iter()
-                        .any(|a| a.ends().iter().any(|p| p.block() == id))
-                {
-                    let msg = if b.dfds_role() {
-                        "Роль DFDS без процесса и стрелок"
-                    } else {
-                        "Изолированный объект DFD"
-                    };
-                    add(IsolatedObject, id, None, msg);
-                }
-            }
+            blocks::check(self, d, &flows, |rule, id, msg| add(rule, id, None, msg));
             for a in &d.arrows {
                 let id = Some(a.id);
-                if a.name.trim().is_empty() && a.ends().iter().all(|e| !matches!(e, End::Joint(..)))
+                if !flows.labelled.contains(&a.id) {
+                    add(
+                        FlowName,
+                        id,
+                        None,
+                        &format!("Не задано имя потока. {}", names::question(a, d.notation)),
+                    );
+                } else if (idef || dfd)
+                    && let Some((rule, msg)) = names::flow(a, d.notation)
                 {
-                    add(FlowName, id, None, "Не задано имя потока");
+                    add(rule, id, None, &msg);
+                }
+                if (dfd || idef)
+                    && a.hidden
+                    && !a.name.trim().is_empty()
+                    && !flows.visible.contains(&a.id)
+                {
+                    add(
+                        HiddenLabel,
+                        id,
+                        None,
+                        &format!(
+                            "Подпись «{}» скрыта. Проверьте, виден ли смысл потока на листе",
+                            a.name
+                        ),
+                    );
+                }
+                if idef
+                    && (a.stroke.kind.repeated()
+                        || a.dash
+                            .split([',', ' '])
+                            .filter_map(|s| s.parse::<f64>().ok())
+                            .any(|x| x > 0. && x < 1e5))
+                {
+                    add(
+                        BrokenLine,
+                        id,
+                        None,
+                        "Для стрелки IDEF0 выберите сплошную линию",
+                    );
                 }
                 for (i, e) in a.ends().into_iter().enumerate() {
+                    if idef
+                        && let End::Block(_, _, fraction) = e
+                        && (fraction <= 0. || fraction >= 1.)
+                    {
+                        add(
+                            Corner,
+                            id,
+                            Some(i),
+                            "Стрелка IDEF0 присоединена к углу блока",
+                        );
+                    }
                     match connections.state(Port::new(page, a.id, i)) {
                         Interface::Missing => {
                             let which = if e.block().is_some() {
@@ -180,6 +258,7 @@ impl Model {
                                 .get(&other.page)
                                 .and_then(|d| d.arrow(other.arrow))
                                 && e.side() != peer.ends()[other.end].side()
+                                && idef
                                 && self.pages[&other.page].notation == d.notation
                             {
                                 add(
@@ -225,7 +304,20 @@ impl Model {
                 }) {
                     add(BlockCrossing, id, None, "Стрелка проходит сквозь блок");
                 }
-                if !idef
+                if dfd {
+                    routes.push((a.id, pts));
+                    if flows.returns.contains(&a.id) {
+                        add(DfdSelfFlow, id, None, "Поток замкнут на тот же процесс DFD");
+                    }
+                    if flows.bypass.contains(&a.id) {
+                        add(
+                            MissingProcess,
+                            id,
+                            None,
+                            "Поток DFD должен проходить через процесс",
+                        );
+                    }
+                } else if !idef
                     && let (Some(a), Some(b)) = (
                         a.a.block().and_then(|n| d.block(n)),
                         a.b.block().and_then(|n| d.block(n)),
@@ -241,7 +333,16 @@ impl Model {
                     );
                 }
             }
+            for (arrow, _) in crossings::crossings(&routes) {
+                add(
+                    DfdCrossing,
+                    Some(arrow),
+                    None,
+                    "Линии потоков пересекаются без соединения. По возможности разведите их",
+                );
+            }
         }
+        out.sort_by_key(|i| matches!(i.severity, Severity::Hint));
         out
     }
 }

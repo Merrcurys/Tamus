@@ -86,26 +86,10 @@ fn aliases(title: &str) -> &'static str {
     }
 }
 
-fn content(line: &str, code: bool) -> Option<Content> {
-    if code {
-        return Some(Content::Code(line.to_owned()));
-    }
-    if line.starts_with('|') {
-        let mut cells = line.trim_matches('|').split('|').map(str::trim);
-        let key = cells.next()?;
-        if matches!(key, "Клавиши" | "Система" | "---") {
-            return None;
-        }
-        return Some(Content::Table(
-            key.to_owned(),
-            cells.collect::<Vec<_>>().join(" · "),
-        ));
-    }
-    let mut text = line
-        .strip_prefix("- ")
-        .map_or_else(|| line.to_owned(), |body| format!("•  {body}"));
-    // Relative document anchors retain their display text inside the app.
-    while let Some(end) = text.find("](#") {
+// The offline reader displays and indexes link labels, not Markdown destinations.
+fn link_labels(value: &str) -> String {
+    let mut text = value.to_owned();
+    while let Some(end) = text.find("](") {
         let Some(start) = text[..end].rfind('[') else {
             break;
         };
@@ -115,6 +99,28 @@ fn content(line: &str, code: bool) -> Option<Content> {
         text.replace_range(end..=end + n, "");
         text.remove(start);
     }
+    text
+}
+
+fn content(line: &str, code: bool) -> Option<Content> {
+    if code {
+        return Some(Content::Code(line.to_owned()));
+    }
+    if line.starts_with('|') {
+        let mut cells = line.trim_matches('|').split('|').map(str::trim);
+        let key = cells.next()?;
+        if matches!(key, "Клавиши" | "Система" | "Задача" | "---") {
+            return None;
+        }
+        return Some(Content::Table(
+            link_labels(key),
+            cells.map(link_labels).collect::<Vec<_>>().join(" · "),
+        ));
+    }
+    let text = line.strip_prefix("- ").map_or_else(
+        || link_labels(line),
+        |body| format!("•  {}", link_labels(body)),
+    );
     Some(Content::Paragraph(text))
 }
 
@@ -123,7 +129,7 @@ fn manual() -> &'static [Chapter] {
     INDEX.get_or_init(|| {
         let mut result = Vec::<Chapter>::new();
         let mut code = false;
-        for line in include_str!("../../RUST.md").lines() {
+        for line in include_str!(concat!(env!("OUT_DIR"), "/guide.md")).lines() {
             if line.starts_with("```") {
                 code = !code;
                 continue;
@@ -447,6 +453,21 @@ impl Guide {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn navigation_links_keep_their_labels_in_each_cell_and_code_is_literal() {
+        let row = "| [Схема](#дерево) | [Лист](#лист) и [Связи](#связи) | [Файл](README.md#файл) |";
+        let Some(Content::Table(key, value)) = content(row, false) else {
+            panic!("Ожидалась строка навигации");
+        };
+        assert_eq!(key, "Схема");
+        assert_eq!(value, "Лист и Связи · Файл");
+        assert_eq!(content(row, true).unwrap().plain(), row);
+        let entry = "- [См. руководство](https://example.org/doc)";
+        assert_eq!(content(entry, false).unwrap().plain(), "•  См. руководство");
+        assert_eq!(content(entry, true).unwrap().plain(), entry);
+    }
+
     #[test]
     fn every_view_resolves_to_existing_content_and_the_manual_contains_no_empty_topics() {
         let pages = manual();
@@ -473,7 +494,10 @@ mod tests {
             assert!(!chapter.rows.is_empty(), "{}", chapter.title);
             for row in &chapter.rows {
                 let text = row.content.plain();
-                assert!(!text.contains("](#"), "{}", chapter.title);
+                if !matches!(row.content, Content::Code(_)) {
+                    assert!(!text.contains("]("), "{}", chapter.title);
+                    assert!(!text.contains("<!--"), "{}", chapter.title);
+                }
                 assert!(!text.trim().is_empty(), "{}", chapter.title);
             }
         }

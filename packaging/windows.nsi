@@ -22,7 +22,7 @@ VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Tamus"
 VIAddVersionKey "FileDescription" "Установка Tamus"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "Ramus © Vitaliy Yakovchuk, Tamus contributors. GNU GPL v3"
+VIAddVersionKey "LegalCopyright" "© Tamus contributors. GNU GPL v3. Разработали Безридный Илья и Себежко Александр"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -67,7 +67,7 @@ Section "Tamus"
   CreateShortcut "$SMPROGRAMS\Tamus.lnk" "$INSTDIR\Tamus.exe"
 
   WriteRegStr HKCU "${UninstallKey}" "DisplayName" "Tamus"
-  WriteRegStr HKCU "${UninstallKey}" "Publisher" "Tamus contributors"
+  WriteRegStr HKCU "${UninstallKey}" "Publisher" "Безридный Илья и Себежко Александр"
   WriteRegStr HKCU "${UninstallKey}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UninstallKey}" "DisplayIcon" "$INSTDIR\Tamus.exe,0"
   WriteRegStr HKCU "${UninstallKey}" "InstallLocation" "$INSTDIR"
@@ -75,7 +75,7 @@ Section "Tamus"
   WriteRegStr HKCU "${UninstallKey}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${UninstallKey}" "NoRepair" 1
   WriteRegDWORD HKCU "${UninstallKey}" "NoModify" 1
-  WriteRegStr HKCU "${ProgKey}" "" "Проект Ramus"
+  WriteRegStr HKCU "${ProgKey}" "" "Проект Tamus"
   WriteRegStr HKCU "${ProgKey}\DefaultIcon" "" "$INSTDIR\Tamus.exe,0"
   WriteRegStr HKCU "${ProgKey}\shell\open\command" "" '"$INSTDIR\Tamus.exe" "%1"'
   WriteRegStr HKCU "Software\Classes\.rsf\OpenWithProgids" "Tamus.Native" ""

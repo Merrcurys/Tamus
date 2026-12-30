@@ -8,7 +8,8 @@ version = "0.2.0"
 edition = "2024"
 rust-version = "1.92"
 license = "GPL-3.0-only"
-description = "Native IDEF0 and DFD modeller for Ramus projects"
+authors = ["Безридный Илья", "Себежко Александр"]
+description = "Native IDEF0 and DFD model editor"
 repository = "https://github.com/Merrcurys/Tamus"
 default-run = "tamus"
 
