@@ -269,9 +269,10 @@ fn caption(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool, rows: 
 /// A name wraps naturally, but accepting a preselected default with Enter
 /// must not replace the entire value with a newline.
 fn object_name(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool) {
-    ui.label(subtle(label));
+    ui.label(label);
     let output = TextEdit::multiline(name)
-        .desired_rows(2)
+        .desired_rows(1)
+        .margin(egui::Margin::symmetric(8, 6))
         .desired_width(f32::INFINITY)
         .return_key(egui::KeyboardShortcut::new(
             egui::Modifiers::SHIFT,
@@ -539,6 +540,112 @@ impl Editor {
             }
         }
     }
+    fn route_inspector(&mut self, ui: &mut Ui, id: Id) -> bool {
+        let c = palette();
+        let mut target = None;
+        let mut trace = false;
+        if let Some(route) = self.board.objects.route(&self.doc, id) {
+            ui.add_space(3.);
+            ui.separator();
+            CollapsingHeader::new(bold("Маршрут", 15.))
+                .default_open(true)
+                .show_unindented(ui, |ui| {
+                    let mut last = None;
+                    for (i, items) in route.ends.iter().enumerate() {
+                        let color = if i == 0 { c.success } else { c.accent };
+                        if items.is_empty() {
+                            ui.label(subtle("Нет конечного объекта"));
+                        }
+                        for t in items {
+                            let label = objects::terminal_label(t);
+                            let mut chars = t.role.chars();
+                            let role = if let Some(first) = chars.next() {
+                                format!("{}{}", first.to_uppercase(), chars.as_str())
+                            } else if i == 0 {
+                                "Источник".into()
+                            } else {
+                                "Получатель".into()
+                            };
+                            let (r, hit) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), 53.),
+                                egui::Sense::click(),
+                            );
+                            let p = ui.painter();
+                            if hit.hovered() || hit.has_focus() {
+                                p.rect_filled(r, 4., c.board);
+                            }
+                            let center = r.left_center() + vec2(39., 0.);
+                            if let Some(prev) = last {
+                                let end = center - vec2(0., 10.);
+                                let pen = Stroke::new(1.4_f32, c.muted);
+                                p.line_segment([prev, end], pen);
+                                if i == 1 {
+                                    p.line(vec![end - vec2(4., 5.), end, end + vec2(4., -5.)], pen);
+                                }
+                            }
+                            p.rect_stroke(
+                                egui::Rect::from_center_size(center, Vec2::splat(13.)),
+                                1.,
+                                Stroke::new(2_f32, color),
+                                StrokeKind::Inside,
+                            );
+                            last = Some(center + vec2(0., 9.));
+                            label_at(
+                                ui,
+                                center + vec2(24., -9.),
+                                r.right() - 3.,
+                                &role,
+                                14.,
+                                true,
+                                c.ink,
+                            );
+                            label_at(
+                                ui,
+                                center + vec2(24., 10.),
+                                r.right() - 3.,
+                                &label,
+                                13.5,
+                                false,
+                                c.muted,
+                            );
+                            hit.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label)
+                            });
+                            let tip =
+                                format!("{role} · {label}\nЛист {} · {}", t.code, t.stop.title());
+                            if hit
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
+                                target = Some((
+                                    t.segment.page,
+                                    t.block
+                                        .map(Selection::Block)
+                                        .unwrap_or(Selection::Arrow(t.segment.arrow)),
+                                ));
+                            }
+                        }
+                        if i == 0 {
+                            ui.add_space(22.);
+                        }
+                    }
+                    ui.add_space(3.);
+                    trace = action(ui, Glyph::Links, "Показать путь", "F6")
+                        .on_hover_text("Проследить поток   F6")
+                        .clicked();
+                });
+        }
+        if trace {
+            self.trace_arrow(id);
+            return true;
+        }
+        if let Some((page, target)) = target {
+            self.go_tab(page, Some(target), true);
+            return true;
+        }
+        false
+    }
     fn arrow_props(&mut self, ui: &mut Ui, id: Id) {
         let Some(d) = self.doc.page() else { return };
         let Some(old) = d.arrow(id).cloned() else {
@@ -554,14 +661,24 @@ impl Editor {
             .flat_map(|p| &p.arrows)
             .filter(|e| e.stream == a.stream && e.stream >= 0)
             .count();
-        ui.heading("Стрелка");
+        ui.add_space(6.);
+        ui.horizontal(|ui| {
+            let (_, r) = ui.allocate_space(Vec2::splat(22.));
+            glyph(ui.painter(), r, palette().accent, Glyph::Arrow);
+            ui.heading("Стрелка");
+            if let Some(route) = self.board.objects.route(&self.doc, id) {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(subtle(route.kind));
+                });
+            }
+        });
         object_name(
             ui,
             &mut a.name,
             if a.alternative {
                 "Локальная подпись"
             } else {
-                "Название потока"
+                "Название"
             },
             &mut self.focus_name,
         );
@@ -569,70 +686,78 @@ impl Editor {
             ui.label(subtle(format!("Сегментов потока в проекте  ·  {count}")));
             ui.checkbox(&mut a.alternative, "Отдельное название");
         }
-        if ui
-            .button(RichText::new("Проследить поток   F6").color(palette().accent))
-            .clicked()
-        {
-            self.trace_arrow(id);
+        ui.add_space(6.);
+        if self.route_inspector(ui, id) {
             return;
         }
-        if a.stream >= 0 && ui.button("Состав потока…").clicked() {
-            self.open_stream(id);
-            return;
-        }
-        section(ui, "Подпись");
-        let mut visible = !a.hidden;
-        if ui.checkbox(&mut visible, "Показывать название").changed() {
-            a.hidden = !visible;
-        }
-        ui.checkbox(&mut a.transparent, "Прозрачный фон");
-        let automatic = self
-            .canvas
-            .geometry(&self.doc)
-            .and_then(|paths| paths.iter().find(|p| p.id == id))
-            .filter(|g| !a.leader && g.leader.is_some());
-        let mut visible = a.leader || automatic.is_some();
-        let mut at = automatic.and_then(|g| g.leader).unwrap_or(a.leader_at);
-        if ui.checkbox(&mut visible, "Выноска").changed() {
-            a.pin_caption();
-            a.leader = visible;
-            if let Some(g) = automatic {
-                a.label = Some(g.label);
-            }
-            if a.leader && at == 0. {
-                at = 0.5;
-            }
-            a.leader_at = at;
-        }
-        if visible
-            && ui
-                .add(
-                    egui::Slider::new(&mut at, 0. ..=1.)
-                        .show_value(false)
-                        .text("Позиция"),
-                )
-                .changed()
-        {
-            a.pin_caption();
-            a.leader = true;
-            a.leader_at = at;
-        }
-        if (a.label.is_some() || a.leader) && ui.button("Автопозиция подписи").clicked()
-        {
-            a.reset_caption();
-        }
-        arrow_stroke(ui, &mut a);
-        font(ui, &mut a.font, &mut a.color);
+        ui.add_space(7.);
         ui.separator();
-        let mut automatic_path = false;
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Автомаршрут").clicked() {
-                automatic_path = true;
+        CollapsingHeader::new(bold("Оформление", 15.))
+            .default_open(true)
+            .show_unindented(ui, |ui| {
+                arrow_stroke(ui, &mut a);
+            });
+        ui.separator();
+        CollapsingHeader::new(bold("Подпись и текст", 14.)).show_unindented(ui, |ui| {
+            let mut visible = !a.hidden;
+            if ui.checkbox(&mut visible, "Показывать название").changed() {
+                a.hidden = !visible;
             }
-            if ui.button("Развернуть").clicked() {
-                a.reversed();
+            ui.checkbox(&mut a.transparent, "Прозрачный фон");
+            let automatic = self
+                .canvas
+                .geometry(&self.doc)
+                .and_then(|paths| paths.iter().find(|p| p.id == id))
+                .filter(|g| !a.leader && g.leader.is_some());
+            let mut visible = a.leader || automatic.is_some();
+            let mut at = automatic.and_then(|g| g.leader).unwrap_or(a.leader_at);
+            if ui.checkbox(&mut visible, "Выноска").changed() {
+                a.pin_caption();
+                a.leader = visible;
+                if let Some(g) = automatic {
+                    a.label = Some(g.label);
+                }
+                if a.leader && at == 0. {
+                    at = 0.5;
+                }
+                a.leader_at = at;
             }
+            if visible
+                && ui
+                    .add(
+                        egui::Slider::new(&mut at, 0. ..=1.)
+                            .show_value(false)
+                            .text("Позиция"),
+                    )
+                    .changed()
+            {
+                a.pin_caption();
+                a.leader = true;
+                a.leader_at = at;
+            }
+            if (a.label.is_some() || a.leader) && ui.button("Автопозиция подписи").clicked()
+            {
+                a.reset_caption();
+            }
+            font(ui, &mut a.font, &mut a.color);
         });
+        let mut automatic_path = false;
+        CollapsingHeader::new(bold("Связи и действия", 14.))
+            .default_open(self.checks.reveal_port.is_some())
+            .show_unindented(ui, |ui| {
+                if a.stream >= 0 && ui.button("Состав потока…").clicked() {
+                    self.open_stream(id);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Автомаршрут").clicked() {
+                        automatic_path = true;
+                    }
+                    if ui.button("Развернуть").clicked() {
+                        a.reversed();
+                    }
+                });
+                self.port_actions(ui, id);
+            });
         if a != old {
             let result =
                 self.doc
@@ -673,8 +798,6 @@ impl Editor {
         if automatic_path {
             self.automatic_path(id);
         }
-        section(ui, "Связи с листами");
-        self.port_actions(ui, id);
     }
     fn note_props(&mut self, ui: &mut Ui, i: usize) {
         let Some(d) = self.doc.page() else { return };

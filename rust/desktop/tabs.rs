@@ -311,10 +311,14 @@ impl Editor {
     }
     pub(super) fn sheet_tabs(&mut self, ui: &mut Ui) {
         self.tabs.sync(&self.doc);
-        if self.tabs.len() < 2 {
+        if self.tabs.len() == 0 {
             return;
         }
-        let current = self.doc.page_id();
+        let current = if self.view == View::Matrix {
+            -1
+        } else {
+            self.doc.page_id()
+        };
         let names = self
             .project()
             .models
@@ -325,31 +329,74 @@ impl Editor {
         let mut action = None;
         let reveal = std::mem::take(&mut self.tabs.reveal);
         let pending = self.canvas.pending_sheet();
-        if self.tabs.groups.len() > 1 {
-            let outer = self.tabs.groups.iter().map(|g| {
-                let count = g.pages.len();
-                let mut title = names.get(&g.pages[0]).cloned().unwrap_or_default();
-                if count > 1 {
-                    title = format!("[{count}]  {title}");
-                }
-                let hint = if count > 1 {
-                    g.pages
-                        .iter()
-                        .filter_map(|p| names.get(p).map(String::as_str))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                } else {
-                    title.clone()
-                };
-                Button {
-                    id: g.active,
-                    name: title,
-                    hint,
-                    group: count > 1,
-                    pending: pending.is_some_and(|p| g.pages.contains(&p)),
+        if !self.tabs.groups.is_empty() {
+            let outer = self
+                .tabs
+                .groups
+                .iter()
+                .map(|g| {
+                    let count = g.pages.len();
+                    let mut title = names.get(&g.pages[0]).cloned().unwrap_or_default();
+                    if count > 1 {
+                        title = format!("[{count}]  {title}");
+                    }
+                    let hint = if count > 1 {
+                        g.pages
+                            .iter()
+                            .filter_map(|p| names.get(p).map(String::as_str))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    } else {
+                        title.clone()
+                    };
+                    Button {
+                        id: g.active,
+                        name: title,
+                        hint,
+                        group: count > 1,
+                        pending: pending.is_some_and(|p| g.pages.contains(&p)),
+                    }
+                })
+                .collect::<Vec<_>>();
+            ui.horizontal(|ui| {
+                let matrix = self.board.matrix;
+                let size = vec2(
+                    (ui.available_width() - if matrix { 172. } else { 0. }).max(110.),
+                    TAB_HEIGHT,
+                );
+                ui.allocate_ui(size, |ui| {
+                    action = strip(ui, outer.into_iter(), current, false, reveal);
+                });
+                if matrix {
+                    let name = self
+                        .projections()
+                        .into_iter()
+                        .find(|(id, _)| *id == self.catalog.projection)
+                        .map(|(_, name)| name)
+                        .unwrap_or_else(|| "Матрицы".into());
+                    let label = if name.chars().count() > 13 {
+                        format!("{}…", name.chars().take(12).collect::<String>())
+                    } else {
+                        name.clone()
+                    };
+                    if command(
+                        ui,
+                        Glyph::Matrix,
+                        &label,
+                        &name,
+                        palette().purple,
+                        self.view == View::Matrix,
+                    )
+                    .clicked()
+                    {
+                        self.switch(View::Matrix);
+                    }
+                    if tool(ui, Glyph::Close, "Закрыть матрицу", false).clicked() {
+                        self.board.matrix = false;
+                        self.switch(View::Diagram);
+                    }
                 }
             });
-            action = strip(ui, outer, current, false, reveal);
         }
         if let Some(group) = self.tabs.find(current).map(|i| &self.tabs.groups[i])
             && group.pages.len() > 1
@@ -409,7 +456,7 @@ fn strip(
         } else {
             palette().paper
         })
-        .inner_margin(egui::Margin::symmetric(8, if inner { 3 } else { 4 }))
+        .inner_margin(egui::Margin::symmetric(3, if inner { 1 } else { 3 }))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.push_id(group, |ui| {
@@ -458,16 +505,12 @@ impl Button {
         reveal: bool,
     ) -> Option<Action> {
         let fill = if active {
-            palette().select
-        } else if inner {
-            palette().paper
+            palette().board
         } else {
-            palette().base
+            palette().paper
         };
         let color = if self.pending && !active {
             palette().ocean
-        } else if active {
-            palette().accent
         } else {
             palette().ink
         };
@@ -480,8 +523,16 @@ impl Button {
         let mut action = None;
         egui::Frame::NONE
             .fill(fill)
-            .corner_radius(5)
-            .inner_margin(egui::Margin::symmetric(5, 2))
+            .corner_radius(4)
+            .stroke(Stroke::new(
+                1_f32,
+                if active {
+                    palette().edge
+                } else {
+                    Color::TRANSPARENT
+                },
+            ))
+            .inner_margin(egui::Margin::symmetric(4, 2))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.;
@@ -489,12 +540,21 @@ impl Button {
                         vec2(width, if inner { 21. } else { 23. }),
                         egui::Sense::click(),
                     );
+                    glyph(
+                        ui.painter(),
+                        egui::Rect::from_center_size(
+                            r.left_center() + vec2(12., 0.),
+                            Vec2::splat(17.),
+                        ),
+                        palette().success,
+                        Glyph::File,
+                    );
                     label_at(
                         ui,
-                        pos2(r.left() + 6., r.center().y),
+                        pos2(r.left() + 28., r.center().y),
                         r.right() - 3.,
                         &self.name,
-                        13.5,
+                        14.,
                         active,
                         color,
                     );

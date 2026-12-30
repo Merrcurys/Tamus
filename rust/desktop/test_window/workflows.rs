@@ -202,6 +202,7 @@ fn missing_connection_becomes_a_local_then_inherited_tunnel_from_the_inspector()
     app.go(root, Some(Selection::Arrow(edge)));
     app.open_properties();
     let mut w = Window::new(&mut app, vec2(1550., 1400.));
+    w.click(&mut app, "Связи и действия");
     for (state, title, value) in [
         ("нет связи", "Локальный туннель", 3),
         ("туннель", "Туннель с учётом в отчётах", 1),
@@ -757,6 +758,7 @@ fn arrow_label_background_switch_in_properties_survives_reopen_and_undo() {
     app.go(root, Some(Selection::Arrow(id)));
     app.open_properties();
     let mut w = show(&mut app);
+    w.click(&mut app, "Подпись и текст");
     w.click(&mut app, "Прозрачный фон");
     let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
     let arrow = copy.page(root).unwrap().arrow(id).unwrap();

@@ -1,7 +1,7 @@
 //! Validation of the active sheet. Keep the results until either the sheet
 //! or the actual project changes. Panning and selection are intentionally cheap.
 use super::*;
-use egui::{Align, Frame, Layout, Margin, ScrollArea, TopBottomPanel};
+use egui::{Align, Frame, Layout, Margin, ScrollArea};
 use tamus::validate::{Issue, Rule, Severity};
 
 mod project;
@@ -247,21 +247,14 @@ impl Editor {
         }
     }
 
-    pub(super) fn sheet_issues(&mut self, ctx: &Context) {
+    pub(super) fn sheet_issues(&mut self, ui: &mut Ui) {
         let mut pick = None;
         let mut step = None;
         let mut all = false;
-        TopBottomPanel::bottom("sheet-issues")
-            .resizable(true)
-            .default_height(147.)
-            .height_range(90. ..=(ctx.screen_rect().height() * 0.42).max(100.))
-            .frame(
-                Frame::NONE
-                    .fill(palette().paper)
-                    .inner_margin(Margin::symmetric(14, 6))
-                    .stroke(Stroke::new(1_f32, palette().line)),
-            )
-            .show(ctx, |ui| {
+        Frame::NONE
+            .inner_margin(Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 4.;
                 ui.horizontal(|ui| {
                     let profile = match self.doc.page().map(|p| p.notation) {
                         Some(Notation::Idef0) => {

@@ -510,6 +510,7 @@ impl Editor {
         self.checks = Default::default();
         self.owners = Default::default();
         self.tabs = Default::default();
+        self.board = Default::default();
         self.status = None;
         self.clip = None;
         self.pending_move = None;

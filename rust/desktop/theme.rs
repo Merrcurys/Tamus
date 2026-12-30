@@ -752,6 +752,171 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
     }
 }
 
+/// Compact, keyboard-accessible command with a single hit target.
+pub(super) fn command(
+    ui: &mut Ui,
+    icon: Glyph,
+    text: &str,
+    help: &str,
+    tint: Color,
+    active: bool,
+) -> egui::Response {
+    let c = palette();
+    let font = if active {
+        bold_font(14.)
+    } else {
+        FontId::proportional(14.)
+    };
+    let label = ui.painter().layout_no_wrap(text.into(), font, c.ink);
+    let width = if text.is_empty() {
+        30.
+    } else {
+        label.size().x + 44.
+    };
+    let (r, hit) = ui.allocate_exact_size(vec2(width, 30.), egui::Sense::click());
+    hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, hit.enabled(), help));
+    if active || hit.hovered() || hit.has_focus() {
+        let border = if active || hit.has_focus() {
+            Stroke::new(1_f32, c.accent)
+        } else {
+            Stroke::NONE
+        };
+        ui.painter().rect(
+            r,
+            4.,
+            if active {
+                c.select.gamma_multiply(0.52)
+            } else {
+                c.board
+            },
+            border,
+            StrokeKind::Inside,
+        );
+    }
+    let pos = if text.is_empty() {
+        r.center()
+    } else {
+        r.left_center() + vec2(17., 0.)
+    };
+    glyph(
+        ui.painter(),
+        Rect::from_center_size(pos, Vec2::splat(ICON_SIZE)),
+        tint,
+        icon,
+    );
+    if !text.is_empty() {
+        ui.painter().galley(
+            r.left_center() + vec2(34., -label.size().y * 0.5),
+            label,
+            c.ink,
+        );
+    }
+    hit.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(help)
+}
+
+/// A full-width secondary command with room for an optional shortcut.
+pub(super) fn action(ui: &mut Ui, icon: Glyph, name: &str, shortcut: &str) -> egui::Response {
+    let c = palette();
+    let (r, hit) = ui.allocate_exact_size(vec2(ui.available_width(), 35.), egui::Sense::click());
+    hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, hit.enabled(), name));
+    let hot = hit.hovered() || hit.has_focus();
+    ui.painter().rect(
+        r,
+        5.,
+        if hot { c.board } else { c.paper },
+        Stroke::new(1_f32, if hot { c.accent } else { c.edge }),
+        StrokeKind::Inside,
+    );
+    glyph(
+        ui.painter(),
+        Rect::from_center_size(r.left_center() + vec2(21., 0.), Vec2::splat(18.)),
+        c.ink,
+        icon,
+    );
+    let bounds = ui.painter().text(
+        r.right_center() - vec2(12., 0.),
+        egui::Align2::RIGHT_CENTER,
+        shortcut,
+        FontId::proportional(13.),
+        c.muted,
+    );
+    label_at(
+        ui,
+        r.left_center() + vec2(41., 0.),
+        bounds.left() - 5.,
+        name,
+        14.,
+        false,
+        c.ink,
+    );
+    hit.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+pub(super) fn tab(ui: &mut Ui, text: &str, icon: Option<Glyph>, active: bool) -> egui::Response {
+    let c = palette();
+    let font = if active {
+        bold_font(14.)
+    } else {
+        FontId::proportional(14.)
+    };
+    let galley = ui.painter().layout_no_wrap(text.into(), font, c.ink);
+    let dx = if icon.is_some() { 25. } else { 0. };
+    let (r, hit) = ui.allocate_exact_size(
+        vec2(galley.size().x + dx + 22., TAB_HEIGHT),
+        egui::Sense::click(),
+    );
+    selectable_name(&hit, text, active);
+    if hit.hovered() || hit.has_focus() {
+        ui.painter().rect_filled(r, 3., c.board);
+    }
+    if let Some(icon) = icon {
+        glyph(
+            ui.painter(),
+            Rect::from_center_size(r.left_center() + vec2(19., 0.), Vec2::splat(ICON_SIZE)),
+            c.ink,
+            icon,
+        );
+    }
+    ui.painter().galley(
+        r.left_center() + vec2(dx + 11., -galley.size().y * 0.5),
+        galley,
+        c.ink,
+    );
+    if active {
+        ui.painter().rect_filled(
+            Rect::from_min_size(r.left_bottom() - vec2(0., 2.5), vec2(r.width(), 2.5)),
+            0.,
+            c.accent,
+        );
+    }
+    hit.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+pub(super) fn search_box(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> egui::Response {
+    let response = ui.add(
+        egui::TextEdit::singleline(text)
+            .desired_width((width - 35.).max(40.))
+            .hint_text(hint)
+            .margin(egui::Margin {
+                left: 29,
+                right: 6,
+                top: 6,
+                bottom: 6,
+            }),
+    );
+    glyph(
+        ui.painter(),
+        Rect::from_center_size(
+            response.rect.left_center() + vec2(15., 0.),
+            Vec2::splat(16.),
+        ),
+        palette().muted,
+        Glyph::Search,
+    );
+    response
+}
+
 pub fn tool(ui: &mut Ui, g: Glyph, help: &str, active: bool) -> egui::Response {
     let (r, response) = ui.allocate_exact_size(Vec2::splat(30.), egui::Sense::click());
     if active || response.hovered() {

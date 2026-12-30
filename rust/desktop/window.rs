@@ -611,7 +611,7 @@ mod tests {
                     .contains(&Cmd::StartDrag)
             );
             frame(&ctx, &mut app, false, button(q, false));
-            let mode = pos2(if home { 427. } else { 660. }, 22.);
+            let mode = pos2(if home { 427. } else { 594. }, 22.);
             click(&ctx, &mut app, mode, false);
             assert!(app.prefs.dark);
             let e = pos2(818., 558.);

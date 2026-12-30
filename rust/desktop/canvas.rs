@@ -347,7 +347,12 @@ impl Canvas {
         let before = t.scale;
         self.scale = before.max(1.3).min(scale);
         self.fit = false;
-        self.pan = (t.sheet.center() - target.center()) * (self.scale / before);
+        let origin = if self.original {
+            t.sheet.center()
+        } else {
+            t.rect(sheet.area()).center()
+        };
+        self.pan = (origin - target.center()) * (self.scale / before);
         self.transform(viewport, sheet.area())
     }
 
@@ -362,6 +367,9 @@ impl Canvas {
         self.scale = camera.scale;
         self.pan = camera.pan;
         self.fit = camera.fit;
+    }
+    pub(super) fn fitted(&self) -> bool {
+        self.fit
     }
     pub fn fit(&mut self) {
         self.fit = true;
@@ -392,6 +400,11 @@ impl Canvas {
         self.fit = false;
         self.pan = pos + (self.pan - pos) * (self.scale / before);
     }
+    #[cfg(test)]
+    pub(super) fn screen_point(&mut self, viewport: Screen, page: &Page, point: Point) -> Pos2 {
+        self.transform(viewport, page.area()).point(point)
+    }
+
     fn transform(&mut self, viewport: Screen, area: Rect) -> Transform {
         let size = vec2(area.w as f32, (area.h + model::TOP + model::BOTTOM) as f32);
         if self.fit {

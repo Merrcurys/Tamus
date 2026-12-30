@@ -1,8 +1,24 @@
 use super::*;
 mod docking;
 pub(super) use docking::LayoutState;
-use egui::{Align, Button, Frame, Layout, Margin, MenuBar, ScrollArea, SidePanel, TopBottomPanel};
+use egui::{Align, Button, Frame, Layout, Margin, ScrollArea, SidePanel, TopBottomPanel};
 
+fn menu_list(ui: &mut Ui, id: &str, body: impl FnOnce(&mut Ui)) {
+    ui.spacing_mut().interact_size.y = 23.;
+    ui.spacing_mut().button_padding.y = 2.;
+    ui.spacing_mut().item_spacing.y = 1.;
+    ui.set_min_width(355.);
+    let height = ui.ctx().screen_rect().height();
+    if height < if id == "model-menu" { 820. } else { 595. } {
+        ScrollArea::vertical()
+            .id_salt(id)
+            .min_scrolled_height(height - 26.)
+            .max_height(height - 26.)
+            .show(ui, body);
+    } else {
+        body(ui)
+    }
+}
 fn menu(ui: &mut Ui, name: &str, key: &str, enabled: bool) -> bool {
     let response = ui.add_enabled(
         enabled,
@@ -16,6 +32,56 @@ fn menu(ui: &mut Ui, name: &str, key: &str, enabled: bool) -> bool {
     } else {
         false
     }
+}
+fn tree_row(
+    ui: &mut Ui,
+    depth: usize,
+    name: &str,
+    g: Glyph,
+    color: Color,
+    open: Option<bool>,
+    selected: bool,
+) -> egui::Response {
+    let (r, hit) =
+        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), egui::Sense::click());
+    selectable_name(&hit, name, selected);
+    if selected || hit.hovered() || hit.has_focus() {
+        ui.painter().rect_filled(
+            r,
+            4.,
+            if selected {
+                palette().select
+            } else {
+                palette().board
+            },
+        );
+    }
+    let origin = r.left_center() + vec2(10. + depth as f32 * 16., 0.);
+    if let Some(open) = open {
+        glyph(
+            ui.painter(),
+            egui::Rect::from_center_size(origin, Vec2::splat(14.)),
+            palette().ink,
+            if open { Glyph::Collapse } else { Glyph::Expand },
+        );
+    }
+    glyph(
+        ui.painter(),
+        egui::Rect::from_center_size(origin + vec2(22., 0.), Vec2::splat(17.)),
+        color,
+        g,
+    );
+    let short = label_at(
+        ui,
+        origin + vec2(38., 0.),
+        r.right() - 3.,
+        name,
+        14.,
+        depth == 0 || selected,
+        palette().ink,
+    );
+    let hit = hit.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if short { hit.on_hover_text(name) } else { hit }
 }
 fn panel(color: Color, x: i8, y: i8) -> Frame {
     Frame::NONE
@@ -196,7 +262,7 @@ impl Editor {
         }
     }
 
-    fn save_button(&mut self, ui: &mut Ui) {
+    fn save_button(&mut self, ui: &mut Ui, labels: bool) {
         if self.doc.dirty()
             || self
                 .saved_at
@@ -210,7 +276,18 @@ impl Editor {
         } else {
             Glyph::Save
         };
-        let response = tool(ui, icon, "Сохранить  ·  Ctrl+S", self.saved_at.is_some());
+        let response = command(
+            ui,
+            icon,
+            if labels { "Сохранить" } else { "" },
+            "Сохранить  ·  Ctrl+S",
+            if self.saved_at.is_some() {
+                palette().success
+            } else {
+                palette().ink
+            },
+            false,
+        );
         if response.clicked() {
             self.save(false);
         }
@@ -312,333 +389,430 @@ impl Editor {
         }
     }
     pub(super) fn top(&mut self, ui: &mut Ui) {
+        let c = palette();
+        let width = ui.available_width();
+        let labels = width >= 790.;
+        let label = |s| if labels { s } else { "" };
         ui.horizontal(|ui| {
-            let (r, s) = ui.allocate_exact_size(Vec2::splat(28.), egui::Sense::click());
-            s.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, s.enabled(), "Начальный экран"));
-            glyph(ui.painter(), r, palette().paper, Glyph::Logo);
-            if s.on_hover_text("Начальный экран").clicked() {
+            ui.spacing_mut().item_spacing.x = if width > 1100. { 9. } else { 3. };
+            let (r, hit) = ui.allocate_exact_size(Vec2::splat(25.), egui::Sense::click());
+            hit.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::Button,
+                    hit.enabled(),
+                    "Начальный экран",
+                )
+            });
+            glyph(ui.painter(), r, c.accent, Glyph::Logo);
+            if hit.on_hover_text("Начальный экран").clicked() {
                 self.request(Request::Home);
             }
             ui.label(bold("Tamus", 18.));
-            self.nav_buttons(ui);
-            ui.add_space(3.);
-            MenuBar::new().ui(ui, |ui| {
-                ui.menu_button("Файл", |ui| self.file_menu(ui));
-                ui.menu_button("Правка", |ui| self.edit_menu(ui));
-                ui.menu_button("Вид", |ui| {
-                    for (forward, title, key) in
-                        [(false, "Назад", "Alt+←"), (true, "Вперёд", "Alt+→")]
-                    {
-                        if menu(ui, title, key, self.visited.can(forward)) {
-                            self.navigate_history(forward);
-                        }
-                    }
-                    ui.separator();
-                    if self.team.connected()&&menu(ui,"Обновить с сервера","Ctrl+Shift+R",!self.team.writing()){
-                        self.reload_shared(ui.ctx());
-                    }
-                    if menu(ui,"Обновить лист","F5",self.view==View::Diagram && self.doc.page().is_some()){
-                        self.reload_sheet();
-                    }
-                    let (mut tree, mut inspector) = self.visible_sides();
-                    if ui.checkbox(&mut tree, "Дерево проекта").changed() {
-                        self.set_side(false, tree)
-                    }
-                    if self.view==View::Diagram{
-                        ui.menu_button("Ветки моделей",|ui|{
-                            if menu(ui,"Свернуть все","",true){self.fold_models(true);}
-                            if menu(ui,"Развернуть все","",true){self.fold_models(false);}
-                            if menu(ui,"Показать текущее место","",self.doc.page().is_some()){self.locate_in_tree();}
-                        });
-                    }
-                    if self.view == View::Diagram
-                        && ui.checkbox(&mut inspector, "Свойства").changed()
-                    {
-                        self.set_side(true, inspector)
-                    }
-                    self.window_modes(ui);
-                    if menu(ui,"Настройки Tamus…","Ctrl+,",true){self.open_settings();}
-                    ui.menu_button("Тема", |ui| self.theme_menu(ui));
-                    let mut keys=self.prefs.ramus_keys;
-                    if ui.checkbox(&mut keys,"Классические клавиши").on_hover_text("Z · X · C · V · B · N для инструментов и сетки. Ctrl + щелчок для перехода между уровнями.").changed(){self.set_ramus_keys(keys);}
-                    ui.checkbox(&mut self.prefs.original_sheet, "Исходный лист с рамкой");
-                    ui.checkbox(&mut self.prefs.grid, "Показать сетку");
-                    ui.checkbox(&mut self.prefs.snap, "Привязка к сетке");
-                    ui.checkbox(&mut self.prefs.guides, "Направляющие блоков")
-                        .on_hover_text(
-                            "Совмещать края и центры блоков. Alt временно отключает привязки",
-                        );
-                    if menu(ui, "Весь лист", "Ctrl+0", true) {
-                        self.canvas.fit();
-                    }
-                });
-                ui.menu_button("Модель", |ui| {
-                    if menu(ui, "Добавить модель…", "", true) {
-                        self.dialog = Some(Dialog::model(false));
-                    }
-                    if menu(ui, "Новая папка…", "", true) {
-                        self.dialog = Some(Dialog::Organize(organize::Form::Folder {
-                            parent: -1,
-                            name: String::new(),
-                        }));
-                    }
-                    if menu(ui, "Вставить модель из файла…", "", true) {
-                        self.pick_task(ui, FileTask::Import(None));
-                    }
-                    if let Some(root) = self.doc.model().map(|m| m.root) {
-                        if menu(ui, "Параметры проекта…", "", true) {
-                            self.project_options();
-                        }
-                        if menu(ui, "Копировать модель в файл…", "", true) {
-                            self.copy_dialog(root);
-                        }
-                        let tree = self.project().model_tree();
-                        let mut command = None;
-                        if let Some(e) = tree.iter().find(|e| e.key == root) {
-                            ui.menu_button("Текущая модель", |ui| {
-                                organize::item_menu(ui, self.project(), e, &tree, &mut command)
-                            });
-                        }
-                        if let Some(c) = command {
-                            self.tree_command(c);
-                        }
-                    }
-                    ui.separator();
-                    if menu(
-                        ui,
-                        "Открыть декомпозицию",
-                        "Enter",
-                        matches!(self.doc.selected(), Some(Selection::Block(_))),
-                    ) {
-                        self.activate();
-                    }
-                    if menu(
-                        ui,
-                        "Открыть в новой вкладке",
-                        "Ctrl+Enter",
-                        matches!(self.doc.selected(), Some(Selection::Block(_))),
-                    ) {
-                        self.open_child_tab();
-                    }
-                    if menu(ui,"Открыть во внутренней вкладке","Ctrl+Shift+Enter",matches!(self.doc.selected(),Some(Selection::Block(id)) if self.doc.page().and_then(|d| d.block(id)).is_some_and(|b|b.process()))) {
-                        self.open_as(tabs::Destination::Inner);
-                    }
-                    if menu(ui, "Закрыть вкладку", "Ctrl+W", self.tabs.len() > 1)
-                    {
-                        self.close_tab(self.doc.page_id());
-                    }
-                    if menu(
-                        ui,
-                        "На уровень выше",
-                        "PgUp",
-                        self.doc
-                            .model()
-                            .is_some_and(|m| m.root != self.doc.page_id()),
-                    ) {
-                        self.up();
-                    }
-                    if menu(ui, "Добавить уровень для всего листа…", "", self.view==View::Diagram && self.doc.page().is_some_and(Page::has_content)) {
-                        self.open_wrap();
-                    }
-                    if menu(ui, "Сохранить лист как шаблон…", "", self.view==View::Diagram && self.doc.page().is_some_and(Page::has_content)) {
-                        self.save_sheet_dialog();
-                    }
-                    if menu(ui, "Мои шаблоны…", "", true) {
-                        let result = self.open_templates(None);
-                        self.result(result);
-                    }
-                    if menu(ui, "Потоки проекта…", "", true) {
-                        self.open_register();
-                    }
-                    if menu(
-                        ui,
-                        "Центрировать все стрелки",
-                        "Alt+C",
-                        self.view == View::Diagram
-                            && self.doc.page().is_some_and(|p| {
-                                p.arrows
-                                    .iter()
-                                    .any(|a| a.ends().iter().any(|e| e.block().is_some()))
-                            }),
-                    ) {
-                        self.center_connections(None);
-                    }
-                    if menu(
-                        ui,
-                        "Развести линии стрелок",
-                        "",
-                        self.view == View::Diagram
-                            && self.doc.page().is_some_and(|p| p.arrows.len()>1),
-                    ) {
-                        self.separate_lines();
-                    }
-                    if menu(
-                        ui,
-                        "Разместить подписи стрелок заново",
-                        "",
-                        self.view == View::Diagram
-                            && self.doc.page().is_some_and(|p| !p.arrows.is_empty()),
-                    ) {
-                        self.edit_page("Разместить подписи стрелок", Page::reflow_captions);
-                        self.notify("Подписи на листе размещены автоматически");
-                    }
-                    if menu(ui, "Проверить проект", "", true) {
-                        self.switch(View::Issues);
-                    }
-                    if menu(ui,"Чат с ИИ","",true){
-                        self.switch(View::Chat);
-                    }
-                    if menu(ui, "Навигатор", "F4", true) {
-                        self.switch(View::Navigator);
-                    }
-                    if menu(ui, "Классификаторы", "", true) {
-                        self.switch(View::Catalog);
-                    }
-                    if menu(ui, "Матрицы", "", true) {
-                        self.switch(View::Matrix);
-                    }
-                    if menu(
-                        ui,
-                        "Ответственные по механизмам…",
-                        "",
-                        !self.project().catalogs().is_empty(),
-                    ) {
-                        self.open_owners();
-                    }
-                    if menu(ui,"Выполнить команду…","",true){self.open_console();}
-                    if menu(ui,"Отладчик JavaScript…","",true){self.open_debugger();}
-                    if menu(ui, "Функции проекта…", "", true) {
-                        self.open_module(None);
-                    }
-                    if menu(ui, "Отчёты", "", true) {
-                        self.switch(View::Reports);
-                    }
-                    if menu(ui, "Графики", "", true) {
-                        self.switch(View::Charts);
-                    }
-                });
-                ui.menu_button("Справка", |ui| {
-                    if menu(ui, "Руководство", "F1", true) {
-                        self.dialog = Some(Dialog::Help(guide::Guide::new(self.view)));
-                    }
-                    if menu(ui, "О программе", "", true) {
-                        self.dialog = Some(Dialog::About);
-                    }
-                });
-                self.quick_button(ui);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let (_, rect) = ui.allocate_space(Vec2::splat(30.));
-                    self.theme_button(ui, rect);
-                    self.save_button(ui);
+            ui.add_space(5.);
+            ui.separator();
+            if command(
+                ui,
+                Glyph::Folder,
+                label("Открыть"),
+                "Открыть  ·  Ctrl+O",
+                c.ink,
+                false,
+            )
+            .clicked()
+            {
+                self.pick_task(ui, FileTask::Open);
+            }
+            self.save_button(ui, labels);
+            if command(
+                ui,
+                Glyph::Check,
+                label("Проверить"),
+                "Проверка модели",
+                c.ink,
+                self.view == View::Issues,
+            )
+            .clicked()
+            {
+                self.switch(View::Issues);
+            }
+            let export = command(ui, Glyph::Export, label("Экспорт"), "Экспорт", c.ink, false);
+            egui::Popup::menu(&export).show(|ui| self.export_menu(ui));
+            let more = command(ui, Glyph::More, "Ещё", "Ещё", c.ink, false);
+            egui::Popup::menu(&more).show(|ui| {
+                ui.set_min_width(210.);
+                self.more_menu(ui);
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if tool(ui, Glyph::Settings, "Настройки Tamus  ·  Ctrl+,", false).clicked()
+                {
+                    self.open_settings();
+                }
+                let panels = tool(ui, Glyph::Inspect, "Панели", false);
+                egui::Popup::menu(&panels).show(|ui| self.panel_menu(ui));
+                let (_, r) = ui.allocate_space(Vec2::splat(30.));
+                self.theme_button(ui, r);
+                if ui.available_width() > 75. {
                     self.update_button(ui);
-                    if tool(ui, Glyph::Folder, "Открыть  ·  Ctrl+O", false).clicked() {
-                        self.pick_task(ui, FileTask::Open);
+                }
+                if ui.available_width() > 210. && self.view == View::Diagram {
+                    if tool(ui, Glyph::Search, "Быстрый переход  ·  Ctrl+K", false).clicked()
+                    {
+                        self.quick_open("");
                     }
-                    let label = format!(
-                        "{}{}",
-                        if self.doc.dirty() { "•  " } else { "" },
-                        self.display_name()
+                }
+                if self.custom_frame {
+                    self.caption(
+                        ui,
+                        &format!(
+                            "{}{}",
+                            if self.doc.dirty() { "•  " } else { "" },
+                            self.display_name()
+                        ),
                     );
-                    if self.custom_frame {
-                        self.caption(ui, &label);
-                        return;
-                    }
-                    ui.add(
-                        egui::Label::new(RichText::new(&label).color(if self.doc.dirty() {
-                            palette().accent
-                        } else {
-                            palette().muted
-                        }))
-                        .truncate(),
-                    )
-                    .on_hover_text(label);
-                });
+                } else if self.doc.dirty() && ui.available_width() > 100. {
+                    ui.add(egui::Label::new(subtle("●  Изменено").color(c.accent)).truncate())
+                        .on_hover_text(self.display_name());
+                }
             });
         });
     }
-    fn toolbar(&mut self, ui: &mut Ui) {
-        ui.spacing_mut().item_spacing.x = 3.;
-        ui.horizontal_centered(|ui| {
-            let (tree, inspector) = self.visible_sides();
-            if tool(ui, Glyph::Tree, "Дерево проекта", tree).clicked() {
-                self.set_side(false, !tree);
+
+    fn panel_menu(&mut self, ui: &mut Ui) {
+        let (mut tree, mut inspector) = self.visible_sides();
+        if ui.checkbox(&mut tree, "Дерево проекта").changed() {
+            self.set_side(false, tree);
+        }
+        if self.view == View::Diagram {
+            if ui
+                .checkbox(&mut inspector, "Свойства и ассистент")
+                .changed()
+            {
+                self.set_side(true, inspector);
             }
-            ui.separator();
-            for (g, redo, can) in [
-                (Glyph::Undo, false, self.doc.can_undo()),
-                (Glyph::Redo, true, self.doc.can_redo()),
-            ] {
-                ui.add_enabled_ui(can.is_some(), |ui| {
-                    let hint = format!(
-                        "{} · {}",
-                        if redo {
-                            "Повторить"
-                        } else {
-                            "Отменить"
-                        },
-                        can.unwrap_or("нет действий")
-                    );
-                    if tool(ui, g, &hint, false).clicked() {
-                        self.history(redo);
-                    }
+            let mut list = !self.board.collapsed;
+            if ui.checkbox(&mut list, "Таблица под схемой").changed() {
+                self.board.collapsed = !list;
+                self.checks.open = false;
+            }
+            ui.checkbox(&mut self.board.focus, "Фокус на схеме");
+            ui.checkbox(&mut self.prefs.original_sheet, "Исходный лист с рамкой");
+            ui.checkbox(&mut self.prefs.grid, "Точки сетки");
+            if menu(ui, "Схема с ИИ…", "", true) {
+                self.switch(View::Chat);
+            }
+        }
+        self.window_modes(ui);
+    }
+
+    fn view_menu(&mut self, ui: &mut Ui) {
+        for (forward, title, key) in [(false, "Назад", "Alt+←"), (true, "Вперёд", "Alt+→")]
+        {
+            if menu(ui, title, key, self.visited.can(forward)) {
+                self.navigate_history(forward);
+            }
+        }
+        ui.separator();
+        if self.team.connected()
+            && menu(
+                ui,
+                "Обновить с сервера",
+                "Ctrl+Shift+R",
+                !self.team.writing(),
+            )
+        {
+            self.reload_shared(ui.ctx());
+        }
+        if menu(
+            ui,
+            "Обновить лист",
+            "F5",
+            self.view == View::Diagram && self.doc.page().is_some(),
+        ) {
+            self.reload_sheet();
+        }
+        let (mut tree, mut inspector) = self.visible_sides();
+        if ui.checkbox(&mut tree, "Дерево проекта").changed() {
+            self.set_side(false, tree)
+        }
+        if self.view == View::Diagram {
+            ui.menu_button("Ветки моделей", |ui| {
+                if menu(ui, "Свернуть все", "", true) {
+                    self.fold_models(true);
+                }
+                if menu(ui, "Развернуть все", "", true) {
+                    self.fold_models(false);
+                }
+                if menu(ui, "Показать текущее место", "", self.doc.page().is_some())
+                {
+                    self.locate_in_tree();
+                }
+            });
+        }
+        if self.view == View::Diagram && ui.checkbox(&mut inspector, "Свойства").changed() {
+            self.set_side(true, inspector)
+        }
+        self.window_modes(ui);
+        if menu(ui, "Настройки Tamus…", "Ctrl+,", true) {
+            self.open_settings();
+        }
+        ui.menu_button("Тема", |ui| self.theme_menu(ui));
+        let mut keys = self.prefs.ramus_keys;
+        if ui.checkbox(&mut keys,"Классические клавиши").on_hover_text("Z · X · C · V · B · N для инструментов и сетки. Ctrl + щелчок для перехода между уровнями.").changed(){self.set_ramus_keys(keys);}
+        ui.checkbox(&mut self.prefs.original_sheet, "Исходный лист с рамкой");
+        ui.checkbox(&mut self.prefs.grid, "Показать сетку");
+        ui.checkbox(&mut self.prefs.snap, "Привязка к сетке");
+        ui.checkbox(&mut self.prefs.guides, "Направляющие блоков")
+            .on_hover_text("Совмещать края и центры блоков. Alt временно отключает привязки");
+        if menu(ui, "Весь лист", "Ctrl+0", true) {
+            self.canvas.fit();
+        }
+    }
+    fn model_menu(&mut self, ui: &mut Ui) {
+        if menu(ui, "Добавить модель…", "", true) {
+            self.dialog = Some(Dialog::model(false));
+        }
+        if menu(ui, "Новая папка…", "", true) {
+            self.dialog = Some(Dialog::Organize(organize::Form::Folder {
+                parent: -1,
+                name: String::new(),
+            }));
+        }
+        if menu(ui, "Вставить модель из файла…", "", true) {
+            self.pick_task(ui, FileTask::Import(None));
+        }
+        if let Some(root) = self.doc.model().map(|m| m.root) {
+            if menu(ui, "Параметры проекта…", "", true) {
+                self.project_options();
+            }
+            if menu(ui, "Копировать модель в файл…", "", true) {
+                self.copy_dialog(root);
+            }
+            let tree = self.project().model_tree();
+            let mut command = None;
+            if let Some(e) = tree.iter().find(|e| e.key == root) {
+                ui.menu_button("Текущая модель", |ui| {
+                    organize::item_menu(ui, self.project(), e, &tree, &mut command)
                 });
             }
-            ui.separator();
-            if self.view == View::Diagram {
-                for (key, t, g, name) in self.prefs.tool_keys() {
-                    let hint = format!("{name}  ·  {}", key.name());
-                    if tool(ui, g, &hint, self.canvas.tool == t).clicked() {
+            if let Some(c) = command {
+                self.tree_command(c);
+            }
+        }
+        ui.separator();
+        if menu(
+            ui,
+            "Открыть декомпозицию",
+            "Enter",
+            matches!(self.doc.selected(), Some(Selection::Block(_))),
+        ) {
+            self.activate();
+        }
+        if menu(
+            ui,
+            "Открыть в новой вкладке",
+            "Ctrl+Enter",
+            matches!(self.doc.selected(), Some(Selection::Block(_))),
+        ) {
+            self.open_child_tab();
+        }
+        if menu(
+            ui,
+            "Открыть во внутренней вкладке",
+            "Ctrl+Shift+Enter",
+            matches!(self.doc.selected(),Some(Selection::Block(id)) if self.doc.page().and_then(|d| d.block(id)).is_some_and(|b|b.process())),
+        ) {
+            self.open_as(tabs::Destination::Inner);
+        }
+        if menu(ui, "Закрыть вкладку", "Ctrl+W", self.tabs.len() > 1) {
+            self.close_tab(self.doc.page_id());
+        }
+        if menu(
+            ui,
+            "На уровень выше",
+            "PgUp",
+            self.doc
+                .model()
+                .is_some_and(|m| m.root != self.doc.page_id()),
+        ) {
+            self.up();
+        }
+        if menu(
+            ui,
+            "Добавить уровень для всего листа…",
+            "",
+            self.view == View::Diagram && self.doc.page().is_some_and(Page::has_content),
+        ) {
+            self.open_wrap();
+        }
+        if menu(
+            ui,
+            "Сохранить лист как шаблон…",
+            "",
+            self.view == View::Diagram && self.doc.page().is_some_and(Page::has_content),
+        ) {
+            self.save_sheet_dialog();
+        }
+        if menu(ui, "Мои шаблоны…", "", true) {
+            let result = self.open_templates(None);
+            self.result(result);
+        }
+        if menu(ui, "Потоки проекта…", "", true) {
+            self.open_register();
+        }
+        if menu(
+            ui,
+            "Центрировать все стрелки",
+            "Alt+C",
+            self.view == View::Diagram
+                && self.doc.page().is_some_and(|p| {
+                    p.arrows
+                        .iter()
+                        .any(|a| a.ends().iter().any(|e| e.block().is_some()))
+                }),
+        ) {
+            self.center_connections(None);
+        }
+        if menu(
+            ui,
+            "Развести линии стрелок",
+            "",
+            self.view == View::Diagram && self.doc.page().is_some_and(|p| p.arrows.len() > 1),
+        ) {
+            self.separate_lines();
+        }
+        if menu(
+            ui,
+            "Разместить подписи стрелок заново",
+            "",
+            self.view == View::Diagram && self.doc.page().is_some_and(|p| !p.arrows.is_empty()),
+        ) {
+            self.edit_page("Разместить подписи стрелок", Page::reflow_captions);
+            self.notify("Подписи на листе размещены автоматически");
+        }
+        if menu(ui, "Проверить проект", "", true) {
+            self.switch(View::Issues);
+        }
+        if menu(ui, "Чат с ИИ", "", true) {
+            self.switch(View::Chat);
+        }
+        if menu(ui, "Навигатор", "F4", true) {
+            self.switch(View::Navigator);
+        }
+        if menu(ui, "Классификаторы", "", true) {
+            self.switch(View::Catalog);
+        }
+        if menu(ui, "Матрицы", "", true) {
+            self.switch(View::Matrix);
+        }
+        if menu(
+            ui,
+            "Ответственные по механизмам…",
+            "",
+            !self.project().catalogs().is_empty(),
+        ) {
+            self.open_owners();
+        }
+        if menu(ui, "Выполнить команду…", "", true) {
+            self.open_console();
+        }
+        if menu(ui, "Отладчик JavaScript…", "", true) {
+            self.open_debugger();
+        }
+        if menu(ui, "Функции проекта…", "", true) {
+            self.open_module(None);
+        }
+        if menu(ui, "Отчёты", "", true) {
+            self.switch(View::Reports);
+        }
+        if menu(ui, "Графики", "", true) {
+            self.switch(View::Charts);
+        }
+    }
+    fn more_menu(&mut self, ui: &mut Ui) {
+        ui.menu_button("Файл", |ui| {
+            menu_list(ui, "file-menu", |ui| self.file_menu(ui))
+        });
+        ui.menu_button("Правка", |ui| self.edit_menu(ui));
+        ui.menu_button("Вид", |ui| self.view_menu(ui));
+        ui.menu_button("Модель", |ui| {
+            menu_list(ui, "model-menu", |ui| self.model_menu(ui))
+        });
+        ui.menu_button("Справка", |ui| {
+            if menu(ui, "Руководство", "F1", true) {
+                self.dialog = Some(Dialog::Help(guide::Guide::new(self.view)));
+            }
+            if menu(ui, "О программе", "", true) {
+                self.dialog = Some(Dialog::About);
+            }
+        });
+        if menu(ui, "Схема с ИИ…", "", true) {
+            self.switch(View::Chat);
+        }
+        if menu(ui, "Поиск по проекту", "Ctrl+F", true) {
+            self.open_search();
+        }
+        if menu(ui, "Быстрый переход", "Ctrl+K", true) {
+            self.quick_open("");
+        }
+        ui.separator();
+        self.nav_buttons(ui);
+        self.update_button(ui);
+    }
+
+    fn tools(&mut self, ui: &mut Ui) {
+        let w = ui.available_width();
+        ui.spacing_mut().item_spacing = vec2(if w >= 750. { 8. } else { 3. }, 0.);
+        ui.horizontal_centered(|ui| {
+            if self.view != View::Diagram {
+                if tool(ui, Glyph::Tree, "Дерево проекта", self.visible_sides().0).clicked()
+                {
+                    self.set_side(false, !self.visible_sides().0);
+                }
+                if self.doc.page().is_some() && ui.button("К диаграмме").clicked() {
+                    self.switch(View::Diagram);
+                }
+                ui.separator();
+            } else {
+                let keys = self.prefs.tool_keys();
+                for i in [0, 5, 1, 2, 4] {
+                    let (key, t, g, name) = keys[i];
+                    if tool(
+                        ui,
+                        g,
+                        &format!("{name}  ·  {}", key.name()),
+                        self.canvas.tool == t,
+                    )
+                    .clicked()
+                    {
                         self.canvas.select_tool(t);
                     }
                 }
-                if tool(ui,Glyph::Brush,if self.canvas.tool==Tool::Brush { "Завершить перенос оформления  ·  Esc" } else { "Оформление по образцу  ·  I\nВыберите объект и щёлкните по получателям. Shift сохранит их размер." },self.canvas.tool==Tool::Brush).clicked(){self.toggle_brush();}
-                if let Some(notation) = self.doc.page().map(|p| p.notation)
-                    && notation != Notation::Idef0
-                {
-                    ui.menu_button(notation.title(), |ui| {
-                        for &(kind, title) in notation.objects() {
-                            if menu(ui, title, "", true) {
-                                self.canvas.select_tool(Tool::Block(kind));
-                            }
+                ui.separator();
+            }
+            if w >= 395. || self.view != View::Diagram {
+                for (g, redo, can) in [
+                    (Glyph::Undo, false, self.doc.can_undo()),
+                    (Glyph::Redo, true, self.doc.can_redo()),
+                ] {
+                    ui.add_enabled_ui(can.is_some(), |ui| {
+                        let hint = format!(
+                            "{} · {}",
+                            if redo {
+                                "Повторить"
+                            } else {
+                                "Отменить"
+                            },
+                            can.unwrap_or("нет действий")
+                        );
+                        if tool(ui, g, &hint, false).clicked() {
+                            self.history(redo);
                         }
                     });
                 }
                 ui.separator();
-                if tool(
-                    ui,
-                    Glyph::Grid,
-                    &format!("Точки сетки  ·  {}", self.prefs.grid_key().name()),
-                    self.prefs.grid,
-                )
-                .clicked()
-                {
-                    self.prefs.grid = !self.prefs.grid;
-                }
-                if tool(ui, Glyph::Fit, "Весь лист  ·  Ctrl+0", false).clicked() {
-                    self.canvas.fit();
-                }
-                if tool(ui, Glyph::Up, "К родителю  ·  Page Up", false).clicked() {
-                    self.up();
-                }
-                if self.flow.is_none()
-                    && matches!(self.doc.selected(), Some(Selection::Arrow(_)))
-                    && ui.available_width() > 320.
-                    && ui
-                        .button("Путь потока")
-                        .on_hover_text("Показать источники и получателей  ·  F6")
-                        .clicked()
-                {
-                    self.trace_selected();
-                }
-            } else if self.doc.page().is_some() && ui.button("К диаграмме").clicked() {
-                self.switch(View::Diagram);
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if self.view == View::Diagram
-                    && tool(ui, Glyph::Inspect, "Свойства", inspector).clicked()
-                {
-                    self.set_side(true, !inspector);
-                }
+            if self.view != View::Diagram {
+                self.quick_button(ui);
                 if tool(
                     ui,
                     Glyph::Search,
@@ -649,21 +823,108 @@ impl Editor {
                 {
                     self.open_search();
                 }
+                return;
+            }
+            if w >= 915. {
+                if tool(ui, Glyph::Up, "К родителю  ·  Page Up", false).clicked() {
+                    self.up();
+                }
                 if tool(
                     ui,
-                    Glyph::Check,
-                    "Проверка модели",
-                    self.view == View::Issues,
+                    Glyph::Brush,
+                    "Оформление по образцу  ·  I",
+                    self.canvas.tool == Tool::Brush,
                 )
                 .clicked()
                 {
-                    self.switch(View::Issues);
+                    self.toggle_brush();
                 }
-                if self.view == View::Diagram && self.doc.page().is_some() {
-                    ui.menu_button(
-                        RichText::new("Экспорт").color(palette().accent),
-                        |ui| self.export_menu(ui),
-                    );
+            }
+            let extra = tool(ui, Glyph::More, "Инструменты листа", false);
+            egui::Popup::menu(&extra).show(|ui| {
+                let (key, t, _, name) = self.prefs.tool_keys()[3];
+                if menu(ui, name, key.name(), true) {
+                    self.canvas.select_tool(t);
+                }
+                if menu(ui, "Оформление по образцу", "I", true) {
+                    self.toggle_brush();
+                }
+                if menu(ui, "К родителю", "Page Up", true) {
+                    self.up();
+                }
+                if menu(
+                    ui,
+                    "Проследить поток",
+                    "F6",
+                    matches!(self.doc.selected(), Some(Selection::Arrow(_))),
+                ) {
+                    self.trace_selected();
+                }
+                if menu(ui, "Весь лист", "Ctrl+0", true) {
+                    self.canvas.fit();
+                }
+                if let Some(notation) = self.doc.page().map(|p| p.notation) {
+                    for &(kind, title) in notation.objects() {
+                        if menu(ui, title, "", true) {
+                            self.canvas.select_tool(Tool::Block(kind));
+                        }
+                    }
+                }
+                ui.separator();
+                if command(
+                    ui,
+                    Glyph::Grid,
+                    "Точки сетки",
+                    "Точки сетки",
+                    palette().ink,
+                    self.prefs.grid,
+                )
+                .clicked()
+                {
+                    self.prefs.grid = !self.prefs.grid;
+                }
+                ui.checkbox(&mut self.prefs.original_sheet, "Исходный лист с рамкой");
+                ui.checkbox(&mut self.board.focus, "Фокус на схеме");
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.available_width() >= 37.
+                    && tool(ui, Glyph::Focus, "Фокус на схеме", self.board.focus).clicked()
+                {
+                    self.board.focus = !self.board.focus;
+                }
+                if ui.available_width() >= 145. {
+                    if tool(ui, Glyph::Plus, "Увеличить  ·  Ctrl++", false).clicked() {
+                        self.canvas.zoom(1.2);
+                    }
+                    ui.menu_button(format!("{:.0} %", self.canvas.scale * 100.), |ui| {
+                        if menu(ui, "Весь лист", "Ctrl+0", true) {
+                            self.canvas.fit();
+                        }
+                        for percent in [25, 50, 75, 100, 125, 150, 200, 300] {
+                            if menu(ui, &format!("{percent} %"), "", true) {
+                                self.canvas.zoom(percent as f32 / 100. / self.canvas.scale);
+                            }
+                        }
+                    });
+                    if tool(ui, Glyph::Minus, "Уменьшить  ·  Ctrl+−", false).clicked() {
+                        self.canvas.zoom(1. / 1.2);
+                    }
+                }
+                if ui.available_width() >= 88.
+                    && let Some(n) = self.doc.page().map(|p| p.notation)
+                {
+                    ui.separator();
+                    ui.menu_button(n.title(), |ui| {
+                        for &(kind, title) in n.objects() {
+                            if menu(ui, title, "", true) {
+                                self.canvas.select_tool(Tool::Block(kind));
+                            }
+                        }
+                        if menu(ui, "Свойства листа", "", true) {
+                            self.doc.select(None);
+                            self.open_properties();
+                        }
+                    });
                 }
             });
         });
@@ -776,50 +1037,80 @@ impl Editor {
             self.version_tree(ui);
             return;
         }
-        ui.spacing_mut().item_spacing.y = 3.;
+        let diagram = self.view == View::Diagram;
+        ui.spacing_mut().item_spacing.y = 2.;
         ui.horizontal(|ui| {
-            ui.label(bold("Проект", 16.));
+            ui.add_space(5.);
+            ui.label(bold(
+                if diagram {
+                    "Модели"
+                } else {
+                    "Проект"
+                },
+                15.,
+            ));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 1.;
+                if diagram && ui.available_width() >= 95. {
+                    if tool(ui, Glyph::Refresh, "Обновить лист  ·  F5", false).clicked()
+                    {
+                        self.reload_sheet();
+                    }
+                    if tool(ui, Glyph::FolderClosed, "Новая папка…", false).clicked() {
+                        self.dialog = Some(Dialog::Organize(organize::Form::Folder {
+                            parent: -1,
+                            name: String::new(),
+                        }));
+                    }
+                }
                 if tool(ui, Glyph::Plus, "Добавить модель", false).clicked() {
                     self.dialog = Some(Dialog::model(false));
                 }
             });
         });
-        for (view, g, name) in [
-            (View::Diagram, Glyph::Tree, "Диаграммы"),
-            (View::Catalog, Glyph::Rows, "Классификаторы"),
-            (View::Matrix, Glyph::Matrix, "Матрицы"),
-            (View::Reports, Glyph::Report, "Отчёты"),
-            (View::Charts, Glyph::Chart, "Графики"),
-            (View::Navigator, Glyph::Links, "Навигатор"),
-            (View::Chat, Glyph::Chat, "Чат с ИИ"),
-        ] {
-            if nav_item(ui, g, name, self.view == view).clicked() {
-                if view == View::Diagram
-                    && self.doc.page().is_none()
-                    && self.project().model_tree().is_empty()
-                {
-                    self.dialog = Some(Dialog::model(false));
-                } else {
-                    self.switch(view);
+        if !diagram {
+            for (view, g, name) in [
+                (View::Diagram, Glyph::Tree, "Диаграммы"),
+                (View::Catalog, Glyph::Rows, "Классификаторы"),
+                (View::Matrix, Glyph::Matrix, "Матрицы"),
+                (View::Reports, Glyph::Report, "Отчёты"),
+                (View::Charts, Glyph::Chart, "Графики"),
+                (View::Navigator, Glyph::Links, "Навигатор"),
+                (View::Chat, Glyph::Chat, "Чат с ИИ"),
+            ] {
+                if nav_item(ui, g, name, self.view == view).clicked() {
+                    if view == View::Diagram
+                        && self.doc.page().is_none()
+                        && self.project().model_tree().is_empty()
+                    {
+                        self.dialog = Some(Dialog::model(false));
+                    } else {
+                        self.switch(view);
+                    }
                 }
             }
+            ui.add_space(8.);
+            ui.separator();
+            ui.add_space(4.);
+            if self.view == View::Chat {
+                self.chat.sidebar(ui);
+                return;
+            }
+            if self.view == View::Navigator {
+                self.map_tree(ui);
+                return;
+            }
         }
-        ui.add_space(8.);
-        ui.separator();
         ui.add_space(4.);
-        if self.view == View::Chat {
-            self.chat.sidebar(ui);
-            return;
-        }
-        if self.view == View::Navigator {
-            self.map_tree(ui);
-            return;
-        }
-        ui.add(
-            egui::TextEdit::singleline(&mut self.tree_filter)
-                .hint_text("Фильтр по дереву")
-                .desired_width(f32::INFINITY),
+        search_box(
+            ui,
+            &mut self.tree_filter,
+            if diagram {
+                "Поиск по модели"
+            } else {
+                "Фильтр по дереву"
+            },
+            ui.available_width(),
         );
         if self.view == View::Reports {
             self.report_tree_header(ui);
@@ -837,6 +1128,50 @@ impl Editor {
                     self.data_tree(ui, &query);
                     return;
                 }
+                if diagram {
+                    let name = self
+                        .file
+                        .as_ref()
+                        .and_then(|p| p.file_name())
+                        .map(|n| n.to_string_lossy().to_string())
+                        .or_else(|| self.team.title())
+                        .or_else(|| {
+                            self.doc
+                                .model()
+                                .map(|p| p.project.clone())
+                                .filter(|s| !s.is_empty())
+                        })
+                        .unwrap_or_else(|| self.display_name());
+                    if tree_row(
+                        ui,
+                        0,
+                        &name,
+                        Glyph::File,
+                        palette().accent,
+                        Some(!self.board.hide_root),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.board.hide_root = !self.board.hide_root;
+                    }
+                    if self.board.hide_root && query.is_empty() {
+                        return;
+                    }
+                    if tree_row(
+                        ui,
+                        1,
+                        "Диаграммы",
+                        Glyph::FolderClosed,
+                        palette().amber,
+                        Some(!self.board.hide_models),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.board.hide_models = !self.board.hide_models;
+                    }
+                }
                 let mut action = None;
                 let mut open_tab = None;
                 let mut open_inner = None;
@@ -845,6 +1180,9 @@ impl Editor {
                 let tree = self.doc.project().model_tree();
                 let mut folded = usize::MAX;
                 for entry in &tree {
+                    if diagram && self.board.hide_models && query.is_empty() {
+                        break;
+                    }
                     if entry.depth > folded {
                         continue;
                     }
@@ -858,7 +1196,7 @@ impl Editor {
                             continue;
                         }
                         let (r, s) = ui.allocate_exact_size(
-                            vec2(ui.available_width(), 29.),
+                            vec2(ui.available_width(), ROW_HEIGHT),
                             egui::Sense::click(),
                         );
                         s.widget_info(|| {
@@ -869,7 +1207,7 @@ impl Editor {
                             )
                         });
                         let toggle = query.is_empty() && disclosure(&s, open);
-                        let x = r.left() + 4. + (entry.depth.min(6) as f32) * 12.;
+                        let x = r.left() + 32. + (entry.depth.min(6) as f32) * 13.;
                         if s.hovered() {
                             ui.painter().rect_filled(r, 5., palette().base);
                         }
@@ -885,7 +1223,12 @@ impl Editor {
                             palette().muted,
                             if open { Glyph::Collapse } else { Glyph::Expand },
                         );
-                        glyph(ui.painter(), icon(25.), palette().accent, Glyph::Folder);
+                        glyph(
+                            ui.painter(),
+                            icon(25.),
+                            palette().amber,
+                            Glyph::FolderClosed,
+                        );
                         label_at(
                             ui,
                             pos2(x + 38., r.center().y),
@@ -934,10 +1277,14 @@ impl Editor {
                         if !open && query.is_empty() {
                             skip = n.depth;
                         }
-                        let selected = self.view == View::Diagram
-                            && (n.id == self.doc.page_id()
-                                || n.parent == self.doc.page_id()
-                                    && self.doc.selected() == Some(Selection::Block(n.id)));
+                        let selected = diagram
+                            && match self.doc.selected() {
+                                Some(Selection::Block(id)) => {
+                                    n.id == id && n.parent == self.doc.page_id()
+                                }
+                                Some(Selection::Arrow(_)) => false,
+                                _ => n.id == self.doc.page_id(),
+                            };
                         if !query.is_empty()
                             && !format!("{} {}", n.code, n.name)
                                 .to_lowercase()
@@ -946,7 +1293,7 @@ impl Editor {
                             continue;
                         }
                         let (r, s) = ui.allocate_exact_size(
-                            vec2(ui.available_width(), 28.),
+                            vec2(ui.available_width(), ROW_HEIGHT),
                             egui::Sense::click(),
                         );
                         if focus_in_tree == Some(n.id) {
@@ -963,7 +1310,7 @@ impl Editor {
                                 },
                             );
                         }
-                        let x = r.left() + 4. + ((entry.depth + n.depth).min(6) as f32) * 12.;
+                        let x = r.left() + 32. + ((entry.depth + n.depth).min(6) as f32) * 13.;
                         let icon = egui::Rect::from_center_size(
                             pos2(x + 7., r.center().y),
                             Vec2::splat(14.),
@@ -975,36 +1322,34 @@ impl Editor {
                                 palette().muted,
                                 if open { Glyph::Collapse } else { Glyph::Expand },
                             );
-                        } else {
-                            ui.painter()
-                                .circle_filled(icon.center(), 2., palette().muted);
                         }
-                        let off = 21. + n.code.chars().count() as f32 * 7.7;
+                        glyph(
+                            ui.painter(),
+                            egui::Rect::from_center_size(
+                                pos2(x + 25., r.center().y),
+                                Vec2::splat(16.),
+                            ),
+                            palette().success,
+                            Glyph::File,
+                        );
+                        let off = 39. + n.code.chars().count() as f32 * 8.6;
                         label_at(
                             ui,
-                            pos2(x + 17., r.center().y),
-                            x + off,
+                            pos2(x + 37., r.center().y),
+                            x + off + 1.,
                             &n.code,
-                            12.5,
-                            true,
-                            if selected {
-                                palette().accent
-                            } else {
-                                palette().muted
-                            },
+                            13.5,
+                            false,
+                            palette().ink,
                         );
                         label_at(
                             ui,
-                            pos2(x + off + 2., r.center().y),
-                            r.right() - 4.,
+                            pos2(x + off + 3., r.center().y),
+                            r.right() - 3.,
                             &n.name,
                             13.5,
-                            n.depth == 0,
-                            if selected {
-                                palette().accent
-                            } else {
-                                palette().ink
-                            },
+                            selected,
+                            palette().ink,
                         );
                         let title = format!("{} · {}", n.code, n.name);
                         selectable_name(&s, &title, selected);
@@ -1079,6 +1424,86 @@ impl Editor {
                     self.go(id, s);
                     if open {
                         self.activate();
+                    }
+                }
+                if diagram {
+                    if tree_row(
+                        ui,
+                        1,
+                        "Стрелки",
+                        Glyph::FolderClosed,
+                        palette().amber,
+                        Some(!self.board.hide_arrows),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.board.hide_arrows = !self.board.hide_arrows;
+                    }
+                    let mut pick = None;
+                    if (!self.board.hide_arrows || !query.is_empty())
+                        && let Some(page) = self.doc.page()
+                    {
+                        let mut arrows = page.arrows.iter().collect::<Vec<_>>();
+                        arrows.sort_by_key(|a| objects::order(a, page.notation));
+                        for a in arrows {
+                            if !query.is_empty() && !a.name.to_lowercase().contains(&query) {
+                                continue;
+                            }
+                            let selection = Selection::Arrow(a.id);
+                            let name = if a.name.trim().is_empty() {
+                                "Без названия"
+                            } else {
+                                &a.name
+                            };
+                            let selected = self.doc.selection().contains(&selection);
+                            let response = ui
+                                .push_id((page.id, a.id), |ui| {
+                                    tree_row(
+                                        ui,
+                                        2,
+                                        name,
+                                        Glyph::Forward,
+                                        palette().accent,
+                                        None,
+                                        selected,
+                                    )
+                                })
+                                .inner;
+                            if response
+                                .on_hover_text(format!("{name} · #{}", a.id))
+                                .clicked()
+                            {
+                                pick = Some(selection);
+                            }
+                        }
+                        if page.arrows.is_empty() {
+                            ui.label(subtle("       На листе нет стрелок"));
+                        }
+                    }
+                    if let Some(target) = pick {
+                        self.doc.select(Some(target));
+                        if !self.canvas.fitted() {
+                            self.canvas.locate(target);
+                        }
+                    }
+                    ui.add_space(7.);
+                    for (view, name) in [
+                        (View::Catalog, "Классификаторы"),
+                        (View::Matrix, "Матрицы"),
+                        (View::Reports, "Отчёты"),
+                        (View::Charts, "Графики"),
+                        (View::Navigator, "Навигатор"),
+                        (View::Chat, "Чат с ИИ"),
+                    ] {
+                        let (icon, color) = match view {
+                            View::Navigator => (Glyph::Links, palette().accent),
+                            View::Chat => (Glyph::Chat, palette().accent),
+                            _ => (Glyph::FolderClosed, palette().amber),
+                        };
+                        if tree_row(ui, 1, name, icon, color, Some(false), false).clicked() {
+                            self.switch(view);
+                        }
                     }
                 }
             });
@@ -1167,7 +1592,7 @@ impl Editor {
                         page.arrows.len()
                     )));
                 }
-                if ui.available_width() > 780. {
+                if ui.available_width() > 780. && self.canvas.tool != Tool::Select {
                     ui.separator();
                     ui.label(subtle(self.canvas.hint()));
                 }
@@ -1204,28 +1629,33 @@ impl Editor {
     pub(super) fn workspace(&mut self, ctx: &Context) {
         if !self.custom_frame {
             TopBottomPanel::top("menu")
-                .frame(panel(palette().paper, 13, 6))
+                .exact_height(BAR_HEIGHT)
+                .frame(panel(palette().paper, 12, 5))
                 .show(ctx, |ui| self.top(ui));
         }
-        TopBottomPanel::top("tools")
-            .exact_height(43.)
-            .frame(panel(palette().base, 10, 5))
-            .show(ctx, |ui| self.toolbar(ui));
         TopBottomPanel::bottom("status")
             .exact_height(34.)
             .frame(panel(palette().paper, 12, 3))
             .show(ctx, |ui| self.status_bar(ui));
-        if self.view == View::Diagram && self.doc.page().is_some() && self.checks.open {
-            self.sheet_issues(ctx);
-        }
         let room = ctx.available_rect();
         self.docked_panes(ctx);
+        if self.view == View::Diagram && self.doc.page().is_some() && !self.board.focus {
+            self.object_panel(ctx);
+        }
+        if self.view == View::Diagram || self.view == View::Matrix && self.board.matrix {
+            TopBottomPanel::top("documents")
+                .frame(panel(palette().paper, 0, 0))
+                .show(ctx, |ui| self.sheet_tabs(ui));
+        }
+        TopBottomPanel::top("tools")
+            .exact_height(39.)
+            .frame(panel(palette().paper, 9, 3))
+            .show(ctx, |ui| self.tools(ui));
         let margin = if self.view == View::Diagram { 0 } else { 18 };
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(palette().base).inner_margin(margin))
             .show(ctx, |ui| match self.view {
                 View::Diagram => {
-                    self.sheet_tabs(ui);
                     self.diagram(ui);
                 }
                 View::Navigator => self.map_panel(ui),

@@ -403,7 +403,14 @@ fn properties_choose_each_standard_process_kind_and_a_sheet_status_in_the_visibl
         (4, "Действие"),
     ] {
         assert!(w.shows("Тип блока"));
-        w.click(&mut app, current);
+        let type_field = w
+            .visible
+            .iter()
+            .filter(|(s, _)| s == current)
+            .max_by(|a, b| a.1.left().total_cmp(&b.1.left()))
+            .unwrap()
+            .1;
+        w.click_at(&mut app, type_field.center());
         w.click(&mut app, label);
         let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
         let block = copy.page(sheet).unwrap().block(id).unwrap();

@@ -30,6 +30,7 @@ mod images;
 mod input;
 mod navigation;
 mod navigator;
+mod objects;
 mod organize;
 mod owners;
 mod panels;
@@ -357,6 +358,7 @@ enum Tool {
 
 struct Editor {
     doc: Session,
+    board: objects::Board,
     updater: update::Updater,
     chat: assistant::Chat,
     windows: companion::Windows,
@@ -407,6 +409,7 @@ impl Editor {
     fn new(prefs: Preferences) -> Self {
         Self {
             doc: Session::new(Project::empty(), true),
+            board: Default::default(),
             updater: Default::default(),
             chat: Default::default(),
             windows: Default::default(),
@@ -484,6 +487,18 @@ impl Editor {
         });
     }
     fn switch(&mut self, view: View) {
+        if view == View::Matrix {
+            self.board.matrix = true;
+        }
+        if view == View::Chat && self.doc.page().is_some() {
+            if self.view != View::Diagram {
+                self.switch(View::Diagram);
+            }
+            self.board.focus = false;
+            self.set_side(true, true);
+            self.board.assistant = true;
+            return;
+        }
         if self.view != view {
             self.remember_location();
             if view == View::Navigator {
@@ -627,7 +642,7 @@ impl Editor {
             });
             (mods.unwrap_or(i.modifiers), i.focused)
         });
-        if !focused {
+        if !focused || self.table_keys(ctx) {
             return;
         }
         let pressed = |k| ctx.input(|i| i.key_pressed(k));
@@ -924,6 +939,9 @@ impl Editor {
     }
 
     fn visible_sides(&self) -> (bool, bool) {
+        if self.board.focus && self.view == View::Diagram {
+            return (false, false);
+        }
         if self.view == View::Versions {
             return (!self.versions.hidden, false);
         }
@@ -990,6 +1008,8 @@ impl Editor {
     }
 
     fn open_properties(&mut self) {
+        self.board.assistant = false;
+        self.board.focus = false;
         self.set_side(true, true);
     }
     fn frame(&mut self, ctx: &Context) {
@@ -997,7 +1017,9 @@ impl Editor {
         theme::screen_options(&self.prefs.options);
         let compact = ctx.screen_rect().width() < 1170.;
         if compact && !self.compact {
-            self.small_side = if self.prefs.tree {
+            self.small_side = if self.board.assistant && self.prefs.inspector {
+                Some(true)
+            } else if self.prefs.tree {
                 Some(false)
             } else {
                 self.prefs.inspector.then_some(true)
@@ -1401,7 +1423,7 @@ impl eframe::App for Editor {
                         | "assistant-settings"
                         | "assistant-empty")
                 ) {
-                    assert_eq!(self.view, View::Chat);
+                    assert!(self.view == View::Chat || self.board.assistant);
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("updates") {
                     assert!(matches!(self.dialog, Some(Dialog::Update)));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("about") {
@@ -1794,17 +1816,17 @@ mod tests {
             assert!(app.checks.open);
             assert_eq!(app.doc.selected(), expected);
         }
-        let y = ctx.available_rect().bottom();
-        click(&ctx, &mut app, pos2(1158., y + 61.));
+        let mut w = test_window::Window::new(&mut app, vec2(1250., 780.));
+        w.click(&mut app, "Провести стрелку");
         assert_eq!(app.canvas.tool, Tool::Arrow);
         assert_eq!(app.doc.selected(), block);
-        key(&ctx, &mut app, Key::Escape, mods);
+        w.key(&mut app, Key::Escape, mods);
         assert_eq!(app.canvas.tool, Tool::Select);
         assert_eq!(app.doc.revision(), before);
         assert_eq!(app.doc.page(), Some(&original));
-        click(&ctx, &mut app, pos2(1158., y + 90.));
+        w.click(&mut app, "Задать имя");
         assert_eq!(app.doc.selected(), arrow);
-        run(&ctx, &mut app, vec![Event::Text("Накладная".into())], mods);
+        w.text(&mut app, "Накладная");
         assert_eq!(app.doc.page().unwrap().arrows[0].name, "Накладная");
         assert!(app.doc.undo());
         assert_eq!(app.doc.page(), Some(&original));
@@ -1833,12 +1855,12 @@ mod tests {
         click(&ctx, &mut app, button);
         advance(&mut app);
         assert!(app.checks.open);
-        let y = ctx.available_rect().bottom();
-        click(&ctx, &mut app, pos2(197., y + 61.));
+        let mut w = test_window::Window::new(&mut app, vec2(1250., 780.));
+        w.click(&mut app, "Блок");
         assert_eq!(app.doc.selected(), Some(Selection::Block(block)));
-        click(&ctx, &mut app, pos2(197., y + 90.));
+        w.click(&mut app, "Стрелка");
         assert_eq!(app.doc.selected(), Some(Selection::Arrow(arrow)));
-        click(&ctx, &mut app, button);
+        w.click_at(&mut app, button);
         assert!(!app.checks.open);
         assert!(app.doc.undo() && !app.doc.dirty());
     }
@@ -2326,12 +2348,22 @@ mod tests {
         assert_eq!(app.doc.page().unwrap().blocks.len(), 4);
         key(&ctx, &mut app, Key::PageUp, mods);
         assert_eq!(app.doc.page_id(), root);
+        key(&ctx, &mut app, Key::Num0, Modifiers::COMMAND);
         key(&ctx, &mut app, Key::A, mods);
-        click(&ctx, &mut app, pos2(387., 405.));
-        click(&ctx, &mut app, pos2(541., 405.));
+        let page = app.doc.page().unwrap();
+        let rect = page.block(id).unwrap().rect;
+        let y = rect.center().y;
+        let start = app
+            .canvas
+            .screen_point(ctx.available_rect(), page, Point::new(0., y));
+        let end = app
+            .canvas
+            .screen_point(ctx.available_rect(), page, Point::new(rect.x, y));
+        click(&ctx, &mut app, start);
+        click(&ctx, &mut app, end);
         assert_eq!(app.doc.page().unwrap().arrows.len(), 1);
         assert_eq!(app.doc.page().unwrap().arrows[0].b.block(), Some(id));
-        click(&ctx, &mut app, pos2(680., 550.));
+        click(&ctx, &mut app, pos2(815., 226.));
         assert!(
             !ctx.wants_keyboard_input(),
             "Фокус остался после щелчка по холсту"
