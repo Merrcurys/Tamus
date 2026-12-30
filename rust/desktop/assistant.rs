@@ -62,11 +62,23 @@ enum Entry {
         calls: usize,
     },
     Info(String),
+    Reverted(usize),
     Error(String),
+}
+
+type Version = (tamus::assistant::Snapshot, usize);
+
+/// Inactive chats retain the validated command journal, never a project
+/// clone or GPU texture. They cannot feed another provider's next turn.
+struct Parked {
+    version: Version,
+    history: Vec<Version>,
+    from_inbox: bool,
 }
 
 #[derive(Default)]
 struct Thread {
+    parked: Option<Parked>,
     choice: Option<Choice>,
     source: Source,
     input: String,
@@ -103,7 +115,15 @@ impl Thread {
         // notification must never become part of a provider's instructions.
         let mut result = vec![];
         let mut size = input.len();
-        for pair in self.entries.windows(2).rev() {
+        let mut end = self.entries.len();
+        for (i, pair) in self.entries.windows(2).enumerate().rev() {
+            if i + 1 >= end {
+                continue;
+            }
+            if let Entry::Reverted(to) = &pair[1] {
+                end = *to;
+                continue;
+            }
             if let [Entry::User(a), Entry::Assistant { text: b, .. }] = pair {
                 size += a.len() + b.len();
                 if size > 128 * 1024 || result.len() >= 24 {
@@ -155,6 +175,7 @@ pub(super) struct Chat {
     channel: Option<Channel>,
     inbox: Vec<tamus::assistant::Proposal>,
     review: Option<Review>,
+    previous: Vec<Version>,
     error: Option<String>,
     copied: bool,
     focus: bool,
@@ -172,6 +193,7 @@ impl Chat {
     }
     fn can_message(&self) -> bool {
         !self.busy()
+            && self.active.parked.is_none()
             && self
                 .review
                 .as_ref()
@@ -180,10 +202,45 @@ impl Chat {
     pub(super) fn locked(&self) -> bool {
         self.busy() || self.review.is_some()
     }
-    fn fresh(&mut self, source: Source, choice: Option<Choice>) {
-        if self.locked() {
+    fn park(&mut self) {
+        if let Some(r) = self.review.take() {
+            self.active.parked = Some(Parked {
+                version: (r.draft.snapshot(), r.entry_count),
+                history: std::mem::take(&mut self.previous),
+                from_inbox: r.from_inbox,
+            });
+        }
+        self.show_project();
+    }
+    fn resume(&mut self, doc: &Session) {
+        let Some(old) = self.active.parked.take() else {
+            return;
+        };
+        match old.version.0.restore(doc.project()) {
+            Ok(draft) => {
+                let mut review = Review::new(draft);
+                review.entry_count = old.version.1;
+                review.from_inbox = old.from_inbox;
+                self.previous = old.history;
+                self.review = Some(review);
+                self.show_draft();
+            }
+            Err(e) => self.error = Some(format!("{e:#}")),
+        }
+    }
+    fn activate_thread(&mut self, index: usize) {
+        if self.busy() {
             return;
         }
+        self.park();
+        std::mem::swap(&mut self.active, &mut self.other[index]);
+        self.error = None;
+    }
+    fn fresh(&mut self, source: Source, choice: Option<Choice>) {
+        if self.busy() {
+            return;
+        }
+        self.park();
         let previous = std::mem::replace(
             &mut self.active,
             Thread {
@@ -193,7 +250,7 @@ impl Chat {
                 ..Default::default()
             },
         );
-        if !previous.entries.is_empty() || !previous.input.is_empty() {
+        if !previous.entries.is_empty() || !previous.input.is_empty() || previous.parked.is_some() {
             self.other.insert(0, previous);
             self.other.truncate(19);
         }
@@ -202,8 +259,14 @@ impl Chat {
         self.error = None;
     }
     fn switch_provider(&mut self, choice: Option<Choice>) {
+        if self.busy() {
+            return;
+        }
         if self.active.choice.as_ref().map(|c| &c.provider) != choice.as_ref().map(|c| &c.provider)
-            && !self.active.entries.is_empty()
+            && (!self.active.entries.is_empty()
+                || self.active.share
+                || self.review.is_some()
+                || self.active.parked.is_some())
         {
             let input = std::mem::take(&mut self.active.input);
             self.fresh(Source::Api, choice);
@@ -213,12 +276,11 @@ impl Chat {
         }
     }
     fn change_source(&mut self, source: Source) {
-        if self.active.source == source || self.locked() {
+        if self.active.source == source || self.busy() {
             return;
         }
         if let Some(i) = self.other.iter().position(|t| t.source == source) {
-            std::mem::swap(&mut self.active, &mut self.other[i]);
-            self.error = None;
+            self.activate_thread(i);
         } else {
             self.fresh(source, self.active.choice.clone());
         }
@@ -226,6 +288,13 @@ impl Chat {
     pub(super) fn sidebar(&mut self, ui: &mut Ui) {
         ui.label(bold("Чаты проекта", 14.));
         ui.label(subtle("До закрытия проекта"));
+        if self.active.source == Source::Api {
+            let mut total = self.active.usage;
+            if let Some(w) = &self.worker {
+                total.add(w.progress.usage);
+            }
+            ui.label(subtle(composer::usage_label(total)));
+        }
         ui.add_space(6.);
         ScrollArea::vertical().id_salt("chat-list").show(ui, |ui| {
             let title = |t: &Thread| {
@@ -241,7 +310,7 @@ impl Chat {
             };
             ui.add(egui::Button::selectable(true, title(&self.active)).truncate());
             let mut selected = None;
-            ui.add_enabled_ui(!self.locked() && self.screen == Screen::Chat, |ui| {
+            ui.add_enabled_ui(!self.busy(), |ui| {
                 for (i, t) in self.other.iter().enumerate() {
                     if ui
                         .add(egui::Button::selectable(false, title(t)).truncate())
@@ -253,8 +322,8 @@ impl Chat {
                 }
             });
             if let Some(i) = selected {
-                std::mem::swap(&mut self.active, &mut self.other[i]);
-                self.error = None;
+                self.activate_thread(i);
+                ui.close();
             }
         });
     }
@@ -363,7 +432,16 @@ impl Chat {
                     calls,
                 });
                 if let Some(draft) = draft {
-                    self.review = Some(Review::new(draft));
+                    if let Some(old) = self.review.take() {
+                        self.previous.push((old.draft.snapshot(), old.entry_count));
+                        if self.previous.len() > 10 {
+                            self.previous.remove(0);
+                        }
+                    }
+                    let mut review = Review::new(draft);
+                    review.entry_count = self.active.entries.len();
+                    self.review = Some(review);
+                    self.show_draft();
                 }
             }
             Err(e) => {
@@ -414,11 +492,11 @@ impl Chat {
         }
     }
     fn show(&mut self, ui: &mut Ui, editor: &mut Editor) {
+        self.resume(&editor.doc);
         match self.screen {
             Screen::Settings => self.settings_view(ui, &mut editor.prefs),
             Screen::Connection => self.connection_view(ui, editor),
-            Screen::Review => self.review_view(ui, editor),
-            Screen::Chat => self.conversation(ui, editor),
+            Screen::Review | Screen::Chat => self.conversation(ui, editor),
         }
     }
 }
@@ -433,14 +511,22 @@ impl Editor {
         let pending = self.chat.busy();
         if pending {
             self.chat.poll(ctx, &self.doc);
-            if !self.chat.busy() && self.view != View::Chat {
+            if !self.chat.busy() && self.view == View::Chat && self.chat.has_draft() {
+                self.view = View::Diagram;
+                self.board.assistant = true;
+                self.set_side(true, true);
+            }
+            if !self.chat.busy()
+                && !(self.view == View::Chat
+                    || self.view == View::Diagram && self.board.assistant && self.visible_sides().1)
+            {
                 self.notify("В чате с ИИ есть новый ответ.");
             }
         }
     }
 }
 
-#[cfg(any(test, feature = "screenshot"))]
+#[cfg(test)]
 fn sample_plan() -> serde_json::Value {
     serde_json::json!({"title":"Приём заявок","notation":"dfd",
             "blocks":[{"id":"u","kind":"external","name":"Клиент"},
@@ -474,6 +560,28 @@ fn action_label(name: &str) -> &'static str {
     }
 }
 
+#[cfg(any(test, feature = "screenshot"))]
+fn sample_order_plan() -> serde_json::Value {
+    serde_json::json!({
+        "notation":"idef0","title":"Обработать заказ",
+        "blocks":[
+            {"id":"a","name":"Принять заказ"},
+            {"id":"b","name":"Собрать заказ"},
+            {"id":"c","name":"Выдать заказ"}
+        ],
+        "flows":[
+            {"from":"@input","to":"a","name":"Заказ"},
+            {"from":"a","to":"b","name":"Заявка"},
+            {"from":"b","to":"c","name":"Посылка"},
+            {"from":"c","to":"@output","name":"Готовый заказ"},
+            {"from":"@control","to":"a","name":"Регламент"},
+            {"from":"@control","to":"b","name":"Правила сборки"},
+            {"from":"@control","to":"c","name":"Правила выдачи"},
+            {"from":"@mechanism","to":"b","name":"Сотрудник"}
+        ]
+    })
+}
+
 #[cfg(feature = "screenshot")]
 impl Editor {
     pub(super) fn test_assistant(&mut self, view: &str) {
@@ -487,17 +595,11 @@ impl Editor {
             return;
         }
         let api = provider::Api::Compatible;
-        let mut models = vec![];
-        for name in ["gpt-5", "gpt-5-mini", "gpt-4.1", "o3", "o4-mini"] {
-            let mut m = Model::manual(api, name).unwrap();
-            m.enabled = models.len() < 2;
-            m.reasoning = models.is_empty();
-            models.push(m);
-        }
+        let models = vec![Model::manual(api, "qwen3:8b").unwrap()];
         let p = Profile {
-            id: "example".into(),
-            name: "Пример".into(),
-            base_url: api.example().into(),
+            id: "ollama".into(),
+            name: "Ollama".into(),
+            base_url: "http://127.0.0.1:11434/v1".into(),
             api,
             models,
         };
@@ -508,23 +610,27 @@ impl Editor {
             return;
         }
         let mut work = Workspace::empty();
-        work.invoke("create_diagram", &sample_plan()).unwrap();
+        let plan = sample_order_plan();
+        work.invoke("create_diagram", &plan).unwrap();
         self.chat.active.entries.push(Entry::User(
-            "Построй DFD приёма заявок. Клиент отправляет заявку и получает ответ.".into(),
+            "Построй IDEF0 для обработки заказа. Сначала принимаем заказ, потом собираем и выдаём клиенту.".into(),
         ));
-        let usage = Usage {
-            input: 562,
-            output: 174,
-            requests: 2,
-            reports: 2,
-            reasoning: 32,
-        };
-        self.chat.complete("Пример · gpt-5".to_owned(),Ok(Box::new(Answer{
-            message:"В черновике два объекта и два потока данных. Проверьте названия на диаграмме перед добавлением в проект.".into(),
-            usage,draft:Some(work),calls:1
-        })),usage);
+        self.chat.complete(
+            "Ollama · qwen3:8b".to_owned(),
+            Ok(Box::new(Answer {
+                message: "Подготовил два листа. На A-0 показан весь процесс, на A0 — три работы."
+                    .into(),
+                usage: Usage::default(),
+                draft: Some(work),
+                calls: 1,
+            })),
+            Usage::default(),
+        );
+        let r = self.chat.review.as_mut().unwrap();
+        let id = r.doc.page().unwrap().blocks[1].id;
+        r.select(r.doc.page_id(), Some(Selection::Block(id)));
         if view == "assistant-review" {
-            self.chat.screen = Screen::Review;
+            self.chat.check_draft();
         }
     }
 }

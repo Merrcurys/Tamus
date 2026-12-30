@@ -211,6 +211,9 @@ impl Editor {
                     self.board.assistant = true;
                     self.flow = None;
                 }
+                if self.board.assistant {
+                    self.chat.header(ui, &self.prefs);
+                }
             });
             let y = response.response.rect.bottom();
             ui.painter().hline(
@@ -221,6 +224,8 @@ impl Editor {
             ui.add_space(4.);
             if self.board.assistant {
                 self.chat_view(ui);
+            } else if self.in_draft() {
+                self.chat.draft_properties(ui);
             } else if self.flow.is_some() {
                 self.flow_panel(ui);
             } else {

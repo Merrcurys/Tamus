@@ -471,6 +471,91 @@ impl Canvas {
             hints,
         ))
     }
+    /// A draft uses the editor's sampling, sheet transform and hit testing.
+    /// No mutation tools, undo stack or document clipboard are attached.
+    pub(super) fn preview(&mut self, ui: &mut Ui, doc: &mut Session, grid: bool) -> Option<Id> {
+        let d = doc.page()?;
+        let (viewport, response) =
+            ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        if response.dragged() {
+            self.pan += response.drag_delta();
+            self.fit = false;
+        }
+        let hover = response.hover_pos();
+        if let Some(pos) = hover {
+            let (zoom, wheel) = ui.input(|i| (i.zoom_delta(), i.raw_scroll_delta));
+            if zoom != 1. || wheel.y != 0. {
+                let factor = if zoom != 1. {
+                    zoom
+                } else {
+                    (wheel.y * 0.0025).exp()
+                };
+                self.zoom_at(factor, pos - viewport.center());
+            }
+            self.pan.x += wheel.x;
+        }
+        let t = self.transform(viewport, d.area());
+        let t = self.focus_target(doc, viewport, t);
+        let mut open = None;
+        if let Some(pos) = response
+            .interact_pointer_pos()
+            .filter(|_| response.clicked())
+        {
+            let target = hit(
+                d,
+                t.doc(pos),
+                doc.selection(),
+                t.threshold(),
+                self.geometry(doc),
+            )
+            .selection();
+            if response.double_clicked()
+                && let Some(Selection::Block(id)) = target
+                && doc.project().page(id).is_some_and(Page::has_content)
+            {
+                open = Some(id);
+            }
+            doc.select(target);
+        }
+        let sheet = doc.page()?;
+        let p = ui.painter_at(viewport);
+        p.rect_filled(viewport, 0., palette().board);
+        if grid {
+            dots(&p, t, viewport);
+        }
+        match self.image(ui.ctx(), doc, t, viewport, sheet, None) {
+            Ok((texture, bounds)) => {
+                p.image(
+                    texture,
+                    bounds,
+                    Screen::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                    Color::WHITE,
+                );
+            }
+            Err(e) => {
+                p.text(
+                    viewport.center(),
+                    egui::Align2::CENTER_CENTER,
+                    e.to_string(),
+                    FontId::proportional(14.),
+                    palette().danger,
+                );
+            }
+        }
+        if let Some(target) = doc.selected()
+            && !matches!(target, Selection::Arrow(_))
+            && let Some(bounds) = target.bounds(sheet)
+        {
+            p.rect_stroke(
+                t.rect(bounds),
+                3.,
+                Stroke::new(2.4_f32, palette().accent),
+                StrokeKind::Middle,
+            );
+        }
+        response.on_hover_cursor(CursorIcon::Grab).on_hover_text("Щелчок — выбрать объект. Перетаскивание — сдвинуть вид. Двойной щелчок — открыть декомпозицию.");
+        open
+    }
     fn image(
         &mut self,
         ctx: &Context,

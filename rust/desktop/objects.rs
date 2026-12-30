@@ -634,23 +634,43 @@ impl Editor {
     }
     pub(super) fn object_panel(&mut self, ctx: &Context) {
         let follow = self.board.objects.follow_selection(&self.doc);
-        if self.checks.open {
-            self.board.collapsed = false;
+        let panel = self.board.panel(ctx, self.checks.open);
+        panel.show(ctx, |ui| {
+            self.board.header(ui, &mut self.checks.open);
+            if self.board.collapsed {
+                return;
+            }
+            if self.checks.open {
+                self.board.objects.edit = None;
+                self.checks.refresh(&self.doc);
+                self.sheet_issues(ui);
+            } else {
+                let writable = self.doc.selected().is_none_or(|s| self.can_edit_object(s));
+                match self.board.objects.list(ui, &self.doc, writable, follow) {
+                    TableAction::Pick(t, rename) => self.pick_row(t, rename),
+                    TableAction::Cancel => self.board.objects.edit = None,
+                    TableAction::None => {}
+                }
+            }
+        });
+    }
+}
+
+impl Board {
+    pub(super) fn panel(&mut self, ctx: &Context, checking: bool) -> TopBottomPanel {
+        if checking {
+            self.collapsed = false;
         }
         let height = ctx.available_rect().height();
-        let min = if self.board.collapsed {
-            TAB_HEIGHT
-        } else {
-            102.
-        };
-        let max = if self.board.collapsed {
+        let min = if self.collapsed { TAB_HEIGHT } else { 102. };
+        let max = if self.collapsed {
             TAB_HEIGHT
         } else {
             (height * 0.54).max(min)
         };
-        TopBottomPanel::bottom(egui::Id::new(("sheet-objects", self.board.collapsed)))
-            .resizable(!self.board.collapsed)
-            .default_height(if self.board.collapsed {
+        TopBottomPanel::bottom(egui::Id::new(("sheet-objects", self.collapsed)))
+            .resizable(!self.collapsed)
+            .default_height(if self.collapsed {
                 TAB_HEIGHT
             } else {
                 (height * 0.335).clamp(min, max)
@@ -661,84 +681,77 @@ impl Editor {
                     .fill(palette().paper)
                     .stroke(Stroke::new(1_f32, palette().line)),
             )
-            .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.;
-                ui.allocate_ui_with_layout(
-                    vec2(ui.available_width(), TAB_HEIGHT),
-                    Layout::left_to_right(Align::Center),
-                    |ui| {
-                        ui.add_space(6.);
-                        for (i, g, name, color) in [
-                            (0, Glyph::Forward, "Стрелки", palette().accent),
-                            (1, Glyph::Process, "Блоки", palette().success),
-                            (2, Glyph::Check, "Проверка", palette().ink),
-                        ] {
-                            let active = !self.board.collapsed
-                                && if i == 2 {
-                                    self.checks.open
-                                } else {
-                                    !self.checks.open && self.board.objects.blocks == (i == 1)
-                                };
-                            let label = if ui.available_width() < 205. && i == 2 {
-                                ""
-                            } else {
-                                name
-                            };
-                            if command(ui, g, label, name, color, active).clicked() {
-                                self.board.objects.edit = None;
-                                self.board.objects.focus = None;
-                                self.board.collapsed = false;
-                                self.checks.open = i == 2;
-                                if i != 2 {
-                                    self.board.objects.change_tab(i == 1);
-                                }
-                            }
+    }
+    pub(super) fn header(&mut self, ui: &mut Ui, checking: &mut bool) {
+        ui.spacing_mut().item_spacing.y = 0.;
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), TAB_HEIGHT),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.add_space(6.);
+                for (i, g, name, color) in [
+                    (0, Glyph::Forward, "Стрелки", palette().accent),
+                    (1, Glyph::Process, "Блоки", palette().success),
+                    (2, Glyph::Check, "Проверка", palette().ink),
+                ] {
+                    let active = !self.collapsed
+                        && if i == 2 {
+                            *checking
+                        } else {
+                            !*checking && self.objects.blocks == (i == 1)
+                        };
+                    let label = if ui.available_width() < 205. && i == 2 {
+                        ""
+                    } else {
+                        name
+                    };
+                    if command(ui, g, label, name, color, active).clicked() {
+                        self.objects.edit = None;
+                        self.objects.focus = None;
+                        self.collapsed = false;
+                        *checking = i == 2;
+                        if i != 2 {
+                            self.objects.change_tab(i == 1);
                         }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.add_space(5.);
-                            let icon = if self.board.collapsed {
-                                Glyph::Up
-                            } else {
-                                Glyph::Chevron
-                            };
-                            if tool(
-                                ui,
-                                icon,
-                                if self.board.collapsed {
-                                    "Развернуть таблицу"
-                                } else {
-                                    "Свернуть таблицу"
-                                },
-                                false,
-                            )
-                            .clicked()
-                            {
-                                self.board.collapsed = !self.board.collapsed;
-                                self.checks.open = false;
-                                self.board.objects.edit = None;
-                            }
-                            if let Some(edit) = &self.board.objects.edit {
-                                ui.add(egui::Label::new(subtle(&edit.scope)).truncate());
-                            }
-                        });
-                    },
-                );
-                if self.board.collapsed {
-                    return;
-                }
-                if self.checks.open {
-                    self.board.objects.edit = None;
-                    self.checks.refresh(&self.doc);
-                    self.sheet_issues(ui);
-                } else {
-                    let writable = self.doc.selected().is_none_or(|s| self.can_edit_object(s));
-                    match self.board.objects.list(ui, &self.doc, writable, follow) {
-                        TableAction::Pick(t, rename) => self.pick_row(t, rename),
-                        TableAction::Cancel => self.board.objects.edit = None,
-                        TableAction::None => {}
                     }
                 }
-            });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(5.);
+                    let icon = if self.collapsed {
+                        Glyph::Up
+                    } else {
+                        Glyph::Chevron
+                    };
+                    if tool(
+                        ui,
+                        icon,
+                        if self.collapsed {
+                            "Развернуть таблицу"
+                        } else {
+                            "Свернуть таблицу"
+                        },
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.collapsed = !self.collapsed;
+                        *checking = false;
+                        self.objects.edit = None;
+                    }
+                    if let Some(edit) = &self.objects.edit {
+                        ui.add(egui::Label::new(subtle(&edit.scope)).truncate());
+                    }
+                });
+            },
+        );
+    }
+    pub(super) fn read_only_list(&mut self, ui: &mut Ui, doc: &Session) -> Option<Selection> {
+        let follow = self.objects.follow_selection(doc);
+        if let TableAction::Pick(target, _) = self.objects.list(ui, doc, false, follow) {
+            Some(target)
+        } else {
+            None
+        }
     }
 }
 

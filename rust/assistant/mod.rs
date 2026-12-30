@@ -6,7 +6,7 @@ pub mod channel;
 mod session;
 mod workspace;
 pub use actions::{Function, functions};
-pub use workspace::Workspace;
+pub use workspace::{Snapshot, Workspace};
 pub mod mcp;
 pub mod plan;
 #[cfg(feature = "desktop")]

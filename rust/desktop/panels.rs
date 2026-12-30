@@ -33,7 +33,7 @@ fn menu(ui: &mut Ui, name: &str, key: &str, enabled: bool) -> bool {
         false
     }
 }
-fn tree_row(
+pub(super) fn tree_row(
     ui: &mut Ui,
     depth: usize,
     name: &str,
@@ -83,7 +83,7 @@ fn tree_row(
     let hit = hit.on_hover_cursor(egui::CursorIcon::PointingHand);
     if short { hit.on_hover_text(name) } else { hit }
 }
-fn panel(color: Color, x: i8, y: i8) -> Frame {
+pub(super) fn panel(color: Color, x: i8, y: i8) -> Frame {
     Frame::NONE
         .fill(color)
         .inner_margin(Margin::symmetric(x, y))
@@ -422,7 +422,10 @@ impl Editor {
             {
                 self.pick_task(ui, FileTask::Open);
             }
-            self.save_button(ui, labels);
+            let draft = self.in_draft();
+            ui.add_enabled_ui(!draft, |ui| self.save_button(ui, labels))
+                .response
+                .on_disabled_hover_text("Сохранение доступно на вкладке проекта");
             if command(
                 ui,
                 Glyph::Check,
@@ -433,14 +436,35 @@ impl Editor {
             )
             .clicked()
             {
-                self.switch(View::Issues);
+                if draft {
+                    self.chat.check_draft();
+                } else {
+                    self.switch(View::Issues);
+                }
             }
-            let export = command(ui, Glyph::Export, label("Экспорт"), "Экспорт", c.ink, false);
+            let export = ui
+                .add_enabled_ui(!draft, |ui| {
+                    command(ui, Glyph::Export, label("Экспорт"), "Экспорт", c.ink, false)
+                })
+                .inner
+                .on_disabled_hover_text("Экспорт доступен на вкладке проекта");
             egui::Popup::menu(&export).show(|ui| self.export_menu(ui));
             let more = command(ui, Glyph::More, "Ещё", "Ещё", c.ink, false);
             egui::Popup::menu(&more).show(|ui| {
                 ui.set_min_width(210.);
-                self.more_menu(ui);
+                if draft {
+                    if menu(ui, "Вернуться к проекту", "Ctrl+W", true) {
+                        self.chat.show_project();
+                    }
+                    if menu(ui, "Проверка черновика", "", true) {
+                        self.chat.check_draft();
+                    }
+                    if menu(ui, "Настройки Tamus…", "Ctrl+,", true) {
+                        self.open_settings();
+                    }
+                } else {
+                    self.more_menu(ui);
+                }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if tool(ui, Glyph::Settings, "Настройки Tamus  ·  Ctrl+,", false).clicked()
@@ -454,7 +478,7 @@ impl Editor {
                 if ui.available_width() > 75. {
                     self.update_button(ui);
                 }
-                if ui.available_width() > 210. && self.view == View::Diagram {
+                if ui.available_width() > 210. && self.view == View::Diagram && !draft {
                     if tool(ui, Glyph::Search, "Быстрый переход  ·  Ctrl+K", false).clicked()
                     {
                         self.quick_open("");
@@ -488,6 +512,11 @@ impl Editor {
                 .changed()
             {
                 self.set_side(true, inspector);
+            }
+            if self.in_draft() {
+                ui.checkbox(&mut self.board.focus, "Фокус на схеме");
+                ui.checkbox(&mut self.prefs.grid, "Точки сетки");
+                return;
             }
             let mut list = !self.board.collapsed;
             if ui.checkbox(&mut list, "Таблица под схемой").changed() {
@@ -1033,6 +1062,10 @@ impl Editor {
     }
 
     fn tree(&mut self, ui: &mut Ui) {
+        if self.in_draft() {
+            self.chat.draft_tree(ui);
+            return;
+        }
         if self.view == View::Versions {
             self.version_tree(ui);
             return;
@@ -1510,6 +1543,10 @@ impl Editor {
     }
 
     fn status_bar(&mut self, ui: &mut Ui) {
+        if self.in_draft() {
+            self.chat.draft_status(ui);
+            return;
+        }
         ui.horizontal_centered(|ui| {
             if self.view == View::Diagram && self.doc.page().is_some() {
                 self.checks.refresh(&self.doc);
@@ -1639,13 +1676,40 @@ impl Editor {
             .show(ctx, |ui| self.status_bar(ui));
         let room = ctx.available_rect();
         self.docked_panes(ctx);
+        if self.in_draft() {
+            self.draft_workspace(ctx);
+            self.free_panes(ctx, room);
+            return;
+        }
         if self.view == View::Diagram && self.doc.page().is_some() && !self.board.focus {
             self.object_panel(ctx);
         }
         if self.view == View::Diagram || self.view == View::Matrix && self.board.matrix {
             TopBottomPanel::top("documents")
                 .frame(panel(palette().paper, 0, 0))
-                .show(ctx, |ui| self.sheet_tabs(ui));
+                .show(ctx, |ui| {
+                    if self.view == View::Diagram && self.chat.has_draft() {
+                        ui.horizontal(|ui| {
+                            let w = (ui.available_width() - 151.).max(60.);
+                            ui.allocate_ui(vec2(w, TAB_HEIGHT), |ui| self.sheet_tabs(ui));
+                            if command(
+                                ui,
+                                Glyph::File,
+                                "Черновик",
+                                "Открыть черновик",
+                                palette().amber,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                self.switch(View::Chat);
+                                self.chat.show_draft();
+                            }
+                        });
+                    } else {
+                        self.sheet_tabs(ui)
+                    }
+                });
         }
         TopBottomPanel::top("tools")
             .exact_height(39.)

@@ -46,7 +46,7 @@ fn editor_tab_mcp_request_to_review_edit_and_undo() {
     let mut w = Window::new(&mut app, vec2(1250., 810.));
     assert!(!w.shows("Схема с ИИ"));
     w.click(&mut app, "Чат с ИИ");
-    assert_eq!(app.view, View::Chat);
+    assert!(app.view == View::Diagram && app.board.assistant);
     w.click(&mut app, "Агент MCP");
     w.click(&mut app, "Подключение MCP");
     w.click(&mut app, "Скопировать конфигурацию");
@@ -61,7 +61,7 @@ fn editor_tab_mcp_request_to_review_edit_and_undo() {
     assert!(app.chat.active.share);
     app.chat.active.input = "Укажи новое имя автора и статус".to_owned();
     w.redraw(&mut app);
-    w.click(&mut app, "Отправить");
+    w.accessible_button(&mut app, "Отправить");
     assert!(app.chat.busy());
     let req = &agent(&dir, Some(&channel), &[("get_chat_request", json!({}))])[0];
     assert_eq!(req["attached"], true);
@@ -111,8 +111,8 @@ fn editor_tab_mcp_request_to_review_edit_and_undo() {
     w.redraw(&mut app);
     assert!(!app.chat.busy());
     assert_eq!(app.doc.page().unwrap().author, before);
+    assert!(app.in_draft());
     w.click(&mut app, "Проверить изменения");
-    w.click(&mut app, "Изменения");
     assert!(w.shows("Новый автор"));
     w.click(&mut app, "Применить изменения");
     assert_eq!(app.view, View::Diagram);
@@ -221,7 +221,13 @@ fn normal_messages_are_horizontal_in_light_and_dark_chat() {
             .text_bounds(answer)
             .expect("В чате должен быть виден ответ");
         assert!(
-            q.width() > 250. && a.width() > 320. && a.height() < 105. && a.top() > q.bottom(),
+            q.width() > 190.
+                && a.width() > 260.
+                && a.height() < 115.
+                && a.top() > q.bottom()
+                && q.left() > a.left()
+                && a.right() <= size.x
+                && q.right() <= size.x,
             "{q:?} / {a:?}"
         );
         assert!(window.shows("Токены  736") && window.shows("Вызовы функций  1"));
@@ -346,7 +352,7 @@ fn chat_api_button_sends_to_local_provider_and_applies_confirmed_functions() {
     assert!(w.shows("Черновик подготовлен") && w.shows("Токены  198"));
     responder.join().unwrap();
     assert_eq!(app.project().models.len(), count);
-    w.click(&mut app, "Проверить изменения");
+    assert!(app.in_draft() && w.shows("План составлен"));
     w.click(&mut app, "Добавить модель");
     assert_eq!(app.project().models.len(), count + 1);
     app.history(false);
@@ -372,4 +378,180 @@ fn no_preferences_directory_still_has_a_private_temporary_mcp_connection() {
     }
     app.chat.close_project();
     assert!(!channel.exists());
+}
+
+fn complete_draft(chat: &mut Chat, name: &str, draft: Workspace) {
+    chat.active
+        .entries
+        .push(Entry::User(format!("Вопрос {name}")));
+    chat.complete(
+        "Модель".to_owned(),
+        Ok(Box::new(Answer {
+            message: format!("Вариант {name}"),
+            usage: Usage::default(),
+            calls: 1,
+            draft: Some(draft),
+        })),
+        Usage::default(),
+    );
+}
+fn order_draft() -> Workspace {
+    let mut work = Workspace::empty();
+    work.invoke("create_diagram", &sample_order_plan()).unwrap();
+    work
+}
+
+#[test]
+fn card_canvas_and_read_only_preview_keep_the_real_project_and_undo_separate() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut app = editing(temp.path());
+    let before = app.project().rsf().unwrap();
+    let root = app.doc.page_id();
+    app.switch(View::Chat);
+    complete_draft(&mut app.chat, "1", order_draft());
+    let mut w = Window::new(&mut app, vec2(1440., 900.));
+    assert!(app.in_draft());
+    let panel = egui::Rect::from_min_max(pos2(980., 100.), pos2(1440., 745.));
+    let target = w.text_in("A2", panel).expect("Работа A2 в ответе");
+    w.click_at(&mut app, target.center());
+    let r = app.chat.review.as_mut().unwrap();
+    let page = r.doc.page().unwrap();
+    let (a, b) = (page.blocks[0].id, page.blocks[1].id);
+    assert_eq!(r.doc.selected(), Some(Selection::Block(b)));
+    let at = r
+        .canvas
+        .screen_point(w.workspace(), page, page.blocks[0].rect.center());
+    w.click_at(&mut app, at);
+    assert_eq!(
+        app.chat.review.as_ref().unwrap().doc.selected(),
+        Some(Selection::Block(a))
+    );
+    assert!(w.text_in("A1", panel).is_some());
+    for k in [Key::Delete, Key::F2, Key::B] {
+        w.key(&mut app, k, egui::Modifiers::NONE);
+    }
+    w.key(&mut app, Key::Z, egui::Modifiers::COMMAND);
+    assert_eq!(app.doc.page_id(), root);
+    assert!(app.doc.selected().is_none() && !app.doc.dirty() && app.doc.can_undo().is_none());
+    assert_eq!(app.project().rsf().unwrap(), before);
+    w.key(&mut app, Key::W, egui::Modifiers::COMMAND);
+    assert!(!app.in_draft() && app.chat.has_draft());
+    assert!(!w.shows("Добавить модель"));
+    w.click(&mut app, "Открыть черновик");
+    assert!(app.in_draft());
+    w.click(&mut app, "Добавить модель");
+    assert_eq!(app.project().models.len(), 2);
+    assert!(app.doc.undo());
+    assert_eq!(app.project().rsf().unwrap(), before);
+    assert!(app.doc.redo());
+    assert_eq!(app.project().models.len(), 2);
+}
+
+#[test]
+fn refinement_can_return_to_the_reviewed_version_without_resending_discarded_turns() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut app = editing(temp.path());
+    app.switch(View::Chat);
+    complete_draft(&mut app.chat, "1", order_draft());
+    let mut next = app.chat.review.as_ref().unwrap().draft.clone();
+    let page = next.page().unwrap();
+    let b = next.project().page(page).unwrap().blocks[1].id;
+    next.invoke(
+        "update_block",
+        &json!({"page":page,"block":b,"name":"Скомплектовать заказ"}),
+    )
+    .unwrap();
+    complete_draft(&mut app.chat, "2", next);
+    let mut w = Window::new(&mut app, vec2(1440., 900.));
+    assert!(w.shows("Скомплектовать заказ"));
+    w.click(&mut app, "Предыдущий вариант");
+    assert!(w.shows("Восстановлен предыдущий вариант."));
+    assert_eq!(app.chat.active.turns("Дальше").len(), 3);
+    assert_eq!(
+        app.chat
+            .review
+            .as_ref()
+            .unwrap()
+            .doc
+            .page()
+            .unwrap()
+            .block(b)
+            .unwrap()
+            .name,
+        "Собрать заказ"
+    );
+    assert!(!app.doc.dirty());
+    w.click(&mut app, "Добавить модель");
+    assert_eq!(app.doc.page().unwrap().blocks[1].name, "Собрать заказ");
+    assert!(app.doc.undo() && !app.doc.dirty());
+}
+
+#[test]
+fn parked_draft_is_not_sent_to_a_different_provider_or_another_source() {
+    let mut chat = Chat::default();
+    let doc = Session::new(Project::demo(), true);
+    let choice = |provider: &str| {
+        Some(Choice {
+            provider: provider.into(),
+            id: "model".into(),
+        })
+    };
+    chat.active.choice = choice("first");
+    complete_draft(&mut chat, "1", order_draft());
+    chat.switch_provider(choice("second"));
+    assert!(!chat.has_draft() && !chat.active.share);
+    assert_eq!(chat.active.turns("Только другой чат").len(), 1);
+    chat.change_source(Source::Mcp);
+    assert!(!chat.has_draft());
+    let index = chat.other.iter().position(|t| t.parked.is_some()).unwrap();
+    chat.activate_thread(index);
+    chat.resume(&doc);
+    assert!(chat.has_draft());
+    assert!(chat.active.choice == choice("first"));
+    assert_eq!(
+        chat.review
+            .as_ref()
+            .unwrap()
+            .doc
+            .page()
+            .unwrap()
+            .blocks
+            .len(),
+        3
+    );
+    chat.reject();
+    assert!(chat.previous.is_empty() && chat.review.is_none());
+}
+
+#[test]
+fn a_cancelled_worker_cannot_deliver_over_a_new_draft() {
+    let mut chat = Chat::default();
+    let (sender, events) = mpsc::channel();
+    let stopped = Arc::new(AtomicBool::new(false));
+    chat.worker = Some(Worker {
+        events,
+        stop: stopped.clone(),
+        progress: Progress::default(),
+        label: "Старый".into(),
+    });
+    chat.cancel();
+    assert!(stopped.load(Ordering::Relaxed));
+    complete_draft(&mut chat, "Новый", order_draft());
+    let mut old = Workspace::empty();
+    old.invoke("create_diagram", &sample_plan()).unwrap();
+    assert!(
+        sender
+            .send(Event::Done(Ok(Box::new(Answer {
+                message: "Запоздалый".into(),
+                usage: Usage::default(),
+                draft: Some(old),
+                calls: 1
+            }))))
+            .is_err()
+    );
+    chat.poll(&Context::default(), &Session::new(Project::demo(), true));
+    assert_eq!(
+        chat.review.as_ref().unwrap().doc.page().unwrap().notation,
+        Notation::Idef0
+    );
 }

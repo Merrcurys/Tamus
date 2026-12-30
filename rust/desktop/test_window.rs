@@ -89,7 +89,7 @@ impl Window {
         }
         frame.platform_output.accesskit_update
     }
-    fn accessible_button(&mut self, app: &mut Editor, label: &str) {
+    pub(super) fn accessible_button(&mut self, app: &mut Editor, label: &str) {
         self.accessible_action(app, label, eframe::egui::accesskit::Action::Click);
     }
     fn accessible_action(
@@ -127,6 +127,9 @@ impl Window {
         for _ in 0..3 {
             self.input(app, vec![], Modifiers::NONE);
         }
+    }
+    pub(super) fn workspace(&self) -> Rect {
+        self.ctx.available_rect()
     }
     pub(super) fn text_bounds(&self, label: &str) -> Option<Rect> {
         self.visible

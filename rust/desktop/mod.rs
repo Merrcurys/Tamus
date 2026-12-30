@@ -642,7 +642,7 @@ impl Editor {
             });
             (mods.unwrap_or(i.modifiers), i.focused)
         });
-        if !focused || self.table_keys(ctx) {
+        if !focused || (!self.in_draft() && self.table_keys(ctx)) {
             return;
         }
         let pressed = |k| ctx.input(|i| i.key_pressed(k));
@@ -652,6 +652,12 @@ impl Editor {
         }
         if pressed(Key::F1) && mods.is_none() {
             self.dialog = Some(Dialog::Help(guide::Guide::new(self.view)));
+            return;
+        }
+        if self.in_draft() {
+            if !ctx.wants_keyboard_input() {
+                self.chat.draft_keys(ctx, mods);
+            }
             return;
         }
         if empty_paste && self.view == View::Diagram && !ctx.wants_keyboard_input() {

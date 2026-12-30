@@ -32,13 +32,18 @@ impl CanvasStyle {
     fn process(self, svg: &mut Svg, b: &Block, code: &str, leaf: bool) {
         let r = b.rect;
         let zoom = f64::from(self.zoom);
+        // The plan builder uses a blue process swatch and navy default
+        // text. Adapt that pair together. Other author colours stay distinct.
+        let generated = b.fill == 0xeaf0ff && b.ink == 0x20324c;
         let fill = match b.fill {
+            _ if generated && self.dark => self.surface,
             0xffffff | 0xffffeb => self.surface,
             other if self.dark => SheetStyle::Dark.block(other),
             other => other,
         };
-        let outline = self.ink(b.ink, self.line);
-        let ink = self.ink(b.ink, self.ink);
+        let pen_color = if generated && self.dark { 0 } else { b.ink };
+        let outline = self.ink(pen_color, self.line);
+        let ink = self.ink(pen_color, self.ink);
         let plain = b.font == Font::default();
         let mut font = b.font.clone();
         let mut body = r.expand(-4.);

@@ -26,6 +26,23 @@ struct Journal {
     commands: Vec<Call>,
 }
 
+/// A previous draft stores only the bounded command journal. Restoring
+/// an attached version rechecks the same base as an incoming proposal.
+pub struct Snapshot {
+    changes: Journal,
+    page: Option<Id>,
+}
+
+impl Snapshot {
+    pub fn restore(&self, project: &Project) -> Result<Workspace> {
+        let mut work = Workspace::replay(self.changes.clone(), project)?;
+        if let Some(page) = self.page {
+            work.focus(page)?;
+        }
+        Ok(work)
+    }
+}
+
 #[derive(Clone)]
 pub struct Workspace {
     project: Project,
@@ -74,6 +91,12 @@ impl Workspace {
         ensure!(self.project.page(page).is_some(), "Лист не найден");
         self.focus = Some(page);
         Ok(())
+    }
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            changes: self.changes.clone(),
+            page: self.focus,
+        }
     }
     pub fn changed(&self) -> bool {
         !self.changes.commands.is_empty()
@@ -152,7 +175,9 @@ impl Workspace {
             work.invoke("create_diagram", &input)?;
             return Ok(work);
         }
-        let journal: Journal = serde_json::from_value(input)?;
+        Self::replay(serde_json::from_value(input)?, current)
+    }
+    fn replay(journal: Journal, current: &Project) -> Result<Self> {
         ensure!(
             journal.version == 1 && (1..=MAX_CALLS).contains(&journal.commands.len()),
             "Неподдерживаемый черновик"

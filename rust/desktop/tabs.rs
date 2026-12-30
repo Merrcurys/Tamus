@@ -260,7 +260,11 @@ impl Editor {
                 && !modifiers.alt
             {
                 ctx.memory_mut(|m| m.stop_text_input());
-                self.next_tab(modifiers.shift);
+                if self.in_draft() {
+                    self.chat.show_project();
+                } else {
+                    self.next_tab(modifiers.shift);
+                }
                 return false;
             }
             true
