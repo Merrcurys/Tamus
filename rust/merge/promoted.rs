@@ -1,6 +1,53 @@
 use super::{Database, Id, Map, Pick, Result, Row, Set};
 use crate::persist::{MODERN_VISUAL_DATA, normalize_points, point_type};
 
+// Ramus 2.0.2 stores labels in visual_datas. Editing a diagram in either
+// copy restores the built-in text_labels table. Replay just this migration
+// before comparing IDs, including on a side with only a lightweight rename.
+// Leave the v1 model-tree migration, plugin fields and real ID collisions
+// to their normal checks.
+pub(super) fn desktop_labels(
+    base: &mut Database,
+    local: &mut Database,
+    remote: &mut Database,
+) -> Result<()> {
+    const LABELS: &str = "F_TEXT_LABELS";
+    if base.system("F_MODEL_TREE") < 0
+        || base.attr(LABELS) >= 0
+        || (local.attr(LABELS) < 0 && remote.attr(LABELS) < 0)
+    {
+        return Ok(());
+    }
+    let models = base.models()?;
+    let attached = |db: &Database, q: Id| {
+        let attr = db.attr(LABELS);
+        attr >= 0
+            && db.rows("qualifiers_attributes").iter().any(|row| {
+                row.attr() == attr && row.qualifier() == q && row.flag("ATTRIBUTE_SYSTEM")
+            })
+    };
+    let affected = models
+        .iter()
+        .map(|m| m.qualifier)
+        .filter(|&q| attached(local, q) || attached(remote, q))
+        .collect::<Vec<_>>();
+    for db in [base, local, remote] {
+        if db.attr(LABELS) < 0 {
+            db.expand_schema()?;
+        }
+        let attr = db.attr(LABELS);
+        for &q in &affected {
+            db.associate(q, attr, true);
+        }
+        // Editors can touch different models first. Compare the generated
+        // associations in the same order, preserving ATTRIBUTE_POSITION
+        // and the exact definitions and order of all other fields.
+        db.edit("qualifiers_attributes")
+            .sort_by_key(|row| (row.attr() == attr).then(|| row.qualifier()));
+    }
+    Ok(())
+}
+
 // Before Ramus 2.0 the first edit of a diagram unpacked *all* its routes
 // from a single byte stream. Two editors can therefore both add point rows
 // for an existing arrow when only one actually rerouted it.

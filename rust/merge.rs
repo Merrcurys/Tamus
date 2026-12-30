@@ -435,6 +435,7 @@ fn run(
     let mut base = Database::decode(&b)?;
     let mut local = Database::decode(&l)?;
     let mut remote = Database::decode(&s)?;
+    promoted::desktop_labels(&mut base, &mut local, &mut remote)?;
     // Schema and deletion checks still apply even when renumbering is enabled.
     let reassigned = if separate {
         renumber::elements(&mut base, &mut local, &remote)?

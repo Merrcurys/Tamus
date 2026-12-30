@@ -33,13 +33,81 @@ fn separate_names_same_sheet_reopen_both_ways() {
 #[test]
 fn resolve_one_name_once_and_apply_the_editors_other_fields() {
     let base = snapshot(&Example::Order.build().unwrap());
+    check_name_conflict(&base)
+}
+
+#[test]
+fn desktop_rsf_team_review_merges_edits_without_colliding_on_generated_labels() {
+    let bytes = Example::Order.build().unwrap().desktop_rsf().unwrap();
+    let base = Project::from_rsf(&bytes).unwrap();
+    check_name_conflict(&base)
+}
+
+#[test]
+fn desktop_rsf_preserves_independent_edits_and_rejects_real_id_conflicts() {
+    use tamus::{Notation, Point, Rect, merge::prepare, model::Note};
+    let mut order = Example::Order.build().unwrap();
+    let main = order.models[0].root;
+    let other = order.add_model("Претензии", Notation::Idef0).unwrap();
+    let base = Project::from_rsf(&order.desktop_rsf().unwrap()).unwrap();
+    let mut me = base.clone();
+    me.page_mut(main).unwrap().notes.push(Note {
+        text: "Срок 2 дня".into(),
+        rect: Rect::new(40., 70., 180., 30.),
+        color: 0x2a5c81,
+        font: Default::default(),
+    });
+    let me = snapshot(&me);
+    for two_migrations in [false, true] {
+        let mut colleague = base.clone();
+        let name = &base.page(main).unwrap().blocks[0].name;
+        if two_migrations {
+            colleague.model_mut(other).unwrap().author = "Анна".into();
+        } else {
+            colleague.page_mut(main).unwrap().blocks[0].name = "Проверить".into();
+        }
+        let theirs = snapshot(&colleague);
+        for (a, b) in [(&me, &theirs), (&theirs, &me)] {
+            let plan = prepare(&base, a, b, &Choices::new()).unwrap();
+            assert!(plan.reassigned.is_empty());
+            let Outcome::Ready(out) = plan.outcome else {
+                panic!("Лишний конфликт")
+            };
+            let saved = Project::from_rsf(&out.desktop_rsf().unwrap()).unwrap();
+            assert_eq!(
+                saved.page(main).unwrap().notes.last().unwrap().text,
+                "Срок 2 дня"
+            );
+            assert_eq!(
+                saved.page(main).unwrap().blocks[0].name,
+                if two_migrations {
+                    name.as_str()
+                } else {
+                    "Проверить"
+                }
+            );
+            if two_migrations {
+                assert_eq!(saved.model(other).unwrap().author, "Анна");
+            }
+        }
+    }
+    let (mut a, mut b) = (base.clone(), base.clone());
+    assert_eq!(
+        a.add_block(other, Point::new(150., 50.), "А", 3).unwrap(),
+        b.add_block(other, Point::new(450., 50.), "Б", 3).unwrap()
+    );
+    let error = reconcile(&base, &a, &b, &Choices::new()).err().unwrap();
+    assert!(error.to_string().contains("создали объект"), "{error}");
+}
+
+fn check_name_conflict(base: &Project) {
     let root = base.models[0].root;
     let (mut me, mut other) = (base.clone(), base.clone());
     me.page_mut(root).unwrap().blocks[0].name = "Своя".into();
     me.page_mut(root).unwrap().blocks[0].fill = 0x44aa99;
     other.page_mut(root).unwrap().blocks[0].name = "Коллега".into();
     other.models[0].author = "Анна".into();
-    let Outcome::Review(c) = reconcile(&base, &me, &other, &Choices::new()).unwrap() else {
+    let Outcome::Review(c) = reconcile(base, &me, &other, &Choices::new()).unwrap() else {
         panic!("Не найден конфликт");
     };
     assert_eq!(c.len(), 1, "{c:?}");
@@ -47,7 +115,7 @@ fn resolve_one_name_once_and_apply_the_editors_other_fields() {
     assert_eq!(c[0].remote, "Коллега");
     for (pick, value) in [(Pick::Local, "Своя"), (Pick::Remote, "Коллега")] {
         let combined = ready(
-            &base,
+            base,
             &me,
             &other,
             &Choices::from([(c[0].key.clone(), pick)]),
