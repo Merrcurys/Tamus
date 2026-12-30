@@ -870,14 +870,14 @@ impl Review {
             .clicked()
     }
 
-    fn card_row(ui: &mut Ui, code: &str, name: &str, active: bool) -> bool {
+    fn card_row(ui: &mut Ui, code: &str, block: &tamus::Block, active: bool) -> bool {
         let c = palette();
         let (r, hit) =
             ui.allocate_exact_size(vec2(ui.available_width(), 32.), egui::Sense::click());
         if !ui.is_rect_visible(r) {
             return false;
         }
-        let name = name.replace(['\r', '\n'], " ");
+        let name = block.name.replace(['\r', '\n'], " ");
         let label = format!("{code}  {name}");
         selectable_name(&hit, &label, active);
         if active || hit.hovered() || hit.has_focus() {
@@ -898,7 +898,7 @@ impl Review {
             ui.painter(),
             egui::Rect::from_center_size(r.left_center() + vec2(22., 0.), Vec2::splat(18.)),
             c.success,
-            Glyph::Process,
+            objects::block_glyph(block),
         );
         label_at(
             ui,
@@ -1004,7 +1004,7 @@ impl Review {
                             .unwrap_or_else(|| format!("#{}", b.id));
                         let target = Selection::Block(b.id);
                         let active = preview && current == Some(target);
-                        if Self::card_row(ui, &code, &b.name, active) {
+                        if Self::card_row(ui, &code, b, active) {
                             select = Some(target);
                         }
                     }

@@ -87,11 +87,21 @@ fn arrow_kind(page: &Page, arrow: &tamus::Arrow) -> &'static str {
 }
 
 impl Route {
-    fn new(g: &Graph<'_>, page: &Page, arrow: &tamus::Arrow) -> Self {
-        let ends = g
+    fn new(g: &Graph<'_>, page: &Page, arrow: &tamus::Arrow, codes: &BTreeMap<Id, String>) -> Self {
+        let mut ends = g
             .trace(Segment::new(page.id, arrow.id))
             .map(|r| [r.sources, r.destinations])
             .unwrap_or_default();
+        // An external entity or store has no process code in Graph. Use
+        // the same local label as the block table only on this sheet.
+        for t in ends.iter_mut().flatten() {
+            if let Some(id) = t.block
+                && t.segment.page == page.id
+                && t.block_code.is_empty()
+            {
+                t.block_code = codes.get(&id).cloned().unwrap_or_else(|| format!("#{id}"));
+            }
+        }
         Self {
             ends,
             kind: arrow_kind(page, arrow),
@@ -130,8 +140,36 @@ pub(super) fn terminal_label(t: &Terminal) -> String {
     )
 }
 
+fn symbols(p: &Page) -> impl Iterator<Item = (usize, String)> {
+    let mut store = 0;
+    p.blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| !b.process())
+        .map(move |(i, b)| {
+            let code = if b.kind == 1002 {
+                store += 1;
+                format!("D{store}")
+            } else {
+                format!("#{}", b.id)
+            };
+            (i, code)
+        })
+}
+
+pub(super) fn block_glyph(block: &tamus::Block) -> Glyph {
+    if block.kind == 1002 {
+        Glyph::Rows
+    } else if block.process() {
+        Glyph::Process
+    } else {
+        Glyph::Block
+    }
+}
+
 struct Row {
     target: Selection,
+    icon: Glyph,
     data: [String; 4],
     route: Option<Route>,
 }
@@ -153,6 +191,10 @@ impl Objects {
                 .extend(model.tree().into_iter().map(|n| (n.id, n.code)));
         }
         let Some(p) = doc.page() else { return };
+        // Store numbers are local to the rendered sheet. They are labels
+        // only, just like process codes. Identity stays with the block ID.
+        self.codes
+            .extend(symbols(p).map(|(i, code)| (p.blocks[i].id, code)));
         if self.blocks {
             for b in &p.blocks {
                 let code = self
@@ -166,6 +208,7 @@ impl Objects {
                     .map_or("Другой", |t| t.1);
                 self.rows.push(Row {
                     target: Selection::Block(b.id),
+                    icon: block_glyph(b),
                     data: [
                         b.name.clone(),
                         code,
@@ -181,6 +224,7 @@ impl Objects {
             for a in arrows {
                 self.rows.push(Row {
                     target: Selection::Arrow(a.id),
+                    icon: Glyph::Forward,
                     data: [
                         a.name.clone(),
                         String::new(),
@@ -205,7 +249,12 @@ impl Objects {
                 && let Selection::Arrow(id) = row.target
                 && let Some(a) = p.arrow(id)
             {
-                let route = Route::new(graph.get_or_insert_with(|| Graph::new(m)), p, a);
+                let route = Route::new(
+                    graph.get_or_insert_with(|| Graph::new(m)),
+                    p,
+                    a,
+                    &self.codes,
+                );
                 row.data[1] = route.text(0, p.id);
                 row.data[2] = route.text(1, p.id);
                 row.route = Some(route);
@@ -217,7 +266,10 @@ impl Objects {
         if self.blocks {
             if self.inspector.as_ref().is_none_or(|(last, _)| *last != id) {
                 let p = doc.page()?;
-                self.inspector = Some((id, Route::new(&Graph::new(doc.model()?), p, p.arrow(id)?)));
+                self.inspector = Some((
+                    id,
+                    Route::new(&Graph::new(doc.model()?), p, p.arrow(id)?, &self.codes),
+                ));
             }
             return self.inspector.as_ref().map(|(_, r)| r);
         }
@@ -480,11 +532,7 @@ impl Objects {
                             ui.painter(),
                             egui::Rect::from_center_size(at + vec2(8., 0.), Vec2::splat(17.)),
                             color,
-                            if self.blocks {
-                                Glyph::Process
-                            } else {
-                                Glyph::Forward
-                            },
+                            row.icon,
                         );
                         at.x += 23.;
                     }

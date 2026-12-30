@@ -8,7 +8,7 @@ pub(in crate::desktop) struct Leaves {
     key: Option<(Id, u64)>,
     filter: String,
     arrows: Vec<usize>,
-    symbols: Vec<usize>,
+    symbols: Vec<(usize, String)>,
     selected: Option<(Id, Option<Selection>)>,
     hide_symbols: bool,
     hide_arrows: bool,
@@ -74,10 +74,8 @@ impl Leaves {
         self.arrows
             .sort_by_key(|&i| order(&p.arrows[i], p.notation));
         self.symbols.clear();
-        self.symbols.extend((0..p.blocks.len()).filter(|&i| {
-            let b = &p.blocks[i];
-            !b.process() && matches(&b.name)
-        }));
+        self.symbols
+            .extend(symbols(p).filter(|(i, code)| matches(&p.blocks[*i].name) || matches(code)));
     }
 
     pub(in crate::desktop) fn show(
@@ -107,12 +105,15 @@ impl Leaves {
             }
             if !self.hide_symbols || !filter.is_empty() {
                 let focus = if follow && let Some(Selection::Block(id)) = doc.selected() {
-                    self.symbols.iter().position(|&i| page.blocks[i].id == id)
+                    self.symbols
+                        .iter()
+                        .position(|(i, _)| page.blocks[*i].id == id)
                 } else {
                     None
                 };
                 rows(ui, self.symbols.len(), focus, |ui, index| {
-                    let b = &page.blocks[self.symbols[index]];
+                    let (i, code) = &self.symbols[index];
+                    let b = &page.blocks[*i];
                     let target = Selection::Block(b.id);
                     let kind = model::TYPES
                         .iter()
@@ -123,17 +124,13 @@ impl Leaves {
                     } else {
                         &b.name
                     };
-                    let glyph = if b.kind == 1002 {
-                        Glyph::Rows
-                    } else {
-                        Glyph::Block
-                    };
+                    let glyph = block_glyph(b);
                     let hit = ui
                         .push_id((page.id, "symbol", b.id), |ui| {
                             tree_row(
                                 ui,
                                 2,
-                                name,
+                                &format!("{code}  {name}"),
                                 glyph,
                                 c.success,
                                 None,
@@ -228,7 +225,14 @@ mod tests {
             app.switch(View::Diagram);
             let mut window = Window::new(&mut app, vec2(1280., 800.));
             let original = app.project().rsf().unwrap();
-            let at = window.text_bounds(name).expect("Объект не найден в дереве");
+            let code = if kind == 1002 {
+                "D1".to_string()
+            } else {
+                format!("#{block}")
+            };
+            let at = window
+                .text_bounds(&format!("{code}  {name}"))
+                .expect("Объект не найден в дереве");
             assert!(at.right() <= 260.);
             window.click_at(&mut app, at.center());
             assert_eq!(app.doc.selected(), Some(Selection::Block(block)));
@@ -239,6 +243,16 @@ mod tests {
                     .text_in(name, app.board.objects.bounds.unwrap())
                     .is_some()
             );
+            if kind == 1002 {
+                assert!(
+                    window
+                        .text_in("D1", app.board.objects.bounds.unwrap())
+                        .is_some()
+                );
+                assert_eq!(app.board.objects.rows[0].icon, Glyph::Rows);
+            } else {
+                assert_eq!(app.board.objects.rows[0].icon, Glyph::Block);
+            }
             assert_eq!(app.project().rsf().unwrap(), original);
             assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
         }
