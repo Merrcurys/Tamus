@@ -229,9 +229,10 @@ impl Connection {
         } else {
             "Внешний агент запускает Tamus и передаёт черновики в редактор."
         });
-        ui.add_space(10.);
+        let short = ui.ctx().screen_rect().height() < 660.;
+        ui.add_space(if short { 4. } else { 10. });
         let col = (ui.available_width() * 0.26).clamp(150., 176.);
-        ui.spacing_mut().item_spacing.y = 11.;
+        ui.spacing_mut().item_spacing.y = if short { 6. } else { 11. };
         ui.spacing_mut().interact_size.y = 30.;
         setting(ui, "Сервер", col, |ui| {
             let mut live = self.live;

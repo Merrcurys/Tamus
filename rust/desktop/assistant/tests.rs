@@ -157,6 +157,22 @@ fn autonomous_mcp_inbox_can_be_rejected_or_added_in_one_action() {
 }
 
 #[test]
+fn short_settings_expose_the_model_probe_and_the_mcp_configuration_without_scrolling() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = editing(dir.path());
+    app.open_ai_settings(Setup::Api);
+    let mut w = Window::new(&mut app, vec2(820., 560.));
+    let probe = w.text_bounds("Проверить подключение").unwrap();
+    let save = w.text_bounds("Сохранить профиль").unwrap();
+    assert!(probe.bottom() < save.top() - 12.);
+    w.click(&mut app, "Агент MCP");
+    w.click(&mut app, "Показать JSON");
+    assert!(w.shows("mcpServers"));
+    w.click(&mut app, "Скопировать конфигурацию");
+    assert!(w.copied.last().unwrap().contains("--output-dir"));
+}
+
+#[test]
 fn provider_profiles_keep_keys_and_conversations_out_of_preferences() {
     let temp = tempfile::tempdir().unwrap();
     let mut app = editing(temp.path());

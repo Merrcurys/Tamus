@@ -444,6 +444,9 @@ impl Editor {
             .auto_shrink([false, false])
             .show(&mut body, |ui| {
                 ui.set_width(ui.available_width() - 8.);
+                if compact {
+                    ui.spacing_mut().item_spacing.y = 4.;
+                }
                 ui.style_mut()
                     .text_styles
                     .insert(egui::TextStyle::Monospace, FontId::monospace(14.));

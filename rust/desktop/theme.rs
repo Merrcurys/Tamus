@@ -1257,7 +1257,11 @@ pub(super) fn settings_tabs(ui: &mut Ui, buttons: impl FnOnce(&mut Ui)) {
             Stroke::new(1_f32, palette().edge),
         ),
     );
-    ui.add_space(11.);
+    ui.add_space(match ui.ctx().screen_rect().height() {
+        h if h < 660. => 2.,
+        h if h >= 850. => 18.,
+        _ => 11.,
+    });
 }
 
 /// A text entry and its list button share a border, but keep independent

@@ -399,7 +399,8 @@ impl Fields {
     fn show(&mut self, ui: &mut Ui) {
         self.poll();
         let col = (ui.available_width() * 0.219).clamp(112., 152.);
-        ui.spacing_mut().item_spacing.y = 11.;
+        let short = ui.ctx().screen_rect().height() < 660.;
+        ui.spacing_mut().item_spacing.y = if short { 5. } else { 11. };
         ui.spacing_mut().interact_size.y = 30.;
         setting(ui, "Провайдер", col, |ui| {
             let mut selected = self.preset;
@@ -455,7 +456,7 @@ impl Fields {
                 self.verified = None;
             }
         });
-        ui.spacing_mut().item_spacing.y = 6.;
+        ui.spacing_mut().item_spacing.y = if short { 2. } else { 6. };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.;
             ui.add_space(col - 6.);
@@ -470,7 +471,9 @@ impl Fields {
                     .changed();
             });
         }
-        ui.add_space(6.);
+        if !short {
+            ui.add_space(6.);
+        }
         setting(ui, "", col, |ui| {
             let ready =
                 !self.address.trim().is_empty() && !matches!(self.status, Status::Waiting(_));
