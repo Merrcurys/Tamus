@@ -283,7 +283,7 @@ impl Editor {
                 } else {
                     "navigator"
                 },
-                198.,
+                (width * 0.28).clamp(210., 228.),
                 (width * 0.188).clamp(210., 260.),
                 178.,
                 360.,

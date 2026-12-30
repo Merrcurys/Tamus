@@ -741,7 +741,11 @@ impl Board {
             .default_height(if self.collapsed {
                 TAB_HEIGHT
             } else {
-                (height * 0.335).clamp(min, max)
+                // Start on a full row, leaving the user's subsequent drag
+                // unconstrained. Include the two panel borders and headings.
+                let base = TAB_HEIGHT + ROW_HEIGHT + 2.;
+                let rows = ((height * 0.335 - base) / ROW_HEIGHT).round();
+                (base + rows * ROW_HEIGHT).clamp(min, max)
             })
             .height_range(min..=max)
             .frame(
@@ -1021,8 +1025,13 @@ mod tests {
         w.resize(&mut app, vec2(820., 560.));
         let short = app.board.objects.bounds.unwrap();
         assert!(short.height() < 150. && short.height() > 95.);
+        assert!((short.height() - 5. * ROW_HEIGHT).abs() < 2., "{short:?}");
         assert!(app.canvas.scale > 0.45);
         assert_eq!(app.visible_sides(), (true, false));
+        for b in &app.doc.page().unwrap().blocks {
+            let at = w.text_bounds(&b.name).expect("Имя работы в узком дереве");
+            assert!(at.right() < short.left());
+        }
         app.switch(View::Chat);
         w.redraw(&mut app);
         assert_eq!(app.visible_sides(), (false, true));

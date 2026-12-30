@@ -483,7 +483,12 @@ impl Review {
         let mut back = false;
         ui.horizontal(|ui| {
             ui.add_space(5.);
-            let width = (ui.available_width() * 0.32).clamp(74., 232.);
+            let compact = ui.available_width() < 555.;
+            let size = if compact { 13. } else { 14. };
+            if compact {
+                ui.spacing_mut().item_spacing.x = 4.;
+            }
+            let width = (ui.available_width() - 294.).clamp(74., 232.);
             let (r, hit) = ui.allocate_exact_size(vec2(width, TAB_HEIGHT), egui::Sense::click());
             glyph(
                 ui.painter(),
@@ -496,12 +501,14 @@ impl Review {
                 r.left_center() + vec2(30., 0.),
                 r.right() - 3.,
                 project,
-                14.,
+                size,
                 false,
                 c.ink,
             );
             selectable_name(&hit, project, false);
-            back |= hit.on_hover_text("Перейти к открытому проекту").clicked();
+            back |= hit
+                .on_hover_text(format!("{project}\nПерейти к открытому проекту"))
+                .clicked();
             let title = self.page_name(self.doc.page_id());
             let width = ui.available_width().min(347.);
             let (r, hit) = ui.allocate_exact_size(vec2(width, TAB_HEIGHT), egui::Sense::click());
@@ -512,19 +519,19 @@ impl Review {
                 Stroke::new(1_f32, c.edge),
                 StrokeKind::Inside,
             );
-            let mut end = r.right_center() - vec2(22., 0.);
+            let mut end = r.right_center() - vec2(if compact { 15. } else { 22. }, 0.);
             glyph(
                 ui.painter(),
                 egui::Rect::from_center_size(end, Vec2::splat(15.)),
                 c.ink,
                 Glyph::Close,
             );
-            end.x -= 21.;
+            end.x -= if compact { 16. } else { 21. };
             let tag = ui.painter().text(
                 end,
                 egui::Align2::RIGHT_CENTER,
                 "Черновик",
-                FontId::proportional(14.),
+                FontId::proportional(size),
                 c.amber,
             );
             if r.width() > 168. {
@@ -537,9 +544,9 @@ impl Review {
                 label_at(
                     ui,
                     r.left_center() + vec2(32., 0.),
-                    tag.left() - 10.,
+                    tag.left() - 8.,
                     title,
-                    14.,
+                    size,
                     true,
                     c.ink,
                 );

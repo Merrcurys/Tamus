@@ -1359,7 +1359,7 @@ impl Editor {
                                 },
                             );
                         }
-                        let tight = r.width() < 200.;
+                        let tight = r.width() < 220.;
                         let (inset, indent, size) = if tight {
                             (18., 9., 13.)
                         } else {
