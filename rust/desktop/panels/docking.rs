@@ -261,7 +261,13 @@ impl Editor {
             .width_range(
                 (if grouped { 244. } else { min })..=if self.compact { narrow } else { max },
             )
-            .frame(panel(palette().paper, x, y))
+            .show_separator_line(false)
+            .frame(panel(palette().paper, x, y).outer_margin(Margin {
+                left: if side == Dock::Left { 9 } else { 4 },
+                right: if side == Dock::Left { 4 } else { 9 },
+                top: 3,
+                bottom: 3,
+            }))
             .show(ctx, |ui| {
                 if layout.classic {
                     self.dock_header(ui, p, grouped);

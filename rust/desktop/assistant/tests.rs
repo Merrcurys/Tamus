@@ -45,7 +45,9 @@ fn editor_tab_mcp_request_to_review_edit_and_undo() {
     let before = app.doc.page().unwrap().author.clone();
     let mut w = Window::new(&mut app, vec2(1250., 810.));
     assert!(!w.shows("Схема с ИИ"));
-    w.click(&mut app, "Чат с ИИ");
+    w.accessible_button(&mut app, "Чат с ИИ");
+    assert!(app.chat.docked && app.view == View::Diagram);
+    w.click(&mut app, "Развернуть");
     assert_eq!(app.view, View::Chat);
     w.click(&mut app, "Агент MCP");
     w.click(&mut app, "Подключение MCP");
@@ -133,7 +135,7 @@ fn autonomous_mcp_inbox_can_be_rejected_or_added_in_one_action() {
     let mut app = editing(temp.path());
     let count = app.project().models.len();
     let mut w = Window::new(&mut app, vec2(1100., 745.));
-    w.menu(&mut app, "Модель", "Чат с ИИ");
+    w.submenu(&mut app, "Модель", "Разделы проекта", "Чат с ИИ");
     w.click(&mut app, "Агент MCP");
     w.click(&mut app, "Настроить MCP");
     agent(&dir, None, &[("propose_diagram", sample_plan())]);
@@ -158,7 +160,9 @@ fn provider_profiles_keep_keys_and_conversations_out_of_preferences() {
     let temp = tempfile::tempdir().unwrap();
     let mut app = editing(temp.path());
     let mut w = Window::new(&mut app, vec2(1290., 905.));
-    w.click(&mut app, "Чат с ИИ");
+    w.accessible_button(&mut app, "Чат с ИИ");
+    assert!(app.chat.docked && app.view == View::Diagram);
+    w.click(&mut app, "Развернуть");
     w.click(&mut app, "Подключить провайдера");
     w.click(&mut app, "Ollama");
     w.click(&mut app, "Можно оставить пустым для локальных моделей");
@@ -331,18 +335,22 @@ fn chat_api_button_sends_to_local_provider_and_applies_confirmed_functions() {
     });
     let count = app.project().models.len();
     let mut w = Window::new(&mut app, vec2(1220., 850.));
-    w.click(&mut app, "Чат с ИИ");
+    w.accessible_button(&mut app, "Чат с ИИ");
+    assert!(app.chat.docked && app.view == View::Diagram);
     w.click(
         &mut app,
         "Опишите задачу…    Shift + Enter для новой строки",
     );
     w.text(&mut app, "Создать схему");
+    assert_eq!(app.chat.active.input, "Создать схему");
+    assert_eq!(app.view, View::Diagram);
     w.key(&mut app, Key::Enter, egui::Modifiers::NONE);
     let start = Instant::now();
     while app.chat.busy() && start.elapsed() < Duration::from_secs(20) {
         w.redraw(&mut app);
     }
     w.redraw(&mut app);
+    w.click(&mut app, "Развернуть");
     assert!(w.shows("Черновик подготовлен") && w.shows("Токены  198"));
     responder.join().unwrap();
     assert_eq!(app.project().models.len(), count);

@@ -365,7 +365,7 @@ fn debugger_menu_steps_then_copies_the_actual_result_without_changing_the_projec
     let mut app = editor(dir.path(), Project::demo(), View::Diagram);
     let before = app.project().rsf().unwrap();
     let mut w = show(&mut app);
-    w.menu(&mut app, "Модель", "Отладчик JavaScript…");
+    w.submenu(&mut app, "Модель", "Сценарии", "Отладчик JavaScript…");
     w.click(&mut app, "Начать");
     await_label(&mut w, &mut app, "Стек вызовов");
     w.click(&mut app, "Стек вызовов");
@@ -705,7 +705,12 @@ fn legacy_passport_can_preview_the_owner_catalog_before_a_single_undoable_change
     w.click(&mut app, "Отмена");
     assert_eq!(app.project().rsf().unwrap(), before);
     assert!(!app.doc.dirty());
-    w.menu(&mut app, "Модель", "Ответственные по механизмам…");
+    w.submenu(
+        &mut app,
+        "Модель",
+        "Разделы проекта",
+        "Ответственные по механизмам…",
+    );
     w.click(&mut app, "Трудовые ресурсы");
     w.click(&mut app, "Применить");
     let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();

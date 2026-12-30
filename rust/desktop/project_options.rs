@@ -1,6 +1,7 @@
 //! ProjectOptionsPanel operates on the base function of the selected
 //! model, including its readers. Applying it should never switch sheets.
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use tamus::{
     Model,
     paper::{self, Resize, Summary},
@@ -82,7 +83,7 @@ impl Fields {
                     egui::ComboBox::from_id_salt("status")
                         .width(176.)
                         .selected_text(model::STATUSES[self.status.clamp(0, 4) as usize])
-                        .show_ui(ui, |ui| {
+                        .choices(ui, crate::desktop::theme::Glyph::Check, |ui| {
                             for (i, title) in model::STATUSES.iter().enumerate() {
                                 ui.selectable_value(&mut self.status, i as i32, *title);
                             }
@@ -268,7 +269,7 @@ impl Form {
             egui::ComboBox::from_id_salt("paper-panels")
                 .selected_text(format!("× {panels}"))
                 .width(65.)
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Grid, |ui| {
                     for i in 1..=10 {
                         ui.selectable_value(&mut panels, i, format!("× {i}"));
                     }

@@ -150,7 +150,7 @@ impl Draft {
                 .width((ui.available_width() - 275.).max(95.))
                 .truncate()
                 .selected_text(name)
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Rows, |ui| {
                     ui.selectable_value(&mut self.views.active, None, base);
                     for (i, h) in self.views.views.iter().enumerate() {
                         ui.selectable_value(&mut self.views.active, Some(i), title(h));

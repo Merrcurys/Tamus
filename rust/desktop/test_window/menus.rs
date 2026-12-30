@@ -52,7 +52,11 @@ fn settings_templates_streams_and_help_close_without_writing_to_the_model() {
         ("Мои шаблоны…", "На этом компьютере", "Закрыть"),
         ("Потоки проекта…", "Показано", "Закрыть"),
     ] {
-        w.menu(&mut app, "Модель", command);
+        if command == "Мои шаблоны…" {
+            w.submenu(&mut app, "Модель", "Шаблоны", command);
+        } else {
+            w.menu(&mut app, "Модель", command);
+        }
         assert!(app.dialog.is_some() && w.shows(title), "{command}");
         w.click(&mut app, back);
         assert!(app.dialog.is_none(), "{command}");
@@ -75,6 +79,9 @@ fn export_dialogs_explain_the_result_before_asking_for_a_destination() {
         ("Листы в изображения…", "Листы в изображения", "Закрыть"),
     ] {
         w.menu(&mut app, "Файл", "Экспорт");
+        if command != "Листы в изображения…" {
+            w.click(&mut app, "Обмен данными");
+        }
         w.click(&mut app, command);
         assert!(app.dialog.is_some() && w.shows(title), "{command}");
         w.click(&mut app, back);
@@ -110,18 +117,18 @@ fn temporary_browser_copy_requires_an_explicit_start_and_stops_after_reopening_t
     let (mut app, mut w) = demo(dir.path());
     app.prefs.options.port = 0;
     let command = "Локальный просмотр в браузере…";
-    w.menu(&mut app, "Файл", command);
+    w.submenu(&mut app, "Файл", "Просмотр", command);
     assert!(app.preview.is_none() && w.shows("Только чтение"));
     w.click(&mut app, "Отмена");
     assert!(app.preview.is_none() && app.dialog.is_none());
-    w.menu(&mut app, "Файл", command);
+    w.submenu(&mut app, "Файл", "Просмотр", command);
     w.click(&mut app, "Только запустить");
     wait_preview(&mut w, &mut app, "Сервер работает на 127.0.0.1");
     assert!(app.preview.is_some() && w.shows("Сервер работает на 127.0.0.1"));
     assert!(w.opened.is_empty());
     w.click(&mut app, "Скрыть");
     assert!(app.dialog.is_none() && app.preview.is_some());
-    w.menu(&mut app, "Файл", "Локальный сервер · работает…");
+    w.submenu(&mut app, "Файл", "Просмотр", "Локальный сервер · работает…");
     w.click(&mut app, "Остановить сервер");
     assert!(app.dialog.is_none() && app.preview.is_none());
     assert!(!app.doc.dirty() && w.copied.is_empty());
@@ -192,7 +199,12 @@ fn refreshing_a_browser_copy_keeps_its_address_and_emits_only_one_open_request()
     let dir = tempfile::tempdir().unwrap();
     let (mut app, mut w) = demo(dir.path());
     app.prefs.options.port = 0;
-    w.menu(&mut app, "Файл", "Локальный просмотр в браузере…");
+    w.submenu(
+        &mut app,
+        "Файл",
+        "Просмотр",
+        "Локальный просмотр в браузере…",
+    );
     w.click(&mut app, "Запустить и открыть");
     wait_preview(&mut w, &mut app, "Сервер работает на 127.0.0.1");
     assert_eq!(w.opened.len(), 1);
@@ -204,7 +216,7 @@ fn refreshing_a_browser_copy_keeps_its_address_and_emits_only_one_open_request()
     });
     let updated = app.project().rsf().unwrap();
     w.redraw(&mut app);
-    w.menu(&mut app, "Файл", "Локальный сервер · работает…");
+    w.submenu(&mut app, "Файл", "Просмотр", "Локальный сервер · работает…");
     assert!(w.shows("Браузер показывает предыдущую копию"));
     w.click(&mut app, "Обновить копию");
     wait_preview(&mut w, &mut app, "Копия обновлена");
@@ -312,12 +324,22 @@ fn aligning_a_block_or_sheet_and_switching_the_grid_respects_the_saved_project()
     assert_ne!(aligned, before);
     assert_eq!(app.doc.selected(), Some(Selection::Block(id)));
     let revision = app.doc.revision();
-    w.menu(&mut app, "Модель", "Центрировать все стрелки");
+    w.submenu(
+        &mut app,
+        "Модель",
+        "Расположение стрелок",
+        "Центрировать все стрелки",
+    );
     assert_eq!(app.doc.revision(), revision);
     app.history(false);
     assert_eq!(app.project().rsf().unwrap(), before);
     w.redraw(&mut app);
-    w.menu(&mut app, "Модель", "Центрировать все стрелки");
+    w.submenu(
+        &mut app,
+        "Модель",
+        "Расположение стрелок",
+        "Центрировать все стрелки",
+    );
     assert_eq!(app.project().rsf().unwrap(), aligned);
     app.history(false);
     assert_eq!(app.project().rsf().unwrap(), before);
@@ -325,7 +347,7 @@ fn aligning_a_block_or_sheet_and_switching_the_grid_respects_the_saved_project()
 
     w.redraw(&mut app);
     let grid = app.prefs.grid;
-    w.menu(&mut app, "Вид", "Показать сетку");
+    w.submenu(&mut app, "Вид", "Инструменты и сетка", "Показать сетку");
     w.key(&mut app, Key::Escape, egui::Modifiers::NONE);
     assert_eq!(app.prefs.grid, !grid);
     assert_eq!(app.project().rsf().unwrap(), before);
@@ -347,7 +369,7 @@ fn choose_a_block_count_before_creating_a_child_diagram_then_undo_in_one_step() 
     };
     app.go(parent, select);
     w.redraw(&mut app);
-    w.menu(&mut app, "Модель", choice);
+    w.submenu(&mut app, "Модель", "Вкладки и уровни", choice);
     assert_eq!(count(&app), tamus::decomposition::DEFAULT);
     w.click(&mut app, "5");
     assert_eq!(count(&app), 5);
@@ -357,7 +379,7 @@ fn choose_a_block_count_before_creating_a_child_diagram_then_undo_in_one_step() 
 
     app.doc.select(select);
     w.redraw(&mut app);
-    w.menu(&mut app, "Модель", choice);
+    w.submenu(&mut app, "Модель", "Вкладки и уровни", choice);
     w.click(&mut app, "6");
     assert_eq!(count(&app), 6);
     w.click(&mut app, "+");

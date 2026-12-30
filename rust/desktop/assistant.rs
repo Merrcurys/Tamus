@@ -146,6 +146,7 @@ enum Screen {
 
 #[derive(Default)]
 pub(super) struct Chat {
+    pub(super) docked: bool,
     active: Thread,
     other: Vec<Thread>,
     screen: Screen,
@@ -433,7 +434,7 @@ impl Editor {
         let pending = self.chat.busy();
         if pending {
             self.chat.poll(ctx, &self.doc);
-            if !self.chat.busy() && self.view != View::Chat {
+            if !self.chat.busy() && self.view != View::Chat && !self.chat.docked {
                 self.notify("В чате с ИИ есть новый ответ.");
             }
         }

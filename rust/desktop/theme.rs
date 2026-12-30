@@ -39,20 +39,20 @@ const LIGHT: Palette = Palette {
 };
 const DARK: Palette = Palette {
     dark: true,
-    ink: Color::from_rgb(231, 239, 251),
-    muted: Color::from_rgb(166, 185, 208),
-    line: Color::from_rgb(52, 69, 90),
-    paper: Color::from_rgb(24, 34, 48),
-    base: Color::from_rgb(18, 27, 40),
-    board: Color::from_rgb(11, 17, 27),
-    select: Color::from_rgb(32, 59, 96),
-    accent: Color::from_rgb(133, 184, 255),
-    ocean: Color::from_rgb(91, 220, 192),
-    danger: Color::from_rgb(255, 137, 147),
-    amber: Color::from_rgb(255, 190, 103),
-    purple: Color::from_rgb(198, 166, 255),
-    mint: Color::from_rgb(23, 61, 57),
-    lilac: Color::from_rgb(53, 42, 80),
+    ink: Color::from_gray(241),
+    muted: Color::from_gray(176),
+    line: Color::from_gray(62),
+    paper: Color::from_gray(34),
+    base: Color::from_gray(43),
+    board: Color::from_gray(17),
+    select: Color::from_rgb(34, 54, 91),
+    accent: Color::from_rgb(126, 175, 255),
+    ocean: Color::from_rgb(135, 187, 255),
+    danger: Color::from_rgb(255, 139, 134),
+    amber: Color::from_rgb(255, 197, 107),
+    purple: Color::from_rgb(223, 190, 247),
+    mint: Color::from_rgb(32, 49, 78),
+    lilac: Color::from_gray(48),
 };
 
 // Painting helpers run on the egui thread. Set this once per frame, even
@@ -77,6 +77,10 @@ pub fn sheet_style() -> render::SheetStyle {
 }
 pub fn tone(light: [u8; 3], dark: [u8; 3]) -> Color {
     let [r, g, b] = if palette().dark { dark } else { light };
+    // Neutralize old blue surfaces, retaining contrast and semantic colors.
+    if palette().dark && b > g && g >= r {
+        return Color::from_gray(if g < 128 { g.saturating_sub(10) } else { g });
+    }
     Color::from_rgb(r, g, b)
 }
 pub fn activate(ctx: &egui::Context, dark: bool) {
@@ -160,7 +164,10 @@ fn style(dark: bool) -> egui::Style {
     v.selection.bg_fill = palette().select;
     v.selection.stroke = Stroke::new(1.3_f32, palette().accent);
     v.window_stroke = Stroke::new(1_f32, palette().line);
-    v.window_corner_radius = 10.into();
+    v.window_corner_radius = 18.into();
+    v.menu_corner_radius = 14.into();
+    style.spacing.combo_height = 210.;
+    style.spacing.scroll.bar_width = 6.;
     for (w, fill, fg, stroke) in [
         (
             &mut v.widgets.noninteractive,
@@ -197,9 +204,10 @@ fn style(dark: bool) -> egui::Style {
         w.bg_fill = fill;
         w.bg_stroke = Stroke::new(1_f32, stroke);
         w.fg_stroke = Stroke::new(1.4_f32, fg);
-        w.corner_radius = 5.into();
+        w.corner_radius = 6.into();
         w.expansion = 0.;
     }
+    v.widgets.noninteractive.bg_fill = palette().board;
     style
 }
 
@@ -216,11 +224,14 @@ pub fn section(ui: &mut Ui, label: &str) {
     ui.add_space(5.);
     ui.label(bold(label, 13.).color(palette().muted));
 }
+pub fn solid_accent() -> Color {
+    LIGHT.accent
+}
 pub fn primary(ui: &mut Ui, text: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(bold(text, 14.).color(palette().paper))
+        egui::Button::new(bold(text, 14.).color(Color::WHITE))
             .min_size(vec2(0., 30.))
-            .fill(palette().accent)
+            .fill(solid_accent())
             .stroke(Stroke::NONE),
     )
 }
@@ -255,6 +266,10 @@ pub enum Glyph {
     Inspect,
     Tree,
     Up,
+    Down,
+    Robot,
+    Github,
+    Settings,
     Search,
     Check,
     Rows,
@@ -323,7 +338,7 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
                 p.circle_filled(
                     pt(x, y),
                     2.6 * scale,
-                    if y > 14. {
+                    if y > 14. && !palette().dark {
                         Color::from_rgb(98, 239, 201)
                     } else {
                         palette().paper
@@ -456,6 +471,49 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
             line(&[(5., 9.), (5., 18.), (14., 18.)]);
             line(&[(5., 12.), (10., 12.), (10., 7.), (14., 7.)]);
         }
+        Down => {
+            line(&[(4., 12.), (12., 20.), (20., 12.)]);
+            line(&[(12., 20.), (12., 3.)]);
+        }
+        Robot => {
+            p.rect_stroke(rect(3., 6., 18., 15.), 4., pen, StrokeKind::Middle);
+            line(&[(12., 6.), (12., 2.)]);
+            p.circle_filled(pt(12., 2.), 1.6 * scale, c);
+            for x in [8., 16.] {
+                line(&[(x, 11.), (x, 14.)]);
+            }
+            for x in [0.8, 23.2] {
+                line(&[(x, 11.), (x, 16.)]);
+            }
+            line(&[(10., 17.), (14., 17.)]);
+        }
+        Github => {
+            p.circle_filled(pt(12., 12.), 11. * scale, c);
+            let bg = palette().board;
+            p.circle_filled(pt(12., 11.), 6.3 * scale, bg);
+            for x in [6., 14.] {
+                p.add(egui::Shape::convex_polygon(
+                    vec![pt(x, 10.), pt(x + 0.5, 4.5), pt(x + 5., 8.)],
+                    bg,
+                    Stroke::NONE,
+                ));
+            }
+            p.rect_filled(rect(9., 15., 6., 9.), 2., bg);
+            p.line(
+                vec![pt(10., 19.), pt(7., 18.), pt(4.5, 15.)],
+                Stroke::new(1.7 * scale, bg),
+            );
+        }
+        Settings => {
+            let at = pt(12., 12.);
+            p.circle_stroke(at, 3. * scale, pen);
+            let mut path = Vec::new();
+            for i in 0..=32 {
+                let angle = (i as f32 - 0.5) * std::f32::consts::TAU / 32.;
+                path.push(at + Vec2::angled(angle) * scale * if i % 4 < 2 { 10.5 } else { 8. });
+            }
+            p.line(path, pen);
+        }
         Up => {
             line(&[(4., 12.), (12., 4.), (20., 12.)]);
             line(&[(12., 4.), (12., 21.)]);
@@ -554,25 +612,54 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
     }
 }
 
-pub fn tool(ui: &mut Ui, g: Glyph, help: &str, active: bool) -> egui::Response {
-    let (r, response) = ui.allocate_exact_size(Vec2::splat(30.), egui::Sense::click());
-    if active || response.hovered() {
-        ui.painter().rect_filled(
-            r,
-            5.,
-            if active {
-                palette().select
-            } else {
-                palette().board
-            },
-        );
+pub fn compact_corners(ui: &mut Ui) {
+    let w = &mut ui.visuals_mut().widgets;
+    for v in [
+        &mut w.noninteractive,
+        &mut w.inactive,
+        &mut w.hovered,
+        &mut w.active,
+        &mut w.open,
+    ] {
+        v.corner_radius = 6.into();
     }
-    let col = if active {
-        palette().accent
-    } else if ui.is_enabled() {
-        palette().ink
+}
+pub fn bare(ui: &mut Ui, g: Glyph, label: &str, active: bool) -> egui::Response {
+    let (r, hit) = ui.allocate_exact_size(Vec2::splat(30.), egui::Sense::click());
+    hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    glyph(
+        ui.painter(),
+        r.shrink(5.),
+        if active || hit.hovered() || hit.has_focus() {
+            palette().accent
+        } else {
+            palette().ink
+        },
+        g,
+    );
+    hit.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+}
+pub fn tool(ui: &mut Ui, g: Glyph, help: &str, active: bool) -> egui::Response {
+    sized_tool(ui, g, help, active, 30.)
+}
+pub fn sized_tool(ui: &mut Ui, g: Glyph, help: &str, active: bool, size: f32) -> egui::Response {
+    let (r, response) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::click());
+    let hover = response.hovered() || response.has_focus();
+    let fill = if active {
+        solid_accent()
+    } else if hover {
+        palette().select
     } else {
-        palette().line
+        palette().base
+    };
+    ui.painter().circle_filled(r.center(), size / 2., fill);
+    let col = if active {
+        Color::WHITE
+    } else if hover {
+        palette().accent
+    } else {
+        palette().ink
     };
     glyph(ui.painter(), r.shrink(5.), col, g);
     response.widget_info(|| {
@@ -630,7 +717,7 @@ pub fn nav_item(ui: &mut Ui, icon: Glyph, name: &str, active: bool) -> egui::Res
     if active || response.hovered() {
         ui.painter().rect_filled(
             r,
-            5.,
+            14.,
             if active {
                 palette().select
             } else {
@@ -733,12 +820,14 @@ impl super::Editor {
         } else {
             Light
         };
-        for (choice, label) in [
-            (System, "Как в системе"),
-            (Light, "Светлая"),
-            (Dark, "Тёмная"),
+        for (choice, label, icon) in [
+            (System, "Как в системе", Glyph::Display),
+            (Light, "Светлая", Glyph::Sun),
+            (Dark, "Тёмная", Glyph::Moon),
         ] {
-            if ui.radio(choice == current, label).clicked() {
+            let button =
+                egui::Button::selectable(choice == current, (super::picker::mark(), label));
+            if super::picker::icon_button(ui, button, icon, choice == current).clicked() {
                 self.choose_theme(choice);
                 ui.ctx().request_repaint();
                 ui.close();

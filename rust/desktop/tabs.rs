@@ -409,6 +409,7 @@ fn strip(
         } else {
             palette().paper
         })
+        .corner_radius(14.)
         .inner_margin(egui::Margin::symmetric(8, if inner { 3 } else { 4 }))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -480,7 +481,7 @@ impl Button {
         let mut action = None;
         egui::Frame::NONE
             .fill(fill)
-            .corner_radius(5)
+            .corner_radius(14)
             .inner_margin(egui::Margin::symmetric(5, 2))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {

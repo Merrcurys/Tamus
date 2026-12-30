@@ -10,6 +10,7 @@ pub(in crate::desktop) use links::ReportDialog;
 mod source;
 mod tree;
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use std::collections::BTreeSet;
 use tamus::report::{self, Template};
@@ -180,7 +181,7 @@ impl Editor {
                                             r.get("QUALIFIER_NAME")
                                         }),
                                 )
-                                .show_ui(ui, |ui| {
+                                .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
                                     ui.selectable_value(q, -1, "Чистый лист");
                                     for row in self.project().report_sources() {
                                         ui.selectable_value(
@@ -214,7 +215,7 @@ impl Editor {
                     } else {
                         "В корне"
                     })
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
                         ui.selectable_value(parent, -1, "В корне");
                         for r in db.reports().into_iter().filter(|r| r.id != id) {
                             ui.selectable_value(
@@ -393,7 +394,7 @@ impl Editor {
                     .width((ui.available_width() - 201.).clamp(105., 245.))
                     .truncate()
                     .selected_text(self.project().db.label(current))
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
                         for r in list.iter() {
                             let prefix = if r.kind != "XML" {
                                 format!("{} · ", r.kind)

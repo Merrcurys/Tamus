@@ -35,7 +35,7 @@ impl Draft {
             ComboBox::from_id_salt("library-fields")
                 .width(134.)
                 .selected_text(self.filter.title())
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Inspect, |ui| {
                     for mode in Filter::LIST {
                         ui.selectable_value(&mut self.filter, mode, mode.title());
                     }

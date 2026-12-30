@@ -1,6 +1,7 @@
 //! A scratchpad for one explicit, bounded, read-only command. No console
 //! text or history is included in project files or local preferences.
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use std::sync::mpsc::{self, TryRecvError};
 use tamus::script;
@@ -201,7 +202,7 @@ impl Console {
                 .width(206.)
                 .truncate()
                 .selected_text(title)
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Rows, |ui| {
                     ui.selectable_value(&mut self.base, None, "Без источника");
                     for row in p.report_sources() {
                         ui.selectable_value(

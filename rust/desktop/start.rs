@@ -192,12 +192,12 @@ fn example_card(ui: &mut Ui, example: Example, h: f32) -> bool {
     let p = ui.painter();
     p.rect_filled(
         r.translate(vec2(0., 2.)),
-        12.,
+        19.,
         Color::from_black_alpha(if hover { 14 } else { 5 }),
     );
     p.rect(
         r,
-        12.,
+        19.,
         palette().paper,
         Stroke::new(
             if hover { 1.5_f32 } else { 1_f32 },
@@ -275,12 +275,12 @@ fn action(ui: &mut Ui, create: bool) -> bool {
             palette().paper,
             palette().accent,
         ),
-        (true, _) => (palette().accent, palette().paper, palette().accent),
+        (true, _) => (solid_accent(), Color::WHITE, solid_accent()),
         (_, true) => (palette().select, palette().accent, palette().accent),
         _ => (palette().paper, palette().ink, palette().line),
     };
     let p = ui.painter();
-    p.rect(r, 8., bg, Stroke::new(1_f32, stroke), StrokeKind::Inside);
+    p.rect(r, 21., bg, Stroke::new(1_f32, stroke), StrokeKind::Inside);
     let a = r.left_center();
     glyph(
         p,
@@ -300,7 +300,7 @@ fn action(ui: &mut Ui, create: bool) -> bool {
     let badge = BoxRect::from_center_size(r.right_center() - vec2(32., 0.), vec2(45., 22.));
     p.rect_filled(
         badge,
-        4.,
+        11.,
         if create {
             Color::from_white_alpha(34)
         } else {
@@ -394,7 +394,7 @@ impl Editor {
         p.text(
             a + vec2(151., 0.),
             Align2::LEFT_CENTER,
-            if w > 738. {
+            if w > 790. {
                 "Моделирование процессов"
             } else {
                 ""
@@ -405,10 +405,18 @@ impl Editor {
         let b = r.right_center() - vec2(margin, 0.);
         if self.custom_frame {
             let mut grab = r;
-            grab.max.x = b.x - 366.;
+            grab.max.x = b.x - 400.;
             grab.min.y += 4.;
             self.drag_strip(ui, grab);
         }
+        let update = BoxRect::from_center_size(b - vec2(271., 0.), Vec2::splat(30.));
+        self.update_button(
+            &mut ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(update)
+                    .layout(Layout::left_to_right(Align::Center)),
+            ),
+        );
         self.theme_button(
             ui,
             BoxRect::from_center_size(b - vec2(234., 0.), Vec2::splat(34.)),
@@ -416,7 +424,7 @@ impl Editor {
         let p = ui.painter().clone();
         for (x, w, label, dialog) in [
             (0., 114., "О программе", Some(Dialog::About)),
-            (259., 104., "Настройки", None),
+            (294., 104., "Настройки", None),
             (
                 125.,
                 83.,
@@ -563,7 +571,7 @@ impl Editor {
         let hover = open.hovered() || open.has_focus();
         p.rect(
             r,
-            9.,
+            16.,
             if hover {
                 tone([240, 246, 255], [31, 51, 79])
             } else {
@@ -587,7 +595,7 @@ impl Editor {
             .to_uppercase();
         p.rect_filled(
             badge,
-            6.,
+            17.,
             if pinned {
                 tone([224, 246, 240], [22, 59, 55])
             } else {
@@ -693,7 +701,6 @@ impl Editor {
                 if action(ui, false) {
                     self.file_task(FileTask::Open);
                 }
-                self.update_button(ui);
                 if ui
                     .link(bold("Общий проект", 15.).color(palette().accent))
                     .on_hover_text("Подключиться к серверу Tamus · Ctrl+Shift+J")
@@ -800,7 +807,7 @@ impl Editor {
                 });
         }
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(palette().base))
+            .frame(Frame::NONE.fill(palette().board))
             .show(ctx, |ui| {
                 let h = ui.available_height();
                 let x = inset(ui.available_width());

@@ -1316,6 +1316,23 @@ impl Editor {
         }
         let p = ui.painter_at(viewport);
         p.rect_filled(viewport, 0., palette().board);
+        let dot = if palette().dark {
+            Color::from_gray(42)
+        } else {
+            Color::from_gray(201)
+        };
+        let mut y = viewport.top() + 10.;
+        while y < viewport.bottom() {
+            let mut x = viewport.left() + 10.;
+            while x < viewport.right() {
+                let at = pos2(x, y);
+                if !t.sheet.contains(at) {
+                    p.circle_filled(at, 0.85, dot);
+                }
+                x += 20.;
+            }
+            y += 20.;
+        }
         for i in (1..=5).rev() {
             let r = t.sheet.expand(i as f32).translate(vec2(0., 2.));
             p.rect_filled(r, i as f32, Color::from_black_alpha(6));

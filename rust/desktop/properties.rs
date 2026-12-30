@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 mod dfds;
 use egui::{CollapsingHeader, ComboBox, DragValue, TextEdit};
 
@@ -41,7 +42,7 @@ pub(super) fn font(ui: &mut Ui, font: &mut model::Font, ink: &mut u32) {
         .width(ui.available_width().min(207.))
         .truncate()
         .selected_text(&font.name)
-        .show_ui(ui, |ui| {
+        .choices(ui, crate::desktop::theme::Glyph::Note, |ui| {
             for name in [
                 "Tahoma",
                 "Liberation Sans",
@@ -144,7 +145,7 @@ fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
                 a.stroke.kind.title(),
                 ["6 пт", "3 пт", "2 пт"][a.stroke.variant.clamp(0, 2) as usize]
             ))
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
                 for (size, title) in [
                     (0, "Крупные   ·  6 пт"),
                     (1, "Средние  ·  3 пт"),
@@ -180,7 +181,7 @@ fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
                         .find(|opt| opt.0 == a.dash)
                         .map_or("Другая", |o| o.1),
                 )
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Arrow, |ui| {
                     for (value, title) in options {
                         ui.selectable_value(&mut a.dash, value.into(), title);
                     }
@@ -205,7 +206,7 @@ fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
                     ComboBox::from_id_salt(label)
                         .width(ui.available_width())
                         .selected_text(options[(*field).clamp(0, 2) as usize])
-                        .show_ui(ui, |ui| {
+                        .choices(ui, crate::desktop::theme::Glyph::Rows, |ui| {
                             for (i, title) in options.into_iter().enumerate() {
                                 ui.selectable_value(field, i as i32, title);
                             }
@@ -341,7 +342,7 @@ impl Editor {
             .width(ui.available_width())
             .selected_text(name)
             .truncate()
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Rows, |ui| {
                 ui.selectable_value(target, -1, "Не задано");
                 for q in self.project().catalogs() {
                     let group = q.qualifier();
@@ -368,7 +369,7 @@ impl Editor {
             .width(ui.available_width())
             .selected_text(selected)
             .truncate()
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Arrow, |ui| {
                 ui.selectable_value(&mut b.owner, -1, "Не назначен");
                 if d.notation == Notation::Dfds {
                     for entry in d.blocks.iter().filter(|v| v.process() && v.id != b.id) {
@@ -455,7 +456,7 @@ impl Editor {
                     .find(|t| t.0 == b.kind)
                     .map_or("Другой", |t| t.1),
             )
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Inspect, |ui| {
                 for (n, title) in model::TYPES {
                     if n < 1001
                         || n == old.kind
@@ -743,7 +744,7 @@ impl Editor {
             ComboBox::from_id_salt("notation")
                 .width(78.)
                 .selected_text(notation.title())
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Tree, |ui| {
                     for n in [Notation::Idef0, Notation::Dfd, Notation::Dfds] {
                         if n != Notation::Idef0 || d.blocks.iter().all(|b| b.process()) {
                             ui.selectable_value(&mut notation, n, n.title());
@@ -756,7 +757,7 @@ impl Editor {
                 .width(57.)
                 .selected_text(base)
                 .truncate()
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
                     for n in ["A4", "A3"] {
                         ui.selectable_value(&mut base, n, n);
                     }
@@ -767,7 +768,7 @@ impl Editor {
                 .width(64.)
                 .height(350.)
                 .selected_text(format!("× {panels}"))
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Grid, |ui| {
                     for n in 1..=10 {
                         ui.selectable_value(&mut panels, n, format!("× {n}"));
                     }
@@ -786,7 +787,7 @@ impl Editor {
         ComboBox::from_id_salt("status")
             .width(ui.available_width())
             .selected_text(model::STATUSES[status.clamp(0, 4) as usize])
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Check, |ui| {
                 for (n, label) in model::STATUSES.iter().enumerate() {
                     ui.selectable_value(&mut status, n as i32, *label);
                 }
@@ -883,11 +884,12 @@ impl Editor {
         }
         if self.doc.page().is_some_and(|p| !p.has_content()) {
             ui.add_space(6.);
-            let key = self.prefs.tool_keys()[1].0.name();
+            let key = self.prefs.tool_keys()[2].0.name();
             ui.label(subtle(format!("Начните с блока. Выберите прямоугольник на панели инструментов или нажмите {key} и щёлкните на листе.")));
         }
     }
     pub(super) fn properties(&mut self, ui: &mut Ui) {
+        compact_corners(ui);
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.;
         let selected = self.doc.selected();

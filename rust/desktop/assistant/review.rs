@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use tamus::validate::{Issue, Severity};
 
 pub(super) struct Review {
@@ -127,7 +128,7 @@ impl Review {
                 .width((ui.available_width() - 190.).clamp(125., 525.))
                 .truncate()
                 .selected_text(title)
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
                     for (id, label) in &self.pages {
                         if ui.selectable_value(&mut page, *id, label).changed() {
                             let _ = self.draft.focus(page);

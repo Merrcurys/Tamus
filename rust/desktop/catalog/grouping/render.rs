@@ -133,7 +133,7 @@ impl Panel {
                 })
                 .truncate()
                 .selected_text(&title)
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Tree, |ui| {
                     for (i, h) in s.current.views.iter().enumerate() {
                         ui.selectable_value(&mut s.current.active, Some(i), h.title(db));
                     }

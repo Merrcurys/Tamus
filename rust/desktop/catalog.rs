@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use tamus::catalog::{ItemPosition, KINDS};
 use tamus::tabular::{Grid, MatrixAxes};
@@ -190,7 +191,7 @@ pub(super) fn combo(
         .width(width)
         .truncate()
         .selected_text(selected)
-        .show_ui(ui, |ui| {
+        .choices(ui, crate::desktop::theme::Glyph::Rows, |ui| {
             for (n, title) in options {
                 ui.selectable_value(value, *n, title);
             }
@@ -633,7 +634,7 @@ impl Editor {
                         .width(ui.available_width())
                         .height((ui.ctx().screen_rect().height() * 0.5).clamp(160., 460.))
                         .selected_text(KINDS[*kind].1)
-                        .show_ui(ui, |ui| {
+                        .choices(ui, crate::desktop::theme::Glyph::Inspect, |ui| {
                             for (i, t) in KINDS.iter().enumerate() {
                                 if nested && matches!(t.0, "Table" | "ElementList") {
                                     continue;

@@ -266,7 +266,7 @@ impl Draft {
         ComboBox::from_id_salt("icon-target")
             .width(ui.available_width())
             .selected_text(target_name(self.kind, self.reports))
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Rows, |ui| {
                 for kind in [None, Some(Kind::Leaf), Some(Kind::Closed), Some(Kind::Open)] {
                     if ui
                         .selectable_value(&mut self.kind, kind, target_name(kind, self.reports))

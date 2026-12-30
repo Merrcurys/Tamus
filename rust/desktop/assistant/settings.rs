@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use provider::Api;
 
 #[derive(Default)]
@@ -108,7 +109,7 @@ impl Form {
             egui::ComboBox::from_id_salt("provider-api")
                 .selected_text(self.profile.api.label())
                 .width(cols[0].available_width())
-                .show_ui(&mut cols[0], |ui| {
+                .choices(&mut cols[0], crate::desktop::theme::Glyph::Chat, |ui| {
                     for api in Api::ALL {
                         ui.selectable_value(&mut self.profile.api, api, api.label());
                     }
@@ -352,7 +353,7 @@ impl Chat {
                         egui::ComboBox::from_id_salt("provider-switch")
                             .width(176.)
                             .selected_text(current)
-                            .show_ui(ui, |ui| {
+                            .choices(ui, crate::desktop::theme::Glyph::Chat, |ui| {
                                 for p in &prefs.providers {
                                     if ui
                                         .selectable_label(

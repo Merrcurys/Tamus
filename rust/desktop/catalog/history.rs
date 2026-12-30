@@ -280,7 +280,7 @@ impl Editor {
                 .width((width - 205.).clamp(135., 360.))
                 .truncate()
                 .selected_text(label)
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Inspect, |ui| {
                     for (id, name) in &d.columns {
                         ui.selectable_value(&mut a, *id, name);
                     }

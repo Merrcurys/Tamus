@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 
 fn usage_label(u: Usage) -> String {
     if u.reports == 0 {
@@ -246,7 +247,7 @@ impl Chat {
             .selected_text(&name)
             .width(w)
             .truncate()
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Chat, |ui| {
                 ui.set_max_width(430.);
                 for p in profiles {
                     if !p.models.iter().any(|m| m.enabled) {

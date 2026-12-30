@@ -151,7 +151,12 @@ mod tests {
         let saved = app.project().rsf().unwrap();
         let expected = app.project().check_copy().unwrap().summary();
         let mut w = Window::new(&mut app, vec2(1400., 960.));
-        w.menu(&mut app, "Файл", "Пробное сохранение…");
+        w.submenu(
+            &mut app,
+            "Файл",
+            "Версии и сравнение",
+            "Пробное сохранение…",
+        );
         let start = Instant::now();
         while !w.shows("Копировать сводку") {
             assert!(start.elapsed() < Duration::from_secs(30));

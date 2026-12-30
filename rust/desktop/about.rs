@@ -41,13 +41,43 @@ pub(super) fn show(ui: &mut Ui) -> bool {
         ui.ctx().pixels_per_point(),
         ui.visuals().dark_mode,
     );
-    ui.heading(&info[0]);
-    ui.label("Редактор моделей IDEF0 и DFD на Rust");
-    ui.separator();
-    ui.label(bold(&info[1], 15.));
-    ui.label(&info[2]);
-    ui.label(subtle(&info[3]));
-    ui.separator();
+    ui.spacing_mut().item_spacing.y = 10.;
+    ui.horizontal(|ui| {
+        let (logo, _) = ui.allocate_exact_size(Vec2::splat(58.), egui::Sense::hover());
+        glyph(ui.painter(), logo, palette().ink, Glyph::Logo);
+        ui.add_space(6.);
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                ui.label(bold("Tamus", 26.));
+                egui::Frame::NONE
+                    .fill(palette().select)
+                    .corner_radius(6)
+                    .inner_margin(egui::Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.label(bold(env!("CARGO_PKG_VERSION"), 13.).color(palette().accent));
+                    });
+            });
+            ui.label("Редактор моделей IDEF0 и DFD на Rust");
+        });
+    });
+    egui::Frame::NONE
+        .fill(palette().base)
+        .corner_radius(12)
+        .inner_margin(12)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for (icon, text) in [
+                (Glyph::Block, &info[1]),
+                (Glyph::Display, &info[2]),
+                (Glyph::Fit, &info[3]),
+            ] {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(18.), egui::Sense::hover());
+                    glyph(ui.painter(), r, palette().accent, icon);
+                    ui.label(text);
+                });
+            }
+        });
     ui.label(build_info::credits());
     ui.label(subtle("GNU GPL v3 · Golos Text и Liberation, SIL OFL 1.1"));
     let source = egui::Button::new(bold("Исходный код на GitHub  ↗", 15.).color(palette().accent))

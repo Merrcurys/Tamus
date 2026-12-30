@@ -1,5 +1,6 @@
 //! Explicitly choose a surviving route. Rows are keyed by identity, not display text.
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use egui::{ComboBox, Label, ScrollArea, TextEdit};
 use tamus::catalog::{ArrowJoin, stream_status};
 
@@ -97,7 +98,7 @@ impl Join {
                             .width(width * 0.4)
                             .truncate()
                             .selected_text(choice);
-                        picker.show_ui(ui, |ui| {
+                        picker.choices(ui, crate::desktop::theme::Glyph::Check, |ui| {
                             for raw in choices {
                                 let selected = self.choices.get(&row.id) == Some(raw);
                                 if ui.selectable_label(selected, stream_status(raw)).clicked() {

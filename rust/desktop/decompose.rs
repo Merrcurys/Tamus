@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 mod list;
 use tamus::decomposition::{self as plan, Layout};
 
@@ -105,7 +106,7 @@ impl Editor {
                 egui::ComboBox::from_id_salt("numbering")
                     .selected_text(f.order.title())
                     .width(124.)
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Check, |ui| {
                         for order in [plan::Order::Columns, plan::Order::Rows] {
                             ui.selectable_value(&mut f.order, order, order.title());
                         }
@@ -281,7 +282,7 @@ impl Editor {
             egui::ComboBox::from_id_salt("decomposition-destination")
                 .width(173.)
                 .selected_text(f.destination.title())
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Tree, |ui| {
                     for dest in [
                         tabs::Destination::Here,
                         tabs::Destination::New,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use egui::{Button, ComboBox, Frame, Label, Modifiers, ScrollArea, TextEdit};
 
 const CHOICE: f32 = 48.;
@@ -40,7 +41,7 @@ impl Draft {
                     .width(w)
                     .truncate()
                     .selected_text(short(&current.name))
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Tree, |ui| {
                         for g in self.catalogs.iter().filter(|g| g.children == 0) {
                             if ui
                                 .selectable_value(&mut c.q, g.qualifier, short(&g.name))
@@ -63,7 +64,7 @@ impl Draft {
                     .width(w)
                     .truncate()
                     .selected_text(name)
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Tree, |ui| {
                         ui.selectable_value(&mut c.parent, -1, root);
                         for e in self.entries.iter().filter(|r| r.catalog == c.q) {
                             if let StreamSource::Record(id) = e.source {
@@ -128,7 +129,7 @@ impl Draft {
                 .selected_text(shown)
                 .width((ui.available_width() - if extra { 161. } else { 108. }).max(95.))
                 .truncate()
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Tree, |ui| {
                     ui.selectable_value(&mut self.group, None, all);
                     for g in &self.catalogs {
                         let text = format!(

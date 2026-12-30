@@ -230,18 +230,16 @@ impl Editor {
                 self.checks.reveal_port = issue.object.zip(issue.end);
             }
             rule if rule.can_repair() => {
-                if self
-                    .edit("Исправление на листе", |p| {
-                        p.model_mut(issue.page).context("Нет листа")?.repair(&issue)
-                    })
-                    .is_some()
-                {
-                    self.checks.refresh(&self.doc);
-                    if let Some(object) = selection {
-                        self.canvas.locate(object);
-                    }
-                    self.notify("Исправлено  ·  Ctrl+Z — отменить");
+                let Some(_) = self.edit("Исправление на листе", |p| {
+                    p.model_mut(issue.page).context("Нет листа")?.repair(&issue)
+                }) else {
+                    return;
+                };
+                self.checks.refresh(&self.doc);
+                if let Some(object) = selection {
+                    self.canvas.locate(object);
                 }
+                self.notify("Исправлено  ·  Ctrl+Z — отменить");
             }
             _ => {}
         }
@@ -252,11 +250,14 @@ impl Editor {
         let mut step = None;
         let mut all = false;
         TopBottomPanel::bottom("sheet-issues")
+            .show_separator_line(false)
             .resizable(true)
             .default_height(147.)
             .height_range(90. ..=(ctx.screen_rect().height() * 0.42).max(100.))
             .frame(
                 Frame::NONE
+                    .corner_radius(16.)
+                    .outer_margin(Margin::symmetric(9, 4))
                     .fill(palette().paper)
                     .inner_margin(Margin::symmetric(14, 6))
                     .stroke(Stroke::new(1_f32, palette().line)),

@@ -93,14 +93,19 @@ impl Picker {
                         let row = shown[i];
                         ui.horizontal(|ui| {
                             ui.add_space(row.depth.min(6) as f32 * 12.);
-                            if ui
-                                .add_sized(
-                                    vec2(ui.available_width(), 25.),
-                                    egui::Button::selectable(row.id == self.current, &row.label)
-                                        .truncate(),
+                            if crate::desktop::picker::icon_button(
+                                ui,
+                                egui::Button::selectable(
+                                    row.id == self.current,
+                                    (crate::desktop::picker::mark(), &row.label),
                                 )
-                                .on_hover_text(&row.label)
-                                .clicked()
+                                .min_size(vec2(ui.available_width(), 25.))
+                                .truncate(),
+                                Glyph::Folder,
+                                row.id == self.current,
+                            )
+                            .on_hover_text(&row.label)
+                            .clicked()
                             {
                                 self.current = row.id;
                                 self.query.clear();

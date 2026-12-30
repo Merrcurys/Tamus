@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 mod export;
 mod source;
 use directories::ProjectDirs;
@@ -279,6 +280,7 @@ impl Preferences {
                 Glyph::Select,
                 "Выбор и перемещение",
             ),
+            (Key::H, Tool::Pan, Glyph::Hand, "Панорамирование"),
             (choose(Key::B, Key::X), Tool::Block(3), Glyph::Block, "Блок"),
             (choose(Key::A, Key::C), Tool::Arrow, Glyph::Arrow, "Стрелка"),
             (
@@ -288,7 +290,6 @@ impl Preferences {
                 "Выноска подписи",
             ),
             (choose(Key::T, Key::B), Tool::Note, Glyph::Note, "Надпись"),
-            (Key::H, Tool::Pan, Glyph::Hand, "Панорамирование"),
         ]
     }
     pub fn load() -> Self {
@@ -913,7 +914,7 @@ impl Editor {
                     ui.horizontal(|ui|{
                         ui.label("Кодировка");
                         egui::ComboBox::from_id_salt("idl-encoding").width(208.)
-                            .selected_text(encoding.label()).show_ui(ui,|ui|{
+                            .selected_text(encoding.label()).choices(ui,crate::desktop::theme::Glyph::Note, |ui|{
                                 for e in [Encoding::Utf8, Encoding::Windows1251, Encoding::Windows1252]{
                                     ui.selectable_value(encoding,e,e.label());
                                 }

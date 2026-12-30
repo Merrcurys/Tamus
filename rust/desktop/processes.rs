@@ -1,6 +1,7 @@
 //! Paste a spreadsheet column or a list of names into the current sheet.
 //! All changes stay in this dialog until the user accepts the preview.
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use egui::{Align, Align2, Layout as UiLayout, ScrollArea, Sense};
 use tamus::decomposition::{Layout, MAX, Order};
 
@@ -262,7 +263,7 @@ impl Form {
                             |i| table.column_title(i, self.skip),
                         ),
                     )
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Inspect, |ui| {
                         ui.selectable_value(&mut self.column, None, "Все ячейки");
                         for i in 0..table.width {
                             ui.selectable_value(
@@ -424,7 +425,7 @@ impl Editor {
                 egui::ComboBox::from_id_salt("batch-order")
                     .width(134.)
                     .selected_text(f.order.title())
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Grid, |ui| {
                         for mode in [Order::Columns, Order::Rows] {
                             ui.selectable_value(&mut f.order, mode, mode.title());
                         }

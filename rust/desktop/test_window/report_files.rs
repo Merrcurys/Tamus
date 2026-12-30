@@ -175,7 +175,7 @@ fn shift_export_writes_idl_and_web_files_beside_the_project_and_checks_overwrite
         ("Диаграммы IDEF0 · IDL…", "Сохранить IDL…"),
         ("Проект для браузера · HTML…", "Сохранить HTML…"),
     ] {
-        w.menu(&mut app, "Файл", "Экспорт");
+        w.submenu(&mut app, "Файл", "Экспорт", "Обмен данными");
         w.click(&mut app, item);
         w.manual(&mut app, button);
         w.click(&mut app, "Экспортировать");
@@ -191,7 +191,7 @@ fn shift_export_writes_idl_and_web_files_beside_the_project_and_checks_overwrite
     let page = fs::read_to_string(dir.join("Работа.html")).unwrap();
     assert!(page.contains(&model.name) && !page.contains("<a download="));
     let before = fs::read(&idl).unwrap();
-    w.menu(&mut app, "Файл", "Экспорт");
+    w.submenu(&mut app, "Файл", "Экспорт", "Обмен данными");
     w.click(&mut app, "Диаграммы IDEF0 · IDL…");
     w.manual(&mut app, "Сохранить IDL…");
     w.click(&mut app, "Экспортировать");
@@ -367,7 +367,7 @@ fn comparing_two_versions_shows_extension_evidence_without_the_confidential_cell
     fs::write(&path, &source).unwrap();
     let bytes = current.rsf().unwrap();
     let (mut app, mut w) = diagram(dir.path(), current);
-    w.click(&mut app, "Файл");
+    w.menu(&mut app, "Файл", "Версии и сравнение");
     w.manual(&mut app, "Сравнить с файлом…");
     let Some(Dialog::Path { text, .. }) = &mut app.dialog else {
         panic!()

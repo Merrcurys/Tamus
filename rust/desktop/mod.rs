@@ -33,6 +33,7 @@ mod navigator;
 mod organize;
 mod owners;
 mod panels;
+mod picker;
 mod preview;
 mod print;
 mod processes;
@@ -133,6 +134,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                 #[cfg(feature = "screenshot")]
                 if let Ok(view) = std::env::var("TAMUS_TEST_VIEW") {
                     match view.as_str() {
+                        "chat-side" => app.chat.docked=true,
                         "console" =>app.test_console(),
                         "debugger" | "debug-stack" | "debug-start" =>app.test_debugger(&view),
                         "about" => app.dialog=Some(Dialog::About),
@@ -907,6 +909,9 @@ impl Editor {
     }
 
     fn visible_sides(&self) -> (bool, bool) {
+        if self.chat.docked && self.view == View::Diagram {
+            return (!self.compact && self.prefs.tree, false);
+        }
         if self.view == View::Versions {
             return (!self.versions.hidden, false);
         }
@@ -927,6 +932,9 @@ impl Editor {
     }
 
     fn set_side(&mut self, properties: bool, show: bool) {
+        if show && (properties || self.compact) {
+            self.chat.docked = false;
+        }
         if show {
             self.prefs.panels.bring_to_front(properties);
         }
@@ -1055,6 +1063,11 @@ impl Editor {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            ctx.screen_rect(),
+            0.,
+            palette().board,
+        );
         if self.custom_frame {
             self.window_bar(ctx);
         }
@@ -1883,7 +1896,7 @@ mod tests {
         assert_eq!(data.destinations[0].block, Some(receiver));
         assert_eq!(app.visible_sides(), (true, true));
         // First receiver in the fixed-size test viewport.
-        click(&ctx, &mut app, pos2(1096., 332.));
+        click(&ctx, &mut app, pos2(1096., 348.));
         assert_eq!(app.doc.page_id(), child);
         assert_eq!(app.doc.selected(), Some(Selection::Block(receiver)));
         run(&ctx, &mut app, vec![], mods);

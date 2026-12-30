@@ -909,7 +909,7 @@ impl Editor {
         };
         p.rect(
             r,
-            6.,
+            14.,
             if hover {
                 palette().select
             } else {

@@ -125,9 +125,16 @@ impl Draft {
                         ui.label(subtle("Ничего не найдено."));
                     }
                     for (code, name) in options {
-                        if ui
-                            .selectable_label(code == self.code, format!("{code}    {name}"))
-                            .clicked()
+                        if crate::desktop::picker::icon_button(
+                            ui,
+                            egui::Button::selectable(
+                                code == self.code,
+                                (crate::desktop::picker::mark(), format!("{code}    {name}")),
+                            ),
+                            Glyph::Rows,
+                            code == self.code,
+                        )
+                        .clicked()
                         {
                             self.code = code.into();
                             self.search.clear();

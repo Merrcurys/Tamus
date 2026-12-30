@@ -89,7 +89,7 @@ impl Window {
         }
         frame.platform_output.accesskit_update
     }
-    fn accessible_button(&mut self, app: &mut Editor, label: &str) {
+    pub(super) fn accessible_button(&mut self, app: &mut Editor, label: &str) {
         self.accessible_action(app, label, eframe::egui::accesskit::Action::Click);
     }
     fn accessible_action(
@@ -156,6 +156,10 @@ impl Window {
             .1
             .center();
         self.click_at(app, pos);
+    }
+    pub(super) fn submenu(&mut self, app: &mut Editor, top: &str, group: &str, action: &str) {
+        self.menu(app, top, group);
+        self.click(app, action);
     }
     pub(super) fn menu(&mut self, app: &mut Editor, top: &str, action: &str) {
         let pos = self
