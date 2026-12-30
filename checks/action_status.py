@@ -72,7 +72,7 @@ HTMLEditor.Options|catalog/description/external|fn remember(|external_editor_is_
 NewProject|files|Project::new(&name, kind)|new_project_save_as_open_and_save_preserve_all_three_notations|Создать модель с выбором нотации
 FileOpen|files|WorkingCopy::open|new_project_save_as_open_and_save_preserve_all_three_notations|Открыть файл или каталог
 FileSave|files|fn save_current(|new_project_save_as_open_and_save_preserve_all_three_notations|Сохранить с проверкой на внешние изменения
-FileSaveAs|files|WorkingCopy::save_as_rsf|new_project_save_as_open_and_save_preserve_all_three_notations|Записать проект под новым именем
+FileSaveAs|files|WorkingCopy::save_as_tamus(&path, self.project())|new_project_save_as_open_and_save_preserve_all_three_notations|Записать проект под новым именем
 Action.Exit|panels|Request::Quit|native_caption_commands_are_independent_from_save_and_undo|Выход с проверкой несохранённых правок
 Undo|mod|self.doc.undo();|a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event|Отмена
 Redo|mod|self.doc.redo();|a_short_undo_or_redo_chord_uses_the_modifiers_from_its_own_event|Повтор

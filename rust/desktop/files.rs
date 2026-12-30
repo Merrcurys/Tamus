@@ -82,7 +82,6 @@ impl FileTask {
 }
 
 pub(super) enum Dialog {
-    Assistant(Box<assistant::Form>),
     Model {
         create: bool,
         parent: Id,
@@ -212,6 +211,7 @@ impl Dialog {
 #[derive(Deserialize, Serialize)]
 #[serde(default)]
 pub(super) struct Preferences {
+    pub providers: Vec<tamus::assistant::provider::Profile>,
     pub dark: bool,
     pub options: settings::Options,
     pub panels: panels::LayoutState,
@@ -243,6 +243,7 @@ fn nonce() -> u64 {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            providers: vec![],
             dark: false,
             options: Default::default(),
             panels: Default::default(),
@@ -405,6 +406,7 @@ impl Editor {
         }
     }
     fn close_local_views(&mut self) {
+        self.chat.close_project();
         self.saved_at = None;
         self.stop_preview();
         // Another project may also start at revision zero. Drop the
@@ -1037,7 +1039,6 @@ impl Editor {
                 Dialog::Help(f)=>{keep=f.show(ui);}
                 Dialog::About=>{keep=about::show(ui);}
                 Dialog::Update=>{keep=self.update_dialog(ui);}
-                Dialog::Assistant(f)=>{keep=self.assistant_dialog(ui,f);}
                 Dialog::Stream(d)=>{keep=self.stream_dialog(ui,d);}
                 Dialog::StreamRegister(d)=>{keep=self.register_dialog(ui,d);}
                 Dialog::JoinArrows(d)=>{keep=self.join_dialog(ui,d);}

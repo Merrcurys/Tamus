@@ -238,6 +238,7 @@ pub fn icon_data() -> egui::IconData {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Glyph {
     Logo,
+    Chat,
     Folder,
     Save,
     Undo,
@@ -287,6 +288,22 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
     };
     use Glyph::*;
     match g {
+        Chat => {
+            line(&[
+                (8., 18.),
+                (3., 21.),
+                (3., 6.),
+                (5., 4.),
+                (19., 4.),
+                (21., 6.),
+                (21., 16.),
+                (19., 18.),
+                (8., 18.),
+            ]);
+            for x in [8., 12., 16.] {
+                p.circle_filled(pt(x, 11.), 1.2 * scale, c);
+            }
+        }
         Display => {
             frame(2., 4., 20., 13.);
             line(&[(12., 17.), (12., 20.)]);

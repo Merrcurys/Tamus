@@ -244,6 +244,10 @@ impl Editor {
                     ui.label(
                         bold("Сначала сохраните изменения в проекте.", 14.).color(palette().amber),
                     );
+                } else if self.chat.locked() {
+                    ui.label(
+                        "Завершите запрос или проверьте черновик в чате с ИИ перед обновлением.",
+                    );
                 } else if self.team.writing()
                     || self.printing.busy()
                     || self.windows.busy().is_some()

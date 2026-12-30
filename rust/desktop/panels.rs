@@ -375,9 +375,6 @@ impl Editor {
                     if menu(ui, "Добавить модель…", "", true) {
                         self.dialog = Some(Dialog::model(false));
                     }
-                    if menu(ui, "Схема с ИИ…", "", true) {
-                        self.open_assistant();
-                    }
                     if menu(ui, "Новая папка…", "", true) {
                         self.dialog = Some(Dialog::Organize(organize::Form::Folder {
                             parent: -1,
@@ -486,6 +483,9 @@ impl Editor {
                     }
                     if menu(ui, "Проверить проект", "", true) {
                         self.switch(View::Issues);
+                    }
+                    if menu(ui,"Чат с ИИ","",true){
+                        self.switch(View::Chat);
                     }
                     if menu(ui, "Навигатор", "F4", true) {
                         self.switch(View::Navigator);
@@ -791,6 +791,7 @@ impl Editor {
             (View::Reports, Glyph::Report, "Отчёты"),
             (View::Charts, Glyph::Chart, "Графики"),
             (View::Navigator, Glyph::Links, "Навигатор"),
+            (View::Chat, Glyph::Chat, "Чат с ИИ"),
         ] {
             if nav_item(ui, g, name, self.view == view).clicked() {
                 if view == View::Diagram
@@ -806,6 +807,10 @@ impl Editor {
         ui.add_space(8.);
         ui.separator();
         ui.add_space(4.);
+        if self.view == View::Chat {
+            self.chat.sidebar(ui);
+            return;
+        }
         if self.view == View::Navigator {
             self.map_tree(ui);
             return;
@@ -1223,6 +1228,7 @@ impl Editor {
                     self.diagram(ui);
                 }
                 View::Navigator => self.map_panel(ui),
+                View::Chat => self.chat_view(ui),
                 View::Versions => self.version_panel(ui),
                 View::Search => self.search_results(ui),
                 View::Issues => self.project_issues(ui),

@@ -137,7 +137,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "debugger" | "debug-stack" | "debug-start" =>app.test_debugger(&view),
                         "about" => app.dialog=Some(Dialog::About),
                         "updates" => app.review_update(),
-                        "assistant" | "assistant-review" | "assistant-mcp" => app.test_assistant(&view),
+                        "assistant" | "assistant-review" | "assistant-mcp" | "assistant-settings" | "assistant-empty" => app.test_assistant(&view),
                         "report-table" =>app.test_table_picker(),
                         "report-rename" | "report-delete" =>app.test_report_links(&view),
                         "report-links"=>{app.switch(View::Reports);app.check_report_links();}
@@ -323,6 +323,7 @@ enum View {
     Navigator,
     Versions,
     Issues,
+    Chat,
     Search,
 }
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -340,6 +341,7 @@ enum Tool {
 struct Editor {
     doc: Session,
     updater: update::Updater,
+    chat: assistant::Chat,
     windows: companion::Windows,
     file: Option<PathBuf>,
     working: Option<tamus::working::WorkingCopy>,
@@ -389,6 +391,7 @@ impl Editor {
         Self {
             doc: Session::new(Project::empty(), true),
             updater: Default::default(),
+            chat: Default::default(),
             windows: Default::default(),
             file: None,
             working: None,
@@ -985,6 +988,7 @@ impl Editor {
         }
         self.compact = compact;
         self.poll_updates();
+        self.poll_chat(ctx);
         self.check_team(ctx);
         if self
             .pending_move
@@ -1374,9 +1378,13 @@ impl eframe::App for Editor {
                     assert!(matches!(self.dialog, Some(Dialog::Console(_))));
                 } else if matches!(
                     std::env::var("TAMUS_TEST_VIEW").as_deref(),
-                    Ok("assistant" | "assistant-review" | "assistant-mcp")
+                    Ok("assistant"
+                        | "assistant-review"
+                        | "assistant-mcp"
+                        | "assistant-settings"
+                        | "assistant-empty")
                 ) {
-                    assert!(matches!(self.dialog, Some(Dialog::Assistant(_))));
+                    assert_eq!(self.view, View::Chat);
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("updates") {
                     assert!(matches!(self.dialog, Some(Dialog::Update)));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("about") {
@@ -2327,6 +2335,7 @@ mod tests {
             View::Reports,
             View::Charts,
             View::Search,
+            View::Chat,
             View::Issues,
             View::Diagram,
         ] {

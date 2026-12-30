@@ -74,6 +74,7 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # winit reports no theme on Linux. Use the same portal and async runtime
 # already used by the file dialog on X11 and Wayland.
 [target.'cfg(target_os = "linux")'.dependencies]
+rustls-native-certs = "0.8.5"
 ashpd = { version = "0.11", optional = true, default-features = false, features = ["async-std"] }
 futures-lite = { version = "2", optional = true }
 

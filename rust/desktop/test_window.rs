@@ -128,6 +128,12 @@ impl Window {
             self.input(app, vec![], Modifiers::NONE);
         }
     }
+    pub(super) fn text_bounds(&self, label: &str) -> Option<Rect> {
+        self.visible
+            .iter()
+            .find(|(text, _)| text == label)
+            .map(|(_, bounds)| *bounds)
+    }
     pub(super) fn shows(&self, label: &str) -> bool {
         self.visible.iter().any(|(s, _)| s.contains(label))
     }

@@ -39,6 +39,18 @@ fn fold(value: &str) -> String {
 
 fn aliases(title: &str) -> &'static str {
     match title {
+        "Чат с ИИ и MCP" => {
+            "интеллект function calling агент провайдер модель доступ токены нейросеть"
+        }
+        "Подключить модель через API" => {
+            "openai responses anthropic messages ключ ollama lm studio рассуждение"
+        }
+        "Работа с файлами и Git" => {
+            "сохранить tamus rsf расширение копия формат экспорт"
+        }
+        "Обновление Tamus" => {
+            "github releases обновить новая версия установка ошибка сеть"
+        }
         "Первые шаги" => "запуск пример светлая темная тема оформление рамка окна",
         "Горячие клавиши" => "сочетания клавиатура управление shortcuts",
         "Декомпозиция" => "дочерние блоки сколько количество новый лист",
@@ -170,6 +182,7 @@ fn initial(view: View) -> &'static str {
         View::Versions => "Как сравнить и восстановить сохранения",
         View::Issues => "Проверка диаграмм",
         View::Search => "Найти объект или команду",
+        View::Chat => "Чат с ИИ и MCP",
     }
 }
 
@@ -487,6 +500,7 @@ mod tests {
             View::Navigator,
             View::Versions,
             View::Search,
+            View::Chat,
         ] {
             assert!(unique.contains(initial(v)), "{:?}", v);
         }

@@ -5,6 +5,7 @@ Use a separate reader for both source and output. A clean project may acquire
 derived names or tree rows when opened. Record source and prepared counts
 separately, then require the prepared copy to survive another save.
 """
+import hashlib
 import io
 import json
 import os
@@ -128,6 +129,22 @@ def test_one(binary, name):
         saved = inspect(copy.read_bytes())
         run("convert", copy, again)
         require(saved == inspect(again.read_bytes()), "Повторное сохранение изменило данные")
+        native = folder / "рабочий проект.tamus"
+        native_again = folder / "повтор.tamus"
+        exported = folder / "для обмена.rsf"
+        run("convert", file, native)
+        blob = native.read_bytes()
+        snapshot = blob[48:]
+        require(blob[:8] == b"TAMUS\r\n\x1a" and int.from_bytes(blob[8:12], "little") == 2,
+                "Неверная сигнатура или версия рабочего проекта")
+        require(int.from_bytes(blob[12:16], "little") == len(snapshot)
+                and blob[16:48] == hashlib.sha256(snapshot).digest(), "Неверная контрольная сумма")
+        require(inspect(snapshot) == saved, "При переходе на .tamus изменились данные")
+        run("convert", native, native_again)
+        require(inspect(native_again.read_bytes()[48:]) == saved, "При записи .tamus изменились данные")
+        run("convert", native_again, exported)
+        require(inspect(exported.read_bytes()) == saved, "При экспорте из .tamus изменились данные")
+        require(native.read_bytes() == blob, "Экспорт изменил исходный .tamus")
         require(file.read_bytes() == original, "Утрачена исходная копия")
         result = compare(source, saved)
         # All three distributed fixtures round trip without adding derived
@@ -138,7 +155,7 @@ def test_one(binary, name):
             require(data[key] == {"matched": n, "total": n}, "Различаются счётчики " + key)
     require(input_path.read_bytes() == original, "Изменился исходный образец")
     return dict(sample=name, raw=count(source), saved=count(saved),
-                rows=result, second=True, portable=data["portable"])
+                rows=result, second=True, native=True, portable=data["portable"])
 
 
 def main():

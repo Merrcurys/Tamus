@@ -40,6 +40,7 @@ mod exchange;
 pub mod formula;
 pub mod h2;
 pub mod hierarchy;
+pub mod https;
 pub mod idl;
 pub mod render;
 pub mod report;

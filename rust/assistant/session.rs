@@ -29,7 +29,7 @@ pub(super) fn tools(channel: bool) -> Value {
     if channel {
         add(
             "get_chat_request",
-            "Read the latest pending user message in the linked Tamus chat. Call before editing. A new request starts a fresh working copy, with a snapshot only if the user shared it. Returns pending=false while idle.",
+            "Read the latest pending user message in the linked Tamus chat. Call before editing. A new request starts a working copy, with a snapshot only if the user shared it. If has_draft is true, inspect and refine the draft already in memory. Returns pending=false while idle.",
             no_args,
             true,
         );
@@ -141,7 +141,7 @@ impl<'a> Session<'a> {
                 self.request = Some(req.id.clone());
             }
             return Ok(
-                json!({"pending":true,"request_id":req.id,"message":req.message,"attached":req.attached,"page":self.work.page()}),
+                json!({"pending":true,"request_id":req.id,"message":req.message,"attached":req.attached,"has_draft":req.draft.is_some(),"page":self.work.page()}),
             );
         }
         if req.is_none() || req.as_ref().map(|r| &r.id) != self.request.as_ref() {

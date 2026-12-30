@@ -13,7 +13,7 @@ Tamus — настольный редактор IDEF0 и DFD. Пользоват
 1. [Хранилище](rust/storage.rs) читает таблицы и вложения архива. Для нового проекта используется встроенная [пустая база](rust/base.rsf).
 2. [Импорт](rust/import.rs) строит модель проекта. [Поддержка старых маршрутов](rust/legacy.rs) нужна для учебных файлов Ramus. Основные типы описаны в [model.rs](rust/model.rs) и [project.rs](rust/project.rs).
 3. [Редактор](rust/desktop/mod.rs) на egui и eframe и [консольные команды](rust/main.rs) используют общую [библиотеку](rust/lib.rs). [История правок](rust/editing.rs) отвечает за отмену и повтор действий.
-4. [Сохранение](rust/persist.rs) переносит правки в базу проекта. При изменении схемы учитывайте таблицы, которые интерфейс напрямую не редактирует. Проверяйте и открытие исходного файла, и чтение сохранённой копии.
+4. [Привязка файла](rust/working.rs) проверяет исходную версию перед записью. [Сохранение](rust/persist.rs) переносит правки в базу проекта. [Формат Tamus v2](rust/native.rs) хранит эту базу целиком. Для рабочего RSF и экспорта действуют правила совместимости с Java. При изменении схемы учитывайте таблицы, которые интерфейс напрямую не редактирует. Проверяйте и открытие исходного файла, и чтение сохранённой копии.
 
 ## Где вносить изменения
 
@@ -24,7 +24,9 @@ Tamus — настольный редактор IDEF0 и DFD. Пользоват
 | Геометрия листа и стрелок | [Компоновка](rust/layout.rs), [маршруты](rust/routing.rs), [отрисовка](rust/render.rs) | Привязки при перемещении и совпадение экрана с экспортом |
 | Вложенные модели | [Декомпозиция](rust/decomposition.rs), [трассировка](rust/trace.rs), [проверки](rust/validate.rs) | Продолжения стрелок на обоих уровнях, неоднозначные связи, отмена |
 | Проверка диаграмм | [Правила](rust/validate.rs), [блоки](rust/validate/blocks.rs), [потоки](rust/validate/flows.rs), [русские названия](rust/validate/russian.rs), [панель](rust/desktop/checks.rs) | Уровни `error` и `hint`, выбор объекта, отмена и результат `check --json` |
-| Схема с ИИ | [Создание модели](rust/assistant/plan.rs), [MCP по stdio](rust/assistant/mcp.rs), [Chat Completions](rust/assistant/provider.rs), [предпросмотр](rust/desktop/assistant.rs) | Ограничения схемы, связи A-0 и A0, отсутствие записи при проверке, добавление и отмена, [проверка через SDK](checks/mcp_smoke.py) |
+| Чат с ИИ | [Вкладка, диалоги и обработка ответов](rust/desktop/assistant.rs), [профили и поиск моделей](rust/assistant/provider.rs), [цикл вызова функций](rust/assistant/provider/conversation.rs) |
+| MCP | [Сервер stdio](rust/assistant/mcp.rs), [команды сеанса](rust/assistant/session.rs), [канал чата](rust/assistant/channel.rs), [план](rust/assistant/plan.rs), [общие операции](rust/assistant/actions.rs) и [черновик](rust/assistant/workspace.rs) |
+| Обновления | [Кнопка и окно](rust/desktop/update/mod.rs), [проверка метаданных и загрузка](rust/desktop/update/release.rs), [HTTPS для GitHub и API моделей](rust/https.rs), [установка](rust/desktop/update/install.rs) и [установщик Windows](packaging/windows.nsi) |
 | Данные и расчёты | [Классификаторы](rust/catalog.rs), [формулы](rust/formula), [таблицы](rust/tabular.rs) | Пустые значения, ссылки на записи, локаль и пересчёт |
 | Отчёты | [Отчёты](rust/report), [скрипты](rust/script), [графики](rust/chart) | Значения и порядок строк на одном наборе данных |
 | Обмен | [Каталог Ramus](rust/directory), [IDL](rust/idl), [H2](rust/h2), [перенос объектов](rust/transfer) | Список перенесённых данных и ограничения целевого формата |

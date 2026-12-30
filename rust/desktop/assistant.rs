@@ -1,512 +1,442 @@
-//! A model is always built in isolation. A network response, an MCP
-//! proposal and a click on "Добавить модель" are three distinct events.
+//! Project-scoped conversations. Networking happens only on an explicit
+//! request. API and MCP share one local review and undo path.
+mod composer;
+mod connections;
+mod review;
+mod settings;
+#[cfg(test)]
+mod tests;
+
 use super::*;
-use egui::{Align, Layout, ScrollArea, TextEdit};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use tamus::assistant::{Draft, Proposal, provider};
+use egui::{Align, Frame, Layout, ScrollArea, TextEdit};
+use review::Review;
+use std::collections::BTreeMap;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc::{self, Receiver, TryRecvError},
+};
+use tamus::assistant::{
+    Workspace,
+    channel::Channel,
+    provider::{self, Answer, Model, Profile, Progress, Turn, Usage},
+};
 use zeroize::Zeroizing;
 
-const OLLAMA: &str = "http://127.0.0.1:11434/v1/chat/completions";
-const STUDIO: &str = "http://127.0.0.1:1234/v1/chat/completions";
-const OPENAI: &str = "https://api.openai.com/v1/chat/completions";
-
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Source {
+    #[default]
     Api,
     Mcp,
 }
 
-struct Preview {
-    draft: Draft,
-    pages: Vec<model::TreeNode>,
-    active: usize,
-    details: bool,
-    image: Option<Result<egui::TextureHandle>>,
+#[derive(Clone, PartialEq, Eq)]
+struct Choice {
+    provider: String,
+    id: String,
 }
-
-impl Preview {
-    fn new(draft: Draft) -> Self {
-        let pages = tamus::printing::sheets(&draft.project.models[0]);
+impl Choice {
+    fn new(profile: &Profile, model: &Model) -> Self {
         Self {
-            draft,
-            active: pages.len().saturating_sub(1),
-            pages,
-            details: false,
-            image: None,
+            provider: profile.id.clone(),
+            id: model.id.clone(),
         }
     }
-
-    fn show(&mut self, ui: &mut Ui, height: f32) {
-        let m = &self.draft.project.models[0];
-        let count = self.draft.errors();
-        ui.horizontal(|ui| {
-            if self.pages.len() > 1 {
-                for (i, p) in self.pages.iter().enumerate() {
-                    if ui.selectable_value(&mut self.active, i, &p.code).changed() {
-                        self.image = None;
-                    }
-                }
-                ui.separator();
-            }
-            ui.selectable_value(&mut self.details, false, "Лист");
-            ui.selectable_value(&mut self.details, true, "Связи");
-            ui.separator();
-            ui.add(egui::Label::new(bold(&m.name, 15.)).truncate())
-                .on_hover_text(&m.name);
-        });
-        let page = self.pages[self.active].id;
-        let available = (height
-            - if self.draft.issues.is_empty() {
-                120.
-            } else {
-                150.
-            })
-        .max(142.);
-        if self.details {
-            let d = &m.pages[&page];
-            let label = |end: End| match end {
-                End::Block(id, ..) => d.block(id).map_or("Блок", |b| b.name.as_str()),
-                End::Border(Side::Left, _) => "Вход",
-                End::Border(Side::Top, _) => "Управление",
-                End::Border(Side::Bottom, _) => "Механизм",
-                End::Border(Side::Right, _) => "Выход",
-                _ => "Узел",
-            };
-            ScrollArea::vertical()
-                .id_salt(("ai-links", page))
-                .max_height(available)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_min_height(available);
-                    for b in &d.blocks {
-                        ui.label(bold(&b.name, 15.));
-                        let mut connected = false;
-                        for a in d
-                            .arrows
-                            .iter()
-                            .filter(|a| a.a.block() == Some(b.id) || a.b.block() == Some(b.id))
-                        {
-                            connected = true;
-                            if a.a.block() == Some(b.id) {
-                                ui.label(format!("{}   →   {}", a.name, label(a.b)));
-                            } else {
-                                ui.label(format!("{}   ←   {}", a.name, label(a.a)));
-                            }
-                        }
-                        if !connected {
-                            ui.label(subtle("Нет связей"));
-                        }
-                        ui.separator();
-                    }
-                });
-        } else {
-            sheets::preview(ui, available, &mut self.image, || render::svg(m, page));
-        }
-        ui.horizontal(|ui| {
-            let d = &m.pages[&page];
-            ui.label(subtle(format!(
-                "{}   ·   Блоки {}   ·   Стрелки {}",
-                d.notation.title(),
-                d.blocks.len(),
-                d.arrows.len()
-            )));
-            if !self.draft.issues.is_empty() {
-                ui.label(
-                    bold(
-                        format!(
-                            "Ошибки {count}   ·   Подсказки {}",
-                            self.draft.issues.len() - count
-                        ),
-                        13.,
-                    )
-                    .color(palette().amber),
-                );
-            }
-        });
-        if self.draft.issues.is_empty() {
-            ui.colored_label(palette().ocean, "Структурных ошибок не обнаружено");
-        } else {
-            ScrollArea::vertical()
-                .id_salt("ai-review")
-                .max_height(50.)
-                .show(ui, |ui| {
-                    for issue in &self.draft.issues {
-                        let page = self
-                            .pages
-                            .iter()
-                            .find(|p| p.id == issue.page)
-                            .map_or("", |p| &p.code);
-                        ui.label(format!(
-                            "{page} · {} · {}",
-                            issue.severity.title(),
-                            issue.message
-                        ))
-                        .on_hover_text(issue.rule.advice());
-                    }
-                });
-        }
-        ui.label(subtle(
-            "Проверьте смысл схемы вручную. После добавления её можно редактировать.",
-        ));
+    fn resolve<'a>(&self, profiles: &'a [Profile]) -> Option<(&'a Profile, &'a Model)> {
+        let p = profiles.iter().find(|p| p.id == self.provider)?;
+        Some((p, p.selected(&self.id)?))
+    }
+    fn first(profiles: &[Profile]) -> Option<Self> {
+        profiles
+            .iter()
+            .find_map(|p| p.models.iter().find(|m| m.enabled).map(|m| Self::new(p, m)))
     }
 }
 
-pub(super) struct Form {
+enum Entry {
+    User(String),
+    Assistant {
+        label: String,
+        text: String,
+        usage: Usage,
+        calls: usize,
+    },
+    Info(String),
+    Error(String),
+}
+
+#[derive(Default)]
+struct Thread {
+    choice: Option<Choice>,
     source: Source,
-    endpoint: String,
-    model: String,
-    key: Zeroizing<String>,
-    prompt: String,
-    notation: Notation,
-    json: bool,
-    waiting: Option<Receiver<Result<Draft>>>,
-    preview: Option<Preview>,
+    input: String,
+    entries: Vec<Entry>,
+    usage: Usage,
+    share: bool,
+    id: u64,
+}
+
+impl Thread {
+    fn label(&self) -> String {
+        let first = self.entries.iter().find_map(|entry| match entry {
+            Entry::User(s) => Some(s),
+            _ => None,
+        });
+        let Some(text) = first else {
+            return "Новый чат".to_owned();
+        };
+        let mut title = text
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(35)
+            .collect::<String>();
+        if title.len() < text.len() {
+            title.push('…');
+        }
+        title
+    }
+    fn turns(&self, input: &str) -> Vec<Turn> {
+        // Keep only completed exchanges. An error, cancellation, or
+        // notification must never become part of a provider's instructions.
+        let mut result = vec![];
+        let mut size = input.len();
+        for pair in self.entries.windows(2).rev() {
+            if let [Entry::User(a), Entry::Assistant { text: b, .. }] = pair {
+                size += a.len() + b.len();
+                if size > 128 * 1024 || result.len() >= 24 {
+                    break;
+                }
+                result.push(Turn::Assistant(b.clone()));
+                result.push(Turn::User(a.clone()));
+            }
+        }
+        result.reverse();
+        result.push(Turn::User(input.to_owned()));
+        result
+    }
+}
+
+enum Event {
+    Progress(Progress),
+    Done(Result<Box<Answer>>),
+}
+struct Worker {
+    events: Receiver<Event>,
+    stop: Arc<AtomicBool>,
+    progress: Progress,
+    label: String,
+}
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum Screen {
+    #[default]
+    Chat,
+    Settings,
+    Connection,
+    Review,
+}
+
+#[derive(Default)]
+pub(super) struct Chat {
+    active: Thread,
+    other: Vec<Thread>,
+    screen: Screen,
+    keys: BTreeMap<String, Zeroizing<String>>,
+    settings: Option<settings::Form>,
+    worker: Option<Worker>,
+    channel: Option<Channel>,
+    inbox: Vec<tamus::assistant::Proposal>,
+    review: Option<Review>,
     error: Option<String>,
-    inbox: Option<PathBuf>,
-    proposals: Vec<Proposal>,
-    last_scan: Option<Instant>,
     copied: bool,
+    focus: bool,
 }
 
-impl Form {
-    fn new(inbox: Option<PathBuf>) -> Self {
-        Self {
-            source: Source::Api,
-            endpoint: OLLAMA.into(),
-            model: String::new(),
-            key: Zeroizing::new(String::new()),
-            prompt: String::new(),
-            notation: Notation::Idef0,
-            json: true,
-            waiting: None,
-            preview: None,
-            error: None,
-            inbox,
-            proposals: vec![],
-            last_scan: None,
-            copied: false,
-        }
+impl Chat {
+    pub(super) fn close_project(&mut self) {
+        *self = Self {
+            keys: std::mem::take(&mut self.keys),
+            ..Default::default()
+        };
     }
-
-    fn start(&mut self, ctx: Context) {
-        if self.waiting.is_some() {
+    fn busy(&self) -> bool {
+        self.worker.is_some() || self.channel.as_ref().is_some_and(Channel::waiting)
+    }
+    fn can_message(&self) -> bool {
+        !self.busy()
+            && self
+                .review
+                .as_ref()
+                .is_none_or(|r| !r.from_inbox && self.active.share == r.draft.edits_original())
+    }
+    pub(super) fn locked(&self) -> bool {
+        self.busy() || self.review.is_some()
+    }
+    fn fresh(&mut self, source: Source, choice: Option<Choice>) {
+        if self.locked() {
             return;
         }
-        let (endpoint, model, prompt, key, notation) = (
-            self.endpoint.clone(),
-            self.model.clone(),
-            self.prompt.clone(),
-            self.key.clone(),
-            self.notation,
+        let previous = std::mem::replace(
+            &mut self.active,
+            Thread {
+                choice,
+                source,
+                id: fastrand::u64(..),
+                ..Default::default()
+            },
         );
-        let generate = if self.json {
-            provider::generate_json
-        } else {
-            provider::generate
-        };
-        let (tx, rx) = mpsc::channel();
+        if !previous.entries.is_empty() || !previous.input.is_empty() {
+            self.other.insert(0, previous);
+            self.other.truncate(19);
+        }
+        self.focus = true;
+        self.screen = Screen::Chat;
         self.error = None;
-        let worker=std::thread::Builder::new().name("tamus-ai".into()).spawn(move || {
-            let result=generate(&endpoint,&model,&key,&prompt,notation).and_then(|plan| Draft::preview(plan).map_err(|_| anyhow::anyhow!("Модель вернула неподходящую структуру диаграммы. Уточните описание или смените модель.")));
-            let _=tx.send(result);
-            ctx.request_repaint();
-        });
-        if worker.is_ok() {
-            self.waiting = Some(rx);
-        } else {
-            self.error = Some("Не удалось запустить запрос".into());
-        }
     }
-
-    fn receive(&mut self, result: Result<Draft>) {
-        self.waiting = None;
-        self.error = None;
-        match result {
-            Ok(draft) => self.preview = Some(Preview::new(draft)),
-            Err(e) => self.error = Some(format!("{e:#}")),
-        }
-    }
-
-    fn poll(&mut self) {
-        if let Some(rx) = &self.waiting {
-            match rx.try_recv() {
-                Ok(result) => self.receive(result),
-                Err(TryRecvError::Disconnected) => {
-                    self.receive(Err(anyhow::anyhow!("Обработка запроса прервалась")))
-                }
-                Err(TryRecvError::Empty) => {}
-            }
-        }
-    }
-
-    fn connection(&mut self, ui: &mut Ui) {
-        ui.label(bold("Подключение", 15.));
-        ui.horizontal_wrapped(|ui| {
-            for (name, url) in [
-                ("Ollama", OLLAMA),
-                ("LM Studio", STUDIO),
-                ("OpenAI", OPENAI),
-            ] {
-                if ui.selectable_label(self.endpoint == url, name).clicked() && self.endpoint != url
-                {
-                    self.endpoint = url.into();
-                    self.model.clear();
-                    self.key = Zeroizing::new(String::new());
-                    self.json = url != OPENAI;
-                }
-            }
-        });
-        ui.label(subtle("URL Chat Completions"));
-        if ui
-            .add(
-                TextEdit::singleline(&mut self.endpoint)
-                    .char_limit(2048)
-                    .desired_width(f32::INFINITY),
-            )
-            .changed()
+    fn switch_provider(&mut self, choice: Option<Choice>) {
+        if self.active.choice.as_ref().map(|c| &c.provider) != choice.as_ref().map(|c| &c.provider)
+            && !self.active.entries.is_empty()
         {
-            self.key = Zeroizing::new(String::new());
+            let input = std::mem::take(&mut self.active.input);
+            self.fresh(Source::Api, choice);
+            self.active.input = input;
+        } else {
+            self.active.choice = choice;
         }
-        ui.label(subtle("Модель"));
-        ui.add(
-            TextEdit::singleline(&mut self.model)
-                .char_limit(256)
-                .hint_text("Идентификатор на сервере")
-                .desired_width(f32::INFINITY),
-        );
-        ui.label(subtle("Ключ API"));
-        ui.add(
-            TextEdit::singleline(&mut *self.key)
-                .password(true)
-                .char_limit(4096)
-                .desired_width(f32::INFINITY)
-                .hint_text("Если нужен серверу"),
-        );
-        ui.checkbox(&mut self.json, "JSON без вызова функций")
-            .on_hover_text("Для моделей без поддержки tools. Отправляется один запрос.");
-        ui.label(subtle(
-            "Ключ не записывается в настройки или проект. Для внешнего сервера требуется HTTPS.",
-        ));
     }
-
-    fn api(&mut self, ui: &mut Ui) {
-        ui.columns(2, |cols| {
-            self.connection(&mut cols[0]);
-            let ui=&mut cols[1];
-            ui.label(bold("Какой процесс показать?",15.));
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.notation,Notation::Idef0,"IDEF0");
-                ui.selectable_value(&mut self.notation,Notation::Dfd,"DFD · Гейн — Сарсон");
-            });
-            let sample=if self.notation==Notation::Dfd {
-                "Клиент отправляет заявку. Оператор регистрирует её в журнале и возвращает клиенту номер."
-            } else {
-                "Выполнить заказ за три этапа. Принять заказ, собрать и передать его клиенту. Регламент управляет всеми работами."
+    fn change_source(&mut self, source: Source) {
+        if self.active.source == source || self.locked() {
+            return;
+        }
+        if let Some(i) = self.other.iter().position(|t| t.source == source) {
+            std::mem::swap(&mut self.active, &mut self.other[i]);
+            self.error = None;
+        } else {
+            self.fresh(source, self.active.choice.clone());
+        }
+    }
+    pub(super) fn sidebar(&mut self, ui: &mut Ui) {
+        ui.label(bold("Чаты проекта", 14.));
+        ui.label(subtle("До закрытия проекта"));
+        ui.add_space(6.);
+        ScrollArea::vertical().id_salt("chat-list").show(ui, |ui| {
+            let title = |t: &Thread| {
+                format!(
+                    "{}  ·  {}",
+                    if t.source == Source::Mcp {
+                        "MCP"
+                    } else {
+                        "ИИ"
+                    },
+                    t.label()
+                )
             };
-            ui.add(TextEdit::multiline(&mut self.prompt).desired_rows(6).char_limit(16000).desired_width(f32::INFINITY).hint_text(sample));
-            if self.prompt.is_empty() && ui.link("Вставить пример").clicked(){self.prompt=sample.into();}
-            ui.label(subtle("На выбранный сервер уйдут описание и правила построения. Содержимое открытого проекта не отправляется. Провайдер может взимать плату."));
-        });
-    }
-
-    fn mcp(&mut self, ui: &mut Ui) {
-        let Some(dir) = self.inbox.as_deref() else {
-            ui.label("Папка локальных данных недоступна");
-            return;
-        };
-        ui.label(bold("Подключите внешнего агента", 15.));
-        ui.label("Добавьте сервер в настройки MCP своего клиента. Агент запустит Tamus через stdio. Сетевой порт для MCP не нужен.");
-        ui.horizontal(|ui| {
-            if ui.button("Скопировать конфигурацию").clicked() {
-                match config(dir) {
-                    Ok(json) => {
-                        ui.ctx().copy_text(json);
-                        self.copied = true;
+            ui.add(egui::Button::selectable(true, title(&self.active)).truncate());
+            let mut selected = None;
+            ui.add_enabled_ui(!self.locked() && self.screen == Screen::Chat, |ui| {
+                for (i, t) in self.other.iter().enumerate() {
+                    if ui
+                        .add(egui::Button::selectable(false, title(t)).truncate())
+                        .on_hover_text(t.label())
+                        .clicked()
+                    {
+                        selected = Some(i);
                     }
-                    Err(e) => self.error = Some(e.to_string()),
-                }
-            }
-            if self.copied {
-                ui.label(subtle("Скопировано"));
-            }
-        });
-        ui.label(subtle("Папка результатов"));
-        ui.add(
-            egui::Label::new(dir.display().to_string())
-                .selectable(true)
-                .wrap(),
-        );
-        ui.label("Попросите агента вызвать preview_diagram для проверки, затем propose_diagram для просмотра здесь. Команда create_diagram сохраняет отдельный проект RSF в этой папке.");
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.label(bold("Черновики агента", 15.));
-            if ui.link("Обновить").clicked() {
-                self.last_scan = None;
-            }
-        });
-        ui.ctx().request_repaint_after(Duration::from_secs(2));
-        if self
-            .last_scan
-            .is_none_or(|t| t.elapsed() >= Duration::from_secs(2))
-        {
-            self.last_scan = Some(Instant::now());
-            match Proposal::list(dir) {
-                Ok(items) => self.proposals = items,
-                Err(e) => self.error = Some(format!("Не удалось прочитать папку. {e}")),
-            }
-        }
-        if self.proposals.is_empty() {
-            ui.label(subtle(
-                "Здесь появятся предложенные схемы. Проект изменится только после подтверждения.",
-            ));
-        }
-        let mut pick = None;
-        for proposal in &self.proposals {
-            ui.horizontal(|ui| {
-                let time = chrono::DateTime::<chrono::Local>::from(proposal.modified);
-                ui.label(time.format("%d.%m.%Y  %H:%M:%S").to_string());
-                ui.label(subtle(&proposal.file));
-                if ui.button("Предпросмотр").clicked() {
-                    pick = Some(proposal.preview(dir));
                 }
             });
+            if let Some(i) = selected {
+                std::mem::swap(&mut self.active, &mut self.other[i]);
+                self.error = None;
+            }
+        });
+    }
+    fn start(&mut self, ctx: &Context, doc: &Session, prefs: &Preferences) -> Result<()> {
+        ensure!(
+            self.can_message(),
+            "Сначала завершите текущий запрос или проверьте черновик."
+        );
+        let message = self.active.input.trim().to_owned();
+        ensure!(
+            !message.is_empty() && message.len() <= 24_000,
+            "Введите сообщение длиной до 24 000 байт."
+        );
+        let page = doc.page().map(|d| d.id);
+        let shared = self.active.share.then(|| doc.project());
+        let pending = self.review.as_ref().map(|r| &r.draft);
+        match self.active.source {
+            Source::Mcp => {
+                let channel = self
+                    .channel
+                    .as_mut()
+                    .context("Сначала подключите агент в настройках MCP.")?;
+                channel.send_with_draft(&message, shared, page, pending)?;
+                ctx.request_repaint_after(Duration::from_millis(300));
+            }
+            Source::Api => {
+                let (profile, model) = self
+                    .active
+                    .choice
+                    .as_ref()
+                    .and_then(|c| c.resolve(&prefs.providers))
+                    .context("Подключите провайдера и выберите модель.")?;
+                let key = self.keys.get(&profile.id).cloned().unwrap_or_default();
+                let label = format!("{} · {}", profile.name, model.id);
+                let profile = profile.clone();
+                let id = model.id.clone();
+                let turns = self.active.turns(&message);
+                let draft = pending.cloned();
+                let copy = shared.cloned();
+                let stop = Arc::new(AtomicBool::new(false));
+                let cancel = stop.clone();
+                let (tx, events) = mpsc::channel();
+                let repaint = ctx.clone();
+                std::thread::Builder::new()
+                    .name("tamus-chat".into())
+                    .stack_size(8 * 1024 * 1024)
+                    .spawn(move || {
+                        let work = match (draft, copy) {
+                            (Some(w), Some(p)) => w.check_base(&p).map(|_| w),
+                            (Some(w), None) => Ok(w),
+                            (None, Some(p)) => Workspace::attached(p, page),
+                            (None, None) => Ok(Workspace::empty()),
+                        };
+                        let answer = work
+                            .and_then(|work| {
+                                provider::ask(&profile, &key, &id, &turns, work, &cancel, |event| {
+                                    let _ = tx.send(Event::Progress(event));
+                                    repaint.request_repaint();
+                                })
+                            })
+                            .map(Box::new);
+                        let _ = tx.send(Event::Done(answer));
+                        repaint.request_repaint();
+                    })
+                    .context("Не удалось запустить запрос")?;
+                self.worker = Some(Worker {
+                    events,
+                    stop,
+                    progress: Progress::default(),
+                    label,
+                });
+            }
         }
-        if let Some(result) = pick {
-            self.receive(result);
+        self.active.entries.push(Entry::User(message));
+        self.active.input.clear();
+        self.error = None;
+        self.focus = true;
+        Ok(())
+    }
+    fn cancel(&mut self) {
+        if let Some(w) = self.worker.take() {
+            self.active.usage.add(w.progress.usage);
+        }
+        if let Some(channel) = self.channel.as_mut() {
+            channel.cancel();
+        }
+        self.active.entries.push(Entry::Info(
+            "Запрос остановлен. Изменения не применены.".into(),
+        ));
+        self.focus = true;
+    }
+    fn complete(&mut self, label: String, result: Result<Box<Answer>>, used: Usage) {
+        match result {
+            Ok(answer) => {
+                let Answer {
+                    message,
+                    usage,
+                    draft,
+                    calls,
+                } = *answer;
+                self.active.usage.add(usage);
+                self.active.entries.push(Entry::Assistant {
+                    label,
+                    text: message,
+                    usage,
+                    calls,
+                });
+                if let Some(draft) = draft {
+                    self.review = Some(Review::new(draft));
+                }
+            }
+            Err(e) => {
+                self.active.usage.add(used);
+                self.active.entries.push(Entry::Error(format!("{e:#}")));
+            }
         }
     }
-}
-
-fn config(dir: &Path) -> Result<String> {
-    let path = std::env::current_exe()?;
-    #[cfg(windows)]
-    let path = if cfg!(feature = "windowed") {
-        let cli = path.with_file_name("tamus-cli.exe");
-        ensure!(
-            cli.is_file(),
-            "Для MCP установите tamus-cli.exe рядом с Tamus.exe"
-        );
-        cli
-    } else {
-        path
-    };
-    let config = serde_json::json!({"mcpServers":{"tamus":{
-        "command":path.to_str().context("Путь к приложению должен быть в UTF-8")?,
-        "args":["mcp","--output-dir",dir.to_str().context("Путь к папке должен быть в UTF-8")?]
-    }}});
-    Ok(serde_json::to_string_pretty(&config)?)
+    fn poll(&mut self, ctx: &Context, doc: &Session) {
+        if let Some(w) = &mut self.worker {
+            let result = loop {
+                match w.events.try_recv() {
+                    Ok(Event::Progress(event)) => w.progress = event,
+                    Ok(Event::Done(answer)) => break Some(answer),
+                    Err(TryRecvError::Empty) => break None,
+                    Err(TryRecvError::Disconnected) => {
+                        break Some(Err(anyhow::anyhow!("Потеряно соединение с моделью.")));
+                    }
+                }
+            };
+            if let Some(result) = result {
+                let Some(worker) = self.worker.take() else {
+                    return;
+                };
+                self.complete(worker.label.clone(), result, worker.progress.usage);
+            }
+        }
+        if let Some(channel) = self.channel.as_mut().filter(|c| c.waiting()) {
+            match channel.receive(doc.project()) {
+                Ok(None) => ctx.request_repaint_after(Duration::from_millis(400)),
+                Ok(Some(reply)) => {
+                    self.complete(
+                        "Агент MCP".to_owned(),
+                        Ok(Box::new(Answer {
+                            message: reply.message,
+                            usage: Usage::default(),
+                            draft: reply.draft,
+                            calls: 0,
+                        })),
+                        Usage::default(),
+                    );
+                }
+                Err(e) => {
+                    channel.cancel();
+                    self.active.entries.push(Entry::Error(format!("{e:#}")));
+                }
+            }
+        }
+    }
+    fn show(&mut self, ui: &mut Ui, editor: &mut Editor) {
+        match self.screen {
+            Screen::Settings => self.settings_view(ui, &mut editor.prefs),
+            Screen::Connection => self.connection_view(ui, editor),
+            Screen::Review => self.review_view(ui, editor),
+            Screen::Chat => self.conversation(ui, editor),
+        }
+    }
 }
 
 impl Editor {
-    pub(super) fn open_assistant(&mut self) {
-        let inbox = self.prefs.dir.as_ref().map(|dir| dir.join("mcp"));
-        self.dialog = Some(Dialog::Assistant(Box::new(Form::new(inbox))));
+    pub(super) fn chat_view(&mut self, ui: &mut Ui) {
+        let mut chat = std::mem::take(&mut self.chat);
+        chat.show(ui, self);
+        self.chat = chat;
     }
-
-    pub(super) fn assistant_dialog(&mut self, ui: &mut Ui, form: &mut Form) -> bool {
-        form.poll();
-        let size = ui.ctx().screen_rect().size();
-        let reviewing = form.preview.is_some();
-        let limit = if reviewing {
-            680.
-        } else if form.source == Source::Mcp {
-            390.
-        } else {
-            330.
-        };
-        let height = (size.y - 180.).clamp(220., limit);
-        ui.set_width((size.x - 76.).clamp(520., 870.));
-        let busy = form.waiting.is_some();
-        ui.horizontal(|ui| {
-            ui.heading(if reviewing {
-                "Предпросмотр схемы"
-            } else {
-                "Схема с ИИ"
-            });
-            if !reviewing && !busy {
-                ui.separator();
-                for (mode, label) in [(Source::Api, "Модель API"), (Source::Mcp, "Агент MCP")]
-                {
-                    if ui.selectable_value(&mut form.source, mode, label).changed() {
-                        form.error = None;
-                        form.last_scan = None;
-                    }
-                }
+    pub(super) fn poll_chat(&mut self, ctx: &Context) {
+        let pending = self.chat.busy();
+        if pending {
+            self.chat.poll(ctx, &self.doc);
+            if !self.chat.busy() && self.view != View::Chat {
+                self.notify("В чате с ИИ есть новый ответ.");
             }
-        });
-        ui.separator();
-        ScrollArea::vertical().id_salt(("assistant",reviewing,form.source==Source::Mcp)).max_height(height).auto_shrink([false,false]).show(ui,|ui|{
-            ui.set_min_height(height-2.);
-            if let Some(preview)=&mut form.preview {
-                preview.show(ui,height);
-            } else if busy {
-                ui.vertical_centered(|ui|{
-                    ui.add_space(height*0.32);
-                    ui.spinner();
-                    ui.label("Модель готовит схему…");
-                    ui.label(subtle("Запрос уже отправлен. Если закрыть окно, результат не попадёт в проект."));
-                });
-            } else if form.source==Source::Api {
-                form.api(ui);
-            } else {
-                form.mcp(ui);
-            }
-        });
-        ui.separator();
-        if let Some(message) = &form.error {
-            ui.add(egui::Label::new(RichText::new(message).color(palette().danger)).truncate())
-                .on_hover_text(message);
         }
-        let mut keep = true;
-        ui.allocate_ui_with_layout(
-            vec2(ui.available_width(), 32.),
-            Layout::right_to_left(Align::Center),
-            |ui| {
-                if let Some(preview) = &form.preview {
-                    if primary(ui, "Добавить модель").clicked() {
-                        let result = self.doc.edit("Добавление модели", |project| {
-                            let root = preview.draft.insert(project)?;
-                            Ok(project
-                                .model(root)
-                                .and_then(|m| {
-                                    tamus::printing::sheets(m).get(preview.active).map(|p| p.id)
-                                })
-                                .unwrap_or(root))
-                        });
-                        match result {
-                            Ok(page) => {
-                                self.go_tab(page, None, true);
-                                self.canvas.fit();
-                                self.checks.open = !preview.draft.issues.is_empty();
-                                self.notify("Модель добавлена. Действие можно отменить.");
-                                keep = false;
-                            }
-                            Err(e) => form.error = Some(format!("{e:#}")),
-                        }
-                    }
-                    if ui.button("Назад").clicked() {
-                        form.preview = None;
-                        form.error = None;
-                    }
-                } else if form.source == Source::Api && !busy {
-                    let ready = [&form.model, &form.endpoint, &form.prompt]
-                        .iter()
-                        .all(|v| !v.trim().is_empty());
-                    if ui
-                        .add_enabled_ui(ready, |ui| primary(ui, "Построить"))
-                        .inner
-                        .on_disabled_hover_text("Укажите адрес, модель и описание процесса")
-                        .clicked()
-                    {
-                        form.start(ui.ctx().clone());
-                    }
-                }
-                if ui.button("Закрыть").clicked() {
-                    keep = false;
-                }
-            },
-        );
-        keep
     }
 }
 
@@ -519,96 +449,82 @@ fn sample_plan() -> serde_json::Value {
                      {"from":"p","to":"u","name":"Ответ"}]})
 }
 
-#[cfg(feature = "screenshot")]
-impl Editor {
-    pub(super) fn test_assistant(&mut self, view: &str) {
-        self.open_assistant();
-        let Some(Dialog::Assistant(form)) = &mut self.dialog else {
-            unreachable!()
-        };
-        if view == "assistant-review" {
-            form.receive(Draft::preview(sample_plan()));
-        } else if view == "assistant-mcp" {
-            form.source = Source::Mcp;
-            form.inbox = Some(PathBuf::from("Tamus/mcp"));
-            form.last_scan = Some(Instant::now());
-        }
+fn card(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
+    Frame::NONE
+        .fill(palette().paper)
+        .stroke(Stroke::new(1_f32, palette().line))
+        .corner_radius(12)
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            contents(ui);
+        });
+}
+fn action_label(name: &str) -> &'static str {
+    match name {
+        "inspect_diagram" => "Просмотр листа",
+        "create_diagram" => "Создание схемы",
+        "update_sheet" => "Изменение рамки листа",
+        "update_block" => "Изменение блока",
+        "add_block" => "Добавление блока",
+        "update_arrow" => "Изменение стрелки",
+        "connect_blocks" => "Построение стрелки",
+        "decompose_block" => "Декомпозиция блока",
+        _ => "Проверка команды",
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::desktop::test_window::Window;
-    use serde_json::{Value, json};
-
-    #[test]
-    fn home_to_agent_preview_confirmation_and_undo() {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path().join("mcp");
-        let mut app = Editor::new(Preferences::from_dir(temp.path().to_owned()));
-        let mut w = Window::new(&mut app, vec2(1024., 720.));
-        w.click(&mut app, "Схема с ИИ…");
-        w.click(&mut app, "Агент MCP");
-        w.click(&mut app, "Скопировать конфигурацию");
-        let config: Value = serde_json::from_str(&w.copied[0]).unwrap();
-        let server = &config["mcpServers"]["tamus"];
-        assert_eq!(server["args"], json!(["mcp", "--output-dir", dir]));
-        assert!(Path::new(server["command"].as_str().unwrap()).is_absolute());
-        let requests = [
-            json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"editor","version":"1"}}}),
-            json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_diagram","arguments":sample_plan()}}),
-        ];
-        let lines = requests.map(|r| r.to_string()).join("\n") + "\n";
-        tamus::assistant::mcp::serve(lines.as_bytes(), Vec::new(), &dir).unwrap();
-        w.click(&mut app, "Обновить");
-        w.click(&mut app, "Предпросмотр");
-        assert!(w.shows("Приём заявок"));
-        w.click(&mut app, "Связи");
-        assert!(w.shows("Ответ   →   Клиент"));
-        w.click(&mut app, "Лист");
-        assert!(app.project().models.is_empty());
-        w.click(&mut app, "Назад");
-        assert!(app.project().models.is_empty());
-        w.click(&mut app, "Предпросмотр");
-        w.click(&mut app, "Добавить модель");
-        assert!(app.dialog.is_none() && app.view == View::Diagram);
-        assert!(app.doc.dirty());
-        assert_eq!(app.doc.page().unwrap().arrows.len(), 2);
-        app.history(false);
-        w.redraw(&mut app);
-        assert!(app.project().models.is_empty());
-        app.history(true);
-        assert_eq!(app.project().models[0].name, "Приём заявок");
-    }
-
-    #[test]
-    fn menu_and_async_response_preserve_current_project_until_accepted() {
-        let mut app = Editor::new(Preferences::default());
-        app.request(Request::Demo);
-        let before = app.project().models[0].clone();
-        let mut w = Window::new(&mut app, vec2(1100., 745.));
-        w.menu(&mut app, "Модель", "Схема с ИИ…");
-        w.click(&mut app, "DFD · Гейн — Сарсон");
-        w.click(&mut app, "Вставить пример");
-        let Some(Dialog::Assistant(form)) = &mut app.dialog else {
-            panic!()
+#[cfg(feature = "screenshot")]
+impl Editor {
+    pub(super) fn test_assistant(&mut self, view: &str) {
+        self.switch(View::Chat);
+        if view == "assistant-empty" {
+            return;
+        }
+        if view == "assistant-mcp" {
+            self.chat.active.source = Source::Mcp;
+            self.chat.connect(&self.prefs);
+            return;
+        }
+        let api = provider::Api::Compatible;
+        let mut models = vec![];
+        for name in ["gpt-5", "gpt-5-mini", "gpt-4.1", "o3", "o4-mini"] {
+            let mut m = Model::manual(api, name).unwrap();
+            m.enabled = models.len() < 2;
+            m.reasoning = models.is_empty();
+            models.push(m);
+        }
+        let p = Profile {
+            id: "example".into(),
+            name: "Пример".into(),
+            base_url: api.example().into(),
+            api,
+            models,
         };
-        assert_eq!(form.notation, Notation::Dfd);
-        assert!(!form.prompt.is_empty());
-        let (tx, rx) = mpsc::channel();
-        form.waiting = Some(rx);
-        w.redraw(&mut app);
-        assert!(w.shows("Модель готовит схему"));
-        tx.send(Draft::preview(sample_plan())).unwrap();
-        w.redraw(&mut app);
-        assert_eq!(app.project().models.len(), 1);
-        w.click(&mut app, "Добавить модель");
-        assert_eq!(app.project().models.len(), 2);
-        assert_eq!(app.project().models[0], before);
-        assert_eq!(app.doc.page().unwrap().notation, Notation::Dfd);
-        app.history(false);
-        assert_eq!(app.project().models, [before]);
+        self.prefs.providers = vec![p];
+        self.chat.active.choice = Choice::first(&self.prefs.providers);
+        if view == "assistant-settings" {
+            self.chat.configure(&self.prefs.providers);
+            return;
+        }
+        let mut work = Workspace::empty();
+        work.invoke("create_diagram", &sample_plan()).unwrap();
+        self.chat.active.entries.push(Entry::User(
+            "Построй DFD приёма заявок. Клиент отправляет заявку и получает ответ.".into(),
+        ));
+        let usage = Usage {
+            input: 562,
+            output: 174,
+            requests: 2,
+            reports: 2,
+            reasoning: 32,
+        };
+        self.chat.complete("Пример · gpt-5".to_owned(),Ok(Box::new(Answer{
+            message:"В черновике два объекта и два потока данных. Проверьте названия на диаграмме перед добавлением в проект.".into(),
+            usage,draft:Some(work),calls:1
+        })),usage);
+        if view == "assistant-review" {
+            self.chat.screen = Screen::Review;
+        }
     }
 }

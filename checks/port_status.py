@@ -19,7 +19,7 @@ JAVA = f"https://github.com/Vitaliy-Yakovchuk/ramus/blob/{VERSION}/"
 COMMANDS = """NEW_PROJECT|+|files|Project::new(&name, kind)|Создать модель с выбором нотации
 OPEN_PROJECT|+|files|WorkingCopy::open|Открыть файл или каталог
 SAVE_PROJECT|+|files|fn save_current(|Сохранить с проверкой на внешние изменения
-SAVE_PROJECT_AS|+|files|WorkingCopy::save_as_rsf|Записать проект под новым именем
+SAVE_PROJECT_AS|+|files|WorkingCopy::save_as_tamus(&path, self.project())|Записать проект под новым именем
 PAGE_SETUP|+|print|fn controls(|Выбрать бумагу, масштаб, ориентацию и поля
 PRINT_PREVIEW|+|print|fn previews(|Предпросмотр страниц
 PRINT|+|print|fn start(|Отправка задания Windows или CUPS

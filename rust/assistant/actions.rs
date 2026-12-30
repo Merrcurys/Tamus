@@ -65,13 +65,14 @@ pub fn functions() -> Vec<Function> {
         ),
         make(
             "update_sheet",
-            "Edit frame, size and readers on one sheet. Omitted values remain unchanged. readers replaces the local list. An empty list inherits project readers. model_author, project and used_at apply to the model.",
+            "Edit frame, size and readers on one sheet. Omitted values remain unchanged. readers replaces the local list. An empty list inherits project readers. model_title, model_author, description, prefix, project and used_at apply to the whole model.",
             object(
                 &["page"],
                 json!({
                     "page":id,"size":{"type":"string","pattern":"^A[34](x([2-9]|10))?$"},
                     "status":{"type":"string","enum":["in_progress","draft","recommended","published","custom"]},
                     "custom_status":text,"author":text,"model_author":text,"project":text,"used_at":text,
+                    "model_title":text,"description":{"type":"string","maxLength":4096},"prefix":{"type":"string","maxLength":4},
                     "created":date,"revised":date,
                     "readers":{"type":"array","maxItems":100,"items":reader}
                 }),
@@ -96,7 +97,7 @@ pub fn functions() -> Vec<Function> {
                     "page":id,"arrow":id,"name":text,"color":color,"font":font,
                     "width":{"type":"number","minimum":0.1,"maximum":50},
                     "line":{"type":"string","enum":["solid","dashed","dotted","dash_dot"]},
-                    "from_block":id,"to_block":id,"show_label":{"type":"boolean"}
+                    "from_block":id,"to_block":id,"show_label":{"type":"boolean"},"transparent":{"type":"boolean"},"leader":{"type":"boolean"}
                 }),
             ),
         ),
@@ -190,6 +191,9 @@ struct SheetChange {
     custom_status: Option<String>,
     author: Option<String>,
     model_author: Option<String>,
+    model_title: Option<String>,
+    description: Option<String>,
+    prefix: Option<String>,
     project: Option<String>,
     used_at: Option<String>,
     created: Option<String>,
@@ -200,7 +204,24 @@ struct SheetChange {
 const STATUSES_API: [&str; 5] = ["in_progress", "draft", "recommended", "published", "custom"];
 
 fn sheet(p: &mut Project, args: SheetChange) -> Result<Id> {
+    if let Some(title) = args.model_title {
+        let root = p.model(args.page).context("Лист не найден")?.root;
+        p.rename_model_entry(root, &text(&title, 160, true)?)?;
+    }
     let model = p.model_mut(args.page).context("Лист не найден")?;
+    if let Some(prefix) = args.prefix {
+        model.letter = text(&prefix, 4, true)?;
+    }
+    if let Some(description) = args.description {
+        ensure!(
+            description.chars().count() <= 4096
+                && description
+                    .chars()
+                    .all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t')),
+            "Введите описание до 4096 знаков"
+        );
+        model.description = description;
+    }
     let d = model.pages.get_mut(&args.page).context("Лист не найден")?;
     for (dest, change) in [
         (&mut d.author, args.author),
@@ -377,6 +398,8 @@ struct ArrowChange {
     width: Option<f64>,
     line: Option<String>,
     show_label: Option<bool>,
+    transparent: Option<bool>,
+    leader: Option<bool>,
     from_block: Option<Id>,
     to_block: Option<Id>,
 }
@@ -412,6 +435,12 @@ fn arrow(p: &mut Project, args: ArrowChange) -> Result<Id> {
     }
     if let Some(font) = args.font {
         apply_font(&mut a.font, font)?;
+    }
+    if let Some(flag) = args.transparent {
+        a.transparent = flag;
+    }
+    if let Some(flag) = args.leader {
+        a.leader = flag;
     }
     if let Some(visible) = args.show_label {
         a.hidden = !visible;
@@ -646,7 +675,7 @@ fn describe(d: &Page, offset: usize) -> Value {
     }));
     let arrows=d.arrows.iter().map(|a|json!({
         "arrow":a.id,"name":a.name,"from":end(a.a),"to":end(a.b),
-        "color":color(a.color),"width":a.width,"font":font(&a.font),"show_label":!a.hidden,
+        "color":color(a.color),"width":a.width,"font":font(&a.font),"show_label":!a.hidden,"transparent":a.transparent,"leader":a.leader,
         "line":match a.dash.as_str(){""=>"solid","8,5"=>"dashed","2,3"=>"dotted","10,4,2,4"=>"dash_dot",_=>"custom"}
     }));
     objects.extend(blocks.chain(arrows).skip(offset).take(COUNT));
@@ -674,7 +703,7 @@ pub(super) fn inspect(p: &Project, current: Option<Id>, args: &Value) -> Result<
     let mut result = json!({"models":p.models.iter().take(64).map(|m|{
         let pages=m.tree().into_iter().filter(|n|m.pages.contains_key(&n.id)).take(256)
             .map(|n|json!({"page":n.id,"code":n.code,"title":n.name})).collect::<Vec<_>>();
-        json!({"root":m.root,"title":m.name,"project":m.project,"model_author":m.author,"used_at":m.used_at,"pages":pages})
+        json!({"root":m.root,"title":m.name,"project":m.project,"model_author":m.author,"used_at":m.used_at,"prefix":m.letter,"pages":pages})
     }).collect::<Vec<_>>()});
     if let Some(page) = page {
         let d = p
@@ -682,6 +711,9 @@ pub(super) fn inspect(p: &Project, current: Option<Id>, args: &Value) -> Result<
             .context("Лист не найден. Вызовите inspect_diagram без параметров.")?;
         let m = p.model(page).unwrap();
         result["sheet"] = describe(d, q.offset.unwrap_or_default());
+        result["sheet"]["model_title"] = json!(m.name);
+        result["sheet"]["description"] =
+            json!(m.description.chars().take(4096).collect::<String>());
         let source = m.reader_source(d);
         result["sheet"]["readers_source"] = json!(source.id);
         if source.id != page {

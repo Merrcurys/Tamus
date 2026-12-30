@@ -113,14 +113,9 @@ fn parse(data: &[u8], current: &str, platform: Option<&str>) -> Result<Option<Re
 }
 
 fn agent(timeout: u64) -> Agent {
-    let tls = ureq::tls::TlsConfig::builder();
-    #[cfg(any(windows, target_os = "macos"))]
-    let tls = tls
-        .provider(ureq::tls::TlsProvider::NativeTls)
-        .root_certs(ureq::tls::RootCerts::PlatformVerifier);
     Agent::new_with_config(
         Agent::config_builder()
-            .tls_config(tls.build())
+            .tls_config(tamus::https::client_tls())
             .https_only(true)
             .http_status_as_error(false)
             .max_redirects(0)
@@ -277,10 +272,10 @@ pub(super) fn install(package: Package, progress: &AtomicU64) -> Result<()> {
 #[cfg(any(test, feature = "screenshot"))]
 pub(super) fn example() -> Release {
     Release{
-        version:"0.3.0".into(),
+        version:"0.3.1".into(),
         notes:"## Оформление диаграмм\n- Удобное сохранение проектов и экспорт изображений.\n- Встроенный чат и редактирование через MCP.".into(),
         url:RELEASES.into(),
-        package:Some(Package{name:"Tamus · демоверсия".into(),size:17*1024*1024,version:"0.3.0".into(),url:String::new(),sha256:String::new()}),
+        package:Some(Package{name:"Tamus · демоверсия".into(),size:17*1024*1024,version:"0.3.1".into(),url:String::new(),sha256:String::new()}),
     }
 }
 

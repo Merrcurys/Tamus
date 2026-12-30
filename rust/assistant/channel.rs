@@ -19,6 +19,8 @@ pub(super) struct Request {
     pub message: String,
     pub page: Option<Id>,
     pub attached: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<Value>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -56,7 +58,7 @@ impl Request {
         if !path.try_exists()? {
             return Ok(None);
         }
-        let req: Self = read(&path, LIMIT)?;
+        let req: Self = read(&path, LIMIT * 2)?;
         ensure!(
             req.id.len() == 32
                 && req.id.bytes().all(|c| c.is_ascii_hexdigit())
@@ -69,10 +71,25 @@ impl Request {
         Ok(Some(req))
     }
     pub(super) fn workspace(&self, dir: &Path) -> Result<Workspace> {
-        if self.attached {
+        let project = if self.attached {
             let path = snapshot(dir, &self.id);
             ensure!(path.symlink_metadata()?.is_file(), "Нет снимка проекта");
-            let project = Project::from_tamus(&storage::read_file(&path)?)?;
+            Project::from_tamus(&storage::read_file(&path)?)?
+        } else {
+            Project::empty()
+        };
+        if let Some(value) = &self.draft {
+            let mut work = Workspace::read(value.clone(), &project)?;
+            ensure!(
+                work.edits_original() == self.attached,
+                "Нет доступа к проекту для продолжения черновика"
+            );
+            if let Some(page) = self.page {
+                work.focus(page)?;
+            }
+            return Ok(work);
+        }
+        if self.attached {
             Workspace::attached(project, self.page)
         } else {
             Ok(Workspace::empty())
@@ -111,7 +128,7 @@ impl Request {
 /// action is the only way to publish a snapshot or a user message.
 pub struct Channel {
     dir: tempfile::TempDir,
-    pending: Option<String>,
+    pending: Option<(String, bool)>,
 }
 
 pub struct Received {
@@ -124,9 +141,14 @@ impl Channel {
         storage::private_directory_builder()
             .recursive(true)
             .create(parent)?;
-        let dir = tempfile::Builder::new()
-            .prefix("chat-")
-            .tempdir_in(parent)?;
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("tamus-chat-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(std::fs::Permissions::from_mode(0o700));
+        }
+        let dir = builder.tempdir_in(parent)?;
         Ok(Self { dir, pending: None })
     }
     pub fn path(&self) -> &Path {
@@ -141,7 +163,25 @@ impl Channel {
         project: Option<&Project>,
         page: Option<Id>,
     ) -> Result<()> {
+        self.send_with_draft(message, project, page, None)
+    }
+    pub fn send_with_draft(
+        &mut self,
+        message: &str,
+        project: Option<&Project>,
+        page: Option<Id>,
+        draft: Option<&Workspace>,
+    ) -> Result<()> {
         ensure!(!self.waiting(), "Дождитесь ответа или отмените запрос");
+        if let Some(w) = draft {
+            ensure!(
+                w.edits_original() == project.is_some(),
+                "Изменился доступ к проекту"
+            );
+            if let Some(p) = project {
+                w.check_base(p)?;
+            }
+        }
         ensure!(valid(message), "Введите сообщение до 24 000 байт");
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes)
@@ -150,13 +190,18 @@ impl Channel {
         let req = Request {
             id: id.clone(),
             message: message.to_owned(),
-            page: page.filter(|_| project.is_some()),
+            page: draft
+                .and_then(Workspace::page)
+                .or_else(|| page.filter(|_| project.is_some())),
+            draft: draft
+                .map(|w| -> Result<Value> { Ok(serde_json::from_slice(&w.commands()?)?) })
+                .transpose()?,
             attached: project.is_some(),
         };
         if let Some(p) = project {
             storage::write_new(&snapshot(self.path(), &id), &p.native_bytes()?)?;
         }
-        self.pending = Some(id);
+        self.pending = Some((id, project.is_some()));
         if let Err(e) = storage::write_new(&self.path().join(REQUEST), &serde_json::to_vec(&req)?) {
             self.cancel();
             return Err(e);
@@ -164,7 +209,7 @@ impl Channel {
         Ok(())
     }
     pub fn cancel(&mut self) {
-        if let Some(id) = self.pending.take() {
+        if let Some((id, _)) = self.pending.take() {
             for path in [
                 self.path().join(REQUEST),
                 snapshot(self.path(), &id),
@@ -175,7 +220,7 @@ impl Channel {
         }
     }
     pub fn receive(&mut self, current: &Project) -> Result<Option<Received>> {
-        let Some(id) = self.pending.clone() else {
+        let Some((id, attached)) = self.pending.clone() else {
             return Ok(None);
         };
         let path = response(self.path(), &id);
@@ -189,6 +234,12 @@ impl Channel {
             id == reply.id && valid(&reply.message),
             "Ответ относится к другому запросу или повреждён"
         );
+        if let Some(changes) = &reply.changes {
+            ensure!(
+                attached || changes["base"].is_null(),
+                "Агенту не предоставлен доступ к проекту"
+            );
+        }
         let draft = reply
             .changes
             .map(|v| Workspace::read(v, current))

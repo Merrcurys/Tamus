@@ -70,6 +70,11 @@ impl Workspace {
     pub fn page(&self) -> Option<Id> {
         self.focus
     }
+    pub fn focus(&mut self, page: Id) -> Result<()> {
+        ensure!(self.project.page(page).is_some(), "Лист не найден");
+        self.focus = Some(page);
+        Ok(())
+    }
     pub fn changed(&self) -> bool {
         !self.changes.commands.is_empty()
     }
@@ -111,7 +116,18 @@ impl Workspace {
             .context("Не удалось найти модель после правки")?;
         model.ensure_consistent()?;
         // Never publish a partial operation, even if inspection fails.
-        let result = actions::inspect(&next, Some(page), &json!({}))?;
+        let mut result = actions::inspect(&next, Some(page), &json!({}))?;
+        // Return new IDs explicitly even when the object falls outside the first page of inspection.
+        if let Some(d) = next.page(page) {
+            match name {
+                "add_block" => result["block"] = json!(d.blocks.last().map(|b| b.id)),
+                "connect_blocks" => result["arrow"] = json!(d.arrows.last().map(|a| a.id)),
+                "decompose_block" => {
+                    result["blocks"] = json!(d.blocks.iter().map(|b| b.id).collect::<Vec<_>>())
+                }
+                _ => {}
+            }
+        }
         let mut journal = self.changes.clone();
         journal.commands.push(Call {
             name: name.into(),
@@ -160,17 +176,23 @@ impl Workspace {
         }
         Ok(work)
     }
+    pub fn check_base(&self, project: &Project) -> Result<()> {
+        if let Some(key) = &self.changes.base {
+            ensure!(
+                *key == fingerprint(project)?,
+                "Проект изменился после создания черновика. Повторите запрос для новой версии."
+            );
+        }
+        Ok(())
+    }
     /// Apply a reviewed change set on a copy owned by the undo transaction.
     /// Detached models are imported with remapped identifiers. An attached
     /// model can only change its original document at the exact base revision.
     pub fn apply_to(&self, project: &mut Project) -> Result<Id> {
         let focus = self.focus.context("Не указан лист для открытия")?;
         ensure!(self.changed(), "В черновике пока нет изменений");
-        if let Some(key) = &self.changes.base {
-            ensure!(
-                *key == fingerprint(project)?,
-                "Проект изменился после создания черновика. Повторите запрос для новой версии."
-            );
+        if self.edits_original() {
+            self.check_base(project)?;
             let mut next = project.clone();
             for c in &self.changes.commands {
                 actions::edit(&mut next, &c.name, &c.arguments)?;
@@ -228,6 +250,7 @@ mod tests {
         let arrow = sheet["objects"][1]["arrow"].as_i64().unwrap();
         let changes = json!({"page":page,"size":"A3","status":"recommended","author":"И. Иванов",
             "model_author":"Иван Петров","project":"Магазин","used_at":"Касса",
+            "model_title":"Приём заказов","prefix":"Z","description":"Доставка",
             "created":"2026-03-16","revised":"17.03.2026","readers":[{"name":"А. Н. Петров","date":"18.03.2026"}]});
         let data = work.invoke("update_sheet", &changes).unwrap();
         assert_eq!(data["models"][0]["project"], "Магазин");
@@ -293,6 +316,9 @@ mod tests {
         let m = reopened.model(new_page).unwrap();
         m.ensure_consistent().unwrap();
         let d = &m.pages[&m.root];
+        assert_eq!(m.name, "Приём заказов");
+        assert_eq!(m.letter, "Z");
+        assert_eq!(m.description, "Доставка");
         assert_eq!(d.size, "A3");
         assert_eq!(d.readers[0].name, "А. Н. Петров");
         assert_eq!(d.author, "И. Иванов");
