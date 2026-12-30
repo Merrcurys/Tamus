@@ -1,6 +1,7 @@
 //! Lists and the inspector read the same Session selection as the drawing.
 //! Names are never keys. Only visible rows need a (potentially large) trace.
 use super::*;
+mod tree;
 use egui::{Align, Frame, Layout, ScrollArea, Sense, TopBottomPanel};
 use std::collections::BTreeMap;
 use tamus::trace::{Graph, Segment, Terminal};
@@ -14,7 +15,7 @@ pub(super) struct Board {
     pub collapsed: bool,
     pub hide_root: bool,
     pub hide_models: bool,
-    pub hide_arrows: bool,
+    pub leaves: tree::Leaves,
 }
 
 #[derive(Default)]

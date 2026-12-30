@@ -16,7 +16,6 @@ pub(super) struct Review {
     checks_open: bool,
     tree_filter: String,
     expanded: bool,
-    controls_open: bool,
 }
 
 fn property(key: &str) -> &str {
@@ -129,7 +128,6 @@ impl Review {
             checks_open: false,
             tree_filter: String::new(),
             expanded: true,
-            controls_open: true,
         }
     }
 
@@ -337,6 +335,7 @@ impl Review {
         let mut pick = None;
         let current = self.doc.page_id();
         let selected = self.doc.selected();
+        let follow = self.board.leaves.follow(&self.doc);
         ScrollArea::vertical()
             .id_salt("draft-tree")
             .auto_shrink([false, false])
@@ -364,12 +363,9 @@ impl Review {
                             }
                             let sheet =
                                 m.pages.get(&n.id).is_some_and(Page::has_content) || m.root == n.id;
-                            let active = if sheet {
-                                current == n.id && selected.is_none()
-                            } else {
-                                n.parent == current && selected == Some(Selection::Block(n.id))
-                            };
-                            if tree_row(
+                            let active = current == n.id && selected.is_none()
+                                || n.parent == current && selected == Some(Selection::Block(n.id));
+                            let row = tree_row(
                                 ui,
                                 1 + n.depth.min(5),
                                 &name,
@@ -377,9 +373,11 @@ impl Review {
                                 c.success,
                                 None,
                                 active,
-                            )
-                            .clicked()
-                            {
+                            );
+                            if follow && active && !ui.clip_rect().contains_rect(row.rect) {
+                                ui.scroll_to_rect(row.rect, Some(Align::Center));
+                            }
+                            if row.clicked() {
                                 pick = Some(if sheet {
                                     (n.id, None)
                                 } else {
@@ -389,49 +387,8 @@ impl Review {
                         }
                     }
                 }
-                if tree_row(
-                    ui,
-                    1,
-                    "Стрелки",
-                    Glyph::FolderClosed,
-                    c.amber,
-                    Some(self.controls_open),
-                    false,
-                )
-                .clicked()
-                {
-                    self.controls_open = !self.controls_open;
-                }
-                if (self.controls_open || !filter.is_empty())
-                    && let Some(page) = self.doc.page()
-                {
-                    let mut arrows = page.arrows.iter().collect::<Vec<_>>();
-                    arrows.sort_by_key(|a| objects::order(a, page.notation));
-                    for a in arrows {
-                        if !a.name.to_lowercase().contains(&filter) {
-                            continue;
-                        }
-                        let target = Selection::Arrow(a.id);
-                        let name = if a.name.trim().is_empty() {
-                            "Без названия"
-                        } else {
-                            &a.name
-                        };
-                        if tree_row(
-                            ui,
-                            2,
-                            name,
-                            Glyph::Forward,
-                            c.accent,
-                            None,
-                            selected == Some(target),
-                        )
-                        .on_hover_text(format!("{name} · #{}", a.id))
-                        .clicked()
-                        {
-                            pick = Some((current, Some(target)));
-                        }
-                    }
+                if let Some(target) = self.board.leaves.show(ui, &self.doc, &filter, follow) {
+                    pick = Some((current, Some(target)));
                 }
             });
         if let Some((page, target)) = pick {

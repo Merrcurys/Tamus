@@ -1149,7 +1149,8 @@ impl Editor {
         if self.view == View::Reports {
             self.report_tree_header(ui);
         }
-        let query = self.tree_filter.to_lowercase();
+        let query = self.tree_filter.trim().to_lowercase();
+        let reveal = diagram && self.board.leaves.follow(&self.doc);
         ui.add_space(4.);
         ScrollArea::vertical()
             .id_salt(("tree", self.view as u8))
@@ -1330,10 +1331,15 @@ impl Editor {
                             vec2(ui.available_width(), ROW_HEIGHT),
                             egui::Sense::click(),
                         );
-                        if focus_in_tree == Some(n.id) {
+                        if focus_in_tree == Some(n.id)
+                            || reveal && selected && !ui.clip_rect().contains_rect(r)
+                        {
                             ui.scroll_to_rect(r, Some(egui::Align::Center));
                         }
-                        if selected || s.hovered() {
+                        if !ui.is_rect_visible(r) && !s.has_focus() {
+                            continue;
+                        }
+                        if selected || s.hovered() || s.has_focus() {
                             ui.painter().rect_filled(
                                 r,
                                 5.,
@@ -1461,61 +1467,7 @@ impl Editor {
                     }
                 }
                 if diagram {
-                    if tree_row(
-                        ui,
-                        1,
-                        "Стрелки",
-                        Glyph::FolderClosed,
-                        palette().amber,
-                        Some(!self.board.hide_arrows),
-                        false,
-                    )
-                    .clicked()
-                    {
-                        self.board.hide_arrows = !self.board.hide_arrows;
-                    }
-                    let mut pick = None;
-                    if (!self.board.hide_arrows || !query.is_empty())
-                        && let Some(page) = self.doc.page()
-                    {
-                        let mut arrows = page.arrows.iter().collect::<Vec<_>>();
-                        arrows.sort_by_key(|a| objects::order(a, page.notation));
-                        for a in arrows {
-                            if !query.is_empty() && !a.name.to_lowercase().contains(&query) {
-                                continue;
-                            }
-                            let selection = Selection::Arrow(a.id);
-                            let name = if a.name.trim().is_empty() {
-                                "Без названия"
-                            } else {
-                                &a.name
-                            };
-                            let selected = self.doc.selection().contains(&selection);
-                            let response = ui
-                                .push_id((page.id, a.id), |ui| {
-                                    tree_row(
-                                        ui,
-                                        2,
-                                        name,
-                                        Glyph::Forward,
-                                        palette().accent,
-                                        None,
-                                        selected,
-                                    )
-                                })
-                                .inner;
-                            if response
-                                .on_hover_text(format!("{name} · #{}", a.id))
-                                .clicked()
-                            {
-                                pick = Some(selection);
-                            }
-                        }
-                        if page.arrows.is_empty() {
-                            ui.label(subtle("       На листе нет стрелок"));
-                        }
-                    }
-                    if let Some(target) = pick {
+                    if let Some(target) = self.board.leaves.show(ui, &self.doc, &query, reveal) {
                         self.doc.select(Some(target));
                         if !self.canvas.fitted() {
                             self.canvas.locate(target);
