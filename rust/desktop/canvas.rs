@@ -213,6 +213,10 @@ pub(super) fn workspace_style(zoom: f32, arrow: Option<Id>) -> render::canvas::C
         line: rgb(c.wire),
         accent: rgb(c.accent),
         green: rgb(c.success),
+        secondary: match sheet_style() {
+            render::SheetStyle::Display { secondary, .. } => secondary,
+            _ => 2,
+        },
         zoom,
         arrow,
     }
@@ -2089,6 +2093,35 @@ mod tests {
             assert_eq!(render::pdf(model, &[page]).unwrap(), pdf);
             assert_eq!(app.project().rsf().unwrap(), before);
             assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
+        }
+    }
+
+    #[test]
+    fn dfds_secondary_size_changes_only_workspace_text() {
+        let ctx = Context::default();
+        let mut p = Project::new("Обращения", Notation::Dfds);
+        let id = p.models[0].root;
+        p.add_block(id, Point::new(220., 150.), "Ответить", 1)
+            .unwrap();
+        p.page_mut(id).unwrap().blocks[0].long_name = "Принять заявку".into();
+        let model = &p.models[0];
+        let sheet = p.page(id).unwrap();
+        let svg = render::svg(model, id).unwrap();
+        let snapshot = sheet.clone();
+        let mut options = settings::Options::default();
+        for dark in [true, false] {
+            theme::activate(&ctx, dark);
+            let default = workspace_style(1., None);
+            assert_eq!(default.secondary, 2);
+            let initial = default.draw(model, sheet, 1., None, None).unwrap().0;
+            options.secondary = 5;
+            theme::screen_options(&options);
+            let adjusted = workspace_style(1., None);
+            assert_eq!(adjusted.secondary, 5);
+            let smaller = adjusted.draw(model, sheet, 1., None, None).unwrap().0;
+            assert_ne!(initial.data(), smaller.data());
+            assert_eq!(render::svg(model, id).unwrap(), svg);
+            assert_eq!(sheet, &snapshot);
         }
     }
 

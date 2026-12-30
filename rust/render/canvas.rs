@@ -14,6 +14,7 @@ pub struct CanvasStyle {
     pub line: u32,
     pub accent: u32,
     pub green: u32,
+    pub secondary: u8,
     pub zoom: f32,
     pub arrow: Option<Id>,
 }
@@ -80,7 +81,12 @@ impl CanvasStyle {
             let y = r.y + header;
             svg.line(Point::new(r.x, y), Point::new(r.max().x, y));
             let (x, v) = (r.x + 10., r.y + header * 0.5 - 6.);
-            let green = format!("#{:06x}", self.green);
+            let icon = if generated || matches!(b.fill, 0xffffff | 0xffffeb) {
+                self.green
+            } else {
+                ink
+            };
+            let green = format!("#{icon:06x}");
             svg.rect(Rect::new(x, v, 15., 12.), "none", &green, 1.);
             svg.rect(Rect::new(x + 2., v + 6., 4.5, 4.), "none", &green, 0.5);
             svg.rect(Rect::new(x + 8.5, v + 2., 4.5, 4.), "none", &green, 0.5);
@@ -99,6 +105,43 @@ impl CanvasStyle {
         svg.0.push_str("</g>");
     }
 
+    /// Keep the notation painter (external entity edges, store partition,
+    /// process numbers and DFDS roles). Only adapt an ordinary screen font
+    /// inside the existing name area. User fonts and IDs remain untouched.
+    fn symbol(
+        self,
+        svg: &mut Svg,
+        m: &Model,
+        notation: Notation,
+        b: &Block,
+        leaf: bool,
+        code: &str,
+    ) {
+        let style = svg.1;
+        svg.1 = SheetStyle::Display {
+            dark: self.dark,
+            background: self.board,
+            secondary: self.secondary,
+        };
+        let mut screen = b.clone();
+        if self.dark && b.ink == 0x20324c && matches!(b.fill, 0xeaf0ff | 0xe5f5f2 | 0xfff2d9) {
+            screen.ink = self.ink;
+        }
+        if notation == Notation::Dfd && b.font == Font::default() {
+            let width = b.rect.w - if b.kind == 1002 { 29. } else { 9. };
+            let height = b.rect.h - if b.process() { 22. } else { 8. };
+            let size = (14. / f64::from(self.zoom)).clamp(13., 17.).round();
+            let weight = i32::from(b.process());
+            let lines = b.font.family().wrap(&b.name, width.max(1.), size, weight);
+            if height >= lines.len() as f64 * size * 1.25 {
+                screen.font.size = size as i32;
+                screen.font.style = weight;
+            }
+        }
+        svg.with_font(&screen.font, |s| s.block(m, &screen, notation, leaf, code));
+        svg.1 = style;
+    }
+
     fn compose(self, m: &Model, p: &Page) -> (String, Vec<ArrowGeometry>, preview::Parts) {
         let (w, h) = (p.area().w, p.area().h + TOP + BOTTOM);
         let mut svg = Svg(
@@ -108,7 +151,7 @@ impl CanvasStyle {
             SheetStyle::Display {
                 dark: false,
                 background: self.board,
-                secondary: 0,
+                secondary: self.secondary,
             },
         );
         let mut parts = preview::Parts {
@@ -156,14 +199,7 @@ impl CanvasStyle {
                 } else {
                     String::new()
                 };
-                let style = svg.1;
-                svg.1 = SheetStyle::Display {
-                    dark: self.dark,
-                    background: self.board,
-                    secondary: 0,
-                };
-                svg.with_font(&b.font, |s| s.block(m, b, p.notation, leaf, &code));
-                svg.1 = style;
+                self.symbol(&mut svg, m, p.notation, b, leaf, &code);
             }
             parts.breaks.push(svg.0.len());
         }
