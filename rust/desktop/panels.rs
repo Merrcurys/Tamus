@@ -769,7 +769,7 @@ impl Editor {
         });
         ui.menu_button("Справка", |ui| {
             if menu(ui, "Руководство", "F1", true) {
-                self.dialog = Some(Dialog::Help(guide::Guide::new(self.view)));
+                self.open_guide();
             }
             if menu(ui, "О программе", "", true) {
                 self.dialog = Some(Dialog::About);

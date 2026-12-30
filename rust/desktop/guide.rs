@@ -259,6 +259,19 @@ impl Chapter {
     }
 }
 
+impl Editor {
+    pub(super) fn open_guide(&mut self) {
+        let view = if self.in_draft()
+            || self.view == View::Diagram && self.board.assistant && self.visible_sides().1
+        {
+            View::Chat
+        } else {
+            self.view
+        };
+        self.dialog = Some(Dialog::Help(Guide::new(view)));
+    }
+}
+
 pub(super) struct Guide {
     title: &'static str,
     search: String,
@@ -523,6 +536,22 @@ mod tests {
                 .count()
                 >= 20
         );
+    }
+
+    #[test]
+    fn assistant_in_the_inspector_has_chat_help_even_on_a_diagram() {
+        let mut editor = Editor::new(Preferences::default());
+        editor.request(Request::Demo);
+        editor.switch(View::Chat);
+        assert!(editor.view == View::Diagram);
+        for topic in [View::Chat, View::Diagram] {
+            editor.open_guide();
+            let Some(Dialog::Help(guide)) = editor.dialog.take() else {
+                panic!("Нет окна справки");
+            };
+            assert_eq!(guide.title, initial(topic));
+            editor.open_properties();
+        }
     }
 
     #[test]

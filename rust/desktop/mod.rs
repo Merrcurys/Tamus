@@ -651,7 +651,7 @@ impl Editor {
             return;
         }
         if pressed(Key::F1) && mods.is_none() {
-            self.dialog = Some(Dialog::Help(guide::Guide::new(self.view)));
+            self.open_guide();
             return;
         }
         if self.in_draft() {
