@@ -244,6 +244,40 @@ fn provider_profiles_keep_keys_and_conversations_out_of_preferences() {
 }
 
 #[test]
+fn json_mode_has_one_isolation_label_and_missing_usage_is_not_a_zero_cost() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = editing(dir.path());
+    let api = provider::Api::Compatible;
+    app.prefs.providers.push(Profile {
+        id: "test".into(),
+        name: "Тест".into(),
+        api,
+        base_url: api.example().into(),
+        json_only: true,
+        models: vec![Model::manual(api, "local-model").unwrap()],
+    });
+    app.switch(View::Chat);
+    let mut w = Window::new(&mut app, vec2(1440., 900.));
+    assert!(w.shows("JSON · изолированный черновик"));
+    assert!(!w.shows("Только черновик") && !w.shows("Доступ к проекту"));
+    app.chat.complete(
+        "Тест".into(),
+        Ok(Box::new(Answer {
+            message: "Готово".into(),
+            usage: Usage {
+                requests: 1,
+                ..Usage::default()
+            },
+            calls: 0,
+            draft: Some(order_draft()),
+        })),
+        Usage::default(),
+    );
+    w.redraw(&mut app);
+    assert!(w.shows("Провайдер не сообщил расход") && !w.shows("Токены  0"));
+}
+
+#[test]
 fn normal_messages_are_horizontal_in_light_and_dark_chat() {
     for (dark, size) in [(false, vec2(1024., 720.)), (true, vec2(1390., 872.))] {
         let temp = tempfile::tempdir().unwrap();
@@ -699,11 +733,14 @@ fn mcp_directory_configuration_copies_absolute_paths_and_skips_a_broken_proposal
     let path = inbox.join(file[0]["file"].as_str().unwrap());
     std::fs::write(&path, b"{").unwrap();
     w.click(&mut app, "Обновить список");
+    assert!(w.shows("Проверьте файл черновика"));
     w.click(&mut app, "Предпросмотр");
+    assert!(w.shows("Ошибка JSON"));
     assert!(w.shows("Не удалось открыть черновик"));
     assert!(!app.chat.has_draft());
     std::fs::write(&path, sample_plan().to_string()).unwrap();
     w.click(&mut app, "Обновить список");
+    assert!(w.shows("DFD · Приём заявок"));
     w.click(&mut app, "Предпросмотр");
     assert!(app.in_draft() && app.dialog.is_none());
     std::fs::write(path, b"{}").unwrap();

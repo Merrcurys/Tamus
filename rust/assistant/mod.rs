@@ -140,6 +140,40 @@ impl Proposal {
         Ok(results)
     }
 
+    /// Read a bounded summary for the inbox. Listing a proposal never
+    /// executes its commands or materializes a copy of the active project.
+    pub fn caption(&self, dir: &Path) -> Result<String> {
+        let input = self.read(dir)?;
+        let plan = if let Some(commands) = input.get("commands").and_then(Value::as_array) {
+            if !input["base"].is_null() {
+                return Ok(format!("Правки проекта · операций {}", commands.len()));
+            }
+            commands
+                .iter()
+                .find(|c| c["name"] == "create_diagram")
+                .map(|c| &c["arguments"])
+                .context("Нет команды создания модели")?
+        } else {
+            &input
+        };
+        let title = plan["title"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .context("Не указано название модели")?;
+        let notation = match plan["notation"].as_str() {
+            Some("idef0") => "IDEF0",
+            Some("dfd") => "DFD",
+            _ => anyhow::bail!("Неизвестная нотация модели"),
+        };
+        let title: String = title
+            .trim()
+            .chars()
+            .take(240)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        Ok(format!("{notation} · {title}"))
+    }
+
     pub fn preview(&self, dir: &Path) -> Result<Draft> {
         Draft::preview(self.read(dir)?)
     }
@@ -162,7 +196,9 @@ impl Proposal {
             .take(LIMIT + 1)
             .read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= LIMIT as usize, "Слишком большой черновик");
-        Ok(serde_json::from_slice(&bytes)?)
+        serde_json::from_slice(&bytes).map_err(|e| {
+            anyhow::anyhow!("Ошибка JSON, строка {}, столбец {}.", e.line(), e.column())
+        })
     }
 }
 
@@ -230,9 +266,11 @@ mod tests {
         std::os::unix::fs::symlink(&path, dir.join("tamus-1234567890abcdef.json")).unwrap();
         let proposals = Proposal::list(dir).unwrap();
         assert_eq!(proposals.len(), 1);
+        assert_eq!(proposals[0].caption(dir).unwrap(), "IDEF0 · Обслуживание");
         let draft = proposals[0].preview(dir).unwrap();
         fs::write(path, vec![b' '; LIMIT as usize + 1]).unwrap();
         assert!(proposals[0].preview(dir).is_err());
+        assert!(proposals[0].caption(dir).is_err());
         let mut project = Project::demo();
         let root = draft.insert(&mut project).unwrap();
         assert_eq!(project.model(root).unwrap().name, "Обслуживание");

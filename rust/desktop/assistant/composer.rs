@@ -92,8 +92,13 @@ fn statistics(ui: &mut Ui, label: &str, usage: Usage, calls: usize, compact: boo
     let summary = usage_label(usage);
     let reasoning = format!("Токены рассуждения  {}", usage.reasoning);
     let actions = format!("Вызовы функций  {calls}");
-    let caption = if compact {
-        format!("Токены  {}", usage.total())
+    let caption = if compact && usage.reports > 0 {
+        let prefix = if usage.reports < usage.requests {
+            "≥ "
+        } else {
+            ""
+        };
+        format!("Токены  {prefix}{}", usage.total())
     } else {
         summary.clone()
     };
@@ -308,6 +313,13 @@ impl Chat {
         if change {
             self.set_access(share);
         }
+        if self.active.access == Access::Revoked {
+            ui.label(subtle("Только просмотр"));
+        } else if self.active.shared() {
+            ui.label(subtle("Разрешена работа с копией").color(palette().amber));
+        } else if ui.available_width() > 112. {
+            ui.label(subtle("Только черновик"));
+        }
     }
 
     fn compose(&mut self, ui: &mut Ui, editor: &Editor) {
@@ -323,16 +335,7 @@ impl Chat {
         let locked = self.locked();
         let mut send = false;
         if !locked || self.active.shared() {
-            ui.horizontal_wrapped(|ui| {
-                self.consent(ui, editor);
-                if self.active.access == Access::Revoked {
-                    ui.label(subtle("Только просмотр"));
-                } else if self.active.shared() {
-                    ui.label(subtle("Разрешена работа с копией").color(palette().amber));
-                } else if ui.available_width() > 112. {
-                    ui.label(subtle("Только черновик"));
-                }
-            });
+            ui.horizontal_wrapped(|ui| self.consent(ui, editor));
         }
         if self.active.access == Access::Revoked {
             ui.label(subtle(

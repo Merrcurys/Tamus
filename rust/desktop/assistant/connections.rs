@@ -87,7 +87,7 @@ pub(in crate::desktop) struct Connection {
     config: Result<Config>,
     expanded: bool,
     copied: bool,
-    proposals: Vec<Proposal>,
+    proposals: Vec<(Proposal, Option<String>)>,
     issue: Option<String>,
     invalid: Option<(usize, String)>,
 }
@@ -167,8 +167,20 @@ impl Connection {
     fn refresh(&mut self, prefs: &Preferences) {
         self.invalid = None;
         self.issue = None;
-        match inbox(prefs).and_then(|dir| Proposal::list(&dir)) {
-            Ok(list) => self.proposals = list,
+        match inbox(prefs).and_then(|dir| Proposal::list(&dir).map(|list| (dir, list))) {
+            Ok((dir, list)) => {
+                self.proposals = list
+                    .into_iter()
+                    .map(|p| {
+                        let caption = if self.tab == Page::Inbox {
+                            p.caption(&dir).ok()
+                        } else {
+                            None
+                        };
+                        (p, caption)
+                    })
+                    .collect();
+            }
             Err(e) => {
                 self.proposals.clear();
                 self.issue = Some(format!("Не удалось прочитать папку черновиков. {e:#}"));
@@ -427,12 +439,14 @@ impl Connection {
         if editor.chat.busy() {
             ui.label("Дождитесь ответа или отмените запрос в чате.");
         }
-        for (i, p) in self.proposals.iter().enumerate() {
+        for (i, (p, caption)) in self.proposals.iter().enumerate() {
             ui.separator();
             let open = ui
                 .horizontal(|ui| {
                     let time = chrono::DateTime::<chrono::Local>::from(p.modified);
-                    ui.label(time.format("%d.%m.%Y %H:%M").to_string());
+                    let (_, icon) = ui.allocate_space(Vec2::splat(18.));
+                    let c = palette();
+                    glyph(ui.painter(), icon, c.amber, Glyph::File);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let open = ui
                             .add_enabled(
@@ -440,8 +454,19 @@ impl Connection {
                                 egui::Button::new("Предпросмотр"),
                             )
                             .clicked();
-                        ui.add(egui::Label::new(subtle(&p.file)).truncate())
-                            .on_hover_text(&p.file);
+                        ui.vertical(|ui| {
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().item_spacing.y = 3.;
+                            let heading = match caption {
+                                Some(text) => bold(text, 14.),
+                                None => bold("Проверьте файл черновика", 14.).color(c.amber),
+                            };
+                            let detail = format!("{} · {}", time.format("%d.%m.%Y %H:%M"), p.file);
+                            ui.add(egui::Label::new(heading).truncate())
+                                .on_hover_text(caption.as_ref().unwrap_or(&p.file));
+                            ui.add(egui::Label::new(subtle(&detail)).truncate())
+                                .on_hover_text(detail);
+                        });
                         open
                     })
                     .inner
