@@ -297,7 +297,12 @@ impl Objects {
     }
     fn list(&mut self, ui: &mut Ui, doc: &Session, writable: bool, reveal: bool) -> TableAction {
         self.sync(doc);
-        self.bounds = Some(ui.available_rect_before_wrap());
+        let room = ui.available_rect_before_wrap();
+        let reveal = reveal
+            || self
+                .bounds
+                .is_some_and(|prev| prev.height() > room.height() + 1.);
+        self.bounds = Some(room);
         let mut action = TableAction::None;
         let h = ROW_HEIGHT;
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -310,10 +315,11 @@ impl Objects {
         let w = head.width();
         let col0 = (w * 0.055).clamp(28., 45.);
         let rest = w - col0;
+        let name_width = if self.blocks { 0.36 } else { 0.27 };
         let cols = [
             0.,
             col0,
-            col0 + rest * 0.27,
+            col0 + rest * name_width,
             col0 + rest * 0.515,
             col0 + rest * 0.76,
             w,
@@ -674,12 +680,15 @@ impl Board {
         }
         let height = ctx.available_rect().height();
         let min = if self.collapsed { TAB_HEIGHT } else { 102. };
+        // Preserve the user's two heights independently. Otherwise a panel
+        // dragged on a large display can cover the drawing after a resize.
+        let short = height < 600.;
         let max = if self.collapsed {
             TAB_HEIGHT
         } else {
-            (height * 0.54).max(min)
+            (height * if short { 0.42 } else { 0.54 }).max(min)
         };
-        TopBottomPanel::bottom(egui::Id::new(("sheet-objects", self.collapsed)))
+        TopBottomPanel::bottom(egui::Id::new(("sheet-objects", self.collapsed, short)))
             .resizable(!self.collapsed)
             .default_height(if self.collapsed {
                 TAB_HEIGHT
@@ -694,6 +703,11 @@ impl Board {
             )
     }
     pub(super) fn header(&mut self, ui: &mut Ui, checking: &mut bool) {
+        // The size stored by egui comes from the actual content rect.
+        // Keep it when switching to an empty list or a short validation message.
+        if !self.collapsed {
+            ui.set_min_height(ui.available_height());
+        }
         ui.spacing_mut().item_spacing.y = 0.;
         ui.allocate_ui_with_layout(
             vec2(ui.available_width(), TAB_HEIGHT),
@@ -932,6 +946,32 @@ mod tests {
         assert!(app.board.objects.blocks);
         assert_eq!(app.canvas.scale, zoom);
         assert_eq!(app.project().rsf().unwrap(), rsf);
+        assert!(app.doc.can_undo().is_none() && !app.doc.dirty());
+    }
+
+    #[test]
+    fn short_window_and_empty_check_results_preserve_the_normal_table_height() {
+        let mut app = order_sheet();
+        let large = vec2(1440., 900.);
+        let mut w = Window::new(&mut app, large);
+        let table = app.board.objects.bounds.unwrap();
+        assert!(table.height() > 200.);
+        w.click(&mut app, "Проверка");
+        assert!(w.shows("На этом листе ошибок нет"));
+        w.click(&mut app, "Стрелки");
+        assert_eq!(app.board.objects.bounds.unwrap(), table);
+        w.resize(&mut app, vec2(820., 560.));
+        let short = app.board.objects.bounds.unwrap();
+        assert!(short.height() < 150. && short.height() > 95.);
+        assert!(app.canvas.scale > 0.45);
+        assert_eq!(app.visible_sides(), (true, false));
+        app.switch(View::Chat);
+        w.redraw(&mut app);
+        assert_eq!(app.visible_sides(), (false, true));
+        w.resize(&mut app, large);
+        app.open_properties();
+        w.redraw(&mut app);
+        assert_eq!(app.board.objects.bounds.unwrap(), table);
         assert!(app.doc.can_undo().is_none() && !app.doc.dirty());
     }
 

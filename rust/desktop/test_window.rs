@@ -51,6 +51,10 @@ impl Window {
         window.redraw(app);
         window
     }
+    pub(super) fn resize(&mut self, app: &mut Editor, size: Vec2) {
+        self.size = size;
+        self.redraw(app);
+    }
     fn input(&mut self, app: &mut Editor, events: Vec<Event>, modifiers: Modifiers) {
         self.render(app, events, modifiers);
     }

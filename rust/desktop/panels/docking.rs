@@ -248,7 +248,11 @@ impl Editor {
         let width = ctx.screen_rect().width();
         let (id, small, normal, min, max, narrow, x, y) = if p.right() && self.board.assistant {
             (
-                "assistant",
+                if self.compact {
+                    "small assistant"
+                } else {
+                    "assistant"
+                },
                 340.,
                 (width * 0.332).clamp(340., 460.),
                 316.,
