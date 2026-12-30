@@ -1,5 +1,6 @@
 //! MCP over stdio. One UTF-8 JSON-RPC message per line, no diagnostics on stdout.
 //! The 2026 revision is stateless. Earlier clients negotiate once per process.
+use super::session::Session;
 use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 use std::path::Path;
@@ -36,11 +37,12 @@ fn invalid(code: i32, message: &str) -> Value {
 
 type RpcResult = Result<Value, Value>;
 
-fn call(directory: &Path, params: &Value, version: &str) -> RpcResult {
+fn call(session: &mut Session<'_>, params: &Value, version: &str) -> RpcResult {
     let Some(name) = params["name"].as_str() else {
         return Err(error(-32602, "Укажите имя инструмента"));
     };
-    if !super::tools()
+    if !session
+        .tools()
         .as_array()
         .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == name))
     {
@@ -53,7 +55,7 @@ fn call(directory: &Path, params: &Value, version: &str) -> RpcResult {
     }
     // Malformed RPCs fail above. A tool's own validation feedback goes back
     // to the model, so it can correct its arguments and try again.
-    match super::call_tool(directory, name, arguments) {
+    match session.call(name, arguments) {
         Ok(data) => {
             let mut result = json!({
                 "content":[{"type":"text","text":data.to_string()}],
@@ -98,7 +100,7 @@ impl Handshake {
         }))
     }
 
-    fn dispatch(&mut self, directory: &Path, method: &str, params: &Value) -> RpcResult {
+    fn dispatch(&mut self, session: &mut Session<'_>, method: &str, params: &Value) -> RpcResult {
         let meta = &params["_meta"];
         let version = if let Some(requested) = meta.get(VERSION) {
             if !requested.is_string() || !meta[CAPABILITIES].is_object() {
@@ -140,9 +142,9 @@ impl Handshake {
                         "У списка инструментов нет следующей страницы",
                     ));
                 }
-                json!({"tools":super::tools()})
+                json!({"tools":session.tools()})
             }
-            "tools/call" => call(directory, params, version)?,
+            "tools/call" => call(session, params, version)?,
             _ => return Err(error(-32601, "Неизвестный метод MCP")),
         };
         if version == CURRENT {
@@ -152,7 +154,7 @@ impl Handshake {
         Ok(result)
     }
 
-    fn handle(&mut self, directory: &Path, message: &Value) -> Option<Value> {
+    fn handle(&mut self, session: &mut Session<'_>, message: &Value) -> Option<Value> {
         let Some(method) = message["method"]
             .as_str()
             .filter(|_| message["jsonrpc"] == "2.0")
@@ -184,7 +186,7 @@ impl Handshake {
         if !valid {
             reply["error"] = error(-32602, "Параметры должны быть объектом");
         } else {
-            match self.dispatch(directory, method, params) {
+            match self.dispatch(session, method, params) {
                 Ok(result) => reply["result"] = result,
                 Err(e) => reply["error"] = e,
             }
@@ -193,11 +195,18 @@ impl Handshake {
     }
 }
 
-pub fn serve(
+pub fn serve(input: impl BufRead, output: impl Write, directory: &Path) -> anyhow::Result<()> {
+    serve_project(input, output, directory, None, None)
+}
+
+pub fn serve_project(
     mut input: impl BufRead,
     mut output: impl Write,
     directory: &Path,
+    project: Option<&Path>,
+    channel: Option<&Path>,
 ) -> anyhow::Result<()> {
+    let mut session = Session::new(directory, project, channel)?;
     let mut state = Handshake::Start;
     let mut line = Vec::new();
     loop {
@@ -236,7 +245,7 @@ pub fn serve(
                 {
                     let mut first = true;
                     for message in batch {
-                        if let Some(reply) = state.handle(directory, &message) {
+                        if let Some(reply) = state.handle(&mut session, &message) {
                             output.write_all(if first { b"[" } else { b"," })?;
                             serde_json::to_writer(&mut output, &reply)?;
                             first = false;
@@ -248,7 +257,7 @@ pub fn serve(
                     output.write_all(b"]")?;
                 }
                 Ok(message) => {
-                    let Some(reply) = state.handle(directory, &message) else {
+                    let Some(reply) = state.handle(&mut session, &message) else {
                         continue;
                     };
                     serde_json::to_writer(&mut output, &reply)?;
@@ -335,7 +344,10 @@ mod tests {
         assert_eq!(replies[1]["result"]["capabilities"]["tools"], json!({}));
         assert!(replies[2]["error"].is_object());
         assert_eq!(replies[3]["id"], "список");
-        assert_eq!(replies[3]["result"]["tools"], super::super::tools());
+        assert_eq!(
+            replies[3]["result"]["tools"],
+            super::super::session::tools(false)
+        );
         let result = &replies[4]["result"];
         assert_eq!(result["isError"], false);
         let parsed: Value =

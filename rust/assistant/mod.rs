@@ -1,6 +1,12 @@
-//! Both the stdio MCP service and the editor build a fresh model using
-//! the same small, declarative language. No tool accepts a file path,
-//! reads an existing model or has access to the editor's API key.
+//! Local, validated diagram edits shared by model APIs and the stdio MCP service.
+//! The host selects any input project and output directory. Tools never take
+//! paths, read provider keys or overwrite documents.
+mod actions;
+pub mod channel;
+mod session;
+mod workspace;
+pub use actions::{Function, functions};
+pub use workspace::Workspace;
 pub mod mcp;
 pub mod plan;
 #[cfg(feature = "desktop")]
@@ -51,18 +57,26 @@ impl Draft {
             .filter(|i| i.severity == Severity::Error)
             .count()
     }
-    fn report(&self) -> Value {
-        let model = &self.project.models[0];
-        let pages = printing::sheets(model).into_iter().map(|n| {
+}
+
+fn report(project: &Project, issues: &[Issue], notation: &Value) -> Value {
+    let model = &project.models[0];
+    let errors = issues
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .count();
+    let pages = printing::sheets(model)
+        .into_iter()
+        .map(|n| {
             let page = &model.pages[&n.id];
             json!({"page":n.id,"code":n.code,"blocks":page.blocks.len(),"flows":page.arrows.len()})
-        }).collect::<Vec<_>>();
-        json!({
-            "title":model.name, "notation":self.plan["notation"], "pages":pages,
-            "errors":self.errors(), "hints":self.issues.len()-self.errors(), "issues": self.issues,
-            "review":"Смысловую корректность проверьте вручную."
         })
-    }
+        .collect::<Vec<_>>();
+    json!({
+        "title":model.name, "notation":notation, "pages":pages,
+        "errors":errors,"hints":issues.len()-errors,"issues":issues,
+        "review":"Смысловую корректность проверьте вручную."
+    })
 }
 
 /// A host can override the output directory on its command line. The agent
@@ -79,55 +93,23 @@ pub fn output_directory(dir: Option<PathBuf>) -> Result<PathBuf> {
     Ok(std::env::current_dir()?.join("tamus-diagrams"))
 }
 
-fn tools() -> Value {
-    let schema = plan::schema();
-    let mut list = Vec::new();
-    for (name, title, description) in [
-        (
-            "preview_diagram",
-            "Проверить схему",
-            "Build an editable IDEF0 or Gane–Sarson DFD model in memory. Get validation issues and page counts. No writes. Fix errors before submitting.",
-        ),
-        (
-            "propose_diagram",
-            "Предложить модель в Tamus",
-            "Send a draft to the Tamus desktop inbox. The user can preview it and add it as one undoable operation. Does not change the open project.",
-        ),
-        (
-            "create_diagram",
-            "Создать проект RSF",
-            "Save a new standalone editable Tamus .rsf in the host-selected directory. Never overwrites. Resolve structural errors with preview_diagram first.",
-        ),
-    ] {
-        list.push(json!({"name":name, "title":title,"description":description, "inputSchema":schema,
-          "annotations":{"readOnlyHint": name=="preview_diagram","destructiveHint":false,"idempotentHint":name=="preview_diagram","openWorldHint":false}
-        }));
+fn preview(directory: &Path, arguments: &Value, send: bool) -> Result<Value> {
+    let draft = Draft::preview(arguments.clone())?;
+    let mut report = report(&draft.project, &draft.issues, &arguments["notation"]);
+    if send {
+        report["file"] = json!(output(directory, "json", &serde_json::to_vec(arguments)?)?);
     }
-    Value::Array(list)
+    Ok(report)
 }
 
-fn call_tool(directory: &Path, name: &str, arguments: &Value) -> Result<Value> {
-    let draft = Draft::preview(arguments.clone())?;
-    let mut report = draft.report();
-    let (ext, bytes) = match name {
-        "preview_diagram" => return Ok(report),
-        "create_diagram" => {
-            if draft.errors() != 0 {
-                anyhow::bail!("Исправьте схему перед записью RSF. {}", report["issues"]);
-            }
-            ("rsf", draft.project.rsf()?)
-        }
-        "propose_diagram" => ("json", serde_json::to_vec(arguments)?),
-        _ => anyhow::bail!("Инструмент не поддерживается"),
-    };
+fn output(directory: &Path, ext: &str, bytes: &[u8]) -> Result<String> {
     storage::private_directory_builder()
         .recursive(true)
         .create(directory)
         .context("Не удалось создать папку для схем")?;
     let file = format!("{PREFIX}{:016x}.{ext}", fastrand::u64(..));
-    storage::write_new(&directory.join(&file), &bytes).context("Не удалось записать схему")?;
-    report["file"] = json!(file);
-    Ok(report)
+    storage::write_new(&directory.join(&file), bytes).context("Не удалось записать схему")?;
+    Ok(file)
 }
 
 pub struct Proposal {
@@ -159,6 +141,14 @@ impl Proposal {
     }
 
     pub fn preview(&self, dir: &Path) -> Result<Draft> {
+        Draft::preview(self.read(dir)?)
+    }
+
+    pub fn workspace(&self, dir: &Path, current: &Project) -> Result<Workspace> {
+        Workspace::read(self.read(dir)?, current)
+    }
+
+    fn read(&self, dir: &Path) -> Result<Value> {
         use std::io::Read;
         ensure!(proposal_file(&self.file), "Неверное имя черновика");
         let path = dir.join(&self.file);
@@ -172,7 +162,7 @@ impl Proposal {
             .take(LIMIT + 1)
             .read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= LIMIT as usize, "Слишком большой черновик");
-        Draft::preview(serde_json::from_slice(&bytes)?)
+        Ok(serde_json::from_slice(&bytes)?)
     }
 }
 
@@ -186,6 +176,10 @@ fn proposal_file(file: &str) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    fn call_tool(dir: &Path, name: &str, args: &Value) -> Result<Value> {
+        session::Session::new(dir, None, None)?.call(name, args)
+    }
 
     fn order() -> Value {
         json!({"notation":"idef0","title":"Обслуживание",
@@ -213,7 +207,7 @@ mod tests {
             let item = call_tool(dir, "create_diagram", &order()).unwrap();
             let path = dir.join(item["file"].as_str().unwrap());
             assert_eq!(path.parent(), Some(dir.as_path()));
-            let saved = Project::from_rsf(&fs::read(&path).unwrap()).unwrap();
+            let saved = Project::from_tamus(&fs::read(&path).unwrap()).unwrap();
             assert_eq!(saved.models[0].name, "Обслуживание");
             // A missing separate input calls for review, but permits saving.
             assert_eq!(preview["hints"], 1);

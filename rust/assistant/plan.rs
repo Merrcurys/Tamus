@@ -235,7 +235,7 @@ fn add_block(p: &mut Project, page: Id, name: &str, kind: Kind, rect: Rect) -> R
     Ok(id)
 }
 
-fn boundary(block: Id, side: Side) -> [End; 2] {
+pub(super) fn boundary(block: Id, side: Side) -> [End; 2] {
     let port = End::Block(block, side, 0.5);
     let border = End::Border(side, 0.5);
     if side == Side::Right {
@@ -245,7 +245,7 @@ fn boundary(block: Id, side: Side) -> [End; 2] {
     }
 }
 
-fn facing(notation: Notation, displacement: Point) -> (Side, Side) {
+pub(super) fn facing(notation: Notation, displacement: Point) -> (Side, Side) {
     use Side::*;
     if notation == Notation::Idef0 {
         (Right, Left)
@@ -264,7 +264,7 @@ fn facing(notation: Notation, displacement: Point) -> (Side, Side) {
 
 // Sort the sockets on each side by the peer's projection. For an interface,
 // place the frame end opposite the final socket to avoid unnecessary bends.
-fn spread(page: &mut Page) {
+pub(super) fn spread(page: &mut Page) {
     let area = page.area();
     let mut groups = BTreeMap::<_, Vec<_>>::new();
     for (index, arrow) in page.arrows.iter().enumerate() {

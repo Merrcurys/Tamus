@@ -151,11 +151,17 @@ impl TransferFlags {
 // even --version. Flattening keeps the public command line unchanged.
 #[derive(Subcommand)]
 enum Command {
-    /// Запустить MCP-сервер для создания схем через стандартные потоки ввода и вывода
+    /// Запустить MCP-сервер для создания и редактирования схем через стандартные потоки ввода и вывода
     Mcp {
-        /// Каталог новых файлов RSF и предложений для редактора
+        /// Каталог новых проектов и предложений для редактора
         #[arg(long)]
         output_dir: Option<PathBuf>,
+        /// Открыть копию проекта для редактирования без перезаписи исходника
+        #[arg(long, conflicts_with = "channel")]
+        project: Option<PathBuf>,
+        /// Временная папка чата, созданная редактором Tamus
+        #[arg(long)]
+        channel: Option<PathBuf>,
     },
     /// Обмен выбранными классификаторами через RSF
     Catalogs {
@@ -731,9 +737,19 @@ mod cli_tests;
 
 fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
     match cli.cmd {
-        Some(Command::Mcp { output_dir }) => {
+        Some(Command::Mcp {
+            output_dir,
+            project,
+            channel,
+        }) => {
             let dir = tamus::assistant::output_directory(output_dir)?;
-            tamus::assistant::mcp::serve(std::io::stdin().lock(), &mut output_stream, &dir)
+            tamus::assistant::mcp::serve_project(
+                std::io::stdin().lock(),
+                &mut output_stream,
+                &dir,
+                project.as_deref(),
+                channel.as_deref(),
+            )
         }
         Some(Command::Catalogs { action }) => action.run(&mut output_stream),
         Some(Command::Print(job)) => job.run(&mut output_stream),
