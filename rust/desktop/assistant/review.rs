@@ -11,6 +11,8 @@ pub(super) struct Review {
     pages: Vec<(Id, String)>,
     issues: Vec<Issue>,
     checking: bool,
+    current_issue: Option<usize>,
+    reveal_issue: bool,
     details: bool,
     plan_open: bool,
     checks_open: bool,
@@ -121,6 +123,8 @@ impl Review {
             canvas: Canvas::default(),
             board: objects::Board::default(),
             checking: false,
+            current_issue: None,
+            reveal_issue: false,
             from_inbox: false,
             entry_count: 0,
             details: false,
@@ -179,12 +183,23 @@ impl Review {
             )
         }
     }
-    fn issue_list(&mut self, ui: &mut Ui) {
+    fn show_issue(&mut self, index: usize) {
+        let issue = &self.issues[index];
+        let selection = self
+            .doc
+            .project()
+            .page(issue.page)
+            .and_then(|p| checks::target(p, issue));
+        self.select(issue.page, selection);
+        self.current_issue = Some(index);
+        self.reveal_issue = true;
+    }
+    fn issue_list(&mut self, ui: &mut Ui, panel: bool) {
         let mut target = None;
         if self.issues.is_empty() {
             ui.colored_label(palette().ocean, "Структурных ошибок не обнаружено");
         }
-        for issue in &self.issues {
+        for (i, issue) in self.issues.iter().enumerate() {
             let color = if issue.severity == Severity::Error {
                 palette().danger
             } else {
@@ -196,26 +211,23 @@ impl Review {
                 self.page_name(issue.page),
                 issue.message
             );
-            if ui
+            let selected = self.current_issue == Some(i);
+            let row = ui
                 .add(
-                    egui::Button::new(RichText::new(text).color(color).size(13.))
-                        .frame(false)
+                    egui::Button::selectable(selected, RichText::new(text).color(color).size(13.))
                         .wrap(),
                 )
-                .on_hover_text(issue.rule.advice())
-                .clicked()
-            {
-                target = Some((
-                    issue.page,
-                    self.doc
-                        .project()
-                        .page(issue.page)
-                        .and_then(|p| checks::target(p, issue)),
-                ));
+                .on_hover_text(issue.rule.advice());
+            if panel && selected && self.reveal_issue {
+                row.scroll_to_me(Some(Align::Center));
+                self.reveal_issue = false;
+            }
+            if row.clicked() {
+                target = Some(i);
             }
         }
-        if let Some((page, s)) = target {
-            self.select(page, s);
+        if let Some(i) = target {
+            self.show_issue(i);
         }
         ui.label(subtle("Смысл диаграммы проверьте вручную."));
     }
@@ -459,7 +471,7 @@ impl Review {
                     .show(ui, |ui| {
                         Frame::NONE
                             .inner_margin(10)
-                            .show(ui, |ui| self.issue_list(ui));
+                            .show(ui, |ui| self.issue_list(ui, true));
                     });
             } else if let Some(target) = self.board.read_only_list(ui, &self.doc) {
                 self.select(self.doc.page_id(), Some(target));
@@ -574,13 +586,7 @@ impl Chat {
             r.read_only_properties(ui);
         }
     }
-    pub(in crate::desktop) fn check_draft(&mut self) {
-        if let Some(r) = &mut self.review {
-            r.checking = true;
-            r.details = false;
-        }
-    }
-    pub(in crate::desktop) fn draft_status(&mut self, ui: &mut Ui) {
+    pub(in crate::desktop) fn draft_status(&mut self, ui: &mut Ui, focus: &mut bool) {
         let Some(r) = &mut self.review else { return };
         ui.horizontal_centered(|ui| {
             let c = if r.errors() > 0 {
@@ -591,7 +597,9 @@ impl Chat {
                 palette().amber
             };
             if command(ui, Glyph::Check, "Черновик", &r.outcome(), c, false).clicked() {
-                r.checking = !r.checking;
+                r.checking = *focus || !r.checking;
+                *focus = false;
+                r.details = false;
             }
             ui.separator();
             ui.label(r.notation());
@@ -603,7 +611,12 @@ impl Chat {
             }
         });
     }
-    pub(in crate::desktop) fn draft_keys(&mut self, ctx: &Context, mods: egui::Modifiers) {
+    pub(in crate::desktop) fn draft_keys(
+        &mut self,
+        ctx: &Context,
+        mods: egui::Modifiers,
+        focus: &mut bool,
+    ) {
         let key = |k| ctx.input(|i| i.key_pressed(k));
         if mods.command && key(Key::W) {
             self.show_project();
@@ -615,8 +628,13 @@ impl Chat {
                 r.details = false;
                 r.doc.select(None);
             }
-            if key(Key::F8) {
+            if key(Key::F8) && !mods.command && !mods.alt {
+                *focus = false;
                 r.checking = true;
+                r.details = false;
+                if let Some(i) = checks::next_issue(r.current_issue, r.issues.len(), mods.shift) {
+                    r.show_issue(i);
+                }
             }
             if key(Key::PageUp)
                 && let Some(parent) = r
@@ -676,6 +694,14 @@ impl Chat {
 }
 
 impl Editor {
+    pub(in crate::desktop) fn check_draft(&mut self) {
+        if let Some(r) = &mut self.chat.review {
+            self.board.focus = false;
+            r.checking = true;
+            r.details = false;
+        }
+    }
+
     pub(in crate::desktop) fn in_draft(&self) -> bool {
         self.view == View::Diagram && self.chat.screen == Screen::Review && self.chat.has_draft()
     }
@@ -805,7 +831,7 @@ impl Review {
         let outcome = self.outcome();
         step(ui, &mut self.checks_open, &outcome, color);
         if self.checks_open {
-            self.issue_list(ui);
+            self.issue_list(ui, false);
         }
         ui.add_space(2.);
         action

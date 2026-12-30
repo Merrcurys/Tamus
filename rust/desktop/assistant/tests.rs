@@ -481,6 +481,48 @@ fn card_canvas_and_read_only_preview_keep_the_real_project_and_undo_separate() {
 }
 
 #[test]
+fn draft_f8_cycles_real_issues_in_both_directions_without_touching_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut app = editing(temp.path());
+    let mut draft = Workspace::empty();
+    draft
+        .invoke(
+            "create_diagram",
+            &json!({
+                "notation": "idef0",
+                "title": "Проверка документа",
+                "blocks": [{"id":"p","name":"Проверить документ"}],
+                "flows": [{"from":"@mechanism","to":"p","name":"Специалист"}]
+            }),
+        )
+        .unwrap();
+    let issues = draft.issues();
+    assert!(issues.len() >= 2);
+    app.switch(View::Chat);
+    complete_draft(&mut app.chat, "Проверить", draft);
+    let mut w = Window::new(&mut app, vec2(1280., 800.));
+    for (shift, n) in [(false, 0), (true, issues.len() - 1), (false, 0), (false, 1)] {
+        app.board.focus = true;
+        w.key(
+            &mut app,
+            Key::F8,
+            egui::Modifiers {
+                shift,
+                ..Default::default()
+            },
+        );
+        let r = app.chat.review.as_ref().unwrap();
+        assert!(!app.board.focus && w.shows(&issues[n].message));
+        assert_eq!(r.doc.page_id(), issues[n].page);
+        assert_eq!(
+            r.doc.selected(),
+            checks::target(r.doc.page().unwrap(), &issues[n])
+        );
+    }
+    assert!(app.doc.selected().is_none() && !app.doc.dirty() && app.doc.can_undo().is_none());
+}
+
+#[test]
 fn refinement_can_return_to_the_reviewed_version_without_resending_discarded_turns() {
     let temp = tempfile::tempdir().unwrap();
     let mut app = editing(temp.path());

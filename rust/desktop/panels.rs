@@ -438,7 +438,7 @@ impl Editor {
             .clicked()
             {
                 if draft {
-                    self.chat.check_draft();
+                    self.check_draft();
                 } else {
                     self.switch(View::Issues);
                 }
@@ -458,7 +458,7 @@ impl Editor {
                         self.chat.show_project();
                     }
                     if menu(ui, "Проверка черновика", "", true) {
-                        self.chat.check_draft();
+                        self.check_draft();
                     }
                     if menu(ui, "Настройки Tamus…", "Ctrl+,", true) {
                         self.open_settings();
@@ -1504,13 +1504,13 @@ impl Editor {
 
     fn status_bar(&mut self, ui: &mut Ui) {
         if self.in_draft() {
-            self.chat.draft_status(ui);
+            self.chat.draft_status(ui, &mut self.board.focus);
             return;
         }
         ui.horizontal_centered(|ui| {
             if self.view == View::Diagram && self.doc.page().is_some() {
                 self.checks.refresh(&self.doc);
-                self.checks.badge(ui);
+                self.checks.badge(ui, &mut self.board.focus);
                 ui.separator();
             }
             if self.view == View::Diagram

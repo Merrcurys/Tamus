@@ -656,7 +656,7 @@ impl Editor {
         let id = r.doc.page().unwrap().blocks[1].id;
         r.select(r.doc.page_id(), Some(Selection::Block(id)));
         if view == "assistant-review" {
-            self.chat.check_draft();
+            self.check_draft();
         }
     }
 }

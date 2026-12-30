@@ -656,7 +656,7 @@ impl Editor {
         }
         if self.in_draft() {
             if !ctx.wants_keyboard_input() {
-                self.chat.draft_keys(ctx, mods);
+                self.chat.draft_keys(ctx, mods, &mut self.board.focus);
             }
             return;
         }
@@ -1831,8 +1831,9 @@ mod tests {
             (false, block),
             (true, arrow),
         ] {
+            app.board.focus = true;
             key(&ctx, &mut app, Key::F8, Modifiers { shift, ..mods });
-            assert!(app.checks.open);
+            assert!(app.checks.open && !app.board.focus);
             assert_eq!(app.doc.selected(), expected);
         }
         let mut w = test_window::Window::new(&mut app, vec2(1250., 780.));
@@ -1870,10 +1871,11 @@ mod tests {
             }
         };
         advance(&mut app);
+        app.board.focus = true;
         let button = pos2(68., 764.);
         click(&ctx, &mut app, button);
         advance(&mut app);
-        assert!(app.checks.open);
+        assert!(app.checks.open && !app.board.focus);
         let mut w = test_window::Window::new(&mut app, vec2(1250., 780.));
         w.click(&mut app, "Блок");
         assert_eq!(app.doc.selected(), Some(Selection::Block(block)));

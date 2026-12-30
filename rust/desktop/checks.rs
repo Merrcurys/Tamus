@@ -69,7 +69,7 @@ impl Sheet {
         }
     }
 
-    pub fn badge(&mut self, ui: &mut Ui) {
+    pub fn badge(&mut self, ui: &mut Ui, focus: &mut bool) {
         let ok = self.rows.is_empty();
         let hints_only = !ok && self.rows[0].severity == Severity::Hint;
         let (label, color) = if ok {
@@ -85,11 +85,14 @@ impl Sheet {
         let (r, response) =
             ui.allocate_exact_size(vec2(galley.size().x + 56., 26.), egui::Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
+        let mut visible = self.open && !*focus;
         if response.clicked() {
-            self.open = !self.open;
+            visible = !visible;
+            self.open = visible;
+            *focus = false;
         }
         let p = ui.painter();
-        if self.open || response.hovered() {
+        if visible || response.hovered() {
             p.rect_filled(r, 5., color.gamma_multiply(0.10));
         }
         let center = r.left_center() + vec2(14., 0.);
@@ -104,14 +107,14 @@ impl Sheet {
             color,
         );
         let c = r.right_center() - vec2(12., 0.);
-        let y = if self.open { -2. } else { 2. };
+        let y = if visible { -2. } else { 2. };
         p.line(
             vec![c + vec2(-4., y), c - vec2(0., y), c + vec2(4., y)],
             Stroke::new(1.5_f32, color),
         );
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(if self.open {
+            .on_hover_text(if visible {
                 "Свернуть проверку листа"
             } else {
                 "Открыть проверку листа  ·  F8 — следующее замечание\nСмысловую корректность диаграммы проверьте вручную."
@@ -155,19 +158,25 @@ fn tip(issue: &Issue) -> String {
     )
 }
 
+pub(super) fn next_issue(current: Option<usize>, count: usize, backwards: bool) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    Some(match (current, backwards) {
+        (Some(i), true) => (i + count - 1) % count,
+        (Some(i), false) => (i + 1) % count,
+        (None, true) => count - 1,
+        (None, false) => 0,
+    })
+}
+
 impl Editor {
     pub(super) fn step_issue(&mut self, backwards: bool) {
+        self.board.focus = false;
         self.checks.open = true;
         self.checks.refresh(&self.doc);
-        let count = self.checks.rows.len();
-        if count == 0 {
+        let Some(i) = next_issue(self.checks.current, self.checks.rows.len(), backwards) else {
             return;
-        }
-        let i = match (self.checks.current, backwards) {
-            (Some(i), true) => (i + count - 1) % count,
-            (Some(i), false) => (i + 1) % count,
-            (None, true) => count - 1,
-            (None, false) => 0,
         };
         self.jump_issue(self.checks.rows[i].clone(), false);
         self.checks.scroll = true;
