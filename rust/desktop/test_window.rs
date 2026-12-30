@@ -282,3 +282,55 @@ impl Window {
         self.redraw(app);
     }
 }
+
+/// A one-point change in the height of the print toolbar can resample
+/// the whole page. Compare the actual paper texture's placement against
+/// the previous editor spacing, including fractional display scales.
+#[test]
+fn print_paper_placement_is_independent_of_editor_density_and_theme() {
+    use super::{Preferences, Request};
+    use eframe::egui::{Theme, pos2, vec2};
+    let mut app = Editor::new(Preferences::default());
+    app.request(Request::Example(tamus::templates::Example::Order));
+    let page = app.doc.page_id();
+    let mut w = Window::new(&mut app, vec2(1440., 900.));
+    w.key(&mut app, Key::P, Modifiers::COMMAND);
+    let paper = |app: &mut Editor, w: &mut Window, padding: Vec2, dpi: f32, dark: bool| {
+        for theme in [Theme::Light, Theme::Dark] {
+            w.ctx
+                .style_mut_of(theme, |s| s.spacing.button_padding = padding);
+        }
+        app.prefs.dark = dark;
+        let mut bounds = None;
+        for _ in 0..4 {
+            let mut input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, w.size)),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&input.viewport_id)
+                .unwrap()
+                .native_pixels_per_point = Some(dpi);
+            let frame = w.ctx.run(input, |ctx| app.frame(ctx));
+            let manager = w.ctx.tex_manager();
+            let textures = manager.read();
+            bounds = frame.shapes.iter().find_map(|s| {
+                let Shape::Mesh(mesh) = &s.shape else {
+                    return None;
+                };
+                let meta = textures.meta(mesh.texture_id)?;
+                (meta.name == format!("paper-{page}")).then_some(mesh.calc_bounds())
+            });
+        }
+        bounds.expect("В окне печати нет изображения листа")
+    };
+    for dpi in [1., 1.25, 1.5] {
+        let expected = paper(&mut app, &mut w, vec2(9., 5.), dpi, false);
+        assert!(expected.contains(pos2(900., 460.)) && expected.width() > 730.);
+        for dark in [false, true] {
+            let actual = paper(&mut app, &mut w, vec2(8., 4.), dpi, dark);
+            assert_eq!(actual, expected);
+        }
+    }
+}

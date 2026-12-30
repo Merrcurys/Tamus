@@ -970,7 +970,12 @@ impl Editor {
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }
-                Dialog::Print=>{keep=self.print_dialog(ui);}
+                Dialog::Print=>{
+                    // Button height determines the area left to fit the paper.
+                    // Keep the original subpixel placement at every DPI.
+                    ui.spacing_mut().button_padding = vec2(9., 5.);
+                    keep = self.print_dialog(ui);
+                }
                 Dialog::H2(f)=>{keep=self.h2_dialog(ui,f);}
                 Dialog::CheckCopy(f)=>{keep=f.show(ui,self.doc.revision());}
                 Dialog::RamusCopy(f)=>{keep=self.ramus_copy_dialog(ui,f);}
