@@ -602,6 +602,7 @@ impl Editor {
             base_url: "http://127.0.0.1:11434/v1".into(),
             api,
             models,
+            json_only: false,
         };
         self.prefs.providers = vec![p];
         self.chat.active.choice = Choice::first(&self.prefs.providers);

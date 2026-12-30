@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(replies[3]["id"], "список");
         assert_eq!(
             replies[3]["result"]["tools"],
-            super::super::session::tools(false)
+            super::super::session::tools(false, false)
         );
         let result = &replies[4]["result"];
         assert_eq!(result["isError"], false);

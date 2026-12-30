@@ -5,15 +5,19 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub(super) fn tools(channel: bool) -> Value {
+pub(super) fn tools(channel: bool, attached: bool) -> Value {
     let mut list = Vec::new();
     let mut add = |name: &str, description: &str, parameters: Value, read_only: bool| {
         list.push(json!({"name":name,"description":description,"inputSchema":parameters,
             "annotations":{"readOnlyHint":read_only,"destructiveHint":false,"idempotentHint":read_only,"openWorldHint":false}}));
     };
-    for f in super::functions() {
-        let description = if f.name == "create_diagram" && !channel {
-            "Create an editable IDEF0 or Gane–Sarson DFD model. Without --project, starts a new session and writes a new .tamus file. With --project, adds a model in memory. Use save_project or propose_changes to save subsequent edits."
+    for mut f in super::functions() {
+        let description = if f.name == "create_diagram" && !channel && !attached {
+            f.parameters["properties"]["format"] = json!({
+                "type":"string","enum":["tamus","rsf"],"default":"tamus",
+                "description":"Use rsf for a separate Ramus file. The host chooses the output directory."
+            });
+            "Create an editable IDEF0 or Gane–Sarson DFD model in a new session and write a separate .tamus file (default) or .rsf file. Use save_project or propose_changes to save subsequent edits."
         } else {
             f.description
         };
@@ -87,6 +91,14 @@ fn open(path: Option<&Path>) -> Result<Workspace> {
     }
 }
 
+fn encode(project: &Project, format: &str) -> Result<Vec<u8>> {
+    match format {
+        "tamus" => project.native_bytes(),
+        "rsf" => project.desktop_rsf(),
+        _ => bail!("Выберите формат tamus или rsf"),
+    }
+}
+
 fn no_args(args: &Value) -> Result<()> {
     ensure!(
         args.as_object().is_some_and(|o| o.is_empty()),
@@ -117,7 +129,7 @@ impl<'a> Session<'a> {
             channel,
             request: None,
             work: open(source)?,
-            tools: tools(channel.is_some()),
+            tools: tools(channel.is_some(), source.is_some()),
         })
     }
     pub fn tools(&self) -> &Value {
@@ -167,7 +179,14 @@ impl<'a> Session<'a> {
             "propose_diagram" => super::preview(self.directory, args, true),
             "create_diagram" if self.source.is_none() => {
                 let mut next = Workspace::empty();
-                let data = next.invoke(name, args)?;
+                let mut plan = args.clone();
+                let format = match plan.as_object_mut().and_then(|o| o.remove("format")) {
+                    None => "tamus",
+                    Some(Value::String(s)) if s == "tamus" => "tamus",
+                    Some(Value::String(s)) if s == "rsf" => "rsf",
+                    _ => bail!("Выберите формат tamus или rsf"),
+                };
+                let data = next.invoke(name, &plan)?;
                 let issues = next.issues();
                 let mut report = super::report(next.project(), &issues, &args["notation"]);
                 ensure!(
@@ -175,7 +194,7 @@ impl<'a> Session<'a> {
                     "Исправьте схему перед записью проекта. {}",
                     report["issues"]
                 );
-                let file = super::output(self.directory, "tamus", &next.project().native_bytes()?)?;
+                let file = super::output(self.directory, format, &encode(next.project(), format)?)?;
                 report["file"] = json!(file);
                 report["sheet"] = data["sheet"].clone();
                 report["models"] = data["models"].clone();
@@ -199,11 +218,7 @@ impl<'a> Session<'a> {
                     .page()
                     .context("Сначала создайте или откройте проект")?;
                 let format = options.format.as_deref().unwrap_or("tamus");
-                let bytes = match format {
-                    "tamus" => project.native_bytes()?,
-                    "rsf" => project.desktop_rsf()?,
-                    _ => bail!("Выберите формат tamus или rsf"),
-                };
+                let bytes = encode(project, format)?;
                 let issues = self.work.issues();
                 let file = super::output(self.directory, format, &bytes)?;
                 Ok(

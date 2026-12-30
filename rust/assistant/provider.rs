@@ -169,10 +169,19 @@ pub struct Profile {
     pub base_url: String,
     #[serde(default)]
     pub models: Vec<Model>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub json_only: bool,
 }
 
 impl Profile {
+    pub fn endpoint(&self) -> Result<String> {
+        Ok(transport::endpoint(&self.base_url, self.api)?.to_string())
+    }
     pub fn validate(&self) -> Result<()> {
+        ensure!(
+            !self.json_only || self.api == Api::Compatible,
+            "Режим JSON без функций доступен для Chat Completions."
+        );
         ensure!(
             !self.id.is_empty()
                 && self.id.len() <= 64
@@ -205,17 +214,29 @@ impl Profile {
 /// Preserve selections for known models only. A server may return many
 /// endpoints including embedding and image models. Never enable all of them.
 pub fn discover(profile: &Profile, key: &str) -> Result<Vec<Model>> {
+    probe(profile, key)?.context(
+        "Сервер не предоставил список моделей. Проверьте адрес или добавьте модель вручную.",
+    )
+}
+
+/// A GET only. None means the server responded without an optional
+/// catalogue. Neither outcome demonstrates that inference is available.
+pub fn probe(profile: &Profile, key: &str) -> Result<Option<Vec<Model>>> {
     let client = transport::Client::new(profile, key)?;
     let mut found = BTreeMap::new();
     let mut cursors = BTreeSet::new();
     let mut after = None::<String>;
     for _ in 0..32 {
-        let json = client.models(after.as_deref())?;
-        let rows = json["data"]
+        let Some(json) = client.models(after.as_deref())? else {
+            return Ok(None);
+        };
+        let Some(rows) = json["data"]
             .as_array()
             .or_else(|| json["models"].as_array())
             .or_else(|| json.as_array())
-            .context("Нет списка моделей в ответе API. Добавьте модель вручную.")?;
+        else {
+            return Ok(None);
+        };
         for entry in rows {
             let Some(id) = entry["id"]
                 .as_str()
@@ -240,11 +261,7 @@ pub fn discover(profile: &Profile, key: &str) -> Result<Vec<Model>> {
             );
         }
         if json["has_more"] != true {
-            ensure!(
-                !found.is_empty(),
-                "Провайдер не вернул доступных моделей. Проверьте ключ или добавьте модель вручную."
-            );
-            return Ok(found.into_values().collect());
+            return Ok((!found.is_empty()).then(|| found.into_values().collect()));
         }
         let cursor = json["last_id"]
             .as_str()

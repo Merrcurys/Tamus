@@ -55,6 +55,7 @@ fn local(api: Api, url: String, model: &str) -> Profile {
         name: "Тест".into(),
         api,
         base_url: url,
+        json_only: false,
         models: vec![Model::manual(api, model).unwrap()],
     }
 }
@@ -326,4 +327,85 @@ fn refuses_redirects_oversized_replies_and_never_echoes_provider_errors() {
             assert!(!detail.contains(value));
         }
     }
+}
+
+#[test]
+fn server_probe_is_get_only_and_distinguishes_the_optional_catalogue() {
+    for (status, body) in [
+        ("404 Not Found", ""),
+        ("405 Method Not Allowed", ""),
+        ("200 OK", r#"{"data":[]}"#),
+    ] {
+        let (url, received) = mock(vec![(status, body.into())]);
+        let profile = local(Api::Compatible, format!("{url}/chat/completions"), "manual");
+        assert!(probe(&profile, "").unwrap().is_none());
+        let requests = received.join().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].0.starts_with("GET /v1/models "));
+        assert_eq!(requests[0].1, Value::Null);
+        assert!(profile.selected("manual").is_some());
+        assert_eq!(
+            profile.endpoint().unwrap(),
+            format!("{url}/chat/completions")
+        );
+    }
+}
+
+#[test]
+fn json_mode_refines_one_isolated_plan_and_never_uses_tools_or_project_data() {
+    let original = plan();
+    let mut revision = original.clone();
+    revision["title"] = json!("Обработать заявку");
+    let reply = |v: &Value| {
+        json!({"choices":[{"message":{"role":"assistant","content":v.to_string()}}]}).to_string()
+    };
+    let (url, received) = mock(vec![
+        ("200 OK", reply(&original)),
+        ("200 OK", reply(&revision)),
+    ]);
+    let mut p = local(Api::Compatible, url, "manual");
+    assert!(!serde_json::to_string(&p).unwrap().contains("json_only"));
+    p.json_only = true;
+    let ask_plan = |work, text: &str| {
+        ask(
+            &p,
+            "",
+            "manual",
+            &[Turn::User(text.into())],
+            work,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+    };
+    let shared = Workspace::attached(Project::demo(), None).unwrap();
+    assert!(ask_plan(shared, "Не отправлять").is_err());
+    let first = ask_plan(Workspace::empty(), "Создай IDEF0").unwrap();
+    let draft = first.draft.unwrap();
+    let second = ask_plan(draft.clone(), "Уточни название")
+        .unwrap()
+        .draft
+        .unwrap();
+    assert_eq!(draft.project().models[0].name, "Заявки");
+    assert_eq!(second.project().models.len(), 1);
+    assert_eq!(second.project().models[0].name, "Обработать заявку");
+    let requests = received.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    for (_, body) in &requests {
+        assert!(body.get("tools").is_none() && body.get("tool_choice").is_none());
+        assert_eq!(body["response_format"]["type"], "json_object");
+        assert!(!body.to_string().contains("Выполнить заказ"));
+    }
+    let history = requests[1].1["messages"].as_array().unwrap();
+    assert_eq!(history.last().unwrap()["content"], "Уточни название");
+    assert_eq!(history[history.len() - 2]["content"], original.to_string());
+}
+
+#[test]
+fn discovery_rejects_a_server_echoing_credentials_even_in_valid_json() {
+    let value = format!("memory-{:016x}", fastrand::u64(..));
+    let body = json!({"data":[{"id":format!("copied {value}")}]}).to_string();
+    let (url, received) = mock(vec![("200 OK", body)]);
+    let error = probe(&local(Api::Compatible, url, "local"), &value).unwrap_err();
+    received.join().unwrap();
+    assert!(!format!("{error:#}").contains(&value));
 }

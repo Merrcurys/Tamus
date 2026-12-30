@@ -178,6 +178,13 @@ async def smoke(binary, root):
                     else:
                         require("file" not in report, "Предпросмотр вернул имя файла")
                     require(set(out.iterdir()) == files, f"{name} · неверный набор файлов")
+                report = await call(session, "create_diagram", **plan, format="rsf")
+                path = out / report["file"]
+                require(path.parent == out and path.suffix == ".rsf" and path.is_file()
+                        and not path.is_symlink() and path not in files, f"Неверный файл RSF · {path}")
+                files.add(path)
+                projects[path] = (plan, report)
+                require(set(out.iterdir()) == files, "При создании RSF изменился набор файлов")
 
     for path, (plan, report) in projects.items():
         data = subprocess.check_output([binary, "check", "--json", path], cwd=root, timeout=30)

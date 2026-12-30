@@ -295,6 +295,7 @@ fn chat_api_button_sends_to_local_provider_and_applies_confirmed_functions() {
         name: "Тест".into(),
         api,
         base_url: format!("http://{addr}/v1"),
+        json_only: false,
         models: vec![Model::manual(api, "editor").unwrap()],
     };
     app.prefs.providers.push(profile);
