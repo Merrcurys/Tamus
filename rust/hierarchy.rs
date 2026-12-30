@@ -342,6 +342,12 @@ impl Project {
         }
         let (sheet, block, side) = index
             .destination(p)
+            .or_else(|| match index.anchor(p)? {
+                End::Block(id, side, _) if index.model.pages.contains_key(&id) => {
+                    Some((id, None, side))
+                }
+                _ => None,
+            })
             .context("У этого конца нет соседней диаграммы")?;
         if let Some(other) = index.same_stream(p) {
             self.link_ports(p, other)?;
@@ -371,6 +377,19 @@ impl Project {
         p.assign(self, cross)?;
         self.page_mut(sheet).unwrap().arrows.push(copy);
         Ok(target)
+    }
+    /// Drawing a new parent port also creates the boundary segment. Do not
+    /// sweep unrelated ports or restore an explicitly removed connection.
+    pub fn continue_into_child(&mut self, p: Port) -> Result<()> {
+        let a = p.in_project(self)?;
+        if let End::Block(child, ..) = a.ends()[p.end]
+            && a.tunnel[p.end] == 0
+            && a.cross[p.end] < 0
+            && self.page(child).is_some()
+        {
+            self.continue_arrow(p)?;
+        }
+        Ok(())
     }
     /// Complete missing pairs without deleting existing user geometry or
     /// converting intentional tunnels. A second run is a no-op.

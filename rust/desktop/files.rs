@@ -24,6 +24,7 @@ pub(super) enum FileTask {
     Open,
     Compare,
     RamusCopy,
+    Ramus202Copy,
     RamusDecimalCopy,
     Save,
     Print,
@@ -35,7 +36,10 @@ pub(super) enum FileTask {
 }
 impl FileTask {
     fn is_ramus_copy(self) -> bool {
-        matches!(self, Self::RamusCopy | Self::RamusDecimalCopy)
+        matches!(
+            self,
+            Self::RamusCopy | Self::RamusDecimalCopy | Self::Ramus202Copy
+        )
     }
     fn is_open(self) -> bool {
         matches!(
@@ -48,6 +52,7 @@ impl FileTask {
             Self::Open
             | Self::Compare
             | Self::RamusCopy
+            | Self::Ramus202Copy
             | Self::RamusDecimalCopy
             | Self::Save
             | Self::Import(_)
@@ -67,6 +72,7 @@ impl FileTask {
             Self::Branch(..) => "Копировать в файл",
             Self::Save => "Сохранить проект",
             Self::RamusCopy => "Сохранить новую копию для Java Ramus",
+            Self::Ramus202Copy => "Ramus 2.0.2 · даты с точностью до минуты",
             Self::RamusDecimalCopy => "Сохранить копию с явным разделителем дробей",
             Self::Print => "Сохранить выбранные листы в PDF",
             Self::Export(_, _) | Self::Idl(_) => "Экспортировать",
@@ -695,7 +701,9 @@ impl Editor {
             return true;
         }
         if task.is_ramus_copy() {
-            let result = if task == FileTask::RamusDecimalCopy {
+            let result = if task == FileTask::Ramus202Copy {
+                self.project().write_ramus202_copy(&path)
+            } else if task == FileTask::RamusDecimalCopy {
                 self.project().write_ramus_decimal_copy(&path)
             } else {
                 self.project().write_ramus_copy(&path)
@@ -730,7 +738,7 @@ impl Editor {
             let result = self
                 .project()
                 .copy_branch(id, options)
-                .and_then(|(out, _)| write_file(&path, &out.rsf()?));
+                .and_then(|(out, _)| write_file(&path, &out.desktop_rsf()?));
             if self.result(result).is_none() {
                 return false;
             }

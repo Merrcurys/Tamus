@@ -1,6 +1,7 @@
 //! Read-only compatibility check against the reference Ramus FileDatabaseFactory.
-//! A normal save never changes the required modules. An explicit copy may
-//! remove one legacy requirement, only after proving both tables are empty.
+//! RSF interchange with desktop Ramus 2.0.2 and newer versions.
+mod ramus202;
+mod session;
 mod timestamps;
 mod trial;
 use crate::{
@@ -413,12 +414,12 @@ fn unused_doc_way(db: &Database) -> bool {
 
 // Preserve comments, extra properties and ordering. Change only the count,
 // the obsolete entry and subsequent numbered keys. Never rebuild unknown XML.
-fn remove_requirement(db: &mut Database) -> Result<()> {
+fn remove_requirement(db: &mut Database, plugin: &str) -> Result<()> {
     let names = requirements(db)?;
     let index = names
         .iter()
-        .position(|&s| s == WAY)
-        .context("Нет Doc.Way")?;
+        .position(|&s| s == plugin)
+        .context("Нет указанного модуля")?;
     let count = names.len();
     let xml = std::str::from_utf8(db.file(MANIFEST).context("Нет исходного перечня модулей")?)?;
     let start = xml.find("<properties").context("Нет элемента properties")?;
@@ -569,8 +570,10 @@ impl Project {
         );
         if review.unused_doc_way {
             ensure!(unused_doc_way(&db), "Модуль Doc.Way содержит данные");
-            remove_requirement(&mut db)?;
+            remove_requirement(&mut db, WAY)?;
         }
+        db.ramus202()?;
+        self.initial_tab(&mut db)?;
         let bytes = db.encode()?;
         let reopened = Self::from_rsf(&bytes)?;
         let changed = self.compare(&reopened)?;
@@ -722,6 +725,9 @@ mod tests {
     fn legacy() -> Project {
         let p = Project::new("Секретное название", Notation::Idef0);
         let mut db = p.to_database().unwrap();
+        db.ramus202().unwrap();
+        p.initial_tab(&mut db).unwrap();
+        let mut db = Database::decode(&db.encode().unwrap()).unwrap();
         let count = requirements(&db).unwrap().len();
         let original = db.metadata.insert("Plugin_1".into(), WAY.into()).unwrap();
         db.metadata.insert(format!("Plugin_{count}"), original);
@@ -857,7 +863,7 @@ mod tests {
         let out = dir.path().join("Копия.rsf");
         p.write_ramus_copy(&out).unwrap();
         let data = fs::read(&out).unwrap();
-        assert_eq!(data, p.rsf().unwrap());
+        assert_eq!(data, p.desktop_rsf().unwrap());
         assert!(!p.ramus_review().unwrap().unused_doc_way);
         let other = Project::new("Другой файл", Notation::Idef0);
         assert!(other.write_ramus_copy(&out).is_err());

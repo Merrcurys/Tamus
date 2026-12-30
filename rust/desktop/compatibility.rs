@@ -111,6 +111,12 @@ impl Editor {
                 self.file_task(FileTask::RamusCopy);
                 keep = false;
             }
+            if review.can_export() && ui.button("Ramus 2.0.2…")
+                .on_hover_text("Для Java 8. Даты в копии сохранятся с точностью до минуты без часового пояса. Формулы останутся исходными.")
+                .clicked() {
+                self.file_task(FileTask::Ramus202Copy);
+                keep = false;
+            }
             if ui.button("Копировать сводку").clicked() {
                 ui.ctx().copy_text(review.summary());
                 self.notify("Сводка совместимости скопирована");

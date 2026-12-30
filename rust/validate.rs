@@ -6,6 +6,7 @@ mod blocks;
 mod crossings;
 mod flows;
 mod help;
+mod lexicon;
 mod names;
 mod russian;
 use Rule::*;
@@ -107,8 +108,28 @@ impl Model {
         let mut out = vec![];
         let connections = Interfaces::new(self);
         for (&page, d) in &self.pages {
-            if target.is_some_and(|id| id != page)
-                || (target.is_none() && page != self.root && !d.has_content())
+            if target.is_some_and(|id| id != page) {
+                continue;
+            }
+            // Ramus stores boundary stubs even for functions which have
+            // never been decomposed. They have no second SectorBorder row.
+            // Keep the diagnostics when the author opens the sheet directly.
+            if target.is_none()
+                && page != self.root
+                && d.blocks.is_empty()
+                && d.notes.is_empty()
+                && d.arrows.iter().all(|a| {
+                    let border = match (a.a, a.b) {
+                        (End::Border(..), End::Free(_)) => 0,
+                        (End::Free(_), End::Border(..)) => 1,
+                        _ => return false,
+                    };
+                    a.cross[1 - border] < 0
+                        && matches!(
+                            connections.state(Port::new(page, a.id, border)),
+                            Interface::Linked(_)
+                        )
+                })
             {
                 continue;
             }

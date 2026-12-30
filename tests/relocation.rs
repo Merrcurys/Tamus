@@ -160,7 +160,11 @@ fn invalid_paste_on_another_project_a_descendant_or_a_fresher_revision_is_atomic
 #[test]
 fn move_down_and_back_joins_only_the_two_halves_of_the_same_stream() {
     let mut p = Project::new("Согласование", Idef0);
-    let parent = p.models[0].root;
+    let root = p.models[0].root;
+    let parent = p
+        .add_block(root, Point::new(380., 200.), "Согласовать", 3)
+        .unwrap();
+    p.decompose(root, parent, Idef0).unwrap();
     let item = p
         .add_block(parent, Point::new(300., 220.), "Проверить", 3)
         .unwrap();
@@ -186,11 +190,13 @@ fn move_down_and_back_joins_only_the_two_halves_of_the_same_stream() {
     };
     let original = streams(&p);
     let mut doc = Session::new(reopen(&p), true);
+    doc.navigate(parent);
     doc.select(Some(Block(item)));
     let cut = doc.prepare_move().unwrap();
     doc.navigate(dest);
     assert_eq!(doc.move_here(&cut).unwrap().continued, 4);
     let mut doc = Session::new(reopen(doc.project()), true);
+    doc.navigate(parent);
     assert_eq!(streams(doc.project()), original);
     let index = Interfaces::new(doc.model().unwrap());
     for a in &doc.page().unwrap().arrows {

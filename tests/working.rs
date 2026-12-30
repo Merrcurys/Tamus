@@ -19,7 +19,7 @@ fn archive_detects_identical_mtimes_and_keeps_old_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("Заказ.rsf");
     let mut p = Project::demo();
-    let original = p.rsf().unwrap();
+    let original = p.desktop_rsf().unwrap();
     let mut binding = WorkingCopy::save_as_rsf(&file, &p).unwrap();
     let (mut second, mut other) = tracked(&file);
     assert!(!binding.is_directory());

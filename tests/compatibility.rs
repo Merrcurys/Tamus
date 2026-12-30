@@ -32,7 +32,8 @@ fn cli_summary_does_not_export_or_disclose_the_model() {
         "{}",
         String::from_utf8_lossy(&create.stderr)
     );
-    assert_eq!(fs::read(&output).unwrap(), bytes);
+    let portable = p.desktop_rsf().unwrap();
+    assert_eq!(fs::read(&output).unwrap(), portable);
     for dest in [&input, &output] {
         assert!(
             !command()
@@ -43,7 +44,79 @@ fn cli_summary_does_not_export_or_disclose_the_model() {
                 .status
                 .success()
         );
-        assert_eq!(fs::read(dest).unwrap(), bytes);
+        assert_eq!(
+            fs::read(dest).unwrap(),
+            if dest == &input { &bytes } else { &portable }.as_slice()
+        );
+    }
+}
+
+#[test]
+fn ramus_202_export_keeps_original_and_uses_java8_dates_only_in_the_copy() {
+    let mut p = Project::demo();
+    p.models[0].created = "2026-12-30T13:11:33.345Z".into();
+    let before = p.rsf().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Ramus 2.0.2.rsf");
+    p.write_ramus202_copy(&file).unwrap();
+    let copy = Project::open(&file).unwrap();
+    assert_eq!(copy.models[0].created, "12/30/2026 1:11 PM");
+    assert_eq!(p.rsf().unwrap(), before);
+    assert!(p.write_ramus202_copy(&file).is_err());
+}
+
+#[test]
+fn ramus_202_round_trip_preserves_labels_styles_and_connections() {
+    use tamus::{Rect, model::Note};
+    let mut p = Project::demo();
+    let root = p.models[0].root;
+    let page = p.page_mut(root).unwrap();
+    for (i, title) in ["Пояснение №1", "Вторая строка\nи ещё текст"]
+        .iter()
+        .enumerate()
+    {
+        page.notes.push(Note {
+            text: title.to_string(),
+            rect: Rect::new(40., 70. + i as f64 * 32., 180., 30.),
+            color: 0x2a5c81,
+            font: Default::default(),
+        });
+    }
+    let a = &mut page.arrows[0];
+    a.color = 0x8d52a2;
+    a.width = 2.5;
+    a.dash = "4,2".into();
+    a.font.size = 15;
+    let native = p.rsf().unwrap();
+    let raw = p.desktop_rsf().unwrap();
+    let mut copy = Project::from_rsf(&raw).unwrap();
+    assert!(p.compare(&copy).unwrap().changes.is_empty());
+    assert_eq!(p.rsf().unwrap(), native);
+    for _ in 0..2 {
+        for path in [
+            "data/application_metadata.xml",
+            "data/attributes.xml",
+            "data/persistents.xml",
+        ] {
+            assert!(
+                !std::str::from_utf8(copy.db.file(path).unwrap())
+                    .unwrap()
+                    .contains("TextLabel")
+            );
+        }
+        assert!(
+            copy.db
+                .file("data/IDEF0/attribute_text_labels.xml")
+                .is_none()
+        );
+        assert_eq!(copy.page(root).unwrap().notes, p.page(root).unwrap().notes);
+        let a = &copy.page(root).unwrap().arrows[0];
+        assert_eq!(
+            (a.color, a.width, a.dash.as_str(), a.font.size),
+            (0x8d52a2, 2.5, "4,2", 15)
+        );
+        copy.page_mut(root).unwrap().arrows[1].color = 0x155177;
+        copy = Project::from_rsf(&copy.desktop_rsf().unwrap()).unwrap();
     }
 }
 

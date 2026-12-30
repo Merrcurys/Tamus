@@ -13,6 +13,35 @@ fn issue(m: &Model, rule: Rule) -> Issue {
 }
 
 #[test]
+fn ramus_leaf_stubs_are_not_unfinished_diagrams_but_an_unpaired_arrow_is() {
+    let mut p = Project::new("Модель", Notation::Idef0);
+    let root = p.models[0].root;
+    let b = p
+        .add_block(root, Point::new(280., 210.), "Первый слой", 3)
+        .unwrap();
+    p.connect(
+        root,
+        End::Border(Side::Left, 0.5),
+        End::Block(b, Side::Left, 0.5),
+        "Заявка",
+    )
+    .unwrap();
+    p.decompose(root, b, Notation::Idef0).unwrap();
+    let m = &mut p.models[0];
+    assert!(m.issues().iter().all(|i| i.page != b));
+    assert!(m.page_issues(b).iter().any(|i| i.rule == Rule::FreeEnd));
+    assert!(issue(m, Rule::ActionName).message.contains("инфинитив"));
+    m.pages.get_mut(&root).unwrap().blocks[0].name = "1".into();
+    assert!(issue(m, Rule::ActionName).message.contains("Номер"));
+    m.pages.get_mut(&b).unwrap().arrows[0].cross = [-1, -1];
+    assert!(
+        m.issues()
+            .iter()
+            .any(|i| i.page == b && i.rule == Rule::FreeEnd)
+    );
+}
+
+#[test]
 fn distinguishes_both_ends_even_when_caption_is_elsewhere() {
     let mut p = Project::new("Разрывы", Notation::Dfd);
     let id = p.models[0].root;

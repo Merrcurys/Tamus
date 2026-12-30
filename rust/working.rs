@@ -98,7 +98,7 @@ impl WorkingCopy {
                 .is_some_and(|e| e.eq_ignore_ascii_case("rsf")),
             "Укажите имя файла с расширением .rsf"
         );
-        let bytes = project.rsf()?;
+        let bytes = project.desktop_rsf()?;
         write_file(path, &bytes)?;
         Ok(Self {
             path: path.canonicalize()?,
@@ -122,7 +122,7 @@ impl WorkingCopy {
         match &mut self.origin {
             Origin::Folder(files) => crate::directory::save_changes(&self.path, files, project),
             Origin::File(expected) => {
-                let bytes = project.rsf()?;
+                let bytes = project.desktop_rsf()?;
                 let _guard = writer_guard(&self.path)
                     .context("Проект занят или нет прав на запись. Повторите сохранение или выберите другое имя.")?;
                 let old = read_file(&self.path)?;

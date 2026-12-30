@@ -141,6 +141,8 @@ impl Session {
     /// Prefer a nearby unoccupied location, returning false if the user
     /// should resolve an overlap. The entire paste is a single undo step.
     pub fn paste_near(&mut self, f: &Fragment, delta: Point) -> Result<bool> {
+        self.project()
+            .check_block_addition(self.page_id(), f.blocks.len())?;
         self.insert_fragment(f, delta, true)
     }
 

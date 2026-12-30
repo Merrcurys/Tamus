@@ -379,7 +379,9 @@ fn desktop_paste_finds_an_open_spot_with_one_translation_for_the_whole_group() {
 
 #[test]
 fn duplicating_a_fork_in_place_keeps_both_junctions_clear_and_both_paths_connected() {
-    let (p, _, _, j, _) = branched();
+    let (mut p, root, _, j, _) = branched();
+    // A multi-process root is allowed in DFD.
+    p.page_mut(root).unwrap().notation = Notation::Dfd;
     let mut doc = Session::new(p, true);
     let original = doc.page().unwrap().clone();
     let selected = Selection::all(&original);

@@ -1,6 +1,7 @@
 //! Conservative hints for Russian labels. Test the head of the phrase,
 //! not every word in an arrow caption («Запрос на право читать данные»).
 //! Never inflect an arbitrary tail or modify a user's text.
+use super::lexicon::tag;
 
 // Genitive after a verbal noun, accusative after a transitive verb,
 // nominative for the object itself. Only match the *whole* complement.
@@ -71,6 +72,11 @@ fn head(name: &str) -> Option<(String, std::str::SplitWhitespace<'_>)> {
 }
 
 fn infinitive(word: &str) -> bool {
+    match tag(word) {
+        "i" => return true,
+        "" => {}
+        _ => return false,
+    }
     let word = word.strip_suffix("ся").unwrap_or(word);
     match word {
         // A bare -ть is not enough: путь, сеть, ведомость, мощность.
@@ -159,23 +165,53 @@ fn verb_for_noun(first: &str) -> Option<&'static str> {
 
 /// A block or a DFD process. Keep a verb even when the object comes first.
 pub(super) fn action(name: &str) -> Option<String> {
+    if !name.trim().is_empty() && name.trim().chars().all(|c| c.is_ascii_digit()) {
+        return Some("Номер не описывает действие. Что сделать? Например, «Принять заказ»".into());
+    }
     let (first, rest) = head(name)?;
-    if infinitive(&first) || rest.clone().any(|w| infinitive(&w.to_lowercase())) {
+    if infinitive(&first)
+        || rest
+            .clone()
+            .any(|w| infinitive(&folded(w).collect::<String>()))
+    {
         return None;
+    }
+    let form = tag(&first);
+    if let Some(verb) = form.strip_prefix('v') {
+        let mut chars = verb.chars();
+        let capital = chars.next()?.to_uppercase();
+        let example = format!(
+            "{capital}{} {}",
+            chars.as_str(),
+            rest.collect::<Vec<_>>().join(" ")
+        );
+        return Some(format!(
+            "Используйте инфинитив, например «{}»",
+            example.trim()
+        ));
     }
     let Some(verb) = verb_for_noun(&first) else {
         let sample = if let Some((_, acc, _)) =
             OBJECTS.iter().find(|(_, _, n)| folded(n).eq(first.chars()))
         {
             *acc
-        } else if matches!(
-            first.as_str(),
-            "склад" | "менеджер" | "оператор" | "база" | "система"
-        ) || ["ание", "ение", "ация", "ость"]
-            .iter()
-            .any(|s| first.ends_with(s))
+        } else if form == "n"
+            || (form == "m"
+                && rest
+                    .clone()
+                    .any(|w| tag(&folded(w).collect::<String>()) == "n"))
+            || matches!(
+                first.as_str(),
+                "склад" | "менеджер" | "оператор" | "база" | "система"
+            )
+            || ["ание", "ение", "ация", "ость"]
+                .iter()
+                .any(|s| first.ends_with(s))
         {
-            return Some("Опишите действие глаголом. Что здесь нужно сделать?".into());
+            return Some(
+                "Что сделать или что делать? Используйте инфинитив, например «Проверить заявку»"
+                    .into(),
+            );
         } else {
             return None;
         };
@@ -200,6 +236,7 @@ pub(super) fn action(name: &str) -> Option<String> {
 pub(super) fn object(name: &str) -> Option<String> {
     let (first, rest) = head(name)?;
     if !infinitive(&first)
+        && !tag(&first).starts_with('v')
         && !matches!(
             first.as_str(),
             "отправляет"

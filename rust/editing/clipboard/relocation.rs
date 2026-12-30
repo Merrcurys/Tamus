@@ -42,6 +42,7 @@ impl Session {
             return Ok(MoveReport::default());
         }
         let (selection, report) = self.edit("Перенос между листами", |p| {
+            p.check_block_addition(dest, pending.objects.blocks.len())?;
             pending.apply(p, dest)
         })?;
         self.select_many(selection);

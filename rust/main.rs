@@ -241,6 +241,9 @@ enum ProjectFilesCmd {
         /// Сохранить дробные константы Eval с явным разделителем для разных языков Ramus
         #[arg(long, requires = "output")]
         safe_decimals: bool,
+        /// Ramus 2.0.2 на Java 8. Время в копии с точностью до минуты, без часового пояса.
+        #[arg(long, requires = "output", conflicts_with = "safe_decimals")]
+        ramus_202: bool,
         /// Добавить классификатор ответственных в проверку и копию (имя или #номер). Можно повторять.
         #[arg(long = "owner-catalog", value_name = "КЛАССИФИКАТОР")]
         owner_catalogs: Vec<String>,
@@ -632,7 +635,7 @@ fn save(p: &Project, path: &Path) -> Result<()> {
         .to_lowercase()
         .as_str()
     {
-        "rsf" => write_new(path, &p.rsf()?),
+        "rsf" => write_new(path, &p.desktop_rsf()?),
         "ramus" => p.write_directory(path),
         "tamus" if p.models.len() == 1 => write_new(path, &p.tamus(0)?),
         "tamus" => bail!("Для экспорта .tamus нужна одна модель"),
@@ -817,6 +820,7 @@ fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
             input,
             output,
             safe_decimals,
+            ramus_202,
             owner_catalogs,
             json,
         })) => {
@@ -824,7 +828,9 @@ fn run(cli: Cli, mut output_stream: impl std::io::Write) -> Result<()> {
             let added = add_owner_catalogs(&mut p, &owner_catalogs)?;
             let review = p.ramus_review()?;
             if let Some(path) = &output {
-                if safe_decimals {
+                if ramus_202 {
+                    p.write_ramus202_copy(path)?;
+                } else if safe_decimals {
                     p.write_ramus_decimal_copy(path)?;
                 } else {
                     p.write_ramus_copy(path)?;

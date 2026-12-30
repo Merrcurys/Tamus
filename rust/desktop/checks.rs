@@ -433,6 +433,33 @@ impl Editor {
 mod tests {
     use super::*;
     #[test]
+    fn russian_naming_hints_refresh_in_the_panel() {
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        for name in [
+            "Новый процесс",
+            "Диспетчеризация",
+            "Проверяет заявку",
+            "Оператор",
+            "Отчётность",
+        ] {
+            app.edit_page("Название", |d| d.blocks[0].name = name.into());
+            app.checks.refresh(&app.doc);
+            assert!(
+                app.checks
+                    .rows
+                    .iter()
+                    .any(|r| r.rule == Rule::ActionName && r.severity == Severity::Hint),
+                "{name}"
+            );
+        }
+        app.edit_page("Название", |d| {
+            d.blocks[0].name = "Проверить заявку".into()
+        });
+        app.checks.refresh(&app.doc);
+        assert!(app.checks.rows.is_empty());
+    }
+    #[test]
     fn updates_after_edit_undo_page_change_and_reopen() {
         let mut editor = Editor::new(Preferences::default());
         editor.request(Request::Demo);

@@ -132,7 +132,8 @@ fn java_locale_roundtrip_preserves_formulas_values_and_date() {
     let original = p.rsf().unwrap();
     check(&p, &o, false);
     p.write_ramus_copy(&base).unwrap();
-    assert_eq!(fs::read(&base).unwrap(), original);
+    assert_eq!(fs::read(&base).unwrap(), p.desktop_rsf().unwrap());
+    check(&Project::open(&base).unwrap(), &o, false);
     assert!(p.write_ramus_decimal_copy(&base).is_err());
     let local = "2024-03-01T01:15:40.123+03:00";
     let offset = Project::from_rsf(&source_with_date(&original, local)).unwrap();

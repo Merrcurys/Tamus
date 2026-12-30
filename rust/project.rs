@@ -145,6 +145,21 @@ impl Project {
         id
     }
 
+    /// Interactive additions only. Importers must still be able to load and
+    /// repair existing models with more than one context function.
+    pub fn check_block_addition(&self, page: Id, count: usize) -> Result<()> {
+        let m = self.model(page).context("Нет листа")?;
+        let d = &m.pages[&page];
+        ensure!(
+            count == 0
+                || m.root != page
+                || d.notation != Notation::Idef0
+                || d.blocks.len().saturating_add(count) <= 1,
+            "На контекстной диаграмме IDEF0 разрешён один блок. Добавляйте остальные функции на листе декомпозиции."
+        );
+        Ok(())
+    }
+
     pub fn add_block(&mut self, page: Id, center: Point, name: &str, kind: Id) -> Result<Id> {
         self.add_block_sized(page, center, name, kind, None)
     }

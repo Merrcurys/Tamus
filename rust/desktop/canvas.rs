@@ -527,6 +527,9 @@ impl Editor {
             let b = to.resolve(p, page)?;
             let id = p.connect(page, a, b, "Поток")?;
             brush.set_arrow(p, page, id);
+            for idx in 0..2 {
+                p.continue_into_child(tamus::hierarchy::Port::new(page, id, idx))?;
+            }
             Ok(id)
         });
         self.canvas.stop();
@@ -552,6 +555,7 @@ impl Editor {
             };
             let brush = self.prefs.options.block(kind).clone();
             if let Some(id) = self.edit("Добавление блока", |p| {
+                p.check_block_addition(page, 1)?;
                 let id = p.add_block_sized(page, at, title, kind, size)?;
                 let b = p
                     .page_mut(page)
@@ -648,15 +652,18 @@ impl Editor {
                         }
                         // Retain a parent/child connection when sliding a port
                         // along its existing side, but detach it when rewired.
-                        if old.side() != end.side()
+                        let rewired = old.side() != end.side()
                             || old.block() != end.block()
-                            || end.side().is_none()
-                        {
+                            || end.side().is_none();
+                        if rewired {
                             a.cross[idx] = if let End::Joint(n, _) = end { n } else { -1 };
                             a.tunnel[idx] = 0;
                         }
                         a.reroute();
                         d.separate_arrow(id);
+                        if rewired {
+                            p.continue_into_child(tamus::hierarchy::Port::new(page, id, idx))?;
+                        }
                         Ok(())
                     });
                 }
@@ -1528,6 +1535,48 @@ mod tests {
     }
 
     #[test]
+    fn idef_context_rejects_another_block_and_duplicate_before_any_edit() {
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let before = app.doc.revision();
+        let id = app.doc.page().unwrap().blocks[0].id;
+        app.place_object(Tool::Block(3), Point::new(600., 120.), None);
+        assert_eq!(app.doc.revision(), before);
+        app.doc.select(Some(Selection::Block(id)));
+        app.duplicate();
+        assert_eq!(app.doc.revision(), before);
+        assert_eq!(app.doc.page().unwrap().blocks.len(), 1);
+    }
+
+    #[test]
+    fn new_context_arrows_follow_decomposition_and_undo_together() {
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let root = app.doc.page_id();
+        let child = app.doc.page().unwrap().blocks[0].id;
+        let before = app.project().page(child).unwrap().clone();
+        for side in [Side::Left, Side::Top, Side::Right, Side::Bottom] {
+            app.connect(
+                Target::Port(End::Border(side, 0.27)),
+                Target::Port(End::Block(child, side, 0.27)),
+            );
+            let saved = Project::from_rsf(&app.project().desktop_rsf().unwrap()).unwrap();
+            let parent = saved.page(root).unwrap().arrows.last().unwrap();
+            let index = usize::from(side != Side::Right);
+            let linked = tamus::hierarchy::Interfaces::new(saved.model(root).unwrap())
+                .state(tamus::hierarchy::Port::new(root, parent.id, index))
+                .paired()
+                .unwrap();
+            assert_eq!(linked.page, child);
+            let page = saved.page(child).unwrap();
+            assert_eq!(page.arrows.len(), before.arrows.len() + 1);
+            assert_eq!(page.arrow(linked.arrow).unwrap().stream, parent.stream);
+            assert!(app.doc.undo());
+            assert_eq!(app.project().page(child), Some(&before));
+        }
+    }
+
+    #[test]
     fn a_suggested_control_or_output_reaches_the_frame_and_reverses_as_needed() {
         let mut app = Editor::new(Preferences::default());
         app.request(Request::Demo);
@@ -1729,6 +1778,7 @@ mod tests {
     fn new_object_defaults_do_not_repaint_existing_objects_or_require_a_second_undo() {
         let mut app = Editor::new(Preferences::default());
         app.request(Request::Demo);
+        assert!(app.doc.navigate(app.doc.page().unwrap().blocks[0].id));
         let old_page = app.doc.page().unwrap().clone();
         let b = &mut app.prefs.options.brushes[0];
         b.fill = 0x9addee;
