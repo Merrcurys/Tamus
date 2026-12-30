@@ -783,6 +783,7 @@ fn start_with_assistant_needs_no_placeholder_sheet_and_import_undo_returns_to_em
         app.history(false);
         window.redraw(&mut app);
         assert!(app.project().models.is_empty() && !app.doc.dirty());
+        assert!(window.shows("Здесь появится черновик") && app.board.assistant);
         app.history(true);
         assert_eq!(app.project().models.len(), 1);
     }

@@ -593,7 +593,7 @@ impl Editor {
                 self.canvas.fit();
             }
             self.canvas.stop();
-            if self.doc.page().is_none() && self.view == View::Diagram {
+            if self.doc.page().is_none() && self.view == View::Diagram && !self.board.assistant {
                 self.switch(View::Catalog);
             }
             if matches!(self.view, View::Catalog | View::Matrix) {

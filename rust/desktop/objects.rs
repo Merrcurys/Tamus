@@ -228,6 +228,11 @@ impl Objects {
         self.ensure_routes(doc, i..i + 1);
         self.rows[i].route.as_ref()
     }
+    pub(super) fn codes(&mut self, doc: &Session) -> &BTreeMap<Id, String> {
+        self.sync(doc);
+        &self.codes
+    }
+
     fn change_tab(&mut self, blocks: bool) {
         if self.blocks != blocks {
             self.blocks = blocks;

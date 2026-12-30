@@ -810,82 +810,202 @@ impl Review {
         ui.add_space(2.);
         action
     }
+    fn card_title(&self, ui: &mut Ui) -> bool {
+        let c = palette();
+        let (r, hit) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 27.), egui::Sense::click());
+        hit.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, hit.enabled(), "Открыть черновик")
+        });
+        glyph(
+            ui.painter(),
+            egui::Rect::from_center_size(r.left_center() + vec2(14., 0.), Vec2::splat(18.)),
+            c.ink,
+            Glyph::File,
+        );
+        let tag = ui.painter().text(
+            r.right_center() - vec2(3., 0.),
+            egui::Align2::RIGHT_CENTER,
+            self.notation(),
+            FontId::proportional(13.),
+            c.muted,
+        );
+        label_at(
+            ui,
+            r.left_center() + vec2(35., 0.),
+            tag.left() - 10.,
+            self.name(),
+            15.,
+            true,
+            c.ink,
+        );
+        hit.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!("Открыть черновик · {}", self.name()))
+            .clicked()
+    }
+
+    fn card_row(ui: &mut Ui, code: &str, name: &str, active: bool) -> bool {
+        let c = palette();
+        let (r, hit) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 32.), egui::Sense::click());
+        if !ui.is_rect_visible(r) {
+            return false;
+        }
+        let name = name.replace(['\r', '\n'], " ");
+        let label = format!("{code}  {name}");
+        selectable_name(&hit, &label, active);
+        if active || hit.hovered() || hit.has_focus() {
+            let border = if active || hit.has_focus() {
+                c.accent
+            } else {
+                c.line
+            };
+            ui.painter().rect(
+                r,
+                5.,
+                if active { c.select } else { c.board },
+                Stroke::new(1_f32, border),
+                StrokeKind::Inside,
+            );
+        }
+        glyph(
+            ui.painter(),
+            egui::Rect::from_center_size(r.left_center() + vec2(22., 0.), Vec2::splat(18.)),
+            c.success,
+            Glyph::Process,
+        );
+        label_at(
+            ui,
+            r.left_center() + vec2(42., 0.),
+            r.left() + 89.,
+            code,
+            14.,
+            false,
+            c.ink,
+        );
+        label_at(
+            ui,
+            r.left_center() + vec2(91., 0.),
+            r.right() - 30.,
+            &name,
+            14.,
+            false,
+            c.ink,
+        );
+        if active {
+            glyph(
+                ui.painter(),
+                egui::Rect::from_center_size(r.right_center() - vec2(16., 0.), Vec2::splat(17.)),
+                c.accent,
+                Glyph::Target,
+            );
+        }
+        hit.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!("{label} · Показать на схеме"))
+            .clicked()
+    }
+
+    fn card_actions(&mut self, ui: &mut Ui, preview: bool, action: &mut ResponseAction) {
+        ui.horizontal(|ui| {
+            if self.from_inbox {
+                if ui.button("Отклонить").clicked() {
+                    *action = ResponseAction::Reject;
+                }
+            } else if ui
+                .add(egui::Button::new("Уточнить").frame(false))
+                .on_hover_text("Опишите, что изменить в этом варианте")
+                .clicked()
+            {
+                *action = ResponseAction::Refine;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let width = ui.available_width();
+                if !preview {
+                    let label = if width >= 176. {
+                        "Открыть черновик"
+                    } else {
+                        "Открыть"
+                    };
+                    if dialog_button(ui, None, label, true).clicked() {
+                        self.details = false;
+                        *action = ResponseAction::Preview;
+                    }
+                    return;
+                }
+                let attached = self.draft.edits_original();
+                let (name, short, min) = if attached {
+                    ("Применить изменения", "Применить", 201.)
+                } else {
+                    ("Добавить модель", "Добавить", 160.)
+                };
+                let label = if width < min { short } else { name };
+                let icon = (!attached && width >= min + 26.).then_some(Glyph::Plus);
+                if dialog_button(ui, icon, label, true)
+                    .on_hover_text("Применить просмотренный черновик одним действием")
+                    .clicked()
+                {
+                    *action = ResponseAction::Apply;
+                }
+            });
+        });
+    }
+
     pub(super) fn card(&mut self, ui: &mut Ui, preview: bool, history: bool) -> ResponseAction {
         let c = palette();
         let mut action = ResponseAction::None;
         let mut select = None;
         let page = self.doc.page_id();
         let current = self.doc.selected();
-        let mut pick = None;
-        Frame::NONE.fill(c.base).inner_margin(egui::Margin::symmetric(10,8))
-            .stroke(Stroke::new(1_f32,c.edge)).corner_radius(8).show(ui,|ui|{
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y=3.;
-            let (r,hit)=ui.allocate_exact_size(vec2(ui.available_width(),27.),egui::Sense::click());
-            hit.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Button,true,"Открыть черновик"));
-            glyph(ui.painter(),egui::Rect::from_center_size(r.left_center()+vec2(14.,0.),Vec2::splat(18.)),c.ink,Glyph::File);
-            let tag=ui.painter().text(r.right_center()-vec2(3.,0.),egui::Align2::RIGHT_CENTER,self.notation(),FontId::proportional(13.),c.muted);
-            label_at(ui,r.left_center()+vec2(35.,0.),tag.left()-10.,self.name(),15.,true,c.ink);
-            if hit.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Открыть черновик").clicked() {
-                self.details=false;
-                action=ResponseAction::Preview;
-            }
-            ui.separator();
-            if let (Some(model),Some(sheet))=(self.doc.model(),self.doc.page()) {
-                let tree=model.tree();
-                for b in &sheet.blocks {
-                    let code=tree.iter().find(|n|n.id==b.id).map(|n|n.code.to_string()).unwrap_or_else(||format!("#{}",b.id));
-                    let target=Selection::Block(b.id);
-                    let active=preview&&current==Some(target);
-                    let (r,hit)=ui.allocate_exact_size(vec2(ui.available_width(),31.),egui::Sense::click());
-                    let label=format!("{code}  {}",b.name);
-                    selectable_name(&hit,&label,active);
-                    if active || hit.hovered() || hit.has_focus() {
-                        ui.painter().rect(r,5.,if active{c.select}else{c.board},
-                            Stroke::new(1_f32, if active||hit.has_focus(){c.accent}else{c.line}),StrokeKind::Inside);
-                    }
-                    glyph(ui.painter(),egui::Rect::from_center_size(r.left_center()+vec2(22.,0.),Vec2::splat(18.)),c.success,Glyph::Process);
-                    label_at(ui,r.left_center()+vec2(42.,0.),r.left()+89.,&code,14.,false,c.ink);
-                    label_at(ui,r.left_center()+vec2(91.,0.),r.right()-30.,&b.name.replace(['\r','\n']," "),14.,false,c.ink);
-                    if active {
-                        glyph(ui.painter(),egui::Rect::from_center_size(r.right_center()-vec2(16.,0.),Vec2::splat(17.)),c.accent,Glyph::Target);
-                    }
-                    if hit.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{label} · Показать на схеме")).clicked(){select=Some(target);}
+        Frame::NONE
+            .fill(c.base)
+            .inner_margin(egui::Margin::symmetric(10, 9))
+            .stroke(Stroke::new(1_f32, c.edge))
+            .corner_radius(8)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 4.;
+                if self.card_title(ui) {
+                    self.details = false;
+                    action = ResponseAction::Preview;
                 }
-                if sheet.blocks.is_empty(){ui.label(subtle("На этом листе нет блоков"));}
-            }
-            if self.draft.edits_original() || self.from_inbox || history {
-                ui.horizontal_wrapped(|ui|{
-                    if !self.from_inbox && self.draft.edits_original() && ui.link("Проверить изменения").clicked(){pick=Some(true);}
-                    if history && ui.link("Предыдущий вариант").clicked(){action=ResponseAction::Previous;}
-                    if self.from_inbox {ui.label(subtle("Входящий черновик MCP"));}
-                });
-            }
-            ui.separator();
-            let attached=self.draft.edits_original();
-            ui.horizontal(|ui|{
-                if self.from_inbox {
-                    if ui.button("Отклонить").clicked(){action=ResponseAction::Reject;}
-                } else if ui.add(egui::Button::new("Уточнить").frame(false))
-                    .on_hover_text("Опишите, что изменить в этом варианте").clicked() {
-                    action=ResponseAction::Refine;
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
-                    if !preview {
-                        if primary(ui,"Открыть черновик").clicked(){pick=Some(false);}
-                    } else {
-                        let label=if attached {"Применить изменения"}else{"Добавить модель"};
-                        let short=if attached {"Применить"}else{"Добавить"};
-                        let name=if ui.available_width() < if attached {188.} else {151.}{short}else{label};
-                        if primary(ui,name).on_hover_text("Применить просмотренный черновик. Одно действие в истории проекта.").clicked(){action=ResponseAction::Apply;}
+                ui.separator();
+                if let Some(sheet) = self.doc.page() {
+                    let codes = self.board.objects.codes(&self.doc);
+                    for b in &sheet.blocks {
+                        let code = codes
+                            .get(&b.id)
+                            .cloned()
+                            .unwrap_or_else(|| format!("#{}", b.id));
+                        let target = Selection::Block(b.id);
+                        let active = preview && current == Some(target);
+                        if Self::card_row(ui, &code, &b.name, active) {
+                            select = Some(target);
+                        }
                     }
-                });
+                    if sheet.blocks.is_empty() {
+                        ui.label(subtle("На этом листе нет блоков"));
+                    }
+                }
+                if self.draft.edits_original() || self.from_inbox || history {
+                    ui.horizontal_wrapped(|ui| {
+                        if !self.from_inbox
+                            && self.draft.edits_original()
+                            && ui.link("Проверить изменения").clicked()
+                        {
+                            self.details = true;
+                            action = ResponseAction::Preview;
+                        }
+                        if history && ui.link("Предыдущий вариант").clicked() {
+                            action = ResponseAction::Previous;
+                        }
+                        if self.from_inbox {
+                            ui.label(subtle("Входящий черновик MCP"));
+                        }
+                    });
+                }
+                ui.separator();
+                self.card_actions(ui, preview, &mut action);
             });
-        });
-        if let Some(details) = pick {
-            self.details = details;
-            action = ResponseAction::Preview;
-        }
         if let Some(target) = select {
             self.select(page, Some(target));
             action = ResponseAction::Preview;
