@@ -494,7 +494,6 @@ impl Editor {
             if self.view != View::Diagram {
                 self.switch(View::Diagram);
             }
-            self.board.focus = false;
             self.set_side(true, true);
             self.board.assistant = true;
             return;
@@ -969,6 +968,9 @@ impl Editor {
 
     fn set_side(&mut self, properties: bool, show: bool) {
         if show {
+            if self.view == View::Diagram {
+                self.board.focus = false;
+            }
             self.prefs.panels.bring_to_front(properties);
         }
         if self.view == View::Versions {
@@ -1015,7 +1017,6 @@ impl Editor {
 
     fn open_properties(&mut self) {
         self.board.assistant = false;
-        self.board.focus = false;
         self.set_side(true, true);
     }
     fn frame(&mut self, ctx: &Context) {

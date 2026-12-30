@@ -934,15 +934,25 @@ mod tests {
         let before = app.board.objects.bounds.unwrap();
         let zoom = app.canvas.scale;
         let rsf = app.project().rsf().unwrap();
-        app.board.focus = true;
-        w.redraw(&mut app);
+        w.accessible_button(&mut app, "Фокус на схеме");
         assert_eq!(app.visible_sides(), (false, false));
         assert!(!w.shows("Блоки") && !w.shows("Модели") && !w.shows("Свойства"));
         assert_eq!(app.canvas.scale, zoom);
-        app.board.focus = false;
-        w.redraw(&mut app);
+        w.accessible_button(&mut app, "Фокус на схеме");
         assert_eq!(app.visible_sides(), (true, true));
         assert_eq!(app.board.objects.bounds, Some(before));
+        for label in [
+            "Дерево проекта",
+            "Свойства и ассистент",
+            "Таблица под схемой",
+        ] {
+            w.accessible_button(&mut app, "Фокус на схеме");
+            w.accessible_button(&mut app, "Панели");
+            w.click(&mut app, label);
+            assert!(!app.board.focus && !app.board.collapsed);
+            w.key(&mut app, Key::Escape, egui::Modifiers::NONE);
+            assert_eq!(app.board.objects.bounds, Some(before));
+        }
         assert!(app.board.objects.blocks);
         assert_eq!(app.canvas.scale, zoom);
         assert_eq!(app.project().rsf().unwrap(), rsf);

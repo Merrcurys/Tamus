@@ -525,10 +525,13 @@ impl Editor {
                 ui.checkbox(&mut self.prefs.grid, "Точки сетки");
                 return;
             }
-            let mut list = !self.board.collapsed;
+            let mut list = !self.board.collapsed && !self.board.focus;
             if ui.checkbox(&mut list, "Таблица под схемой").changed() {
+                self.board.focus = false;
                 self.board.collapsed = !list;
-                self.checks.open = false;
+                if !list {
+                    self.checks.open = false;
+                }
             }
             ui.checkbox(&mut self.board.focus, "Фокус на схеме");
             ui.checkbox(&mut self.prefs.original_sheet, "Исходный лист с рамкой");
