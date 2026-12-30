@@ -361,6 +361,7 @@ impl Editor {
                     ui.menu_button("Тема", |ui| self.theme_menu(ui));
                     let mut keys=self.prefs.ramus_keys;
                     if ui.checkbox(&mut keys,"Классические клавиши").on_hover_text("Z · X · C · V · B · N для инструментов и сетки. Ctrl + щелчок для перехода между уровнями.").changed(){self.set_ramus_keys(keys);}
+                    ui.checkbox(&mut self.prefs.original_sheet, "Исходный лист с рамкой");
                     ui.checkbox(&mut self.prefs.grid, "Показать сетку");
                     ui.checkbox(&mut self.prefs.snap, "Привязка к сетке");
                     ui.checkbox(&mut self.prefs.guides, "Направляющие блоков")

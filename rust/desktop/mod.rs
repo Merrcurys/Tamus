@@ -97,6 +97,17 @@ fn windows_renderer() -> eframe::Renderer {
 }
 
 pub fn run(file: Option<PathBuf>) -> Result<()> {
+    let size = [1390., 872.];
+    #[cfg(feature = "screenshot")]
+    let size = std::env::var_os("TAMUS_SCREENSHOT_TO")
+        .and_then(|_| {
+            let dim = std::env::var("TAMUS_TEST_SIZE").ok()?;
+            let (w, h) = dim.split_once('x')?;
+            let (w, h) = (w.parse::<u16>().ok()?, h.parse::<u16>().ok()?);
+            ((820..=4096).contains(&w) && (560..=4096).contains(&h))
+                .then_some([f32::from(w), f32::from(h)])
+        })
+        .unwrap_or(size);
     let opts = eframe::NativeOptions {
         #[cfg(windows)]
         renderer: windows_renderer(),
@@ -104,7 +115,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
             .with_title("Tamus")
             .with_decorations(!window::custom())
             .with_resizable(true)
-            .with_inner_size([1390., 872.])
+            .with_inner_size(size)
             .with_min_inner_size([820., 560.])
             .with_app_id("org.tamus.Tamus")
             .with_icon(icon_data()),
@@ -137,6 +148,12 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                         "debugger" | "debug-stack" | "debug-start" =>app.test_debugger(&view),
                         "about" => app.dialog=Some(Dialog::About),
                         "updates" => app.review_update(),
+                        "editor" => {
+                            app.test_tabs(false);
+                            if let Some(a)=app.doc.page().and_then(|p|p.arrows.iter().find(|a|matches!((a.a,a.b),(End::Block(..),End::Block(..))))) {
+                                app.doc.select(Some(Selection::Arrow(a.id)));
+                            }
+                        }
                         "assistant" | "assistant-review" | "assistant-mcp" | "assistant-settings" | "assistant-empty" => app.test_assistant(&view),
                         "report-table" =>app.test_table_picker(),
                         "report-rename" | "report-delete" =>app.test_report_links(&view),

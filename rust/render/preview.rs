@@ -79,10 +79,21 @@ impl LiveSheet {
         ensure!(scale.is_finite() && scale > 0., "Некорректный масштаб");
         let mut parts = Parts::default();
         let (svg, geometry) = compose(model, sheet, style, Some(&mut parts))?;
+        let map = self.raster_parts(&svg, &parts, scale, window)?;
+        Ok((map, geometry))
+    }
+
+    pub(super) fn raster_parts(
+        &mut self,
+        svg: &str,
+        parts: &Parts,
+        scale: f32,
+        window: Option<PixelWindow>,
+    ) -> Result<Pixmap> {
         let header = &svg[..parts.frame];
         if parts.breaks.len() > MAX_STAMPS + 1 || svg.len() > 8 * 1024 * 1024 {
             *self = Self::default();
-            return Ok((rasterize(&tree(&svg)?, scale, window)?, geometry));
+            return rasterize(&tree(svg)?, scale, window);
         }
         if self
             .backdrop
@@ -180,6 +191,6 @@ impl LiveSheet {
                 s.apply(&mut image);
             }
         }
-        Ok((image, geometry))
+        Ok(image)
     }
 }

@@ -202,8 +202,53 @@ impl Motion {
         sheet
     }
 }
+pub(super) fn workspace_style(zoom: f32, arrow: Option<Id>) -> render::canvas::CanvasStyle {
+    let c = palette();
+    let rgb = |v: Color| u32::from_be_bytes([0, v.r(), v.g(), v.b()]);
+    render::canvas::CanvasStyle {
+        dark: c.dark,
+        board: rgb(c.board),
+        surface: rgb(c.base),
+        ink: rgb(c.ink),
+        line: rgb(c.wire),
+        accent: rgb(c.accent),
+        green: rgb(c.success),
+        zoom,
+        arrow,
+    }
+}
+
+fn dots(p: &Painter, t: Transform, viewport: Screen) {
+    // Stay anchored to model coordinates. At small zoom levels only draw
+    // every second / fourth ... grid point to keep the canvas legible.
+    let mut step = t.scale * 10.;
+    while step < 11. {
+        step *= 2.;
+    }
+    let origin = t.point(Point::new(0., 0.));
+    let x0 = viewport.left() + (origin.x - viewport.left()).rem_euclid(step);
+    let mut y = viewport.top() + (origin.y - viewport.top()).rem_euclid(step);
+    let color = palette()
+        .wire
+        .gamma_multiply(if palette().dark { 0.24 } else { 0.21 });
+    let pixel = 1. / p.ctx().pixels_per_point();
+    let mut mesh = egui::Mesh::default();
+    while y < viewport.bottom() {
+        let mut x = x0;
+        while x < viewport.right() {
+            let q = pos2((x / pixel).round() * pixel, (y / pixel).round() * pixel);
+            mesh.add_colored_rect(Screen::from_min_size(q, Vec2::splat(pixel.max(1.))), color);
+            x += step;
+        }
+        y += step;
+    }
+    p.add(mesh);
+}
+
 struct Raster {
     style: render::SheetStyle,
+    workspace: Option<render::canvas::CanvasStyle>,
+    density: f32,
     quality: (bool, bool),
     motion: Option<Motion>,
     page: Id,
@@ -220,6 +265,7 @@ pub(super) struct Camera {
 }
 pub(super) struct Canvas {
     pub tool: Tool,
+    original: bool,
     brush: Option<tamus::appearance::Brush>,
     pub cursor: Option<Point>,
     pub scale: f32,
@@ -239,6 +285,7 @@ impl Default for Canvas {
     fn default() -> Self {
         Self {
             tool: Tool::Select,
+            original: false,
             brush: None,
             cursor: None,
             scale: 1.,
@@ -348,15 +395,30 @@ impl Canvas {
     fn transform(&mut self, viewport: Screen, area: Rect) -> Transform {
         let size = vec2(area.w as f32, (area.h + model::TOP + model::BOTTOM) as f32);
         if self.fit {
-            let available = (viewport.size() - Vec2::splat(44.)).max(Vec2::splat(20.));
-            self.scale = (available.x / size.x).min(available.y / size.y).min(3.);
+            let (content, margin) = if self.original {
+                (size, 44.)
+            } else {
+                (vec2(area.w as f32, area.h as f32), 28.)
+            };
+            let available = (viewport.size() - Vec2::splat(margin)).max(Vec2::splat(20.));
+            self.scale = (available.x / content.x)
+                .min(available.y / content.y)
+                .min(3.);
         }
         let bound = (viewport.size() + size * self.scale) * 0.5 - Vec2::splat(25.);
         self.pan = self
             .pan
             .clamp(-bound.max(Vec2::ZERO), bound.max(Vec2::ZERO));
+        let offset = if self.original {
+            0.
+        } else {
+            ((model::TOP - model::BOTTOM) * 0.5) as f32 * self.scale
+        };
         Transform {
-            sheet: Screen::from_center_size(viewport.center() + self.pan, size * self.scale),
+            sheet: Screen::from_center_size(
+                viewport.center() + self.pan - vec2(0., offset),
+                size * self.scale,
+            ),
             scale: self.scale,
         }
     }
@@ -417,11 +479,20 @@ impl Canvas {
             motion.is_some(),
         );
         let style = sheet_style();
+        let workspace = (!self.original).then(|| {
+            let arrow = match doc.selected() {
+                Some(Selection::Arrow(id)) => Some(id),
+                _ => None,
+            };
+            workspace_style(t.scale, arrow)
+        });
         let quality = theme::quality();
         let (smooth, keep_background) = quality;
         if let Some(cache) = &self.raster
             && cache.quality == quality
             && cache.style == style
+            && cache.workspace == workspace
+            && cache.density == ctx.pixels_per_point()
             && cache.motion == motion
             && cache.page == id
             && cache.revision == doc.revision()
@@ -430,7 +501,19 @@ impl Canvas {
             return Ok((cache.texture.id(), cache.sampling.bounds(t)));
         }
         let model = doc.model().context("Нет модели")?;
-        let (map, geometry) = if motion.is_some() && keep_background {
+        let moving = motion.is_some() && keep_background;
+        let (map, geometry) = if let Some(view) = workspace {
+            if !moving {
+                self.live = None;
+            }
+            view.draw(
+                model,
+                sheet,
+                sampling.scale,
+                sampling.window,
+                moving.then(|| self.live.get_or_insert_default()),
+            )?
+        } else if moving {
             self.live.get_or_insert_default().draw_window(
                 model,
                 sheet,
@@ -469,6 +552,8 @@ impl Canvas {
         };
         let texture_id = texture.id();
         self.raster = Some(Raster {
+            workspace,
+            density: ctx.pixels_per_point(),
             quality,
             style,
             motion,
@@ -730,6 +815,7 @@ impl Editor {
         }
         if tool == Tool::Select
             && self.canvas.gesture.is_none()
+            && self.canvas.original
             && let Some(field) = dates::hit(d, q)
         {
             if response.clicked() {
@@ -745,6 +831,7 @@ impl Editor {
         if tool == Tool::Select
             && self.canvas.gesture.is_none()
             && let Some(model) = self.doc.model()
+            && self.canvas.original
             && let Some(cell) = readers::hit(model, d, q)
         {
             if response.clicked() {
@@ -1100,7 +1187,7 @@ impl Editor {
                 }
             }
         }
-        if self.prefs.grid && t.scale > 0.42 {
+        if self.canvas.original && self.prefs.grid && t.scale > 0.42 {
             let area = t.rect(d.area()).intersect(p.clip_rect());
             if area.is_positive() {
                 let step = if t.scale < 1. { 20. } else { 10. };
@@ -1154,7 +1241,10 @@ impl Editor {
                     dot(*first, palette().accent);
                     dot(*last, palette().accent);
                 }
-                if a.hidden || a.name.is_empty() {
+                if a.hidden
+                    || a.name.is_empty()
+                    || !self.canvas.original && self.doc.selected() == Some(s)
+                {
                     continue;
                 }
             }
@@ -1308,6 +1398,7 @@ impl Editor {
                 self.canvas.pan.x += wheel.x;
             }
         }
+        self.canvas.original = self.prefs.original_sheet;
         let t = self.canvas.transform(viewport, d.area());
         let t = self.canvas.focus_target(&self.doc, viewport, t);
         self.interact_sheet(&response, t, &ctx);
@@ -1316,9 +1407,13 @@ impl Editor {
         }
         let p = ui.painter_at(viewport);
         p.rect_filled(viewport, 0., palette().board);
-        for i in (1..=5).rev() {
-            let r = t.sheet.expand(i as f32).translate(vec2(0., 2.));
-            p.rect_filled(r, i as f32, Color::from_black_alpha(6));
+        if self.canvas.original {
+            for i in (1..=5).rev() {
+                let r = t.sheet.expand(i as f32).translate(vec2(0., 2.));
+                p.rect_filled(r, i as f32, Color::from_black_alpha(6));
+            }
+        } else if self.prefs.grid {
+            dots(&p, t, viewport);
         }
         let (motion, hints) = self
             .canvas
@@ -1819,6 +1914,56 @@ mod tests {
     }
 
     #[test]
+    fn workspace_keeps_sheet_paths_and_export_identical_across_themes_and_selection() {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut app = Editor::new(Preferences::default());
+        app.request(Request::Demo);
+        let page = app.doc.page().unwrap().blocks[0].id;
+        assert!(app.doc.navigate(page));
+        let before = app.project().rsf().unwrap();
+        let model = app.doc.model().unwrap();
+        let svg = render::svg(model, page).unwrap();
+        let png = render::export(model, page, "png", 1.).unwrap();
+        let pdf = render::pdf(model, &[page]).unwrap();
+        let mut live = render::LiveSheet::default();
+        for dark in [true, false, true] {
+            theme::activate(&ctx, dark);
+            let arrow = app.doc.page().unwrap().arrows[0].id;
+            app.doc.select(Some(Selection::Arrow(arrow)));
+            let sheet = app.doc.page().unwrap();
+            let model = app.doc.model().unwrap();
+            let view = workspace_style(1., Some(arrow));
+            let (image, geometry) = view.draw(model, sheet, 1., None, None).unwrap();
+            let (moving, _) = view.draw(model, sheet, 1., None, Some(&mut live)).unwrap();
+            // The gesture cache composites individual translucent stamps.
+            // One rounding unit is possible at their overlapping edges.
+            assert_eq!(
+                (image.width(), image.height()),
+                (moving.width(), moving.height())
+            );
+            assert!(
+                image
+                    .data()
+                    .iter()
+                    .zip(moving.data())
+                    .all(|(a, b)| a.abs_diff(*b) <= 1)
+            );
+            for (g, want) in geometry.iter().zip(sheet.arrow_geometry()) {
+                assert_eq!(
+                    (g.id, &g.points, g.label),
+                    (want.id, &want.points, want.label)
+                );
+            }
+            assert_eq!(render::svg(model, page).unwrap(), svg);
+            assert_eq!(render::export(model, page, "png", 1.).unwrap(), png);
+            assert_eq!(render::pdf(model, &[page]).unwrap(), pdf);
+            assert_eq!(app.project().rsf().unwrap(), before);
+            assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
+        }
+    }
+
+    #[test]
     fn title_fields_open_without_changing_the_sheet() {
         for (x, y, reader) in [
             (606., -0.625, true),
@@ -1832,7 +1977,9 @@ mod tests {
         let ctx = Context::default();
         theme::install(&ctx);
         let mut app = Editor::new(Preferences::default());
+        app.prefs.original_sheet = true;
         app.request(Request::Demo);
+        app.canvas.original = true;
         let original = app.doc.page().unwrap().clone();
         let selection = app.doc.selection().to_vec();
         let mut pos = Pos2::ZERO;

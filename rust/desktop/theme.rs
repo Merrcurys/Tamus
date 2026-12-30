@@ -3,10 +3,19 @@ use eframe::egui::{
 };
 use tamus::render;
 
+pub const ROW_HEIGHT: f32 = 26.;
+pub const TAB_HEIGHT: f32 = 36.;
+pub const BAR_HEIGHT: f32 = 42.;
+pub const ICON_SIZE: f32 = 18.;
+
 pub struct Palette {
     pub dark: bool,
     pub ink: Color,
     pub muted: Color,
+    pub wire: Color,
+    pub success: Color,
+    pub primary: Color,
+    pub edge: Color,
     pub line: Color,
     pub paper: Color,
     pub base: Color,
@@ -22,37 +31,45 @@ pub struct Palette {
 }
 const LIGHT: Palette = Palette {
     dark: false,
-    ink: Color::from_rgb(25, 41, 62),
-    muted: Color::from_rgb(87, 107, 130),
-    line: Color::from_rgb(215, 224, 233),
-    paper: Color::WHITE,
-    base: Color::from_rgb(247, 249, 252),
-    board: Color::from_rgb(228, 234, 242),
-    select: Color::from_rgb(221, 235, 255),
-    accent: Color::from_rgb(30, 90, 197),
-    ocean: Color::from_rgb(6, 119, 108),
-    danger: Color::from_rgb(176, 45, 57),
-    amber: Color::from_rgb(164, 91, 16),
-    purple: Color::from_rgb(112, 60, 182),
-    mint: Color::from_rgb(231, 248, 244),
-    lilac: Color::from_rgb(244, 239, 254),
+    ink: Color::from_rgb(28, 32, 37),
+    muted: Color::from_rgb(87, 97, 110),
+    line: Color::from_rgb(220, 223, 227),
+    paper: Color::from_rgb(255, 255, 255),
+    base: Color::from_rgb(255, 255, 255),
+    board: Color::from_rgb(248, 249, 250),
+    select: Color::from_rgb(221, 238, 255),
+    accent: Color::from_rgb(18, 104, 204),
+    ocean: Color::from_rgb(8, 121, 98),
+    danger: Color::from_rgb(196, 46, 55),
+    amber: Color::from_rgb(183, 116, 14),
+    purple: Color::from_rgb(133, 83, 198),
+    mint: Color::from_rgb(225, 245, 236),
+    lilac: Color::from_rgb(237, 230, 252),
+    wire: Color::from_rgb(98, 106, 117),
+    success: Color::from_rgb(25, 131, 72),
+    primary: Color::from_rgb(18, 104, 204),
+    edge: Color::from_rgb(187, 193, 201),
 };
 const DARK: Palette = Palette {
     dark: true,
-    ink: Color::from_rgb(231, 239, 251),
-    muted: Color::from_rgb(166, 185, 208),
-    line: Color::from_rgb(52, 69, 90),
-    paper: Color::from_rgb(24, 34, 48),
-    base: Color::from_rgb(18, 27, 40),
-    board: Color::from_rgb(11, 17, 27),
-    select: Color::from_rgb(32, 59, 96),
-    accent: Color::from_rgb(133, 184, 255),
-    ocean: Color::from_rgb(91, 220, 192),
-    danger: Color::from_rgb(255, 137, 147),
-    amber: Color::from_rgb(255, 190, 103),
-    purple: Color::from_rgb(198, 166, 255),
-    mint: Color::from_rgb(23, 61, 57),
-    lilac: Color::from_rgb(53, 42, 80),
+    ink: Color::from_rgb(241, 242, 244),
+    muted: Color::from_rgb(178, 182, 190),
+    line: Color::from_rgb(56, 58, 62),
+    paper: Color::from_rgb(27, 28, 30),
+    base: Color::from_rgb(23, 24, 26),
+    board: Color::from_rgb(33, 34, 37),
+    select: Color::from_rgb(28, 54, 87),
+    accent: Color::from_rgb(50, 152, 255),
+    ocean: Color::from_rgb(85, 220, 154),
+    danger: Color::from_rgb(255, 130, 126),
+    amber: Color::from_rgb(247, 205, 96),
+    purple: Color::from_rgb(196, 144, 255),
+    mint: Color::from_rgb(30, 56, 46),
+    lilac: Color::from_rgb(55, 41, 70),
+    wire: Color::from_rgb(176, 179, 185),
+    success: Color::from_rgb(105, 222, 119),
+    primary: Color::from_rgb(18, 104, 204),
+    edge: Color::from_rgb(81, 83, 87),
 };
 
 // Painting helpers run on the egui thread. Set this once per frame, even
@@ -138,9 +155,9 @@ fn style(dark: bool) -> egui::Style {
     style.text_styles.insert(Button, FontId::proportional(14.));
     style.text_styles.insert(Heading, bold_font(18.));
     style.text_styles.insert(Small, FontId::proportional(12.));
-    style.spacing.item_spacing = vec2(7., 6.);
+    style.spacing.item_spacing = vec2(6., 5.);
     style.spacing.interact_size = vec2(32., 26.);
-    style.spacing.button_padding = vec2(9., 5.);
+    style.spacing.button_padding = vec2(8., 4.);
     style.spacing.menu_margin = egui::Margin::same(6);
     style.spacing.window_margin = egui::Margin::same(18);
     let v = &mut style.visuals;
@@ -153,7 +170,7 @@ fn style(dark: bool) -> egui::Style {
     v.error_fg_color = palette().danger;
     v.panel_fill = palette().paper;
     v.window_fill = palette().paper;
-    v.extreme_bg_color = palette().paper;
+    v.extreme_bg_color = palette().base;
     v.faint_bg_color = palette().base;
     v.code_bg_color = palette().base;
     v.hyperlink_color = palette().accent;
@@ -172,7 +189,7 @@ fn style(dark: bool) -> egui::Style {
             &mut v.widgets.inactive,
             palette().base,
             palette().ink,
-            palette().line,
+            palette().edge,
         ),
         (
             &mut v.widgets.hovered,
@@ -218,10 +235,10 @@ pub fn section(ui: &mut Ui, label: &str) {
 }
 pub fn primary(ui: &mut Ui, text: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(bold(text, 14.).color(palette().paper))
+        egui::Button::new(bold(text, 14.).color(Color::WHITE))
             .min_size(vec2(0., 30.))
-            .fill(palette().accent)
-            .stroke(Stroke::NONE),
+            .fill(palette().primary)
+            .stroke(Stroke::new(1_f32, palette().accent)),
     )
 }
 
@@ -238,6 +255,30 @@ pub fn icon_data() -> egui::IconData {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Glyph {
     Logo,
+    File,
+    FolderClosed,
+    Process,
+    Forward,
+    More,
+    Export,
+    Settings,
+    Focus,
+    Minus,
+    Close,
+    Chevron,
+    Refresh,
+    History,
+    Send,
+    Plug,
+    Chip,
+    Terminal,
+    Code,
+    Lock,
+    Keyboard,
+    Sliders,
+    Target,
+    Clock,
+    Layers,
     Chat,
     Folder,
     Save,
@@ -310,25 +351,182 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
             line(&[(7., 20.), (17., 20.)]);
         }
         Logo => {
-            p.rect_filled(r, r.width() / 4., palette().accent);
-            p.line_segment(
-                [pt(6., 8.), pt(18., 8.)],
-                Stroke::new(2.6 * scale, palette().paper),
+            let blue = palette().accent;
+            let pen = Stroke::new(2.15 * scale, blue);
+            p.line_segment([pt(7.5, 5.), pt(16.5, 5.)], pen);
+            p.line_segment([pt(12., 8.), pt(12., 15.)], pen);
+            for (x, y) in [(4., 5.), (20., 5.), (12., 19.)] {
+                p.circle_filled(pt(x, y), 2.95 * scale, blue);
+            }
+        }
+        File => {
+            line(&[
+                (14., 2.),
+                (5., 2.),
+                (5., 22.),
+                (20., 22.),
+                (20., 8.),
+                (14., 2.),
+                (14., 8.),
+                (20., 8.),
+            ]);
+        }
+        FolderClosed => line(&[
+            (2., 5.),
+            (9., 5.),
+            (11., 8.),
+            (22., 8.),
+            (22., 20.),
+            (2., 20.),
+            (2., 5.),
+        ]),
+        Process => {
+            frame(2., 4., 20., 16.);
+            frame(4., 12., 6., 6.);
+            frame(14., 6., 6., 6.);
+            line(&[(10., 15.), (12., 15.), (12., 9.), (14., 9.)]);
+        }
+        Forward => {
+            line(&[(2., 12.), (22., 12.)]);
+            line(&[(15., 5.), (22., 12.), (15., 19.)]);
+        }
+        More => {
+            for x in [4., 12., 20.] {
+                p.circle_filled(pt(x, 12.), 1.8 * scale, c);
+            }
+        }
+        Export => {
+            line(&[(3., 12.), (3., 21.), (21., 21.), (21., 12.)]);
+            line(&[(12., 16.), (12., 3.)]);
+            line(&[(6., 9.), (12., 3.), (18., 9.)]);
+        }
+        Settings => {
+            let points = (0..32)
+                .map(|i| {
+                    let a = std::f32::consts::TAU * i as f32 / 32.;
+                    let radius = if i % 4 == 1 || i % 4 == 2 { 10.5 } else { 8. };
+                    pt(12. + radius * a.cos(), 12. + radius * a.sin())
+                })
+                .collect();
+            p.add(egui::Shape::closed_line(points, pen));
+            p.circle_stroke(pt(12., 12.), 3.3 * scale, pen);
+        }
+        Focus => {
+            for (x, y) in [(-1., -1.), (-1., 1.), (1., -1.), (1., 1.)] {
+                line(&[
+                    (12. + x * 4., 12. + y * 10.),
+                    (12. + x * 10., 12. + y * 10.),
+                    (12. + x * 10., 12. + y * 4.),
+                ]);
+            }
+        }
+        Minus => line(&[(5., 12.), (19., 12.)]),
+        Close => {
+            line(&[(5., 5.), (19., 19.)]);
+            line(&[(5., 19.), (19., 5.)]);
+        }
+        Chevron => line(&[(5., 9.), (12., 16.), (19., 9.)]),
+        Refresh | History | Clock => {
+            let arc = |a: f32| pt(12. + 9. * a.cos(), 12. + 9. * a.sin());
+            p.line(
+                (0..=32)
+                    .map(|i| {
+                        arc((if g == Clock {
+                            std::f32::consts::TAU
+                        } else {
+                            5.4
+                        }) * i as f32
+                            / 32.
+                            + if g == Refresh { -0.77 } else { 3.1 })
+                    })
+                    .collect(),
+                pen,
             );
-            p.line_segment(
-                [pt(12., 8.), pt(12., 18.)],
-                Stroke::new(2.6 * scale, palette().paper),
-            );
-            for (x, y) in [(6., 8.), (18., 8.), (12., 18.)] {
-                p.circle_filled(
-                    pt(x, y),
-                    2.6 * scale,
-                    if y > 14. {
-                        Color::from_rgb(98, 239, 201)
-                    } else {
-                        palette().paper
-                    },
-                );
+            if g == Refresh {
+                line(&[(21., 1.), (21., 8.), (14., 8.)]);
+            } else {
+                if g == History {
+                    line(&[(1., 5.), (2., 12.), (8., 10.)]);
+                }
+                line(&[(12., 6.), (12., 12.), (16., 15.)]);
+            }
+        }
+        Send => {
+            line(&[(12., 21.), (12., 4.)]);
+            line(&[(4., 12.), (12., 4.), (20., 12.)]);
+        }
+        Plug => {
+            line(&[(8., 2.), (8., 8.)]);
+            line(&[(16., 2.), (16., 8.)]);
+            line(&[
+                (5., 8.),
+                (19., 8.),
+                (19., 14.),
+                (15., 18.),
+                (9., 18.),
+                (5., 14.),
+                (5., 8.),
+            ]);
+            line(&[(12., 18.), (12., 22.)]);
+        }
+        Chip => {
+            frame(5., 5., 14., 14.);
+            frame(9., 9., 6., 6.);
+            for v in [8., 12., 16.] {
+                for (u, w) in [(2., 5.), (19., 22.)] {
+                    line(&[(u, v), (w, v)]);
+                    line(&[(v, u), (v, w)]);
+                }
+            }
+        }
+        Terminal => {
+            line(&[(3., 5.), (10., 12.), (3., 19.)]);
+            line(&[(12., 19.), (22., 19.)]);
+        }
+        Code => {
+            line(&[(7., 6.), (1., 12.), (7., 18.)]);
+            line(&[(17., 6.), (23., 12.), (17., 18.)]);
+            line(&[(14., 2.), (10., 22.)]);
+        }
+        Lock => {
+            frame(5., 10., 14., 11.);
+            line(&[
+                (8., 10.),
+                (8., 6.),
+                (10., 3.),
+                (14., 3.),
+                (16., 6.),
+                (16., 10.),
+            ]);
+        }
+        Keyboard => {
+            frame(1., 5., 22., 14.);
+            for y in [9., 12.] {
+                for x in [5., 8.5, 12., 15.5, 19.] {
+                    p.circle_filled(pt(x, y), 0.9 * scale, c);
+                }
+            }
+            line(&[(8., 16.), (16., 16.)]);
+        }
+        Sliders => {
+            for (y, x) in [(5., 7.), (12., 16.), (19., 10.)] {
+                line(&[(2., y), (x - 2., y)]);
+                line(&[(x + 2., y), (22., y)]);
+                p.circle_stroke(pt(x, y), 2. * scale, pen);
+            }
+        }
+        Target => {
+            p.circle_stroke(pt(12., 12.), 7. * scale, pen);
+            p.circle_filled(pt(12., 12.), 2. * scale, c);
+            for v in [-1., 1.] {
+                line(&[(12. + v * 6., 12.), (12. + v * 11., 12.)]);
+                line(&[(12., 12. + v * 6.), (12., 12. + v * 11.)]);
+            }
+        }
+        Layers => {
+            line(&[(2., 7.), (12., 2.), (22., 7.), (12., 12.), (2., 7.)]);
+            for y in [12., 17.] {
+                line(&[(2., y), (12., y + 5.), (22., y)]);
             }
         }
         Links => {
@@ -574,7 +772,20 @@ pub fn tool(ui: &mut Ui, g: Glyph, help: &str, active: bool) -> egui::Response {
     } else {
         palette().line
     };
-    glyph(ui.painter(), r.shrink(5.), col, g);
+    if active {
+        ui.painter().rect_stroke(
+            r,
+            4.,
+            Stroke::new(1_f32, palette().accent),
+            StrokeKind::Inside,
+        );
+    }
+    glyph(
+        ui.painter(),
+        Rect::from_center_size(r.center(), Vec2::splat(ICON_SIZE)),
+        col,
+        g,
+    );
     response.widget_info(|| {
         let label = help.lines().next().unwrap_or(help);
         if active {
