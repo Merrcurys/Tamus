@@ -369,6 +369,8 @@ struct Editor {
     catalog: catalog::CatalogUi,
     report: reports::ReportUi,
     charts: charts::ChartUi,
+    home_filter: String,
+    library: start::Library,
     tree_filter: String,
     tree_focus: Option<Id>,
     finder: find::Finder,
@@ -393,7 +395,7 @@ impl Editor {
         Self {
             doc: Session::new(Project::empty(), true),
             updater: Default::default(),
-            chat: Default::default(),
+            chat: assistant::Chat::restore(&prefs),
             windows: Default::default(),
             file: None,
             working: None,
@@ -419,6 +421,8 @@ impl Editor {
             catalog: Default::default(),
             report: Default::default(),
             charts: Default::default(),
+            home_filter: String::new(),
+            library: start::Library::Recent,
             tree_filter: String::new(),
             tree_focus: None,
             finder: Default::default(),
@@ -822,6 +826,15 @@ impl Editor {
             if pressed(Key::Minus) {
                 self.canvas.zoom(1. / 1.2);
             }
+            return;
+        }
+        if mods.alt && !mods.shift && (pressed(Key::Num1) || pressed(Key::Num2)) {
+            self.prefs.options.paper[0] = if pressed(Key::Num1) {
+                0xffffeb
+            } else {
+                0xffffff
+            };
+            ctx.request_repaint();
             return;
         }
         if mods.alt && !mods.shift && pressed(Key::C) {
@@ -1554,6 +1567,10 @@ mod tests {
         ] {
             app.set_ramus_keys(ramus);
             assert_eq!(Preferences::from_dir(dir.path().into()).ramus_keys, ramus);
+            for (shortcut, paper) in [(Key::Num2, 0xffffff), (Key::Num1, 0xffffeb)] {
+                key(&ctx, &mut app, shortcut, Modifiers::ALT);
+                assert_eq!(app.prefs.options.paper[0], paper);
+            }
             let before = app.prefs.grid;
             key(&ctx, &mut app, grid, Modifiers::NONE);
             assert_ne!(before, app.prefs.grid);
@@ -1840,24 +1857,33 @@ mod tests {
     }
 
     #[test]
+    fn small_home_switches_sections_and_opens_the_first_example() {
+        let mut app = Editor::new(Preferences::default());
+        let mut window = test_window::Window::new(&mut app, vec2(820., 560.));
+        window.click(&mut app, "Закреплённые");
+        assert!(app.library == start::Library::Pinned);
+        window.accessible_button(&mut app, "Примеры");
+        assert!(app.library == start::Library::Examples);
+        assert!(window.shows("Обработка заказа"));
+        window.click(&mut app, "Недавние");
+        window.accessible_button(&mut app, "Обработка заказа");
+        assert_eq!(app.view, View::Diagram);
+    }
+
+    #[test]
     fn starter_cards_open_editable_copies_in_the_right_view() {
         use tamus::templates::Example;
-        let ctx = Context::default();
-        theme::install(&ctx);
-        for (i, (ex, view)) in [
+        for (ex, view) in [
             (Example::Order, View::Diagram),
             (Example::Helpdesk, View::Diagram),
             (Example::Team, View::Matrix),
             (Example::Cost, View::Charts),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ] {
             let mut app = Editor::new(Preferences::default());
-            for _ in 0..2 {
-                run(&ctx, &mut app, vec![], Modifiers::default());
-            }
-            click(&ctx, &mut app, pos2(220. + 268. * i as f32, 280.));
+            let mut window = test_window::Window::new(&mut app, vec2(1280., 800.));
+            window.accessible_button(&mut app, "Примеры");
+            assert!(app.library == start::Library::Examples);
+            window.accessible_button(&mut app, ex.title());
             assert_eq!(app.view, view, "{ex:?}");
             assert!(app.file.is_none() && !app.doc.dirty());
             match ex {

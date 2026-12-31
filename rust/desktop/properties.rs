@@ -272,7 +272,7 @@ fn caption(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool, rows: 
 fn object_name(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool) {
     ui.label(subtle(label));
     let output = TextEdit::multiline(name)
-        .desired_rows(2)
+        .desired_rows(1)
         .desired_width(f32::INFINITY)
         .return_key(egui::KeyboardShortcut::new(
             egui::Modifiers::SHIFT,
@@ -740,6 +740,23 @@ impl Editor {
         });
         ui.separator();
         section(ui, "Лист");
+        ui.label(subtle("Цвет листа"))
+            .on_hover_text("Для всех листов на этом устройстве. Не влияет на печать и экспорт.");
+        let paper = &mut self.prefs.options.paper[0];
+        ui.horizontal_wrapped(|ui| {
+            for (rgb, name, key) in [(0xffffeb, "Жёлтый", "Alt+1"), (0xffffff, "Белый", "Alt+2")]
+            {
+                if ui
+                    .selectable_label(*paper == rgb, name)
+                    .on_hover_text(key)
+                    .clicked()
+                {
+                    *paper = rgb;
+                }
+            }
+            color(ui, "Свой", paper);
+        });
+        ui.add_space(4.);
         ui.horizontal(|ui| {
             ComboBox::from_id_salt("notation")
                 .width(78.)

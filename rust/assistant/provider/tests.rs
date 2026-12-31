@@ -172,8 +172,17 @@ fn three_protocols_complete_real_function_calls_and_include_token_totals() {
         assert!(head.starts_with(&format!("post /v1/{path} ")));
         let body = &exchanges[0].1;
         assert!(body.to_string().contains("Кто ты?"));
+        for rule in [
+            "Р 50.1.028-2001",
+            "31320-1:2012",
+            "19.701-90",
+            "34332.5-2021",
+            "3–6",
+        ] {
+            assert!(body.to_string().contains(rule));
+        }
         assert!(!body.to_string().contains("private-key"));
-        assert_eq!(body["tools"].as_array().unwrap().len(), 8);
+        assert_eq!(body["tools"].as_array().unwrap().len(), 9);
         assert!(!body.to_string().contains("save_project"));
         assert_eq!(body["model"], id);
         assert_eq!(
@@ -326,4 +335,43 @@ fn refuses_redirects_oversized_replies_and_never_echoes_provider_errors() {
             assert!(!detail.contains(value));
         }
     }
+}
+
+#[test]
+fn live_tools_continue_past_old_limits_and_publish_each_step() {
+    let api = Api::Compatible;
+    let mut replies = vec![
+        (
+            "200 OK",
+            call(api, "inspect_diagram", json!({})).to_string()
+        );
+        34
+    ];
+    replies.push(("200 OK", done(api).to_string()));
+    let (url, received) = mock(replies);
+    let mut calls = 0;
+    let mut steps = vec![];
+    let mut invoke = |name: &str, _: &Value| {
+        assert_eq!(name, "inspect_diagram");
+        calls += 1;
+        Ok(json!({"page": 1}))
+    };
+    let answer = ask(
+        &local(api, url, "local"),
+        "",
+        "local",
+        &[Turn::User("Проверь схему".into())],
+        Target::Open(&mut invoke),
+        &AtomicBool::new(false),
+        |p| {
+            if p.action.is_some() {
+                steps.push(p.request);
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(received.join().unwrap().len(), 35);
+    assert_eq!(calls, 34);
+    assert_eq!(steps, (1..=34).collect::<Vec<_>>());
+    assert!(answer.draft.is_none());
 }

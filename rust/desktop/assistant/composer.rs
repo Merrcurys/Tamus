@@ -171,7 +171,7 @@ impl Chat {
             if api {
                 ui.label("Создайте диаграмму или опишите изменения на открытом листе.");
                 ui.label(subtle(
-                    "Сначала Tamus покажет черновик. Применённые изменения можно отменить.",
+                    "Включите доступ к проекту для правок на открытом листе. Ctrl+Z отменяет последнее действие.",
                 ));
                 if self.active.choice.is_none() {
                     ui.add_space(12.);
@@ -342,7 +342,7 @@ impl Chat {
                 let mut share=self.active.share;
                 let changed=ui.add_enabled(can_share && !locked,egui::Checkbox::new(&mut share,"Доступ к проекту"))
                     .on_disabled_hover_text("Откройте диаграмму и завершите текущую операцию.")
-                    .on_hover_text("Разрешает читать и менять копию диаграмм и рамок, включая ФИО. Данные выбранных листов могут попасть к провайдеру. Исходный файл остаётся у вас.")
+                    .on_hover_text("Данные листов и рамок, включая ФИО, могут попасть к провайдеру. Модель меняет открытый проект сразу. Сохранение файла вручную.")
                     .changed();
                 if changed {
                     if !share && !self.active.entries.is_empty(){
@@ -352,7 +352,7 @@ impl Chat {
                     self.active.share=share;
                 }
                 if ui.available_width()>405.{
-                    let text=if self.active.share{"Работа с копией"}else{"Только переписка"};
+                    let text=if self.active.share && api && self.review.is_none() {"Правки сразу · Ctrl+Z"}else if self.active.share{"Работа с копией"}else{"Только переписка"};
                     ui.label(subtle(text));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center),|ui|{

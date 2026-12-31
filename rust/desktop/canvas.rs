@@ -1100,18 +1100,18 @@ impl Editor {
                 }
             }
         }
-        if self.prefs.grid && t.scale > 0.42 {
+        if self.prefs.grid {
             let area = t.rect(d.area()).intersect(p.clip_rect());
             if area.is_positive() {
-                let step = if t.scale < 1. { 20. } else { 10. };
+                let step = 10. * (1. / f64::from(t.scale)).ceil().max(1.);
                 let start = t.doc(area.min);
                 let end = t.doc(area.max);
                 for i in (start.x / step).ceil() as i32..=(end.x / step).floor() as i32 {
                     for j in (start.y / step).ceil() as i32..=(end.y / step).floor() as i32 {
                         p.circle_filled(
                             t.point(Point::new(f64::from(i) * step, f64::from(j) * step)),
-                            0.85,
-                            palette().ink.gamma_multiply(0.26),
+                            1.,
+                            Color::from_black_alpha(78),
                         );
                     }
                 }
@@ -1316,22 +1316,24 @@ impl Editor {
         }
         let p = ui.painter_at(viewport);
         p.rect_filled(viewport, 0., palette().board);
-        let dot = if palette().dark {
-            Color::from_gray(42)
-        } else {
-            Color::from_gray(201)
-        };
-        let mut y = viewport.top() + 10.;
-        while y < viewport.bottom() {
-            let mut x = viewport.left() + 10.;
-            while x < viewport.right() {
-                let at = pos2(x, y);
-                if !t.sheet.contains(at) {
-                    p.circle_filled(at, 0.85, dot);
+        if self.prefs.grid {
+            let dot = if palette().dark {
+                Color::from_gray(42)
+            } else {
+                Color::from_gray(201)
+            };
+            let mut y = viewport.top() + 10.;
+            while y < viewport.bottom() {
+                let mut x = viewport.left() + 10.;
+                while x < viewport.right() {
+                    let at = pos2(x, y);
+                    if !t.sheet.contains(at) {
+                        p.circle_filled(at, 0.85, dot);
+                    }
+                    x += 20.;
                 }
-                x += 20.;
+                y += 20.;
             }
-            y += 20.;
         }
         for i in (1..=5).rev() {
             let r = t.sheet.expand(i as f32).translate(vec2(0., 2.));

@@ -1069,66 +1069,156 @@ impl Editor {
     }
 
     pub(super) fn catalogue(&mut self, ui: &mut Ui) {
+        fn command(ui: &mut Ui, title: &str, icon: Glyph) -> egui::Response {
+            let button = egui::Button::new((picker::mark(), title)).frame(false);
+            let response = picker::icon_button(ui, button, icon, false);
+            response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
+            if response.clicked() {
+                ui.close();
+            }
+            response
+        }
         if self.show_record(ui) {
             return;
         }
+        let groups = groups(self.project());
+        let nested = self.catalog.nested;
         ui.horizontal_wrapped(|ui| {
             ui.heading("Классификаторы");
-            ui.add_space(12.);
+            if nested.is_none()
+                && !groups.is_empty()
+                && combo(ui, "catalog", &mut self.catalog.q, &groups, 225.)
+            {
+                self.catalog.item = -1;
+                self.catalog.filter.clear();
+                self.catalog.review = Default::default();
+            }
             if primary(ui, "+  Классификатор").clicked() {
                 self.new_catalog();
             }
-            if !self.project().db.formula_targets().is_empty()
-                && ui
-                    .button("Пересчитать")
-                    .on_hover_text("Обновить все формулы проекта")
-                    .clicked()
-                && let Some(n) = self.edit("Пересчёт формул", Project::recalculate)
-            {
-                self.notify(format!("Пересчитано ячеек · {n}"));
-            }
-            if ui.button("Импорт…").clicked() {
-                self.open_workbook_import();
-            }
-            if self.catalog.nested.is_none() {
+            if nested.is_none() {
                 self.group_menu(ui);
-                if ui
-                    .button("Карточка")
-                    .on_hover_text("Все атрибуты выбранной записи · F3")
+            }
+            super::panels::submenu(ui, "Настройка", Glyph::Settings, |ui| {
+                if nested.is_none() && !groups.is_empty() {
+                    if let Some(root) = self
+                        .project()
+                        .models
+                        .iter()
+                        .find(|m| m.qualifier == self.catalog.q)
+                        .map(|m| m.root)
+                    {
+                        if command(ui, "Открыть модель", Glyph::Tree).clicked() {
+                            self.go(root, None);
+                        }
+                    } else if command(ui, "Переименовать…", Glyph::Note).clicked() {
+                        let name = self
+                            .project()
+                            .db
+                            .qualifier(self.catalog.q)
+                            .map_or("", |r| r.get("QUALIFIER_NAME"))
+                            .to_string();
+                        self.dialog = Some(Dialog::Data(Form::Catalog {
+                            q: Some(self.catalog.q),
+                            name,
+                        }));
+                    }
+                    if !self
+                        .project()
+                        .models
+                        .iter()
+                        .any(|m| m.qualifier == self.catalog.q)
+                        && command(ui, "Свойства…", Glyph::Settings)
+                            .on_hover_text(
+                                "Поля, порядок, формулы, значки и история  ·  Ctrl+Shift+P",
+                            )
+                            .clicked()
+                    {
+                        self.open_catalog_options(false);
+                    }
+                    let entries = self.catalog_entries();
+                    let group = entries
+                        .iter()
+                        .find(|e| e.qualifier == self.catalog.q && e.children > 0);
+                    if group.is_none()
+                        && !self
+                            .project()
+                            .models
+                            .iter()
+                            .any(|m| m.qualifier == self.catalog.q)
+                        && command(ui, "Названия…", Glyph::Rows)
+                            .on_hover_text("Поле подписи и связи со свойствами Ramus")
+                            .clicked()
+                    {
+                        self.open_catalog_names(self.catalog.q);
+                    }
+                    ui.separator();
+                }
+                let title = if ui.max_rect().width() < 700. {
+                    "Поля…"
+                } else {
+                    "Набор атрибутов…"
+                };
+                if command(ui, title, Glyph::Matrix)
+                    .on_hover_text("Все поля проекта и их использование в таблицах")
                     .clicked()
                 {
-                    let items = self.record_items();
-                    if items.is_empty() {
-                        self.notify("В таблице нет видимых записей");
-                    } else {
-                        self.card_key(Key::F3, &items);
+                    self.open_attribute_library();
+                }
+            });
+            super::panels::submenu(ui, "Обмен", Glyph::Folder, |ui| {
+                if command(ui, "Импорт…", Glyph::Down).clicked() {
+                    self.open_workbook_import();
+                }
+                if nested.is_none() && !groups.is_empty() {
+                    let entries = self.catalog_entries();
+                    let group = entries
+                        .iter()
+                        .find(|e| e.qualifier == self.catalog.q && e.children > 0);
+                    if let Some(group) = group
+                        && ui
+                            .button("Группа в Excel…")
+                            .on_hover_text(
+                                "Отдельный лист для каждого классификатора внутри группы",
+                            )
+                            .clicked()
+                    {
+                        self.export_workbook(ui, Some(group.qualifier), &group.name);
+                    }
+                    if (group.is_some()
+                        || self
+                            .project()
+                            .db
+                            .columns(self.catalog.q)
+                            .iter()
+                            .any(|c| self.project().db.kind(c.attr()) == "Price"))
+                        && ui
+                            .button("Цены…")
+                            .on_hover_text("Выгрузить на дату или за все периоды")
+                            .clicked()
+                    {
+                        self.open_price_list(self.catalog.q);
+                    }
+                    if group.is_none_or(|e| e.records > 0) {
+                        ui.menu_button(
+                            if group.is_some() {
+                                "Свои записи"
+                            } else {
+                                "Экспорт"
+                            },
+                            |ui| {
+                                for ext in ["xlsx", "csv", "tsv"] {
+                                    if command(ui, &ext.to_uppercase(), Glyph::Save).clicked() {
+                                        self.export_grid(ui, self.catalog.q, false, ext);
+                                    }
+                                }
+                            },
+                        );
                     }
                 }
-            }
-            if self.catalog.nested.is_none() && self.catalog.q>=0
-                && !self.project().models.iter().any(|m|m.qualifier==self.catalog.q)
-                && ui.button("История…")
-                .on_hover_text("Значения выбранной записи и настройка учёта. Alt + щелчок по ячейке сразу открывает её историю.")
-                .clicked(){
-                let rows=self.record_items();
-                let id=rows.iter().find(|r|r.0==self.catalog.item).or_else(||rows.first()).map_or(-1,|r|r.0);
-                self.catalog.item=id;
-                self.open_cell_history(self.catalog.q,id,None);
-            }
-            let title = if ui.max_rect().width() < 700. {
-                "Поля…"
-            } else {
-                "Набор атрибутов…"
-            };
-            if ui
-                .button(title)
-                .on_hover_text("Все поля проекта и их использование в таблицах")
-                .clicked()
-            {
-                self.open_attribute_library();
-            }
+            });
         });
-        let groups = groups(self.project());
         if groups.is_empty() {
             ui.add_space(20.);
             ui.label("Создайте первый классификатор или импортируйте таблицу.");
@@ -1137,7 +1227,6 @@ impl Editor {
             ));
             return;
         }
-        let nested = self.catalog.nested;
         if let Some((id, a)) = nested {
             ui.horizontal_wrapped(|ui| {
                 if ui
@@ -1167,88 +1256,8 @@ impl Editor {
                     15.,
                 ));
             });
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                if combo(ui, "catalog", &mut self.catalog.q, &groups, 265.) {
-                    self.catalog.item = -1;
-                    self.catalog.filter.clear();
-                    self.catalog.review = Default::default();
-                }
-                if let Some(root) = self
-                    .project()
-                    .models
-                    .iter()
-                    .find(|m| m.qualifier == self.catalog.q)
-                    .map(|m| m.root)
-                {
-                    if ui.button("Открыть модель").clicked() {
-                        self.go(root, None);
-                    }
-                } else if ui.button("Переименовать…").clicked() {
-                    let name = self
-                        .project()
-                        .db
-                        .qualifier(self.catalog.q)
-                        .map_or("", |r| r.get("QUALIFIER_NAME"))
-                        .to_string();
-                    self.dialog = Some(Dialog::Data(Form::Catalog {
-                        q: Some(self.catalog.q),
-                        name,
-                    }));
-                }
-                if !self.project().models.iter().any(|m|m.qualifier==self.catalog.q)
-                    && ui.button("Свойства…").on_hover_text("Поля, порядок, формулы, значки и история  ·  Ctrl+Shift+P").clicked(){
-                    self.open_catalog_options(false);
-                }
-                let entries = self.catalog_entries();
-                let group = entries
-                    .iter()
-                    .find(|e| e.qualifier == self.catalog.q && e.children > 0);
-                if let Some(group) = group
-                    && ui
-                        .button("Группа в Excel…")
-                        .on_hover_text("Отдельный лист для каждого классификатора внутри группы")
-                        .clicked()
-                {
-                    self.export_workbook(ui, Some(group.qualifier), &group.name);
-                }
-                if (group.is_some()
-                    || self
-                        .project()
-                        .db
-                        .columns(self.catalog.q)
-                        .iter()
-                        .any(|c| self.project().db.kind(c.attr()) == "Price"))
-                    && ui
-                        .button("Цены…")
-                        .on_hover_text("Выгрузить на дату или за все периоды")
-                        .clicked()
-                {
-                    self.open_price_list(self.catalog.q);
-                }
-                if group.is_none_or(|e| e.records > 0) {
-                    ui.menu_button(
-                        if group.is_some() {
-                            "Свои записи"
-                        } else {
-                            "Экспорт"
-                        },
-                        |ui| {
-                            for ext in ["xlsx", "csv", "tsv"] {
-                                if ui.button(ext.to_uppercase()).clicked() {
-                                    self.export_grid(ui, self.catalog.q, false, ext);
-                                    ui.close();
-                                }
-                            }
-                        },
-                    );
-                }
-                if group.is_none() && !self.project().models.iter().any(|m|m.qualifier==self.catalog.q)
-                    && ui.button("Названия…").on_hover_text("Выбрать поле для подписей записей и восстановить связи с окном свойств Ramus").clicked() {
-                    self.open_catalog_names(self.catalog.q);
-                }
-            });
         }
+        ui.separator();
         let q = nested.map_or(self.catalog.q, |(_, a)| self.project().db.table_group(a));
         let model = self.project().models.iter().any(|m| m.qualifier == q);
         if nested.is_none() && !model && self.group_page(ui, q) {
@@ -1301,7 +1310,7 @@ impl Editor {
                     self.go(page, Some(Selection::Block(item)));
                 }
             } else {
-                if ui.button("+  Элемент").clicked() {
+                if primary(ui, "+  Элемент").clicked() {
                     self.new_item(-1);
                 }
                 if ui
@@ -1314,15 +1323,73 @@ impl Editor {
             if ui.button("+  Атрибут").clicked() {
                 self.new_column(q, 0);
             }
-            if ui
-                .button("График…")
-                .on_hover_text("Построить график по этой таблице")
-                .clicked()
-            {
-                self.new_chart(q, nested);
+            ui.separator();
+            if nested.is_none() {
+                super::panels::submenu(ui, "Запись", Glyph::Note, |ui| {
+                    if command(ui, "Карточка", Glyph::Inspect)
+                        .on_hover_text("Все атрибуты выбранной записи · F3")
+                        .clicked()
+                    {
+                        let items = self.record_items();
+                        if items.is_empty() {
+                            self.notify("В таблице нет видимых записей");
+                        } else {
+                            self.card_key(Key::F3, &items);
+                        }
+                    }
+                    if self.catalog.q >= 0
+                        && !self
+                            .project()
+                            .models
+                            .iter()
+                            .any(|m| m.qualifier == self.catalog.q)
+                        && command(ui, "История…", Glyph::Undo)
+                            .on_hover_text("История записи. Alt + щелчок открывает историю ячейки.")
+                            .clicked()
+                    {
+                        let rows = self.record_items();
+                        let id = rows
+                            .iter()
+                            .find(|r| r.0 == self.catalog.item)
+                            .or_else(|| rows.first())
+                            .map_or(-1, |r| r.0);
+                        self.catalog.item = id;
+                        self.open_cell_history(self.catalog.q, id, None);
+                    }
+                    if !model {
+                        if item >= 0 && command(ui, "Удалить элемент…", Glyph::Remove).clicked()
+                        {
+                            self.request_removal(item, None);
+                        }
+                        if item >= 0
+                            && command(ui, "Объединить…", Glyph::Links)
+                                .on_hover_text(
+                                    "Присоединить другие записи к выбранной и перенести связи",
+                                )
+                                .clicked()
+                        {
+                            self.start_combine(item);
+                        }
+                        if item >= 0
+                            && command(ui, "Перенести…", Glyph::Arrow)
+                                .on_hover_text(
+                                    "Перенести записи вместе с потомками в другой классификатор",
+                                )
+                                .clicked()
+                        {
+                            self.start_relocate(item);
+                        }
+                        if command(ui, "Значки…", Glyph::Grid)
+                            .on_hover_text("Значки записей и папок классификатора")
+                            .clicked()
+                        {
+                            self.start_icons(q, item);
+                        }
+                    }
+                });
             }
             if nested.is_none() && !model {
-                ui.menu_button("Порядок", |ui| {
+                super::panels::submenu(ui, "Порядок", Glyph::Rows, |ui| {
                     if ui.button("По алфавиту на каждом уровне").clicked() {
                         self.edit("Сортировка", |p| {
                             p.db.sort_children(q);
@@ -1401,35 +1468,23 @@ impl Editor {
                         }
                     }
                 });
-                if item >= 0
-                    && tool(ui, Glyph::Remove, "Удалить выбранный элемент", false).clicked()
-                {
-                    self.request_removal(item, None);
-                }
-                if item >= 0
-                    && ui
-                        .button("Объединить…")
-                        .on_hover_text("Присоединить другие записи к выбранной и перенести связи")
-                        .clicked()
-                {
-                    self.start_combine(item);
-                }
-                if item >= 0
-                    && ui
-                        .button("Перенести…")
-                        .on_hover_text("Перенести записи вместе с потомками в другой классификатор")
-                        .clicked()
-                {
-                    self.start_relocate(item);
-                }
-                if ui
-                    .button("Значки…")
-                    .on_hover_text("Значки записей и папок классификатора")
+            }
+            super::panels::submenu(ui, "Анализ", Glyph::Chart, |ui| {
+                if command(ui, "График…", Glyph::Chart)
+                    .on_hover_text("Построить график по этой таблице")
                     .clicked()
                 {
-                    self.start_icons(q, item);
+                    self.new_chart(q, nested);
                 }
-            }
+                if !self.project().db.formula_targets().is_empty()
+                    && command(ui, "Пересчитать", Glyph::Redo)
+                        .on_hover_text("Обновить все формулы проекта")
+                        .clicked()
+                    && let Some(n) = self.edit("Пересчёт формул", Project::recalculate)
+                {
+                    self.notify(format!("Пересчитано ячеек · {n}"));
+                }
+            });
             let (group, sort) = self.catalog.view_menu(ui, &self.doc.project().db, q);
             if group {
                 self.open_grouping(q);
@@ -2014,7 +2069,7 @@ mod tests {
         app.select_data_source(q);
         let size = vec2(1320., 890.);
         let mut w = crate::desktop::test_window::Window::new(&mut app, size);
-        w.click(&mut app, "Пересчитать");
+        w.menu(&mut app, "Анализ", "Пересчитать");
         assert_eq!(app.project().db.cell(item, total), "6.25");
         assert_eq!(app.project().db.cell(item, amount), "5");
         assert!(app.doc.dirty() && app.dialog.is_none());
@@ -2107,7 +2162,11 @@ mod tests {
             ("Перенести…", "Перенос записей", "Отмена"),
             ("+  Дочерний", "Вложен в «Юг»", "Отмена"),
         ] {
-            w.click(&mut app, command);
+            if command == "+  Дочерний" {
+                w.click(&mut app, command);
+            } else {
+                w.menu(&mut app, "Запись", command);
+            }
             assert!(w.shows(title) && app.dialog.is_some(), "{command}");
             w.click(&mut app, back);
             assert!(app.dialog.is_none() && !app.doc.dirty(), "{command}");

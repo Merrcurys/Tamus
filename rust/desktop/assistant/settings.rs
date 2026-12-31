@@ -154,7 +154,11 @@ impl Form {
         ui.add_space(6.);
         ui.horizontal_wrapped(|ui| {
             ui.label(bold("API-ключ", 14.));
-            ui.label(subtle("Хранится в памяти до выхода из Tamus"));
+            ui.label(subtle(if cfg!(windows) {
+                "Сохраняется в хранилище Windows"
+            } else {
+                "Хранится в памяти до выхода из Tamus"
+            }));
         });
         ui.horizontal(|ui| {
             let width = (ui.available_width() - 167.).max(60.);
@@ -309,6 +313,18 @@ impl Form {
         if let Err(e) = prefs.try_persist() {
             prefs.providers = old;
             return Err(e);
+        }
+        #[cfg(windows)]
+        if let Err(error) = super::credentials::update(
+            prefs,
+            old.iter().find(|q| q.id == p.id),
+            p,
+            &self.key,
+            remove,
+        ) {
+            prefs.providers = old;
+            prefs.try_persist()?;
+            return Err(error);
         }
         Ok(choice)
     }

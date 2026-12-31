@@ -299,8 +299,27 @@ pub(super) fn spread(page: &mut Page) {
     page.separate_routes();
 }
 
-fn build(p: &mut Project, plan: &Plan<'_>, notation: Notation, links: &[Link]) -> Result<Id> {
-    let root = p.add_model(plan.title.trim(), notation)?;
+fn build(
+    p: &mut Project,
+    plan: &Plan<'_>,
+    notation: Notation,
+    links: &[Link],
+    target: Option<Id>,
+) -> Result<Id> {
+    let root = if let Some(id) = target {
+        let d = p.page(id).context("Открытый лист не найден")?;
+        ensure!(
+            p.model(id).is_some_and(|m| m.root == id) && d.blocks.is_empty() && d.arrows.is_empty(),
+            "Для существующей схемы используйте add_block, connect_blocks, decompose_block или update_block. Сначала вызовите inspect_diagram."
+        );
+        ensure!(
+            notation == d.notation,
+            "Нотация плана не совпадает с открытым листом. Используйте нотацию из inspect_diagram."
+        );
+        id
+    } else {
+        p.add_model(plan.title.trim(), notation)?
+    };
     let page = if notation == Notation::Idef0 && plan.blocks.len() > 1 {
         let n = links
             .iter()
@@ -377,6 +396,10 @@ fn build(p: &mut Project, plan: &Plan<'_>, notation: Notation, links: &[Link]) -
 /// Make model creation atomic even for a legacy project that needs schema
 /// expansion. Modelling issues stay editable and belong to Model::issues().
 pub fn apply(project: &mut Project, value: &Value) -> Result<Id> {
+    apply_at(project, value, None)
+}
+
+pub(super) fn apply_at(project: &mut Project, value: &Value, target: Option<Id>) -> Result<Id> {
     // Serde also supports positional structs in arrays. Accept only the
     // object form advertised to tools, before allocating typed vectors.
     for (key, limit) in [("blocks", MAX_DFD), ("flows", MAX_FLOWS)] {
@@ -399,7 +422,7 @@ pub fn apply(project: &mut Project, value: &Value) -> Result<Id> {
         .context("Неверный формат плана. Проверьте имена полей и типы значений")?;
     let (notation, links) = resolve(&plan)?;
     let mut next = project.clone();
-    let root = build(&mut next, &plan, notation, &links)?;
+    let root = build(&mut next, &plan, notation, &links, target)?;
     let model = next.model(root).context("Нет созданной модели")?;
     model.ensure_consistent()?;
     use crate::validate::Rule::*;
@@ -447,6 +470,21 @@ pub fn apply(project: &mut Project, value: &Value) -> Result<Id> {
 mod tests {
     use super::*;
     use crate::{hierarchy::Interfaces, validate::Rule};
+
+    #[test]
+    fn live_plan_populates_existing_context_and_preserves_its_identity() {
+        let mut p = Project::empty();
+        let root = p.add_model("Тест", Notation::Idef0).unwrap();
+        let inspection = crate::assistant::inspect_open(&p, root, &json!({})).unwrap();
+        assert!(inspection["issues"][0]["advice"].is_string());
+        assert_eq!(apply_at(&mut p, &order(), Some(root)).unwrap(), root);
+        assert_eq!(p.models.len(), 1);
+        assert_eq!(p.models[0].name, "Тест");
+        let context = p.page(root).unwrap();
+        assert_eq!(context.blocks.len(), 1);
+        assert_eq!(p.page(context.blocks[0].id).unwrap().blocks.len(), 3);
+        assert!(apply_at(&mut p, &order(), Some(root)).is_err());
+    }
 
     fn order() -> Value {
         json!({

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub use conversation::{Answer, Progress, Turn, Usage, ask};
+pub use conversation::{Answer, Progress, Target, Turn, Usage, ask};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Api {

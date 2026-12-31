@@ -1,7 +1,9 @@
 //! Project-scoped conversations. Networking happens only on an explicit
-//! request. API and MCP share one local review and undo path.
+//! request. Live tools run on the editor thread, one undo transaction per change.
 mod composer;
 mod connections;
+#[cfg(windows)]
+mod credentials;
 mod review;
 mod settings;
 #[cfg(test)]
@@ -103,7 +105,12 @@ impl Thread {
         // notification must never become part of a provider's instructions.
         let mut result = vec![];
         let mut size = input.len();
-        for pair in self.entries.windows(2).rev() {
+        let history: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|e| !matches!(e, Entry::Info(_)))
+            .collect();
+        for pair in history.windows(2).rev() {
             if let [Entry::User(a), Entry::Assistant { text: b, .. }] = pair {
                 size += a.len() + b.len();
                 if size > 128 * 1024 || result.len() >= 24 {
@@ -121,10 +128,17 @@ impl Thread {
 
 enum Event {
     Progress(Progress),
+    Invoke(
+        String,
+        serde_json::Value,
+        mpsc::Sender<Result<serde_json::Value>>,
+    ),
     Done(Result<Box<Answer>>),
 }
 struct Worker {
     events: Receiver<Event>,
+    revision: u64,
+    page: Option<Id>,
     stop: Arc<AtomicBool>,
     progress: Progress,
     label: String,
@@ -162,6 +176,25 @@ pub(super) struct Chat {
 }
 
 impl Chat {
+    pub(super) fn restore(_prefs: &Preferences) -> Self {
+        #[cfg(windows)]
+        {
+            let mut chat = Self::default();
+            for profile in &_prefs.providers {
+                match credentials::load(_prefs, profile) {
+                    Ok(Some(key)) => {
+                        chat.keys.insert(profile.id.clone(), key);
+                    }
+                    Ok(None) => {}
+                    Err(err) => chat.error = Some(err.to_string()),
+                }
+            }
+            chat
+        }
+        #[cfg(not(windows))]
+        Self::default()
+    }
+
     pub(super) fn close_project(&mut self) {
         *self = Self {
             keys: std::mem::take(&mut self.keys),
@@ -294,7 +327,8 @@ impl Chat {
                 let id = model.id.clone();
                 let turns = self.active.turns(&message);
                 let draft = pending.cloned();
-                let copy = shared.cloned();
+                let live = shared.is_some() && draft.is_none();
+                let copy = shared.filter(|_| !live).cloned();
                 let stop = Arc::new(AtomicBool::new(false));
                 let cancel = stop.clone();
                 let (tx, events) = mpsc::channel();
@@ -303,26 +337,37 @@ impl Chat {
                     .name("tamus-chat".into())
                     .stack_size(8 * 1024 * 1024)
                     .spawn(move || {
-                        let work = match (draft, copy) {
-                            (Some(w), Some(p)) => w.check_base(&p).map(|_| w),
-                            (Some(w), None) => Ok(w),
-                            (None, Some(p)) => Workspace::attached(p, page),
-                            (None, None) => Ok(Workspace::empty()),
+                        let mut invoke = |name: &str, args: &serde_json::Value| {
+                            let (reply, result) = mpsc::channel();
+                            tx.send(Event::Invoke(name.to_owned(), args.clone(), reply))
+                                .map_err(|_| anyhow::anyhow!("Чат закрыт"))?;
+                            repaint.request_repaint();
+                            result.recv().context("Запрос остановлен")?
                         };
-                        let answer = work
-                            .and_then(|work| {
-                                provider::ask(&profile, &key, &id, &turns, work, &cancel, |event| {
-                                    let _ = tx.send(Event::Progress(event));
-                                    repaint.request_repaint();
-                                })
+                        let answer = (|| {
+                            let target = if live {
+                                provider::Target::Open(&mut invoke)
+                            } else {
+                                let draft = draft.unwrap_or_else(Workspace::empty);
+                                if let Some(p) = copy {
+                                    draft.check_base(&p)?;
+                                }
+                                draft.into()
+                            };
+                            provider::ask(&profile, &key, &id, &turns, target, &cancel, |event| {
+                                let _ = tx.send(Event::Progress(event));
+                                repaint.request_repaint();
                             })
-                            .map(Box::new);
+                        })()
+                        .map(Box::new);
                         let _ = tx.send(Event::Done(answer));
                         repaint.request_repaint();
                     })
                     .context("Не удалось запустить запрос")?;
                 self.worker = Some(Worker {
                     events,
+                    revision: doc.revision(),
+                    page,
                     stop,
                     progress: Progress::default(),
                     label,
@@ -343,7 +388,7 @@ impl Chat {
             channel.cancel();
         }
         self.active.entries.push(Entry::Info(
-            "Запрос остановлен. Изменения не применены.".into(),
+            "Запрос остановлен. Уже выполненные правки можно отменить через Ctrl+Z.".into(),
         ));
         self.focus = true;
     }
@@ -373,11 +418,88 @@ impl Chat {
             }
         }
     }
-    fn poll(&mut self, ctx: &Context, doc: &Session) {
+    fn poll(&mut self, ctx: &Context, editor: &mut Editor) {
         if let Some(w) = &mut self.worker {
             let result = loop {
                 match w.events.try_recv() {
-                    Ok(Event::Progress(event)) => w.progress = event,
+                    Ok(Event::Progress(mut event)) => {
+                        if event.request != w.progress.request {
+                            self.active.entries.push(Entry::Info(format!(
+                                "Шаг {} · Запрос к модели",
+                                event.request
+                            )));
+                        }
+                        if let Some(note) = event.note.take() {
+                            self.active.entries.push(Entry::Info(note));
+                        }
+                        if let Some(action) = &event.action {
+                            self.active.entries.push(Entry::Info(format!(
+                                "Шаг {} · Действие {} · {}",
+                                event.request,
+                                event.calls,
+                                action_label(action)
+                            )));
+                        }
+                        w.progress = event;
+                    }
+                    Ok(Event::Invoke(name, args, reply)) => {
+                        if w.revision != editor.doc.revision() {
+                            break Some(Err(anyhow::anyhow!(
+                                "Проект изменился во время запроса. Чат остановлен, чтобы сохранить ваши правки."
+                            )));
+                        }
+                        let result = w.page.context("Откройте диаграмму").and_then(|current| {
+                            if name == "inspect_diagram" {
+                                return tamus::assistant::inspect_open(
+                                    editor.project(),
+                                    current,
+                                    &args,
+                                );
+                            }
+                            let (page, data) =
+                                editor.doc.edit("Изменения из чата", |p| {
+                                    tamus::assistant::edit_open(p, current, &name, &args)
+                                })?;
+                            w.page = Some(page);
+                            w.revision = editor.doc.revision();
+                            if editor.view == View::Chat {
+                                self.docked = true;
+                            }
+                            let moved = editor.doc.page_id() != page;
+                            editor.go_tab(page, None, true);
+                            if moved || name == "create_diagram" {
+                                editor.canvas.fit();
+                            }
+                            Ok(data)
+                        });
+                        let message = match &result {
+                            Ok(data) => {
+                                let page = data["sheet"]["page"]
+                                    .as_i64()
+                                    .and_then(|id| editor.project().page(id));
+                                let status = if name == "inspect_diagram" {
+                                    "Прочитан"
+                                } else {
+                                    "Применено"
+                                };
+                                if let Some(page) = page {
+                                    format!(
+                                        "{status} · Лист №{} · Блоков {} · Стрелок {}",
+                                        page.id,
+                                        page.blocks.len(),
+                                        page.arrows.len()
+                                    )
+                                } else {
+                                    status.to_owned()
+                                }
+                            }
+                            Err(e) => format!("Команда не выполнена · {e}"),
+                        };
+                        self.active.entries.push(Entry::Info(message));
+                        let _ = reply.send(result);
+                        ctx.request_repaint();
+                        break None;
+                    }
                     Ok(Event::Done(answer)) => break Some(answer),
                     Err(TryRecvError::Empty) => break None,
                     Err(TryRecvError::Disconnected) => {
@@ -393,7 +515,7 @@ impl Chat {
             }
         }
         if let Some(channel) = self.channel.as_mut().filter(|c| c.waiting()) {
-            match channel.receive(doc.project()) {
+            match channel.receive(editor.project()) {
                 Ok(None) => ctx.request_repaint_after(Duration::from_millis(400)),
                 Ok(Some(reply)) => {
                     self.complete(
@@ -433,7 +555,9 @@ impl Editor {
     pub(super) fn poll_chat(&mut self, ctx: &Context) {
         let pending = self.chat.busy();
         if pending {
-            self.chat.poll(ctx, &self.doc);
+            let mut chat = std::mem::take(&mut self.chat);
+            chat.poll(ctx, self);
+            self.chat = chat;
             if !self.chat.busy() && self.view != View::Chat && !self.chat.docked {
                 self.notify("В чате с ИИ есть новый ответ.");
             }
@@ -470,6 +594,7 @@ fn action_label(name: &str) -> &'static str {
         "add_block" => "Добавление блока",
         "update_arrow" => "Изменение стрелки",
         "connect_blocks" => "Построение стрелки",
+        "branch_control" => "Разветвление управления внутри листа",
         "decompose_block" => "Декомпозиция блока",
         _ => "Проверка команды",
     }

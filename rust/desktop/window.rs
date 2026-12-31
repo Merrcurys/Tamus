@@ -610,7 +610,7 @@ mod tests {
             frame(&ctx, &mut app, false, button(q, false));
             let mode = pos2(
                 if home {
-                    427.
+                    820. - 3. * BUTTON - 7. - 14. - 129.
                 } else {
                     820. - 3. * BUTTON - 7. - 15. - 2. * 33.
                 },

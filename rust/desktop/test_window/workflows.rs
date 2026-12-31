@@ -397,7 +397,8 @@ fn accessible_catalog_removal_waits_for_confirmation_and_restores_the_original_o
     app.catalog.item = item;
     let mut w = show(&mut app);
     for button in ["Отмена", "Удалить"] {
-        w.accessible_button(&mut app, "Удалить выбранный элемент");
+        w.click(&mut app, "Запись");
+        w.accessible_button(&mut app, "Удалить элемент…");
         assert!(w.shows("Удалить элемент?") && w.shows("Сверить накладную"));
         w.key(&mut app, Key::Enter, Modifiers::NONE);
         assert!(w.shows("Удалить элемент?") && !app.doc.dirty());

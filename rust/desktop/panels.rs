@@ -19,7 +19,7 @@ fn menu(ui: &mut Ui, name: &str, key: &str, enabled: bool) -> bool {
         false
     }
 }
-fn submenu(ui: &mut Ui, name: &str, icon: Glyph, contents: impl FnOnce(&mut Ui)) {
+pub(super) fn submenu(ui: &mut Ui, name: &str, icon: Glyph, contents: impl FnOnce(&mut Ui)) {
     let hit = ui.menu_button((picker::mark(), name), contents).response;
     let pos = hit.rect.left_center() + vec2(ui.spacing().button_padding.x + 8.5, 0.);
     glyph(
@@ -868,9 +868,11 @@ let mut keys=self.prefs.ramus_keys;
             ui.label(bold(*name, 14.).color(palette().accent));
         }
         ui.add_space(3.);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.;
-            let size = ((ui.available_width() - 12.) / 7.).clamp(25., 32.);
+        ui.horizontal(|ui| {
+            let count = sections.len() as f32;
+            let width = ui.available_width();
+            let size = ((width - 2. * (count - 1.)) / count).clamp(10., 30.);
+            ui.spacing_mut().item_spacing.x = ((width - size * count) / (count - 1.)).max(0.);
             for (view, g, name) in sections {
                 if sized_tool(ui, g, name, self.view == view, size).clicked() {
                     if view == View::Diagram

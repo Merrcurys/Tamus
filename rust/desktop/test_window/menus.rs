@@ -350,6 +350,11 @@ fn aligning_a_block_or_sheet_and_switching_the_grid_respects_the_saved_project()
     w.submenu(&mut app, "Вид", "Инструменты и сетка", "Показать сетку");
     w.key(&mut app, Key::Escape, egui::Modifiers::NONE);
     assert_eq!(app.prefs.grid, !grid);
+    let button = format!("Точки сетки  ·  {}", app.prefs.grid_key().name());
+    w.accessible_button(&mut app, &button);
+    assert_eq!(app.prefs.grid, grid);
+    w.accessible_button(&mut app, &button);
+    assert_eq!(app.prefs.grid, !grid);
     assert_eq!(app.project().rsf().unwrap(), before);
     assert!(app.doc.can_undo().is_none() && !app.doc.dirty());
 }

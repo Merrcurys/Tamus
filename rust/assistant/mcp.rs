@@ -96,7 +96,7 @@ impl Handshake {
         Ok(json!({
             "protocolVersion":version,
             "capabilities":{"tools":{}},
-            "serverInfo":server_info()
+            "serverInfo":server_info(), "instructions":super::MODELLING_RULES
         }))
     }
 

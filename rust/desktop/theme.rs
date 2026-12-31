@@ -325,23 +325,23 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
             line(&[(7., 20.), (17., 20.)]);
         }
         Logo => {
-            p.rect_filled(r, r.width() / 4., palette().accent);
+            p.rect_filled(r, r.width() / 4., LIGHT.accent);
             p.line_segment(
                 [pt(6., 8.), pt(18., 8.)],
-                Stroke::new(2.6 * scale, palette().paper),
+                Stroke::new(2.6 * scale, LIGHT.paper),
             );
             p.line_segment(
                 [pt(12., 8.), pt(12., 18.)],
-                Stroke::new(2.6 * scale, palette().paper),
+                Stroke::new(2.6 * scale, LIGHT.paper),
             );
             for (x, y) in [(6., 8.), (18., 8.), (12., 18.)] {
                 p.circle_filled(
                     pt(x, y),
                     2.6 * scale,
-                    if y > 14. && !palette().dark {
+                    if y > 14. {
                         Color::from_rgb(98, 239, 201)
                     } else {
-                        palette().paper
+                        LIGHT.paper
                     },
                 );
             }

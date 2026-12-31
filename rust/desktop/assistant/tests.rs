@@ -180,10 +180,22 @@ fn provider_profiles_keep_keys_and_conversations_out_of_preferences() {
     assert!(!saved.contains("local-private-key") && !saved.contains("Построй"));
     let prefs = Preferences::from_dir(temp.path().to_owned());
     assert!(prefs.providers[0].selected("qwen-local").is_some());
+    #[cfg(windows)]
+    {
+        assert_eq!(
+            Chat::restore(&prefs).keys["ollama"].as_str(),
+            "local-private-key"
+        );
+        let mut other = prefs.providers[0].clone();
+        other.base_url = "http://localhost:9999".into();
+        assert!(credentials::load(&prefs, &other).unwrap().is_none());
+    }
     w.click(&mut app, "Провайдеры");
     w.click(&mut app, "Удалить");
     w.click(&mut app, "Подтвердить удаление");
     assert!(app.prefs.providers.is_empty() && app.chat.keys.is_empty());
+    #[cfg(windows)]
+    assert!(Chat::restore(&prefs).keys.is_empty());
 }
 
 #[test]
@@ -248,6 +260,7 @@ fn switching_provider_does_not_forward_history_and_project_switch_disposes_mcp_c
     chat.active
         .entries
         .push(Entry::User("Первый запрос".into()));
+    chat.active.entries.push(Entry::Info("Шаг 1".into()));
     chat.active.entries.push(Entry::Assistant {
         label: "Модель".into(),
         text: "Конфиденциальный ответ".into(),
@@ -256,6 +269,7 @@ fn switching_provider_does_not_forward_history_and_project_switch_disposes_mcp_c
     });
     chat.active.share = true;
     chat.active.input = "Новый вопрос".into();
+    assert_eq!(chat.active.turns(&chat.active.input).len(), 3);
     chat.switch_provider(choice("second"));
     assert_eq!(chat.active.turns(&chat.active.input).len(), 1);
     assert!(!chat.active.share);
@@ -380,4 +394,55 @@ fn no_preferences_directory_still_has_a_private_temporary_mcp_connection() {
     }
     app.chat.close_project();
     assert!(!channel.exists());
+}
+
+#[test]
+fn live_api_edits_the_open_sheet_before_the_final_reply_and_respects_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = editing(dir.path());
+    let mut project = Project::empty();
+    let root = project.add_model("Тест", Notation::Dfd).unwrap();
+    app.doc = Session::new(project, true);
+    app.go(root, None);
+    app.chat.docked = true;
+    let (tx, events) = mpsc::channel();
+    app.chat.worker = Some(Worker {
+        events,
+        revision: app.doc.revision(),
+        page: Some(root),
+        stop: Arc::new(AtomicBool::new(false)),
+        progress: Progress::default(),
+        label: "test".into(),
+    });
+    let ctx = Context::default();
+    let invoke = |app: &mut Editor, name: &str, args: Value| {
+        let (reply, result) = mpsc::channel();
+        tx.send(Event::Invoke(name.into(), args, reply)).unwrap();
+        app.poll_chat(&ctx);
+        result.try_recv().unwrap()
+    };
+    invoke(&mut app, "create_diagram", sample_plan()).unwrap();
+    assert!(app.chat.busy() && app.chat.review.is_none());
+    assert_eq!(app.project().models.len(), 1);
+    assert_eq!(app.doc.page_id(), root);
+    assert_eq!(app.doc.page().unwrap().blocks.len(), 2);
+    assert!(invoke(&mut app, "create_diagram", sample_plan()).is_err());
+    invoke(
+        &mut app,
+        "update_sheet",
+        json!({"page":root,"author":"Илья"}),
+    )
+    .unwrap();
+    assert_eq!(app.doc.page().unwrap().author, "Илья");
+    assert!(app.doc.undo());
+    assert_ne!(app.doc.page().unwrap().author, "Илья");
+    assert!(app.doc.undo());
+    assert!(app.doc.page().unwrap().blocks.is_empty());
+    let (reply, result) = mpsc::channel();
+    tx.send(Event::Invoke("create_diagram".into(), sample_plan(), reply))
+        .unwrap();
+    app.poll_chat(&ctx);
+    assert!(result.try_recv().is_err());
+    assert!(!app.chat.busy());
+    assert!(app.doc.page().unwrap().blocks.is_empty());
 }
