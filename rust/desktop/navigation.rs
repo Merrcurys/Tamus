@@ -189,40 +189,6 @@ impl Editor {
         }
         self.visited.restoring = false;
     }
-
-    pub(super) fn nav_buttons(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 1.;
-            for (forward, label) in [(false, "Назад  ·  Alt+←"), (true, "Вперёд  ·  Alt+→")]
-            {
-                let enabled = self.visited.can(forward);
-                let (r, hit) = ui.allocate_exact_size(Vec2::splat(27.), egui::Sense::click());
-                hit.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label)
-                });
-                let fg = if !enabled {
-                    tone([180, 193, 210], [73, 92, 116])
-                } else if hit.hovered() || hit.has_focus() {
-                    ui.painter().rect_filled(r, 5., palette().select);
-                    palette().accent
-                } else {
-                    palette().ink
-                };
-                let c = r.center();
-                let dx = if forward { 6.5 } else { -6.5 };
-                let pen = Stroke::new(1.7_f32, fg);
-                let head = c + vec2(dx, 0.);
-                ui.painter().line_segment([c - vec2(dx, 0.), head], pen);
-                ui.painter().line(
-                    vec![c + vec2(-dx * 0.05, -5.7), head, c + vec2(-dx * 0.05, 5.7)],
-                    pen,
-                );
-                if hit.on_hover_text(label).clicked() && enabled {
-                    self.navigate_history(forward);
-                }
-            }
-        });
-    }
 }
 
 #[cfg(test)]

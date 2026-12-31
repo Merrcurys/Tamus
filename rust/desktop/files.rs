@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 mod export;
 mod source;
 use directories::ProjectDirs;
@@ -15,7 +16,6 @@ pub(super) enum Request {
     Recover(PathBuf),
     New(String, Notation),
     Demo,
-    Assistant,
     Example(Example),
     Home,
     Quit,
@@ -222,7 +222,6 @@ pub(super) struct Preferences {
     pub tree: bool,
     pub inspector: bool,
     pub grid: bool,
-    pub original_sheet: bool,
     pub ramus_keys: bool,
     pub snap: bool,
     pub guides: bool,
@@ -252,8 +251,7 @@ impl Default for Preferences {
             follow_system: true,
             tree: true,
             inspector: true,
-            grid: true,
-            original_sheet: false,
+            grid: false,
             ramus_keys: false,
             snap: true,
             guides: true,
@@ -282,6 +280,7 @@ impl Preferences {
                 Glyph::Select,
                 "Выбор и перемещение",
             ),
+            (Key::H, Tool::Pan, Glyph::Hand, "Панорамирование"),
             (choose(Key::B, Key::X), Tool::Block(3), Glyph::Block, "Блок"),
             (choose(Key::A, Key::C), Tool::Arrow, Glyph::Arrow, "Стрелка"),
             (
@@ -291,7 +290,6 @@ impl Preferences {
                 "Выноска подписи",
             ),
             (choose(Key::T, Key::B), Tool::Note, Glyph::Note, "Надпись"),
-            (Key::H, Tool::Pan, Glyph::Hand, "Панорамирование"),
         ]
     }
     pub fn load() -> Self {
@@ -423,7 +421,6 @@ impl Editor {
         let mut example = None;
         let mut working = None;
         let shared = matches!(action, Request::Shared);
-        let assistant = matches!(action, Request::Assistant);
         let (project, path, clean) = match action {
             Request::Open(path) => {
                 let Some((p, binding)) = self.result(
@@ -459,7 +456,6 @@ impl Editor {
                 (p, None, false)
             }
             Request::Demo => (Project::demo(), None, true),
-            Request::Assistant => (Project::empty(), None, true),
             Request::Example(ex) => {
                 let Some(p) = self.result(ex.build()) else {
                     return;
@@ -513,7 +509,6 @@ impl Editor {
         self.checks = Default::default();
         self.owners = Default::default();
         self.tabs = Default::default();
-        self.board = Default::default();
         self.status = None;
         self.clip = None;
         self.pending_move = None;
@@ -526,11 +521,6 @@ impl Editor {
         self.report = Default::default();
         self.charts = Default::default();
         self.sync_catalog();
-        if assistant {
-            self.switch(View::Diagram);
-            self.board.assistant = true;
-            self.set_side(true, true);
-        }
         match example {
             Some(Example::Team) => self.switch(View::Matrix),
             Some(Example::Cost) => {
@@ -856,23 +846,7 @@ impl Editor {
             return;
         };
         let mut keep = true;
-        let modal = if matches!(dialog, Dialog::Settings(_)) {
-            egui::Modal::new("settings-modal".into())
-                .frame(
-                    egui::Frame::NONE
-                        .fill(palette().paper)
-                        .stroke(Stroke::new(1_f32, palette().edge))
-                        .corner_radius(11),
-                )
-                .backdrop_color(Color::from_black_alpha(if palette().dark {
-                    105
-                } else {
-                    78
-                }))
-        } else {
-            egui::Modal::new("dialog".into())
-        };
-        let modal=modal.show(ctx,|ui|{
+        let modal=egui::Modal::new("dialog".into()).show(ctx,|ui|{
             ui.set_width(420.);
             // A modal area remembers its *previous* size. A short progress
             // message or confirmation must not cap the next scroll area at
@@ -940,7 +914,7 @@ impl Editor {
                     ui.horizontal(|ui|{
                         ui.label("Кодировка");
                         egui::ComboBox::from_id_salt("idl-encoding").width(208.)
-                            .selected_text(encoding.label()).show_ui(ui,|ui|{
+                            .selected_text(encoding.label()).choices(ui,crate::desktop::theme::Glyph::Note, |ui|{
                                 for e in [Encoding::Utf8, Encoding::Windows1251, Encoding::Windows1252]{
                                     ui.selectable_value(encoding,e,e.label());
                                 }
@@ -970,12 +944,7 @@ impl Editor {
                         if ui.button("Отмена").clicked(){keep=false;}
                     });
                 }
-                Dialog::Print=>{
-                    // Button height determines the area left to fit the paper.
-                    // Keep the original subpixel placement at every DPI.
-                    ui.spacing_mut().button_padding = vec2(9., 5.);
-                    keep = self.print_dialog(ui);
-                }
+                Dialog::Print=>{keep=self.print_dialog(ui);}
                 Dialog::H2(f)=>{keep=self.h2_dialog(ui,f);}
                 Dialog::CheckCopy(f)=>{keep=f.show(ui,self.doc.revision());}
                 Dialog::RamusCopy(f)=>{keep=self.ramus_copy_dialog(ui,f);}

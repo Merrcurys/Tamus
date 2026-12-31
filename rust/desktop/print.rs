@@ -2,6 +2,7 @@
 //! preview. Selecting a sheet or exporting a PDF never starts a print job.
 mod overview;
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use egui::{Align, Layout, ScrollArea, TextureHandle};
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, TryRecvError};
@@ -40,7 +41,11 @@ impl Mode {
             egui::ComboBox::from_id_salt("print-preview-mode")
                 .width(98.)
                 .selected_text(self.label())
-                .show_ui(ui, |ui| options(ui, self))
+                .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
+                    for mode in [Self::Fit, Self::Zoom, Self::Grid, Self::Column] {
+                        ui.selectable_value(self, mode, mode.label());
+                    }
+                })
                 .response
                 .on_hover_text("Режим просмотра страниц");
         } else {
@@ -331,7 +336,7 @@ impl Panel {
             egui::ComboBox::from_id_salt("paper")
                 .width(127.)
                 .selected_text(opt.paper.title())
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
                     for p in Paper::ALL {
                         ui.selectable_value(&mut opt.paper, p, p.title());
                     }
@@ -339,7 +344,7 @@ impl Panel {
             egui::ComboBox::from_id_salt("pagination")
                 .width(130.)
                 .selected_text(self.pagination.title())
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Grid, |ui| {
                     for layout in Pagination::ALL {
                         ui.selectable_value(&mut self.pagination, layout, layout.title())
                             .on_hover_text(layout.description());
@@ -354,7 +359,7 @@ impl Panel {
                 egui::ComboBox::from_id_salt("orientation")
                     .width(114.)
                     .selected_text(opt.orientation.title())
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
                         for o in [Orientation::Landscape, Orientation::Portrait] {
                             ui.selectable_value(&mut opt.orientation, o, o.title());
                         }
@@ -414,7 +419,7 @@ impl Panel {
                     .width(236.)
                     .truncate()
                     .selected_text(title)
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
                         ui.selectable_value(&mut d.name, String::new(), "По умолчанию");
                         for name in names {
                             ui.selectable_value(&mut d.name, name.clone(), name);

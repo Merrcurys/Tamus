@@ -58,7 +58,7 @@ GO_TO_CHILD|+|decompose|fn descend(|Дочерний лист
 PROJECT_OPTIONS|+|project_options|fn project_options(|Реквизиты, статус и читатели проекта. Размер по умолчанию, исключения и раздельное масштабирование рисунков и текста
 RUN_JS_SCRIPT|+|console|fn open_console(|Выполнить команду на данных проекта. Подмножество JavaScript без среды Java, отладчика Rhino и системных вызовов
 RELOAD_SAVE|+|mod|fn reload_sheet(|Обновить активный лист из текущей версии проекта с сохранением правок и масштаба
-CONTEXT|+|guide|self.dialog = Some(Dialog::Help(Guide::new(view)))|Справка с поиском
+CONTEXT|+|panels|self.dialog = Some(Dialog::Help(guide::Guide::new(self.view)))|Справка с поиском
 EXPORT_REPORT_TO_HTML|+|reports/mod|fn export_report(|Экспорт HTML
 PROGRAM_OPTIONS|+|settings/mod|fn settings_dialog(|Оформление новых объектов, таблицы и матрицы, параметры сервера, повторное открытие и поведение редактора
 SELECT_CLEAN|+|streams/register|fn select(&mut self, free_only: bool)|Выделить все показанные потоки. Отдельно можно выбрать только свободные

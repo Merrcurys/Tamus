@@ -201,80 +201,31 @@ impl Editor {
     fn pane_contents(&mut self, ui: &mut Ui, p: Pane) {
         if p == Pane::Project {
             self.tree(ui);
+        } else if self.flow.is_some() {
+            self.flow_panel(ui);
         } else {
-            let response = ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 1.;
-                if tab(ui, "Свойства", None, !self.board.assistant).clicked() {
-                    self.board.assistant = false;
-                }
-                if tab(ui, "Ассистент", None, self.board.assistant).clicked() {
-                    self.board.assistant = true;
-                    self.flow = None;
-                }
-                if self.board.assistant {
-                    self.chat.header(ui, &self.prefs);
-                }
-            });
-            let y = response.response.rect.bottom();
-            ui.painter().hline(
-                ui.max_rect().x_range(),
-                y,
-                Stroke::new(1_f32, palette().line),
-            );
-            ui.add_space(4.);
-            if self.board.assistant {
-                self.chat_view(ui);
-            } else if self.in_draft() {
-                self.chat.draft_properties(ui);
-            } else if self.flow.is_some() {
-                self.flow_panel(ui);
-            } else {
-                ScrollArea::vertical()
-                    .id_salt((
-                        "properties",
-                        self.doc.page_id(),
-                        format!("{:?}", self.doc.selected()),
-                    ))
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 6.;
-                        self.properties(ui)
-                    });
-            }
+            ScrollArea::vertical()
+                .id_salt("properties")
+                .auto_shrink([false, false])
+                .show(ui, |ui| self.properties(ui));
         }
     }
     fn edge_pane(&mut self, ctx: &Context, p: Pane, grouped: bool) {
         let layout = self.prefs.panels;
-        let width = ctx.screen_rect().width();
-        let (id, small, normal, min, max, narrow, x, y) = if p.right() && self.board.assistant {
-            (
-                if self.compact {
-                    "small assistant"
-                } else {
-                    "assistant"
-                },
-                340.,
-                (width * 0.332).clamp(340., 460.),
-                316.,
-                600.,
-                430.,
-                12,
-                4,
-            )
-        } else if p.right() {
+        let (id, small, normal, min, max, narrow, x, y) = if p.right() {
             (
                 if self.compact {
                     "small properties"
                 } else {
                     "properties"
                 },
-                250.,
-                (width * 0.218).clamp(260., 330.),
-                236.,
+                238.,
+                265.,
+                214.,
                 400.,
-                315.,
+                300.,
                 13,
-                4,
+                11,
             )
         } else {
             (
@@ -283,13 +234,13 @@ impl Editor {
                 } else {
                     "navigator"
                 },
-                (width * 0.28).clamp(210., 228.),
-                (width * 0.188).clamp(210., 260.),
-                178.,
+                198.,
+                238.,
+                162.,
                 360.,
                 270.,
-                7,
-                6,
+                10,
+                10,
             )
         };
         let side = layout.side(p);
@@ -310,7 +261,13 @@ impl Editor {
             .width_range(
                 (if grouped { 244. } else { min })..=if self.compact { narrow } else { max },
             )
-            .frame(panel(palette().paper, x, y))
+            .show_separator_line(false)
+            .frame(panel(palette().paper, x, y).outer_margin(Margin {
+                left: if side == Dock::Left { 9 } else { 4 },
+                right: if side == Dock::Left { 4 } else { 9 },
+                top: 3,
+                bottom: 3,
+            }))
             .show(ctx, |ui| {
                 if layout.classic {
                     self.dock_header(ui, p, grouped);

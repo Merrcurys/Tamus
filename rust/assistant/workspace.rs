@@ -26,28 +26,58 @@ struct Journal {
     commands: Vec<Call>,
 }
 
-/// A previous draft stores only the bounded command journal. Restoring
-/// an attached version rechecks the same base as an incoming proposal.
-pub struct Snapshot {
-    changes: Journal,
-    page: Option<Id>,
-}
-
-impl Snapshot {
-    pub fn restore(&self, project: &Project) -> Result<Workspace> {
-        let mut work = Workspace::replay(self.changes.clone(), project)?;
-        if let Some(page) = self.page {
-            work.focus(page)?;
-        }
-        Ok(work)
-    }
-}
-
 #[derive(Clone)]
 pub struct Workspace {
     project: Project,
     focus: Option<Id>,
     changes: Journal,
+}
+
+fn describe_change(project: &Project, page: Id, name: &str) -> Result<Value> {
+    let mut result = actions::inspect(project, Some(page), &json!({}))?;
+    // Return new IDs explicitly even when the object falls outside the first page of inspection.
+    if let Some(d) = project.page(page) {
+        match name {
+            "add_block" => result["block"] = json!(d.blocks.last().map(|b| b.id)),
+            "connect_blocks" => result["arrow"] = json!(d.arrows.last().map(|a| a.id)),
+            "decompose_block" => {
+                result["blocks"] = json!(d.blocks.iter().map(|b| b.id).collect::<Vec<_>>())
+            }
+            _ => {}
+        }
+    }
+    Ok(result)
+}
+
+/// Run against the editor's undo transaction, never a separate model.
+pub fn edit_open(
+    project: &mut Project,
+    current: Id,
+    name: &str,
+    args: &Value,
+) -> Result<(Id, Value)> {
+    ensure!(
+        args.is_object() && serde_json::to_vec(args)?.len() <= LIMIT as usize,
+        "Неверные параметры команды"
+    );
+    let root = project.model(current).context("Лист закрыт")?.root;
+    let page = if name == "create_diagram" {
+        super::plan::apply_at(project, args, Some(current))?
+    } else {
+        let target = args["page"]
+            .as_i64()
+            .context("Укажите page из inspect_diagram")?;
+        ensure!(
+            project.model(target).is_some_and(|m| m.root == root),
+            "Укажите лист открытой модели"
+        );
+        actions::edit(project, name, args)?
+    };
+    project
+        .model(page)
+        .context("Лист не найден")?
+        .ensure_consistent()?;
+    Ok((page, describe_change(project, page, name)?))
 }
 
 fn fingerprint(project: &Project) -> Result<String> {
@@ -92,12 +122,6 @@ impl Workspace {
         self.focus = Some(page);
         Ok(())
     }
-    pub fn snapshot(&self) -> Snapshot {
-        Snapshot {
-            changes: self.changes.clone(),
-            page: self.focus,
-        }
-    }
     pub fn changed(&self) -> bool {
         !self.changes.commands.is_empty()
     }
@@ -139,18 +163,7 @@ impl Workspace {
             .context("Не удалось найти модель после правки")?;
         model.ensure_consistent()?;
         // Never publish a partial operation, even if inspection fails.
-        let mut result = actions::inspect(&next, Some(page), &json!({}))?;
-        // Return new IDs explicitly even when the object falls outside the first page of inspection.
-        if let Some(d) = next.page(page) {
-            match name {
-                "add_block" => result["block"] = json!(d.blocks.last().map(|b| b.id)),
-                "connect_blocks" => result["arrow"] = json!(d.arrows.last().map(|a| a.id)),
-                "decompose_block" => {
-                    result["blocks"] = json!(d.blocks.iter().map(|b| b.id).collect::<Vec<_>>())
-                }
-                _ => {}
-            }
-        }
+        let result = describe_change(&next, page, name)?;
         let mut journal = self.changes.clone();
         journal.commands.push(Call {
             name: name.into(),
@@ -175,9 +188,7 @@ impl Workspace {
             work.invoke("create_diagram", &input)?;
             return Ok(work);
         }
-        Self::replay(serde_json::from_value(input)?, current)
-    }
-    fn replay(journal: Journal, current: &Project) -> Result<Self> {
+        let journal: Journal = serde_json::from_value(input)?;
         ensure!(
             journal.version == 1 && (1..=MAX_CALLS).contains(&journal.commands.len()),
             "Неподдерживаемый черновик"
@@ -258,6 +269,132 @@ mod tests {
             "flows":[{"from":"@input","to":"p","name":"Заявка"},
                      {"from":"@control","to":"p","name":"Регламент"},
                      {"from":"p","to":"@output","name":"Заказ"}]})
+    }
+
+    #[test]
+    fn one_control_feeds_three_processes_without_moving_them_or_adding_borders() {
+        use crate::Side;
+        use crate::hierarchy::{Interfaces, Port};
+        use crate::validate::Rule;
+        let mut work = Workspace::empty();
+        work.invoke("create_diagram", &plan()).unwrap();
+        let root = work.page().unwrap();
+        let block = work.project().page(root).unwrap().blocks[0].id;
+        let before = work
+            .invoke(
+                "decompose_block",
+                &json!({"page":root,"block":block,
+            "names":["Найти рейс","Оформить заказ","Оплатить билет"],
+            "transitions":["Данные рейса","Заказ"]}),
+            )
+            .unwrap();
+        let args = &before["suggested_branch"]["arguments"];
+        assert_eq!(args["to_blocks"].as_array().unwrap().len(), 2);
+        let original = work.project().page(block).unwrap().clone();
+        let after = work.invoke("branch_control", args).unwrap();
+        assert_eq!(before["sheet"]["controls"], after["sheet"]["controls"]);
+        assert!(work.invoke("branch_control", args).is_err());
+        let check = |p: &Project| {
+            let d = p.page(block).unwrap();
+            assert_eq!(d.blocks, original.blocks);
+            let controls = d
+                .arrows
+                .iter()
+                .filter(|a| matches!(a.a, End::Border(Side::Top, _)))
+                .collect::<Vec<_>>();
+            assert_eq!(controls.len(), 1);
+            let control = controls[0];
+            let model = p.model(block).unwrap();
+            assert_eq!(
+                Interfaces::new(model)
+                    .state(Port::new(block, control.id, 0))
+                    .paired()
+                    .unwrap()
+                    .page,
+                root
+            );
+            for b in &d.blocks {
+                assert!(d.arrows.iter().any(|a| a.stream == control.stream
+                    && matches!(a.b,End::Block(id,Side::Top,_) if id==b.id)));
+            }
+            assert!(!model.page_issues(block).iter().any(|i| matches!(
+                i.rule,
+                Rule::MissingControl
+                    | Rule::DetachedJoint
+                    | Rule::MissingContinuation
+                    | Rule::BlockCrossing
+            )));
+        };
+        check(work.project());
+        check(&Project::from_tamus(&work.project().native_bytes().unwrap()).unwrap());
+    }
+
+    #[test]
+    fn child_controls_preserve_parent_ids_counts_and_distinct_ports() {
+        use crate::Side;
+        use crate::hierarchy::{Interfaces, Port};
+        for count in [1, 3] {
+            let mut work = Workspace::empty();
+            work.invoke("create_diagram", &plan()).unwrap();
+            let root = work.page().unwrap();
+            let block = work.project().page(root).unwrap().blocks[0].id;
+            for _ in 1..count {
+                work.invoke(
+                    "connect_blocks",
+                    &json!({"page":root,"boundary":"control","to_block":block,"name":"Регламент"}),
+                )
+                .unwrap();
+            }
+            let data = work
+                .invoke(
+                    "decompose_block",
+                    &json!({"page":root,"block":block,
+                "names":["Проверить заказ","Согласовать заказ","Подтвердить заказ"]}),
+                )
+                .unwrap();
+            assert_eq!(data["sheet"]["controls"].as_array().unwrap().len(), count);
+            for name in ["Правила согласования", "Правила подтверждения"]
+            {
+                let target = work.project().page(block).unwrap().blocks[1].id;
+                assert!(
+                    work.invoke(
+                        "connect_blocks",
+                        &json!({"page":block,"boundary":"control","to_block":target,"name":name})
+                    )
+                    .is_err()
+                );
+            }
+            let check = |p: &Project, expected| {
+                let m = p.model(root).unwrap();
+                let links = Interfaces::new(m);
+                let child = p.page(block).unwrap();
+                let controls: Vec<_> = child
+                    .arrows
+                    .iter()
+                    .filter(|a| matches!(a.a, End::Border(Side::Top, _)))
+                    .collect();
+                assert_eq!(controls.len(), expected);
+                let mut parents = std::collections::BTreeSet::new();
+                let mut positions = Vec::new();
+                for a in controls {
+                    let pair = links.state(Port::new(block, a.id, 0)).paired().unwrap();
+                    assert_eq!(pair.page, root);
+                    assert!(parents.insert(pair.arrow));
+                    let parent = p.page(root).unwrap().arrow(pair.arrow).unwrap();
+                    assert_eq!(parent.stream, a.stream);
+                    assert_eq!(parent.name, a.name);
+                    assert!(!positions.contains(&child.pos(a.a)));
+                    positions.push(child.pos(a.a));
+                }
+            };
+            check(work.project(), count);
+            check(
+                &Project::from_tamus(&work.project().native_bytes().unwrap()).unwrap(),
+                count,
+            );
+            work.invoke("connect_blocks",&json!({"page":root,"boundary":"control","to_block":block,"name":"Дополнительное управление"})).unwrap();
+            check(work.project(), count + 1);
+        }
     }
 
     #[test]

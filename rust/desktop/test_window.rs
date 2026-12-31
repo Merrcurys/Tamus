@@ -51,10 +51,6 @@ impl Window {
         window.redraw(app);
         window
     }
-    pub(super) fn resize(&mut self, app: &mut Editor, size: Vec2) {
-        self.size = size;
-        self.redraw(app);
-    }
     fn input(&mut self, app: &mut Editor, events: Vec<Event>, modifiers: Modifiers) {
         self.render(app, events, modifiers);
     }
@@ -132,31 +128,16 @@ impl Window {
             self.input(app, vec![], Modifiers::NONE);
         }
     }
-    pub(super) fn workspace(&self) -> Rect {
-        self.ctx.available_rect()
-    }
     pub(super) fn text_bounds(&self, label: &str) -> Option<Rect> {
         self.visible
             .iter()
             .find(|(text, _)| text == label)
             .map(|(_, bounds)| *bounds)
     }
-    pub(super) fn text_in(&self, label: &str, region: Rect) -> Option<Rect> {
-        self.visible
-            .iter()
-            .find(|(text, bounds)| text == label && region.contains(bounds.center()))
-            .map(|(_, bounds)| *bounds)
-    }
     pub(super) fn shows(&self, label: &str) -> bool {
         self.visible.iter().any(|(s, _)| s.contains(label))
     }
     pub(super) fn click(&mut self, app: &mut Editor, label: &str) {
-        if matches!(label, "Файл" | "Правка" | "Вид" | "Модель" | "Справка")
-            && self.text_bounds(label).is_none()
-            && self.text_bounds("Ещё").is_some()
-        {
-            self.click_at(app, self.text_bounds("Ещё").unwrap().center());
-        }
         self.click_from_end(app, label, 0);
     }
     pub(super) fn click_from_end(&mut self, app: &mut Editor, label: &str, skip: usize) {
@@ -176,41 +157,21 @@ impl Window {
             .center();
         self.click_at(app, pos);
     }
-    pub(super) fn menu(&mut self, app: &mut Editor, top: &str, action: &str) {
-        let submenu = matches!(top, "Файл" | "Правка" | "Вид" | "Модель" | "Справка")
-            && self.text_bounds("Ещё").is_some();
-        if submenu {
-            self.click(app, "Ещё");
-        }
-        let mut matches = self.visible.iter().filter(|(s, _)| s.trim() == top);
-        // The model inspector also has a «Модель» field. A popup is
-        // painted above the workspace, regardless of its vertical position.
-        let pos = if submenu {
-            matches.next_back()
-        } else {
-            matches.min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
-        }
-        .unwrap_or_else(|| panic!("Меню «{top}» не видно"))
-        .1
-        .center();
-        self.click_at(app, pos);
+    pub(super) fn submenu(&mut self, app: &mut Editor, top: &str, group: &str, action: &str) {
+        self.menu(app, top, group);
         self.click(app, action);
     }
-    pub(super) fn double_click(&mut self, app: &mut Editor, pos: Pos2) {
-        self.input(app, vec![Event::PointerMoved(pos)], Modifiers::NONE);
-        for _ in 0..2 {
-            let click = [true, false]
-                .into_iter()
-                .map(|pressed| Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                })
-                .collect();
-            self.input(app, click, Modifiers::NONE);
-        }
-        self.redraw(app);
+    pub(super) fn menu(&mut self, app: &mut Editor, top: &str, action: &str) {
+        let pos = self
+            .visible
+            .iter()
+            .filter(|(s, _)| s.trim() == top)
+            .min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
+            .unwrap_or_else(|| panic!("Меню «{top}» не видно"))
+            .1
+            .center();
+        self.click_at(app, pos);
+        self.click(app, action);
     }
     pub(super) fn click_at(&mut self, app: &mut Editor, pos: Pos2) {
         self.pointer(app, pos, Modifiers::NONE);
@@ -284,57 +245,5 @@ impl Window {
         }
         self.input(app, vec![button(end, false)], Modifiers::NONE);
         self.redraw(app);
-    }
-}
-
-/// A one-point change in the height of the print toolbar can resample
-/// the whole page. Compare the actual paper texture's placement against
-/// the previous editor spacing, including fractional display scales.
-#[test]
-fn print_paper_placement_is_independent_of_editor_density_and_theme() {
-    use super::{Preferences, Request};
-    use eframe::egui::{Theme, pos2, vec2};
-    let mut app = Editor::new(Preferences::default());
-    app.request(Request::Example(tamus::templates::Example::Order));
-    let page = app.doc.page_id();
-    let mut w = Window::new(&mut app, vec2(1440., 900.));
-    w.key(&mut app, Key::P, Modifiers::COMMAND);
-    let paper = |app: &mut Editor, w: &mut Window, padding: Vec2, dpi: f32, dark: bool| {
-        for theme in [Theme::Light, Theme::Dark] {
-            w.ctx
-                .style_mut_of(theme, |s| s.spacing.button_padding = padding);
-        }
-        app.prefs.dark = dark;
-        let mut bounds = None;
-        for _ in 0..4 {
-            let mut input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, w.size)),
-                ..Default::default()
-            };
-            input
-                .viewports
-                .get_mut(&input.viewport_id)
-                .unwrap()
-                .native_pixels_per_point = Some(dpi);
-            let frame = w.ctx.run(input, |ctx| app.frame(ctx));
-            let manager = w.ctx.tex_manager();
-            let textures = manager.read();
-            bounds = frame.shapes.iter().find_map(|s| {
-                let Shape::Mesh(mesh) = &s.shape else {
-                    return None;
-                };
-                let meta = textures.meta(mesh.texture_id)?;
-                (meta.name == format!("paper-{page}")).then_some(mesh.calc_bounds())
-            });
-        }
-        bounds.expect("В окне печати нет изображения листа")
-    };
-    for dpi in [1., 1.25, 1.5] {
-        let expected = paper(&mut app, &mut w, vec2(9., 5.), dpi, false);
-        assert!(expected.contains(pos2(900., 460.)) && expected.width() > 730.);
-        for dark in [false, true] {
-            let actual = paper(&mut app, &mut w, vec2(8., 4.), dpi, dark);
-            assert_eq!(actual, expected);
-        }
     }
 }

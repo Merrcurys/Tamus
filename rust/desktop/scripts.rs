@@ -1,6 +1,7 @@
 //! Source editing is explicit. Drafts are local until the user applies them.
 //! A parse error or failed recalculation keeps the editor and draft intact.
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use tamus::script;
 const MODULE: &str = "function sum(a, b) {\n    return a.doubleValue() + b.doubleValue();\n}\n";
@@ -289,7 +290,7 @@ impl Draft {
                     ComboBox::from_id_salt("doc-type")
                         .width(98.)
                         .selected_text(if self.docbook { "DocBook" } else { "JSSP" })
-                        .show_ui(ui, |ui| {
+                        .choices(ui, crate::desktop::theme::Glyph::Note, |ui| {
                             for (v, s) in [(false, "JSSP"), (true, "DocBook")] {
                                 if ui.selectable_value(&mut self.docbook, v, s).changed() {
                                     self.changed();
@@ -308,7 +309,7 @@ impl Draft {
                         } else {
                             &self.name
                         })
-                        .show_ui(ui, |ui| {
+                        .choices(ui, crate::desktop::theme::Glyph::Links, |ui| {
                             for m in &self.names {
                                 let title = if m.issue.is_some() {
                                     format!("!  {}", m.name)
@@ -388,7 +389,7 @@ impl Draft {
                             .and_then(|id| p.db.qualifier(id))
                             .map_or("Из шаблона", |q| q.get("QUALIFIER_NAME")),
                     )
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Rows, |ui| {
                         if ui
                             .selectable_value(&mut self.base, None, "Из шаблона")
                             .changed()

@@ -160,7 +160,7 @@ impl Selection {
                                         .width(kind_width - 7.)
                                         .truncate()
                                         .selected_text(kind_title(&kind))
-                                        .show_ui(ui, |ui| {
+                                        .choices(ui, crate::desktop::theme::Glyph::Inspect, |ui| {
                                             for k in [
                                                 "Text", "Long", "Double", "Boolean", "Date",
                                                 "Currency",
@@ -380,7 +380,7 @@ impl Selection {
                 .width(ui.available_width() - 12.)
                 .truncate()
                 .selected_text(label(&self.choices[self.current].sheet))
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Grid, |ui| {
                     for (n, choice) in self.choices.iter().enumerate() {
                         ui.selectable_value(&mut self.current, n, label(&choice.sheet));
                     }

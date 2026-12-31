@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 mod library;
 use tamus::formula::{self, Reference, Target};
 
@@ -148,7 +149,7 @@ impl Editor {
                         db.qualifier(f.other_group)
                             .map_or("Классификатор", |r| r.get("QUALIFIER_NAME")),
                     )
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Tree, |ui| {
                         for group in groups {
                             if ui
                                 .selectable_value(
@@ -168,7 +169,7 @@ impl Editor {
                     } else {
                         "Элемент"
                     })
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Links, |ui| {
                         for e in db.items(f.other_group) {
                             ui.selectable_value(
                                 &mut f.other_row,

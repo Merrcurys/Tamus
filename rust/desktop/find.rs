@@ -909,7 +909,7 @@ impl Editor {
         };
         p.rect(
             r,
-            6.,
+            14.,
             if hover {
                 palette().select
             } else {
@@ -1079,7 +1079,7 @@ impl Editor {
                     self.dialog = Some(Dialog::Web(false));
                 }
                 Action::Appearance(choice) => self.choose_theme(choice),
-                Action::Help => self.open_guide(),
+                Action::Help => self.dialog = Some(Dialog::Help(guide::Guide::new(self.view))),
             },
         }
     }

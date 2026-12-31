@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 mod dfds;
 use egui::{CollapsingHeader, ComboBox, DragValue, TextEdit};
 
@@ -41,7 +42,7 @@ pub(super) fn font(ui: &mut Ui, font: &mut model::Font, ink: &mut u32) {
         .width(ui.available_width().min(207.))
         .truncate()
         .selected_text(&font.name)
-        .show_ui(ui, |ui| {
+        .choices(ui, crate::desktop::theme::Glyph::Note, |ui| {
             for name in [
                 "Tahoma",
                 "Liberation Sans",
@@ -55,136 +56,85 @@ pub(super) fn font(ui: &mut Ui, font: &mut model::Font, ink: &mut u32) {
             }
         });
 }
-fn stroke_preview(ui: &Ui, r: egui::Rect, kind: &tamus::line::Kind, dash: &str) {
-    use tamus::line::Kind;
-    let c = palette().ink;
-    let start = r.left_center() + vec2(12., 0.);
-    let end = r.right_center() - vec2(31., 0.);
-    if !kind.repeated() {
-        let pen = Stroke::new(1.7_f32, c);
-        if dash.is_empty() {
-            ui.painter().line_segment([start, end], pen);
-        } else {
-            let (marks, gaps): (&[f32], &[f32]) = match dash {
-                "2,3" => (&[2.], &[3.]),
-                "10,4,2,4" => (&[10., 2.], &[4., 4.]),
-                _ => (&[8.], &[5.]),
-            };
-            let pieces = egui::Shape::dashed_line_with_offset(&[start, end], pen, marks, gaps, 0.);
-            ui.painter().extend(pieces);
-        }
-        return;
-    }
-    let step = (end.x - start.x) / 5.;
-    for i in 0..5 {
-        let a = start + vec2(i as f32 * step, 0.);
-        let tip = a + vec2(step - 1., 0.);
-        if *kind == Kind::Way {
-            let mid = a + vec2(step * 0.44, 0.);
-            for side in [-4_f32, 4.] {
-                let dy = vec2(0., side);
-                ui.painter().add(egui::Shape::convex_polygon(
-                    vec![a + dy, mid + dy, tip, mid],
-                    c,
-                    Stroke::NONE,
-                ));
-            }
-        } else {
-            ui.painter().add(egui::Shape::convex_polygon(
-                vec![a + vec2(0., -4.), tip, a + vec2(0., 4.)],
-                c,
-                Stroke::NONE,
-            ));
-        }
-    }
-}
-
 fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
     use tamus::line::Kind;
-    let patterns = [
-        ("", "Сплошная"),
-        ("8,5", "Штриховая"),
-        ("2,3", "Точки"),
-        ("10,4,2,4", "Штрихпунктир"),
-    ];
+    section(ui, "Линия");
     ui.horizontal(|ui| {
-        ui.spacing_mut().interact_size.y = 30.;
-        let basic = a.stroke.kind == Kind::Basic;
-        let width = (ui.available_width() - if basic { 82. } else { 0. }).max(87.);
-        let (r, hit) = ui.allocate_exact_size(vec2(width, 30.), egui::Sense::click());
-        let title = if basic {
-            patterns
-                .iter()
-                .find(|p| a.dash == p.0)
-                .map_or("Другая линия", |p| p.1)
-        } else {
-            a.stroke.kind.title()
-        };
-        let hint = format!("Стиль линии · {title}");
-        hit.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, hit.enabled(), &hint)
-        });
-        let color = if hit.hovered() || hit.has_focus() {
-            palette().accent
-        } else {
-            palette().edge
-        };
-        ui.painter().rect(
-            r,
-            5.,
-            palette().base,
-            Stroke::new(1_f32, color),
-            StrokeKind::Inside,
-        );
-        glyph(
-            ui.painter(),
-            egui::Rect::from_center_size(r.right_center() - vec2(15., 0.), Vec2::splat(15.)),
-            palette().ink,
-            Glyph::Chevron,
-        );
-        stroke_preview(ui, r, &a.stroke.kind, &a.dash);
-        egui::Popup::menu(&hit).show(|ui| {
-            ui.set_min_width(width.max(164.));
-            for (pattern, title) in patterns {
-                if ui
-                    .selectable_label(basic && a.dash == pattern, title)
-                    .clicked()
-                {
-                    a.stroke.kind = Kind::Basic;
-                    a.dash = pattern.to_owned();
-                    ui.close();
+        ui.spacing_mut().item_spacing.x = 5.;
+        let w = (ui.available_width() - 10.) / 3.;
+        for kind in [Kind::Basic, Kind::Way, Kind::Arrowed] {
+            let (r, response) = ui.allocate_exact_size(vec2(w, 31.), egui::Sense::click());
+            let active = a.stroke.kind == kind;
+            let col = if active {
+                palette().accent
+            } else {
+                palette().ink
+            };
+            let bg = if active {
+                palette().select
+            } else if response.hovered() {
+                palette().base
+            } else {
+                palette().paper
+            };
+            let p = ui.painter();
+            p.rect(
+                r,
+                6.,
+                bg,
+                Stroke::new(
+                    1_f32,
+                    if active {
+                        palette().accent
+                    } else {
+                        palette().line
+                    },
+                ),
+                StrokeKind::Inside,
+            );
+            let start = r.left_center() + vec2(8., 0.);
+            let end = r.right_center() - vec2(8., 0.);
+            if !kind.repeated() {
+                p.line_segment([start, end - vec2(4., 0.)], Stroke::new(1.7_f32, col));
+                p.add(egui::Shape::convex_polygon(
+                    vec![end, end - vec2(8., 4.), end - vec2(8., -4.)],
+                    col,
+                    Stroke::NONE,
+                ));
+            } else {
+                let step = (end.x - start.x) / 4.;
+                for i in 0..4 {
+                    let a = start + vec2(i as f32 * step, 0.);
+                    let tip = a + vec2(step - 1., 0.);
+                    if kind == Kind::Way {
+                        let mid = a + vec2(step * 0.44, 0.);
+                        for side in [-4_f32, 4.] {
+                            let dy = vec2(0., side);
+                            p.add(egui::Shape::convex_polygon(
+                                vec![a + dy, mid + dy, tip, mid],
+                                col,
+                                Stroke::NONE,
+                            ));
+                        }
+                    } else {
+                        p.add(egui::Shape::convex_polygon(
+                            vec![a + vec2(0., -4.), tip, a + vec2(0., 4.)],
+                            col,
+                            Stroke::NONE,
+                        ));
+                    }
                 }
             }
-            if !basic
-                && !patterns.iter().any(|p| p.0 == a.dash)
-                && ui.button("Сохранённый штрих").clicked()
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::Button, true, active, kind.title())
+            });
+            if response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(kind.title())
+                .clicked()
             {
-                a.stroke.kind = Kind::Basic;
-                ui.close();
+                a.stroke.kind = kind;
             }
-            ui.separator();
-            for kind in [Kind::Way, Kind::Arrowed] {
-                if ui
-                    .selectable_label(a.stroke.kind == kind, kind.title())
-                    .clicked()
-                {
-                    a.stroke.kind = kind;
-                    ui.close();
-                }
-            }
-        });
-        hit.on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(hint);
-        if basic {
-            ui.add_sized(
-                vec2(ui.available_width(), 30.),
-                DragValue::new(&mut a.width)
-                    .range(0.1..=50.)
-                    .clamp_existing_to_range(false)
-                    .speed(0.1)
-                    .suffix(" пт"),
-            )
-            .on_hover_text("Толщина линии в пунктах");
         }
     });
     if a.stroke.kind.repeated() {
@@ -195,7 +145,7 @@ fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
                 a.stroke.kind.title(),
                 ["6 пт", "3 пт", "2 пт"][a.stroke.variant.clamp(0, 2) as usize]
             ))
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
                 for (size, title) in [
                     (0, "Крупные   ·  6 пт"),
                     (1, "Средние  ·  3 пт"),
@@ -210,6 +160,33 @@ fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
             a.stroke.kind.title()
         )));
     } else {
+        ui.horizontal(|ui| {
+            ui.add(
+                DragValue::new(&mut a.width)
+                    .range(0.1..=50.)
+                    .speed(0.1)
+                    .suffix(" пт"),
+            );
+            let options = [
+                ("", "Сплошная"),
+                ("8,5", "Штриховая"),
+                ("2,3", "Точки"),
+                ("10,4,2,4", "Штрихпунктир"),
+            ];
+            ComboBox::from_id_salt("dash")
+                .width(ui.available_width())
+                .selected_text(
+                    options
+                        .iter()
+                        .find(|opt| opt.0 == a.dash)
+                        .map_or("Другая", |o| o.1),
+                )
+                .choices(ui, crate::desktop::theme::Glyph::Arrow, |ui| {
+                    for (value, title) in options {
+                        ui.selectable_value(&mut a.dash, value.into(), title);
+                    }
+                });
+        });
         CollapsingHeader::new("Концы и стыки")
             .id_salt(("stroke", a.id))
             .show(ui, |ui| {
@@ -229,7 +206,7 @@ fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
                     ComboBox::from_id_salt(label)
                         .width(ui.available_width())
                         .selected_text(options[(*field).clamp(0, 2) as usize])
-                        .show_ui(ui, |ui| {
+                        .choices(ui, crate::desktop::theme::Glyph::Rows, |ui| {
                             for (i, title) in options.into_iter().enumerate() {
                                 ui.selectable_value(field, i as i32, title);
                             }
@@ -293,10 +270,9 @@ fn caption(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool, rows: 
 /// A name wraps naturally, but accepting a preselected default with Enter
 /// must not replace the entire value with a newline.
 fn object_name(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool) {
-    ui.label(label);
+    ui.label(subtle(label));
     let output = TextEdit::multiline(name)
         .desired_rows(1)
-        .margin(egui::Margin::symmetric(8, 6))
         .desired_width(f32::INFINITY)
         .return_key(egui::KeyboardShortcut::new(
             egui::Modifiers::SHIFT,
@@ -366,7 +342,7 @@ impl Editor {
             .width(ui.available_width())
             .selected_text(name)
             .truncate()
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Rows, |ui| {
                 ui.selectable_value(target, -1, "Не задано");
                 for q in self.project().catalogs() {
                     let group = q.qualifier();
@@ -393,7 +369,7 @@ impl Editor {
             .width(ui.available_width())
             .selected_text(selected)
             .truncate()
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Arrow, |ui| {
                 ui.selectable_value(&mut b.owner, -1, "Не назначен");
                 if d.notation == Notation::Dfds {
                     for entry in d.blocks.iter().filter(|v| v.process() && v.id != b.id) {
@@ -480,7 +456,7 @@ impl Editor {
                     .find(|t| t.0 == b.kind)
                     .map_or("Другой", |t| t.1),
             )
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Inspect, |ui| {
                 for (n, title) in model::TYPES {
                     if n < 1001
                         || n == old.kind
@@ -564,123 +540,6 @@ impl Editor {
             }
         }
     }
-    fn route_inspector(&mut self, ui: &mut Ui, id: Id) -> bool {
-        let c = palette();
-        let mut target = None;
-        let mut trace = false;
-        if let Some(route) = self.board.objects.route(&self.doc, id) {
-            ui.add_space(3.);
-            ui.separator();
-            CollapsingHeader::new(bold("Маршрут", 15.))
-                .default_open(true)
-                .show_unindented(ui, |ui| {
-                    let branched = route.ends.iter().any(|set| set.len() > 1);
-                    let mut last = None;
-                    for (i, items) in route.ends.iter().enumerate() {
-                        if branched {
-                            let group = if i == 0 {
-                                "Источники"
-                            } else {
-                                "Получатели"
-                            };
-                            ui.label(subtle(format!("{group} · {}", items.len())));
-                        }
-                        let color = if i == 0 { c.success } else { c.accent };
-                        if items.is_empty() {
-                            ui.label(subtle("Нет конечного объекта"));
-                        }
-                        for t in items {
-                            let label = objects::terminal_label(t);
-                            let mut chars = t.role.chars();
-                            let role = if let Some(first) = chars.next() {
-                                format!("{}{}", first.to_uppercase(), chars.as_str())
-                            } else if i == 0 {
-                                "Источник".into()
-                            } else {
-                                "Получатель".into()
-                            };
-                            let (r, hit) = ui.allocate_exact_size(
-                                vec2(ui.available_width(), if branched { 41. } else { 53. }),
-                                egui::Sense::click(),
-                            );
-                            let p = ui.painter();
-                            if hit.hovered() || hit.has_focus() {
-                                p.rect_filled(r, 4., c.board);
-                            }
-                            let center = r.left_center() + vec2(39., 0.);
-                            if let Some(prev) = last
-                                && !branched
-                            {
-                                let end = center - vec2(0., 10.);
-                                let pen = Stroke::new(1.4_f32, c.muted);
-                                p.line_segment([prev, end], pen);
-                                if i == 1 {
-                                    p.line(vec![end - vec2(4., 5.), end, end + vec2(4., -5.)], pen);
-                                }
-                            }
-                            p.rect_stroke(
-                                egui::Rect::from_center_size(center, Vec2::splat(13.)),
-                                1.,
-                                Stroke::new(2_f32, color),
-                                StrokeKind::Inside,
-                            );
-                            last = Some(center + vec2(0., 9.));
-                            label_at(
-                                ui,
-                                center + vec2(24., -9.),
-                                r.right() - 3.,
-                                &role,
-                                14.,
-                                true,
-                                c.ink,
-                            );
-                            label_at(
-                                ui,
-                                center + vec2(24., 10.),
-                                r.right() - 3.,
-                                &label,
-                                13.5,
-                                false,
-                                c.muted,
-                            );
-                            hit.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label)
-                            });
-                            let tip =
-                                format!("{role} · {label}\nЛист {} · {}", t.code, t.stop.title());
-                            if hit
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text(tip)
-                                .clicked()
-                            {
-                                target = Some((
-                                    t.segment.page,
-                                    t.block
-                                        .map(Selection::Block)
-                                        .unwrap_or(Selection::Arrow(t.segment.arrow)),
-                                ));
-                            }
-                        }
-                        if i == 0 {
-                            ui.add_space(if branched { 6. } else { 22. });
-                        }
-                    }
-                    ui.add_space(3.);
-                    trace = action(ui, Glyph::Links, "Показать путь", "F6")
-                        .on_hover_text("Проследить поток   F6")
-                        .clicked();
-                });
-        }
-        if trace {
-            self.trace_arrow(id);
-            return true;
-        }
-        if let Some((page, target)) = target {
-            self.go_tab(page, Some(target), true);
-            return true;
-        }
-        false
-    }
     fn arrow_props(&mut self, ui: &mut Ui, id: Id) {
         let Some(d) = self.doc.page() else { return };
         let Some(old) = d.arrow(id).cloned() else {
@@ -696,24 +555,14 @@ impl Editor {
             .flat_map(|p| &p.arrows)
             .filter(|e| e.stream == a.stream && e.stream >= 0)
             .count();
-        ui.add_space(6.);
-        ui.horizontal(|ui| {
-            let (_, r) = ui.allocate_space(Vec2::splat(22.));
-            glyph(ui.painter(), r, palette().accent, Glyph::Arrow);
-            ui.heading("Стрелка");
-            if let Some(route) = self.board.objects.route(&self.doc, id) {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(subtle(route.kind));
-                });
-            }
-        });
+        ui.heading("Стрелка");
         object_name(
             ui,
             &mut a.name,
             if a.alternative {
                 "Локальная подпись"
             } else {
-                "Название"
+                "Название потока"
             },
             &mut self.focus_name,
         );
@@ -721,78 +570,70 @@ impl Editor {
             ui.label(subtle(format!("Сегментов потока в проекте  ·  {count}")));
             ui.checkbox(&mut a.alternative, "Отдельное название");
         }
-        ui.add_space(6.);
-        if self.route_inspector(ui, id) {
+        if ui
+            .button(RichText::new("Проследить поток   F6").color(palette().accent))
+            .clicked()
+        {
+            self.trace_arrow(id);
             return;
         }
-        ui.add_space(7.);
+        if a.stream >= 0 && ui.button("Состав потока…").clicked() {
+            self.open_stream(id);
+            return;
+        }
+        section(ui, "Подпись");
+        let mut visible = !a.hidden;
+        if ui.checkbox(&mut visible, "Показывать название").changed() {
+            a.hidden = !visible;
+        }
+        ui.checkbox(&mut a.transparent, "Прозрачный фон");
+        let automatic = self
+            .canvas
+            .geometry(&self.doc)
+            .and_then(|paths| paths.iter().find(|p| p.id == id))
+            .filter(|g| !a.leader && g.leader.is_some());
+        let mut visible = a.leader || automatic.is_some();
+        let mut at = automatic.and_then(|g| g.leader).unwrap_or(a.leader_at);
+        if ui.checkbox(&mut visible, "Выноска").changed() {
+            a.pin_caption();
+            a.leader = visible;
+            if let Some(g) = automatic {
+                a.label = Some(g.label);
+            }
+            if a.leader && at == 0. {
+                at = 0.5;
+            }
+            a.leader_at = at;
+        }
+        if visible
+            && ui
+                .add(
+                    egui::Slider::new(&mut at, 0. ..=1.)
+                        .show_value(false)
+                        .text("Позиция"),
+                )
+                .changed()
+        {
+            a.pin_caption();
+            a.leader = true;
+            a.leader_at = at;
+        }
+        if (a.label.is_some() || a.leader) && ui.button("Автопозиция подписи").clicked()
+        {
+            a.reset_caption();
+        }
+        arrow_stroke(ui, &mut a);
+        font(ui, &mut a.font, &mut a.color);
         ui.separator();
-        CollapsingHeader::new(bold("Оформление", 15.))
-            .default_open(true)
-            .show_unindented(ui, |ui| {
-                arrow_stroke(ui, &mut a);
-            });
-        ui.separator();
-        CollapsingHeader::new(bold("Подпись и текст", 14.)).show_unindented(ui, |ui| {
-            let mut visible = !a.hidden;
-            if ui.checkbox(&mut visible, "Показывать название").changed() {
-                a.hidden = !visible;
-            }
-            ui.checkbox(&mut a.transparent, "Прозрачный фон");
-            let automatic = self
-                .canvas
-                .geometry(&self.doc)
-                .and_then(|paths| paths.iter().find(|p| p.id == id))
-                .filter(|g| !a.leader && g.leader.is_some());
-            let mut visible = a.leader || automatic.is_some();
-            let mut at = automatic.and_then(|g| g.leader).unwrap_or(a.leader_at);
-            if ui.checkbox(&mut visible, "Выноска").changed() {
-                a.pin_caption();
-                a.leader = visible;
-                if let Some(g) = automatic {
-                    a.label = Some(g.label);
-                }
-                if a.leader && at == 0. {
-                    at = 0.5;
-                }
-                a.leader_at = at;
-            }
-            if visible
-                && ui
-                    .add(
-                        egui::Slider::new(&mut at, 0. ..=1.)
-                            .show_value(false)
-                            .text("Позиция"),
-                    )
-                    .changed()
-            {
-                a.pin_caption();
-                a.leader = true;
-                a.leader_at = at;
-            }
-            if (a.label.is_some() || a.leader) && ui.button("Автопозиция подписи").clicked()
-            {
-                a.reset_caption();
-            }
-            font(ui, &mut a.font, &mut a.color);
-        });
         let mut automatic_path = false;
-        CollapsingHeader::new(bold("Связи и действия", 14.))
-            .default_open(self.checks.reveal_port.is_some())
-            .show_unindented(ui, |ui| {
-                if a.stream >= 0 && ui.button("Состав потока…").clicked() {
-                    self.open_stream(id);
-                }
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button("Автомаршрут").clicked() {
-                        automatic_path = true;
-                    }
-                    if ui.button("Развернуть").clicked() {
-                        a.reversed();
-                    }
-                });
-                self.port_actions(ui, id);
-            });
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Автомаршрут").clicked() {
+                automatic_path = true;
+            }
+            if ui.button("Развернуть").clicked() {
+                a.reversed();
+            }
+        });
         if a != old {
             let result =
                 self.doc
@@ -833,6 +674,8 @@ impl Editor {
         if automatic_path {
             self.automatic_path(id);
         }
+        section(ui, "Связи с листами");
+        self.port_actions(ui, id);
     }
     fn note_props(&mut self, ui: &mut Ui, i: usize) {
         let Some(d) = self.doc.page() else { return };
@@ -897,11 +740,28 @@ impl Editor {
         });
         ui.separator();
         section(ui, "Лист");
+        ui.label(subtle("Цвет листа"))
+            .on_hover_text("Для всех листов на этом устройстве. Не влияет на печать и экспорт.");
+        let paper = &mut self.prefs.options.paper[0];
+        ui.horizontal_wrapped(|ui| {
+            for (rgb, name, key) in [(0xffffeb, "Жёлтый", "Alt+1"), (0xffffff, "Белый", "Alt+2")]
+            {
+                if ui
+                    .selectable_label(*paper == rgb, name)
+                    .on_hover_text(key)
+                    .clicked()
+                {
+                    *paper = rgb;
+                }
+            }
+            color(ui, "Свой", paper);
+        });
+        ui.add_space(4.);
         ui.horizontal(|ui| {
             ComboBox::from_id_salt("notation")
                 .width(78.)
                 .selected_text(notation.title())
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Tree, |ui| {
                     for n in [Notation::Idef0, Notation::Dfd, Notation::Dfds] {
                         if n != Notation::Idef0 || d.blocks.iter().all(|b| b.process()) {
                             ui.selectable_value(&mut notation, n, n.title());
@@ -914,7 +774,7 @@ impl Editor {
                 .width(57.)
                 .selected_text(base)
                 .truncate()
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
                     for n in ["A4", "A3"] {
                         ui.selectable_value(&mut base, n, n);
                     }
@@ -925,7 +785,7 @@ impl Editor {
                 .width(64.)
                 .height(350.)
                 .selected_text(format!("× {panels}"))
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Grid, |ui| {
                     for n in 1..=10 {
                         ui.selectable_value(&mut panels, n, format!("× {n}"));
                     }
@@ -944,7 +804,7 @@ impl Editor {
         ComboBox::from_id_salt("status")
             .width(ui.available_width())
             .selected_text(model::STATUSES[status.clamp(0, 4) as usize])
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Check, |ui| {
                 for (n, label) in model::STATUSES.iter().enumerate() {
                     ui.selectable_value(&mut status, n as i32, *label);
                 }
@@ -1041,11 +901,12 @@ impl Editor {
         }
         if self.doc.page().is_some_and(|p| !p.has_content()) {
             ui.add_space(6.);
-            let key = self.prefs.tool_keys()[1].0.name();
+            let key = self.prefs.tool_keys()[2].0.name();
             ui.label(subtle(format!("Начните с блока. Выберите прямоугольник на панели инструментов или нажмите {key} и щёлкните на листе.")));
         }
     }
     pub(super) fn properties(&mut self, ui: &mut Ui) {
+        compact_corners(ui);
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.;
         let selected = self.doc.selected();
@@ -1102,46 +963,6 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn line_menu_keeps_customizations_and_creates_one_undo_for_each_choice() {
-        use crate::desktop::test_window::Window;
-        use tamus::line::Kind;
-        let mut app = Editor::new(Preferences::default());
-        app.request(Request::Demo);
-        let sheet = app.doc.page().unwrap().blocks[0].id;
-        let id = app
-            .project()
-            .page(sheet)
-            .unwrap()
-            .arrows
-            .iter()
-            .find(|a| a.name == "Заявка")
-            .unwrap()
-            .id;
-        app.go_tab(sheet, Some(Selection::Arrow(id)), true);
-        let mut w = Window::new(&mut app, vec2(1440., 900.));
-        let arrow = |app: &Editor| app.doc.page().unwrap().arrow(id).unwrap().clone();
-        let original = arrow(&app);
-        w.accessible_button(&mut app, "Стиль линии · Сплошная");
-        w.click(&mut app, "Штриховая");
-        let mut expected = original.clone();
-        expected.dash = "8,5".into();
-        assert_eq!(arrow(&app), expected);
-        w.accessible_button(&mut app, "Стиль линии · Штриховая");
-        w.click(&mut app, "Шевроны");
-        assert_eq!(arrow(&app).stroke.kind, Kind::Way);
-        assert!(arrow(&app).dash == expected.dash);
-        app.history(false);
-        assert_eq!(arrow(&app), expected);
-        app.history(false);
-        assert_eq!(arrow(&app), original);
-        assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
-        app.history(true);
-        assert_eq!(arrow(&app), expected);
-        app.history(true);
-        assert_eq!(arrow(&app).stroke.kind, Kind::Way);
-    }
-
     #[test]
     fn typed_coordinates_update_materialized_routes_and_reorder_once() {
         let project = Project::demo();

@@ -60,18 +60,6 @@ pub(super) fn address(input: &str) -> Result<Url> {
     Ok(url)
 }
 
-fn method(api: Api) -> &'static str {
-    match api {
-        Api::Compatible => "chat/completions",
-        Api::Responses => "responses",
-        Api::Anthropic => "messages",
-    }
-}
-
-pub(super) fn endpoint(input: &str, api: Api) -> Result<Url> {
-    Ok(address(input)?.join(method(api))?)
-}
-
 fn authorization(api: Api, key: &str) -> Result<HeaderValue> {
     let bad = "Проверьте ключ API. Укажите ключ без пробелов и префикса Bearer.";
     ensure!(
@@ -130,7 +118,7 @@ impl Client {
             header,
         })
     }
-    pub fn models(&self, after: Option<&str>) -> Result<Option<Value>> {
+    pub fn models(&self, after: Option<&str>) -> Result<Value> {
         let mut url = self.base.join("models")?;
         if self.api == Api::Anthropic {
             url.query_pairs_mut().append_pair("limit", "1000");
@@ -141,16 +129,19 @@ impl Client {
         self.send(url, None)
     }
     pub fn chat(&self, body: &Value) -> Result<Value> {
-        let url = self.base.join(method(self.api))?;
+        let url = self.base.join(match self.api {
+            Api::Compatible => "chat/completions",
+            Api::Responses => "responses",
+            Api::Anthropic => "messages",
+        })?;
         let bytes = serde_json::to_vec(body)?;
         ensure!(
             bytes.len() <= MAX_BODY as usize,
             "Чат слишком большой для одного запроса. Начните новый чат."
         );
-        self.send(url, Some(&bytes))?
-            .ok_or_else(|| anyhow!("Пустой ответ API."))
+        self.send(url, Some(&bytes))
     }
-    fn send(&self, url: Url, body: Option<&[u8]>) -> Result<Option<Value>> {
+    fn send(&self, url: Url, body: Option<&[u8]>) -> Result<Value> {
         let mut req = ureq::http::Request::builder()
             .method(if body.is_some() { "POST" } else { "GET" })
             .uri(url.as_str())
@@ -184,7 +175,9 @@ impl Client {
                 "Сервер отклонил запрос. Проверьте имя модели, поддержку вызова функций и режим рассуждения."
             ),
             401 | 403 => bail!("Сервер ИИ отклонил доступ. Проверьте ключ API и права на модель."),
-            204 | 404 | 405 | 501 if body.is_none() => return Ok(None),
+            404 | 405 if body.is_none() => bail!(
+                "Сервер не предоставил список моделей. Проверьте базовый URL или добавьте модель вручную."
+            ),
             404 => bail!("Модель или метод API недоступны. Проверьте адрес, тип API и имя модели."),
             429 => bail!("Сервер ИИ ограничил запросы. Проверьте квоту или повторите позже."),
             status => bail!("Запрос к серверу ИИ завершился ошибкой HTTP {status}."),
@@ -195,29 +188,8 @@ impl Client {
             .limit(MAX_BODY)
             .read_to_vec()
             .map_err(transport_error)?;
-        let reply: Value = serde_json::from_slice(&bytes)
-            .map_err(|_| anyhow!("Сервер ИИ не вернул корректный ответ JSON."))?;
-        // Never put echoed credentials into model IDs, history or tool data.
-        if let Some(header) = &self.header
-            && let Ok(value) = header.to_str()
-        {
-            let key = value.strip_prefix("Bearer ").unwrap_or(value);
-            ensure!(
-                !echoes(&reply, key),
-                "Сервер вернул ключ API в ответе. Ответ отброшен."
-            );
-        }
-        Ok(Some(reply))
-    }
-}
-
-fn echoes(v: &Value, key: &str) -> bool {
-    let matches = |s: &str| s == key || key.len() >= 6 && s.contains(key);
-    match v {
-        Value::String(s) => matches(s),
-        Value::Object(o) => o.iter().any(|(k, v)| matches(k) || echoes(v, key)),
-        Value::Array(a) => a.iter().any(|v| echoes(v, key)),
-        _ => false,
+        serde_json::from_slice(&bytes)
+            .map_err(|_| anyhow!("Сервер ИИ не вернул корректный ответ JSON."))
     }
 }
 

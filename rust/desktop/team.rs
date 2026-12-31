@@ -164,25 +164,6 @@ pub(super) struct Desk {
 }
 
 impl Desk {
-    pub(super) fn allows_rename(&self, project: &Project, page: Id, stream: Option<Id>) -> bool {
-        let Some(link) = self.live.as_ref() else {
-            return true;
-        };
-        let info = &link.info;
-        info.member.active
-            && info.member.role == Role::Editor
-            && (info.groups.is_empty()
-                || info.branch == 0
-                    && project.models.iter().all(|m| {
-                        let affected = m.pages.contains_key(&page)
-                            || stream.is_some_and(|s| {
-                                m.pages.values().any(|d| {
-                                    d.arrows.iter().any(|a| a.stream == s && !a.alternative)
-                                })
-                            });
-                        !affected || info.can_edit(m)
-                    }))
-    }
     pub(super) fn title(&self) -> Option<String> {
         self.live.as_ref().map(|l| l.title())
     }
@@ -1819,26 +1800,6 @@ mod tests {
             assert_eq!(app.team.live.as_ref().unwrap().base.number, 2);
             assert_eq!(repo.info(key).unwrap().head.number, 3);
             assert!(app.doc.dirty() && w.copied.is_empty());
-        });
-    }
-
-    #[test]
-    fn viewer_cannot_rename_a_stream_through_the_object_list() {
-        session(Role::Viewer, vec2(1440., 900.), |app, w, _, _| {
-            let arrow = &app.doc.page().unwrap().arrows[0];
-            let id = arrow.id;
-            let name = arrow.name.clone();
-            assert!(
-                !app.team
-                    .allows_rename(app.project(), app.doc.page_id(), Some(arrow.stream))
-            );
-            w.click(app, &name);
-            assert_eq!(app.doc.selected(), Some(Selection::Arrow(id)));
-            w.key(app, Key::F2, egui::Modifiers::NONE);
-            w.text(app, "Попытка правки");
-            w.key(app, Key::Enter, egui::Modifiers::NONE);
-            assert_eq!(app.doc.page().unwrap().arrow(id).unwrap().name, name);
-            assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
         });
     }
 

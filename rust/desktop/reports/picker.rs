@@ -1,5 +1,6 @@
 //! Choose a table path and its columns without writing XML or query syntax.
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use report::{Column, QueryHints, Section, escape_name};
 
 #[derive(Clone)]
@@ -179,7 +180,7 @@ impl TablePicker {
         if self.last().extended() {
             ui.colored_label(palette().amber,"В запросе есть связь, доступная только в Tamus. Для Java Ramus используйте матрицу.");
         } else if self.last().uses_owners() {
-            ui.label(subtle("Для Java Ramus проверьте ручные назначения в «Модель → Ответственные по механизмам»."));
+            ui.label(subtle("Для Java Ramus проверьте ручные назначения в «Модель → Разделы проекта → Ответственные по механизмам»."));
         } else {
             ui.label(subtle("Добавьте связь, чтобы выбрать поля из другого списка. Можно брать поля на каждом шаге."));
         }
@@ -197,7 +198,7 @@ impl TablePicker {
                     self.active + 1,
                     self.levels[self.active].target
                 ))
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Rows, |ui| {
                     for (n, item) in self.levels.iter().enumerate() {
                         ui.selectable_value(&mut level, n, format!("{} · {}", n + 1, item.target));
                     }

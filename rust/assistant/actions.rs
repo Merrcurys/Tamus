@@ -3,6 +3,7 @@
 use crate::{
     End, Id, Notation, Page, Project, Rect, Side, dates,
     decomposition::{Layout, Order},
+    hierarchy::{Interfaces, Port, free_slot},
     model::{Font, Reader, STATUSES},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -103,7 +104,7 @@ pub fn functions() -> Vec<Function> {
         ),
         make(
             "connect_blocks",
-            "Connect two blocks, or one IDEF0 block to the sheet boundary. input/control/mechanism require to_block, output requires from_block. Returns an arrow ID.",
+            "Connect two blocks, or one IDEF0 block to the sheet boundary. input/control/mechanism require to_block, output requires from_block. On a child IDEF0 sheet never add boundary controls. Reuse the inherited arrow via update_arrow with to_block. Returns an arrow ID.",
             object(
                 &["page", "name"],
                 json!({
@@ -112,8 +113,18 @@ pub fn functions() -> Vec<Function> {
             ),
         ),
         make(
+            "branch_control",
+            "Fix missing IDEF0 controls by branching one existing top boundary arrow inside the sheet to the top of additional processes. Use the local arrow ID in sheet.controls and block IDs in to_blocks. Preserves the original target, parent link and layout.",
+            object(
+                &["page", "arrow", "to_blocks"],
+                json!({
+                    "page":id,"arrow":id,"to_blocks":{"type":"array","items":id,"minItems":1,"maxItems":64,"uniqueItems":true}
+                }),
+            ),
+        ),
+        make(
             "decompose_block",
-            "Create a linked child sheet under a leaf process. Specify 2–6 IDEF0 actions or 2–12 DFD processes. Optional transitions names consecutive flows in order. Parent arrows are connected to the first/last child unless assigned to a specific child by 1-based position.",
+            "Create a linked child sheet under a leaf process. Specify 2–6 IDEF0 actions or 2–12 DFD processes. Optional transitions names consecutive flows in order. Controls are inherited one-to-one and distributed in order. Other parent arrows go to the first/last child. Override targets by 1-based position in interfaces.",
             object(
                 &["page", "block", "names"],
                 json!({
@@ -518,15 +529,106 @@ fn connect(p: &mut Project, args: Connect) -> Result<Id> {
                 "mechanism" => Side::Bottom,
                 _ => bail!("Укажите тип входящей стрелки"),
             };
-            super::plan::boundary(b, side)
+            if side == Side::Top {
+                ensure!(
+                    p.model(args.page).is_some_and(|m| m.root == args.page),
+                    "Управления дочернего листа наследуются от родительского блока один к одному. Для общего управления вызовите branch_control с номером стрелки из sheet.controls и номерами работ в to_blocks. Не добавляйте новые управления без просьбы пользователя."
+                );
+                let socket = free_slot(d, Some(b), side, 0.5);
+                let block = End::Block(b, side, socket);
+                let border = free_slot(d, None, side, side.fraction(d.area(), d.pos(block)));
+                [End::Border(side, border), block]
+            } else {
+                super::plan::boundary(b, side)
+            }
         }
         (Some(a), None, Some("output")) if d.notation == Notation::Idef0 => {
             super::plan::boundary(a, Side::Right)
         }
         _ => bail!("Проверьте начало и конец потока"),
     };
-    p.connect(args.page, a, b, &text(&args.name, 160, true)?)?;
+    let arrow = p.connect(args.page, a, b, &text(&args.name, 160, true)?)?;
+    if matches!(b, End::Block(_, Side::Top, _)) {
+        p.continue_into_child(Port::new(args.page, arrow, 1))?;
+    }
     Ok(args.page)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BranchControl {
+    page: Id,
+    arrow: Id,
+    to_blocks: Vec<Id>,
+}
+
+fn branch_control(p: &mut Project, args: BranchControl) -> Result<Id> {
+    let page = args.page;
+    let d = p.page(page).context("Лист не найден")?;
+    let source = d
+        .arrow(args.arrow)
+        .context("Выберите управление из sheet.controls текущего листа")?
+        .clone();
+    ensure!(
+        d.notation == Notation::Idef0 && matches!(source.a, End::Border(Side::Top, _)),
+        "Нужна граничная стрелка управления IDEF0 на этом листе"
+    );
+    ensure!(
+        (1..=64).contains(&args.to_blocks.len()),
+        "Укажите от 1 до 64 блоков"
+    );
+    let mut targets = Vec::new();
+    for id in args.to_blocks {
+        let block = d.block(id).context("Блок управления не найден на листе")?;
+        ensure!(
+            block.process(),
+            "Управление можно подвести только к функции"
+        );
+        if !targets.contains(&id)
+            && !d
+                .arrows
+                .iter()
+                .any(|a| matches!(a.b,End::Block(b,Side::Top,_) if b==id))
+        {
+            targets.push(id);
+        }
+    }
+    ensure!(
+        !targets.is_empty(),
+        "Все указанные блоки уже имеют управление. Проверьте лист через inspect_diagram."
+    );
+    ensure!(
+        d.arrows.len() + targets.len() < 512,
+        "На листе слишком много стрелок"
+    );
+    let joint = match source.b {
+        End::Joint(..) => source.b,
+        End::Block(_, Side::Top, _) => {
+            let path = d.route(&source);
+            let first = path.first().context("Нет линии управления")?;
+            let next = path.get(1).context("Нет сегмента управления")?;
+            let at = *first + (*next - *first) * 0.5;
+            p.split(page, source.id, at)?
+        }
+        _ => bail!(
+            "Сначала подключите свободное управление к верхней стороне первой работы через update_arrow"
+        ),
+    };
+    let End::Joint(cross, _) = joint else {
+        bail!("Не удалось создать узел ветвления")
+    };
+    for block in targets {
+        let id = p.allocate();
+        let d = p.page_mut(page).context("Лист не найден")?;
+        let mut branch =
+            crate::hierarchy::segment(&source, id, joint, End::Block(block, Side::Top, 0.5));
+        branch.cross[0] = cross;
+        branch.hidden = true;
+        d.arrows.push(branch);
+        d.separate_arrow(id);
+        p.continue_into_child(Port::new(page, id, 1))?;
+    }
+    Ok(page)
 }
 
 #[derive(Deserialize)]
@@ -604,6 +706,33 @@ fn decompose(p: &mut Project, args: Decompose) -> Result<Id> {
         &args.names,
     )?;
     let parent = p.page(args.page).unwrap();
+    // Match by parent arrow ID, never by label. Explicit assignments win.
+    if notation == Notation::Idef0 {
+        let mut controls = parent
+            .arrows
+            .iter()
+            .filter_map(|a| match a.b {
+                End::Block(id, Side::Top, t) if id == args.block && a.cross[1] >= 0 => {
+                    Some((t, a.id))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        controls.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut loads = vec![0usize; ids.len()];
+        for (_, arrow) in &controls {
+            if let Some(&slot) = slots.get(arrow) {
+                loads[slot] += 1;
+            }
+        }
+        for (_, arrow) in controls {
+            slots.entry(arrow).or_insert_with(|| {
+                let slot = (0..ids.len()).min_by_key(|&i| loads[i]).unwrap();
+                loads[slot] += 1;
+                slot
+            });
+        }
+    }
     let mut pins = std::collections::BTreeMap::new();
     for a in &parent.arrows {
         for (i, anchor) in a.ends().into_iter().enumerate() {
@@ -712,6 +841,13 @@ pub(super) fn inspect(p: &Project, current: Option<Id>, args: &Value) -> Result<
         let m = p.model(page).unwrap();
         result["sheet"] = describe(d, q.offset.unwrap_or_default());
         result["sheet"]["model_title"] = json!(m.name);
+        if d.notation == Notation::Idef0 {
+            let links = Interfaces::new(m);
+            result["sheet"]["controls"] = json!(d.arrows.iter().filter(|a| matches!(a.a, End::Border(Side::Top,_))).map(|a|{
+                let parent = links.state(Port::new(page,a.id,0)).paired();
+                json!({"arrow":a.id, "parent_arrow":parent.map(|p|p.arrow), "parent_page":parent.map(|p|p.page)})
+            }).collect::<Vec<_>>());
+        }
         result["sheet"]["description"] =
             json!(m.description.chars().take(4096).collect::<String>());
         let source = m.reader_source(d);
@@ -720,12 +856,30 @@ pub(super) fn inspect(p: &Project, current: Option<Id>, args: &Value) -> Result<
             result["sheet"]["inherited_readers"] =
                 json!(source.readers.iter().take(100).collect::<Vec<_>>());
         }
-        let issues = m.issues();
+        let issues = m.page_issues(page);
+        if d.notation == Notation::Idef0 {
+            let missing: Vec<_> = issues
+                .iter()
+                .filter(|i| i.rule == crate::validate::Rule::MissingControl)
+                .filter_map(|i| i.object)
+                .take(64)
+                .collect();
+            if !missing.is_empty()
+                && let Some([control]) = result["sheet"]["controls"].as_array().map(Vec::as_slice)
+            {
+                result["suggested_branch"] = json!({"tool":"branch_control","arguments":{"page":page,"arrow":control["arrow"],"to_blocks":missing}});
+            }
+        }
         result["issues"] = json!(
             issues
                 .iter()
                 .filter(|i| i.page == page)
                 .take(32)
+                .map(|issue| {
+                    let mut data = json!(issue);
+                    data["advice"] = json!(issue.rule.advice());
+                    data
+                })
                 .collect::<Vec<_>>()
         );
     }
@@ -760,6 +914,7 @@ pub(super) fn edit(p: &mut Project, name: &str, args: &Value) -> Result<Id> {
         }
         "update_arrow" => arrow(p, ArrowChange::deserialize(args)?),
         "connect_blocks" => connect(p, Connect::deserialize(args)?),
+        "branch_control" => branch_control(p, BranchControl::deserialize(args)?),
         "decompose_block" => decompose(p, Decompose::deserialize(args)?),
         _ => bail!("Неизвестная команда"),
     }

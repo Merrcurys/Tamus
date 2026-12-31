@@ -1,7 +1,7 @@
 //! Validation of the active sheet. Keep the results until either the sheet
 //! or the actual project changes. Panning and selection are intentionally cheap.
 use super::*;
-use egui::{Align, Frame, Layout, Margin, ScrollArea};
+use egui::{Align, Frame, Layout, Margin, ScrollArea, TopBottomPanel};
 use tamus::validate::{Issue, Rule, Severity};
 
 mod project;
@@ -69,7 +69,7 @@ impl Sheet {
         }
     }
 
-    pub fn badge(&mut self, ui: &mut Ui, focus: &mut bool) {
+    pub fn badge(&mut self, ui: &mut Ui) {
         let ok = self.rows.is_empty();
         let hints_only = !ok && self.rows[0].severity == Severity::Hint;
         let (label, color) = if ok {
@@ -85,14 +85,11 @@ impl Sheet {
         let (r, response) =
             ui.allocate_exact_size(vec2(galley.size().x + 56., 26.), egui::Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
-        let mut visible = self.open && !*focus;
         if response.clicked() {
-            visible = !visible;
-            self.open = visible;
-            *focus = false;
+            self.open = !self.open;
         }
         let p = ui.painter();
-        if visible || response.hovered() {
+        if self.open || response.hovered() {
             p.rect_filled(r, 5., color.gamma_multiply(0.10));
         }
         let center = r.left_center() + vec2(14., 0.);
@@ -107,14 +104,14 @@ impl Sheet {
             color,
         );
         let c = r.right_center() - vec2(12., 0.);
-        let y = if visible { -2. } else { 2. };
+        let y = if self.open { -2. } else { 2. };
         p.line(
             vec![c + vec2(-4., y), c - vec2(0., y), c + vec2(4., y)],
             Stroke::new(1.5_f32, color),
         );
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(if visible {
+            .on_hover_text(if self.open {
                 "Свернуть проверку листа"
             } else {
                 "Открыть проверку листа  ·  F8 — следующее замечание\nСмысловую корректность диаграммы проверьте вручную."
@@ -158,25 +155,19 @@ fn tip(issue: &Issue) -> String {
     )
 }
 
-pub(super) fn next_issue(current: Option<usize>, count: usize, backwards: bool) -> Option<usize> {
-    if count == 0 {
-        return None;
-    }
-    Some(match (current, backwards) {
-        (Some(i), true) => (i + count - 1) % count,
-        (Some(i), false) => (i + 1) % count,
-        (None, true) => count - 1,
-        (None, false) => 0,
-    })
-}
-
 impl Editor {
     pub(super) fn step_issue(&mut self, backwards: bool) {
-        self.board.focus = false;
         self.checks.open = true;
         self.checks.refresh(&self.doc);
-        let Some(i) = next_issue(self.checks.current, self.checks.rows.len(), backwards) else {
+        let count = self.checks.rows.len();
+        if count == 0 {
             return;
+        }
+        let i = match (self.checks.current, backwards) {
+            (Some(i), true) => (i + count - 1) % count,
+            (Some(i), false) => (i + 1) % count,
+            (None, true) => count - 1,
+            (None, false) => 0,
         };
         self.jump_issue(self.checks.rows[i].clone(), false);
         self.checks.scroll = true;
@@ -239,31 +230,39 @@ impl Editor {
                 self.checks.reveal_port = issue.object.zip(issue.end);
             }
             rule if rule.can_repair() => {
-                if self
-                    .edit("Исправление на листе", |p| {
-                        p.model_mut(issue.page).context("Нет листа")?.repair(&issue)
-                    })
-                    .is_some()
-                {
-                    self.checks.refresh(&self.doc);
-                    if let Some(object) = selection {
-                        self.canvas.locate(object);
-                    }
-                    self.notify("Исправлено  ·  Ctrl+Z — отменить");
+                let Some(_) = self.edit("Исправление на листе", |p| {
+                    p.model_mut(issue.page).context("Нет листа")?.repair(&issue)
+                }) else {
+                    return;
+                };
+                self.checks.refresh(&self.doc);
+                if let Some(object) = selection {
+                    self.canvas.locate(object);
                 }
+                self.notify("Исправлено  ·  Ctrl+Z — отменить");
             }
             _ => {}
         }
     }
 
-    pub(super) fn sheet_issues(&mut self, ui: &mut Ui) {
+    pub(super) fn sheet_issues(&mut self, ctx: &Context) {
         let mut pick = None;
         let mut step = None;
         let mut all = false;
-        Frame::NONE
-            .inner_margin(Margin::symmetric(10, 4))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 4.;
+        TopBottomPanel::bottom("sheet-issues")
+            .show_separator_line(false)
+            .resizable(true)
+            .default_height(147.)
+            .height_range(90. ..=(ctx.screen_rect().height() * 0.42).max(100.))
+            .frame(
+                Frame::NONE
+                    .corner_radius(16.)
+                    .outer_margin(Margin::symmetric(9, 4))
+                    .fill(palette().paper)
+                    .inner_margin(Margin::symmetric(14, 6))
+                    .stroke(Stroke::new(1_f32, palette().line)),
+            )
+            .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let profile = match self.doc.page().map(|p| p.notation) {
                         Some(Notation::Idef0) => {

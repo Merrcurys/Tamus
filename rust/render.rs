@@ -12,8 +12,6 @@ use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
 
 pub mod batch;
-#[cfg(feature = "desktop")]
-pub mod canvas;
 mod dfds;
 mod emf;
 pub(crate) mod pdf;

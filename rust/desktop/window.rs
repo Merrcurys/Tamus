@@ -290,11 +290,12 @@ impl Editor {
 
     pub(super) fn window_bar(&mut self, ctx: &Context) {
         let home = self.view == View::Home;
-        let h = 44.;
+        let h = if home { 55. } else { 44. };
         let full = maximized(ctx);
         egui::TopBottomPanel::top("window-bar")
             .exact_height(h)
-            .frame(Frame::NONE.fill(palette().paper))
+            .show_separator_line(false)
+            .frame(Frame::NONE.fill(palette().board))
             .show(ctx, |ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
                 let mut strip = r;
@@ -346,10 +347,6 @@ impl Editor {
                         self.window_action(ctx, action);
                     }
                 }
-                p.line_segment(
-                    [r.left_bottom(), r.right_bottom()],
-                    Stroke::new(1_f32, palette().line),
-                );
             });
     }
 
@@ -598,7 +595,7 @@ mod tests {
     fn caption_double_click_drag_theme_and_edge_resize() {
         for home in [true, false] {
             let (ctx, mut app) = editor(home);
-            let p = pos2(if home { 282. } else { 510. }, 22.);
+            let p = pos2(if home { 220. } else { 510. }, 22.);
             click(&ctx, &mut app, p, false);
             assert!(
                 click(&ctx, &mut app, p, false).contains(&Cmd::Maximized(true)),
@@ -611,7 +608,14 @@ mod tests {
                     .contains(&Cmd::StartDrag)
             );
             frame(&ctx, &mut app, false, button(q, false));
-            let mode = pos2(if home { 427. } else { 594. }, 22.);
+            let mode = pos2(
+                if home {
+                    820. - 3. * BUTTON - 7. - 14. - 129.
+                } else {
+                    820. - 3. * BUTTON - 7. - 15. - 2. * 33.
+                },
+                22.,
+            );
             click(&ctx, &mut app, mode, false);
             assert!(app.prefs.dark);
             let e = pos2(818., 558.);

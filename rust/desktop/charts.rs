@@ -1,6 +1,7 @@
 //! Charts are live views of project data. Keep the texture and the backing
 //! table only for the selected chart and document revision.
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use egui::{ComboBox, ScrollArea, TextEdit};
 use std::collections::BTreeSet;
 use tamus::{
@@ -677,7 +678,7 @@ impl Editor {
                 .width((ui.available_width() - 285.).clamp(155., 335.))
                 .truncate()
                 .selected_text(&current.name)
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Chart, |ui| {
                     for r in &list {
                         let tab = if r.set { "Набор  ·  " } else { "" };
                         if ui

@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use tamus::transfer::{Options, Summary};
 
 struct Source {
@@ -136,7 +137,7 @@ impl Editor {
                         .map(title)
                         .unwrap_or_default(),
                 )
-                .show_ui(ui, |ui| {
+                .choices(ui, crate::desktop::theme::Glyph::Tree, |ui| {
                     for m in &src.project.models {
                         ui.selectable_value(&mut form.id, m.root, title(m));
                     }

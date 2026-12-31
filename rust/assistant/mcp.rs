@@ -96,7 +96,7 @@ impl Handshake {
         Ok(json!({
             "protocolVersion":version,
             "capabilities":{"tools":{}},
-            "serverInfo":server_info()
+            "serverInfo":server_info(), "instructions":super::MODELLING_RULES
         }))
     }
 
@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(replies[3]["id"], "список");
         assert_eq!(
             replies[3]["result"]["tools"],
-            super::super::session::tools(false, false)
+            super::super::session::tools(false)
         );
         let result = &replies[4]["result"];
         assert_eq!(result["isError"], false);

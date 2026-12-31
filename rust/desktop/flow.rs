@@ -249,10 +249,6 @@ impl Editor {
         self.switch(View::Diagram);
         self.doc.select(Some(Selection::Arrow(arrow)));
         self.canvas.select_tool(Tool::Select);
-        // The trace temporarily owns the inspector, even if the user was
-        // chatting or working with hidden panes. Keep the saved layout.
-        self.board.assistant = false;
-        self.board.focus = false;
         self.flow = Some(Flow::new(data, self.doc.revision()));
     }
     pub(super) fn trace_selected(&mut self) {
@@ -424,36 +420,6 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn trace_opens_from_chat_and_focus_without_changing_dock_visibility() {
-        use crate::desktop::test_window::Window;
-        let dir = tempfile::tempdir().unwrap();
-        for size in [vec2(1440., 900.), vec2(820., 560.)] {
-            let mut app = Editor::new(Preferences::from_dir(dir.path().to_owned()));
-            app.request(Request::Demo);
-            let arrow = app.doc.page().unwrap().arrows[0].id;
-            app.doc.select(Some(Selection::Arrow(arrow)));
-            let mut window = Window::new(&mut app, size);
-            for focus in [false, true] {
-                app.switch(View::Chat);
-                app.board.focus = focus;
-                let layout = (app.prefs.tree, app.prefs.inspector, app.small_side);
-                window.redraw(&mut app);
-                window.key(&mut app, Key::F6, egui::Modifiers::NONE);
-                assert!(window.shows("Путь потока"));
-                assert!(!app.board.assistant && !app.board.focus);
-                assert_eq!(app.flow.as_ref().unwrap().data.selected.arrow, arrow);
-                window.key(&mut app, Key::Escape, egui::Modifiers::NONE);
-                assert!(app.flow.is_none());
-                assert_eq!(
-                    (app.prefs.tree, app.prefs.inspector, app.small_side),
-                    layout
-                );
-                assert!(!app.doc.dirty() && app.doc.can_undo().is_none());
-            }
-        }
-    }
-
     #[test]
     fn hovering_receiver_hides_other_branches_until_pointer_leaves() {
         let mut p = Project::demo();

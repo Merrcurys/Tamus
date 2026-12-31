@@ -55,7 +55,6 @@ fn local(api: Api, url: String, model: &str) -> Profile {
         name: "Тест".into(),
         api,
         base_url: url,
-        json_only: false,
         models: vec![Model::manual(api, model).unwrap()],
     }
 }
@@ -173,8 +172,17 @@ fn three_protocols_complete_real_function_calls_and_include_token_totals() {
         assert!(head.starts_with(&format!("post /v1/{path} ")));
         let body = &exchanges[0].1;
         assert!(body.to_string().contains("Кто ты?"));
+        for rule in [
+            "Р 50.1.028-2001",
+            "31320-1:2012",
+            "19.701-90",
+            "34332.5-2021",
+            "3–6",
+        ] {
+            assert!(body.to_string().contains(rule));
+        }
         assert!(!body.to_string().contains("private-key"));
-        assert_eq!(body["tools"].as_array().unwrap().len(), 8);
+        assert_eq!(body["tools"].as_array().unwrap().len(), 9);
         assert!(!body.to_string().contains("save_project"));
         assert_eq!(body["model"], id);
         assert_eq!(
@@ -330,112 +338,40 @@ fn refuses_redirects_oversized_replies_and_never_echoes_provider_errors() {
 }
 
 #[test]
-fn server_probe_is_get_only_and_distinguishes_the_optional_catalogue() {
-    for (status, body) in [
-        ("404 Not Found", ""),
-        ("405 Method Not Allowed", ""),
-        ("200 OK", r#"{"data":[]}"#),
-    ] {
-        let (url, received) = mock(vec![(status, body.into())]);
-        let profile = local(Api::Compatible, format!("{url}/chat/completions"), "manual");
-        assert!(probe(&profile, "").unwrap().is_none());
-        let requests = received.join().unwrap();
-        assert_eq!(requests.len(), 1);
-        assert!(requests[0].0.starts_with("GET /v1/models "));
-        assert_eq!(requests[0].1, Value::Null);
-        assert!(profile.selected("manual").is_some());
-        assert_eq!(
-            profile.endpoint().unwrap(),
-            format!("{url}/chat/completions")
+fn live_tools_continue_past_old_limits_and_publish_each_step() {
+    let api = Api::Compatible;
+    let mut replies = vec![
+        (
+            "200 OK",
+            call(api, "inspect_diagram", json!({})).to_string()
         );
-    }
-}
-
-#[test]
-fn json_mode_refines_one_isolated_plan_and_never_uses_tools_or_project_data() {
-    let original = plan();
-    let mut revision = original.clone();
-    revision["title"] = json!("Обработать заявку");
-    let reply = |v: &Value| {
-        json!({"choices":[{"message":{"role":"assistant","content":v.to_string()}}]}).to_string()
-    };
-    let (url, received) = mock(vec![
-        ("200 OK", reply(&original)),
-        ("200 OK", reply(&revision)),
-        ("200 OK", reply(&revision)),
-    ]);
-    let mut p = local(Api::Compatible, url, "manual");
-    assert!(!serde_json::to_string(&p).unwrap().contains("json_only"));
-    p.json_only = true;
-    let ask_plan = |work, text: &str| {
-        ask(
-            &p,
-            "",
-            "manual",
-            &[Turn::User(text.into())],
-            work,
-            &AtomicBool::new(false),
-            |_| {},
-        )
-    };
-    let shared = Workspace::attached(Project::demo(), None).unwrap();
-    assert!(ask_plan(shared, "Не отправлять").is_err());
-    let first = ask_plan(Workspace::empty(), "Создай IDEF0").unwrap();
-    let draft = first.draft.unwrap();
-    let turns = [
-        Turn::User("Предыдущая завершённая схема".into()),
-        Turn::Assistant("Устаревший ответ".into()),
-        Turn::User("Создай IDEF0".into()),
-        Turn::Assistant(first.message),
-        Turn::User("Уточни название".into()),
+        34
     ];
-    let second = ask(
-        &p,
+    replies.push(("200 OK", done(api).to_string()));
+    let (url, received) = mock(replies);
+    let mut calls = 0;
+    let mut steps = vec![];
+    let mut invoke = |name: &str, _: &Value| {
+        assert_eq!(name, "inspect_diagram");
+        calls += 1;
+        Ok(json!({"page": 1}))
+    };
+    let answer = ask(
+        &local(api, url, "local"),
         "",
-        "manual",
-        &turns,
-        draft.clone(),
+        "local",
+        &[Turn::User("Проверь схему".into())],
+        Target::Open(&mut invoke),
         &AtomicBool::new(false),
-        |_| {},
+        |p| {
+            if p.action.is_some() {
+                steps.push(p.request);
+            }
+        },
     )
-    .unwrap()
-    .draft
     .unwrap();
-    assert_eq!(draft.project().models[0].name, "Заявки");
-    assert_eq!(second.project().models.len(), 1);
-    assert_eq!(second.project().models[0].name, "Обработать заявку");
-    assert!(ask_plan(draft, "Уточни без истории").is_ok());
-    let requests = received.join().unwrap();
-    assert_eq!(requests.len(), 3);
-    for (_, body) in &requests {
-        assert!(body.get("tools").is_none() && body.get("tool_choice").is_none());
-        assert_eq!(body["response_format"]["type"], "json_object");
-        assert!(!body.to_string().contains("Выполнить заказ"));
-    }
-    let history = requests[1].1["messages"].as_array().unwrap();
-    assert_eq!(
-        history
-            .iter()
-            .map(|m| m["role"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        ["system", "user", "assistant", "user"]
-    );
-    assert_eq!(history[1]["content"], "Создай IDEF0");
-    assert_eq!(history.last().unwrap()["content"], "Уточни название");
-    assert_eq!(history[history.len() - 2]["content"], original.to_string());
-    let direct = requests[2].1["messages"].as_array().unwrap();
-    assert_eq!(direct.len(), 2);
-    assert_eq!(direct[1]["role"], "user");
-    let prompt = direct[1]["content"].as_str().unwrap();
-    assert!(prompt.contains(&original.to_string()) && prompt.ends_with("Уточни без истории"));
-}
-
-#[test]
-fn discovery_rejects_a_server_echoing_credentials_even_in_valid_json() {
-    let value = format!("memory-{:016x}", fastrand::u64(..));
-    let body = json!({"data":[{"id":format!("copied {value}")}]}).to_string();
-    let (url, received) = mock(vec![("200 OK", body)]);
-    let error = probe(&local(Api::Compatible, url, "local"), &value).unwrap_err();
-    received.join().unwrap();
-    assert!(!format!("{error:#}").contains(&value));
+    assert_eq!(received.join().unwrap().len(), 35);
+    assert_eq!(calls, 34);
+    assert_eq!(steps, (1..=34).collect::<Vec<_>>());
+    assert!(answer.draft.is_none());
 }

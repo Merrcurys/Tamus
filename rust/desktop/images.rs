@@ -1,6 +1,7 @@
 //! Batch image export is independent of the project's saved/dirty state.
 //! The worker gets an immutable snapshot, no shared renderer or OS file dialog.
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -212,7 +213,7 @@ impl Form {
                 egui::ComboBox::from_id_salt("ramus-image-widths")
                     .width(102.)
                     .selected_text(format!("{} пкс",self.width))
-                    .show_ui(ui, |ui| {
+                    .choices(ui, crate::desktop::theme::Glyph::Fit, |ui| {
                         for w in WIDTHS {
                             ui.selectable_value(&mut self.width, w, format!("{w} пкс"));
                         }

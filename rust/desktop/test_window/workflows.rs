@@ -202,7 +202,6 @@ fn missing_connection_becomes_a_local_then_inherited_tunnel_from_the_inspector()
     app.go(root, Some(Selection::Arrow(edge)));
     app.open_properties();
     let mut w = Window::new(&mut app, vec2(1550., 1400.));
-    w.click(&mut app, "Связи и действия");
     for (state, title, value) in [
         ("нет связи", "Локальный туннель", 3),
         ("туннель", "Туннель с учётом в отчётах", 1),
@@ -366,7 +365,7 @@ fn debugger_menu_steps_then_copies_the_actual_result_without_changing_the_projec
     let mut app = editor(dir.path(), Project::demo(), View::Diagram);
     let before = app.project().rsf().unwrap();
     let mut w = show(&mut app);
-    w.menu(&mut app, "Модель", "Отладчик JavaScript…");
+    w.submenu(&mut app, "Модель", "Сценарии", "Отладчик JavaScript…");
     w.click(&mut app, "Начать");
     await_label(&mut w, &mut app, "Стек вызовов");
     w.click(&mut app, "Стек вызовов");
@@ -398,7 +397,8 @@ fn accessible_catalog_removal_waits_for_confirmation_and_restores_the_original_o
     app.catalog.item = item;
     let mut w = show(&mut app);
     for button in ["Отмена", "Удалить"] {
-        w.accessible_button(&mut app, "Удалить выбранный элемент");
+        w.click(&mut app, "Запись");
+        w.accessible_button(&mut app, "Удалить элемент…");
         assert!(w.shows("Удалить элемент?") && w.shows("Сверить накладную"));
         w.key(&mut app, Key::Enter, Modifiers::NONE);
         assert!(w.shows("Удалить элемент?") && !app.doc.dirty());
@@ -706,7 +706,12 @@ fn legacy_passport_can_preview_the_owner_catalog_before_a_single_undoable_change
     w.click(&mut app, "Отмена");
     assert_eq!(app.project().rsf().unwrap(), before);
     assert!(!app.doc.dirty());
-    w.menu(&mut app, "Модель", "Ответственные по механизмам…");
+    w.submenu(
+        &mut app,
+        "Модель",
+        "Разделы проекта",
+        "Ответственные по механизмам…",
+    );
     w.click(&mut app, "Трудовые ресурсы");
     w.click(&mut app, "Применить");
     let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
@@ -758,7 +763,6 @@ fn arrow_label_background_switch_in_properties_survives_reopen_and_undo() {
     app.go(root, Some(Selection::Arrow(id)));
     app.open_properties();
     let mut w = show(&mut app);
-    w.click(&mut app, "Подпись и текст");
     w.click(&mut app, "Прозрачный фон");
     let copy = Project::from_rsf(&app.project().rsf().unwrap()).unwrap();
     let arrow = copy.page(root).unwrap().arrow(id).unwrap();

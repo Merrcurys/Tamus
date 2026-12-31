@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop::picker::OptionsMenu as _;
 use report::{Column, Properties, Section, escape_name};
 
 fn prop(ui: &mut Ui, p: &mut Properties, key: &str, label: &str, width: f32) {
@@ -18,9 +19,10 @@ fn choice(ui: &mut Ui, p: &mut Properties, key: &str, options: &[(&str, &str)]) 
         .iter()
         .find(|r| r.0 == value)
         .map_or(options[0].1, |r| r.1);
-    ComboBox::from_id_salt(key)
-        .selected_text(label)
-        .show_ui(ui, |ui| {
+    ComboBox::from_id_salt(key).selected_text(label).choices(
+        ui,
+        crate::desktop::theme::Glyph::Rows,
+        |ui| {
             for &(name, text) in options {
                 if ui
                     .selectable_value(&mut value, name.to_string(), text)
@@ -29,7 +31,8 @@ fn choice(ui: &mut Ui, p: &mut Properties, key: &str, options: &[(&str, &str)]) 
                     p.set(key, &value);
                 }
             }
-        });
+        },
+    );
 }
 fn flag(ui: &mut Ui, p: &mut Properties, key: &str, label: &str) -> bool {
     let mut v = p.yes(key);
@@ -50,7 +53,7 @@ fn style(ui: &mut Ui, p: &mut Properties) {
             } else {
                 &selected
             })
-            .show_ui(ui, |ui| {
+            .choices(ui, crate::desktop::theme::Glyph::Note, |ui| {
                 for (family, label) in [
                     ("", "По умолчанию"),
                     ("Arial", "Arial · без засечек"),
@@ -262,7 +265,7 @@ impl Editor {
                 let mut base=t.qualifier().unwrap_or(-1);
                 ComboBox::from_id_salt("report-form-q").width(selector).truncate()
                     .selected_text(db.qualifier(base).map_or("Не выбран",|q|q.get("QUALIFIER_NAME")))
-                    .show_ui(ui,|ui|{
+                    .choices(ui,crate::desktop::theme::Glyph::Report, |ui|{
                         for row in self.doc.project().report_sources(){
                             if ui.selectable_value(&mut base,row.qualifier(),row.get("QUALIFIER_NAME")).changed(){
                                 t.props.set("BaseRow",base);
@@ -273,7 +276,7 @@ impl Editor {
                 ui.label(subtle("Модель"));
                 let mut model=t.props.get("ReportFunction").to_string();
                 let label=match model.as_str(){""|"[ALL MODELS]"=>"Все модели",s=>s};
-                ComboBox::from_id_salt("report-form-model").width(selector).truncate().selected_text(label).show_ui(ui,|ui|{
+                ComboBox::from_id_salt("report-form-model").width(selector).truncate().selected_text(label).choices(ui,crate::desktop::theme::Glyph::Tree, |ui|{
                     if ui.selectable_value(&mut model,"[ALL MODELS]".into(),"Все модели").changed(){t.props.set("ReportFunction",&model);}
                     for m in self.doc.project().model_tree(){
                         let label=format!("{}{}{}", "  ".repeat(m.depth.min(15)), if m.qualifier.is_none(){"Папка · "}else{""},m.name);
@@ -315,7 +318,7 @@ impl Editor {
                 format!("{}. {kind}  ·  {}",i+1,caption.lines().next().unwrap_or("").chars().take(80).collect::<String>())
             }).collect::<Vec<_>>();
             if titles.is_empty(){ui.label(subtle("Добавьте надпись или таблицу для вывода данных."));return}
-            ComboBox::from_id_salt("report-section").truncate().width((ui.available_width()-24.).max(120.)).selected_text(&titles[r.section]).show_ui(ui,|ui|{
+            ComboBox::from_id_salt("report-section").truncate().width((ui.available_width()-24.).max(120.)).selected_text(&titles[r.section]).choices(ui,crate::desktop::theme::Glyph::Report, |ui|{
                 for (i,s) in titles.iter().enumerate(){
                     if ui.selectable_value(&mut r.section,i,s).changed(){r.column=0;}
                 }

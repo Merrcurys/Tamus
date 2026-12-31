@@ -30,10 +30,10 @@ mod images;
 mod input;
 mod navigation;
 mod navigator;
-mod objects;
 mod organize;
 mod owners;
 mod panels;
+mod picker;
 mod preview;
 mod print;
 mod processes;
@@ -98,17 +98,6 @@ fn windows_renderer() -> eframe::Renderer {
 }
 
 pub fn run(file: Option<PathBuf>) -> Result<()> {
-    let size = [1390., 872.];
-    #[cfg(feature = "screenshot")]
-    let size = std::env::var_os("TAMUS_SCREENSHOT_TO")
-        .and_then(|_| {
-            let dim = std::env::var("TAMUS_TEST_SIZE").ok()?;
-            let (w, h) = dim.split_once('x')?;
-            let (w, h) = (w.parse::<u16>().ok()?, h.parse::<u16>().ok()?);
-            ((820..=4096).contains(&w) && (560..=4096).contains(&h))
-                .then_some([f32::from(w), f32::from(h)])
-        })
-        .unwrap_or(size);
     let opts = eframe::NativeOptions {
         #[cfg(windows)]
         renderer: windows_renderer(),
@@ -116,7 +105,7 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
             .with_title("Tamus")
             .with_decorations(!window::custom())
             .with_resizable(true)
-            .with_inner_size(size)
+            .with_inner_size([1390., 872.])
             .with_min_inner_size([820., 560.])
             .with_app_id("org.tamus.Tamus")
             .with_icon(icon_data()),
@@ -145,16 +134,11 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                 #[cfg(feature = "screenshot")]
                 if let Ok(view) = std::env::var("TAMUS_TEST_VIEW") {
                     match view.as_str() {
+                        "chat-side" => app.chat.docked=true,
                         "console" =>app.test_console(),
                         "debugger" | "debug-stack" | "debug-start" =>app.test_debugger(&view),
                         "about" => app.dialog=Some(Dialog::About),
                         "updates" => app.review_update(),
-                        "editor" => {
-                            app.test_tabs(false);
-                            if let Some(a)=app.doc.page().and_then(|p|p.arrows.iter().find(|a|matches!((a.a,a.b),(End::Block(..),End::Block(..))))) {
-                                app.doc.select(Some(Selection::Arrow(a.id)));
-                            }
-                        }
                         "assistant" | "assistant-review" | "assistant-mcp" | "assistant-settings" | "assistant-empty" => app.test_assistant(&view),
                         "report-table" =>app.test_table_picker(),
                         "report-rename" | "report-delete" =>app.test_report_links(&view),
@@ -358,7 +342,6 @@ enum Tool {
 
 struct Editor {
     doc: Session,
-    board: objects::Board,
     updater: update::Updater,
     chat: assistant::Chat,
     windows: companion::Windows,
@@ -386,6 +369,8 @@ struct Editor {
     catalog: catalog::CatalogUi,
     report: reports::ReportUi,
     charts: charts::ChartUi,
+    home_filter: String,
+    library: start::Library,
     tree_filter: String,
     tree_focus: Option<Id>,
     finder: find::Finder,
@@ -409,9 +394,8 @@ impl Editor {
     fn new(prefs: Preferences) -> Self {
         Self {
             doc: Session::new(Project::empty(), true),
-            board: Default::default(),
             updater: Default::default(),
-            chat: Default::default(),
+            chat: assistant::Chat::restore(&prefs),
             windows: Default::default(),
             file: None,
             working: None,
@@ -437,6 +421,8 @@ impl Editor {
             catalog: Default::default(),
             report: Default::default(),
             charts: Default::default(),
+            home_filter: String::new(),
+            library: start::Library::Recent,
             tree_filter: String::new(),
             tree_focus: None,
             finder: Default::default(),
@@ -487,17 +473,6 @@ impl Editor {
         });
     }
     fn switch(&mut self, view: View) {
-        if view == View::Matrix {
-            self.board.matrix = true;
-        }
-        if view == View::Chat && (self.doc.page().is_some() || self.view == View::Diagram) {
-            if self.view != View::Diagram {
-                self.switch(View::Diagram);
-            }
-            self.set_side(true, true);
-            self.board.assistant = true;
-            return;
-        }
         if self.view != view {
             self.remember_location();
             if view == View::Navigator {
@@ -592,7 +567,7 @@ impl Editor {
                 self.canvas.fit();
             }
             self.canvas.stop();
-            if self.doc.page().is_none() && self.view == View::Diagram && !self.board.assistant {
+            if self.doc.page().is_none() && self.view == View::Diagram {
                 self.switch(View::Catalog);
             }
             if matches!(self.view, View::Catalog | View::Matrix) {
@@ -641,7 +616,7 @@ impl Editor {
             });
             (mods.unwrap_or(i.modifiers), i.focused)
         });
-        if !focused || (!self.in_draft() && self.table_keys(ctx)) {
+        if !focused {
             return;
         }
         let pressed = |k| ctx.input(|i| i.key_pressed(k));
@@ -650,13 +625,7 @@ impl Editor {
             return;
         }
         if pressed(Key::F1) && mods.is_none() {
-            self.open_guide();
-            return;
-        }
-        if self.in_draft() {
-            if !ctx.wants_keyboard_input() {
-                self.chat.draft_keys(ctx, mods, &mut self.board.focus);
-            }
+            self.dialog = Some(Dialog::Help(guide::Guide::new(self.view)));
             return;
         }
         if empty_paste && self.view == View::Diagram && !ctx.wants_keyboard_input() {
@@ -859,6 +828,15 @@ impl Editor {
             }
             return;
         }
+        if mods.alt && !mods.shift && (pressed(Key::Num1) || pressed(Key::Num2)) {
+            self.prefs.options.paper[0] = if pressed(Key::Num1) {
+                0xffffeb
+            } else {
+                0xffffff
+            };
+            ctx.request_repaint();
+            return;
+        }
         if mods.alt && !mods.shift && pressed(Key::C) {
             self.center_connections(None);
             return;
@@ -944,8 +922,8 @@ impl Editor {
     }
 
     fn visible_sides(&self) -> (bool, bool) {
-        if self.board.focus && self.view == View::Diagram {
-            return (false, false);
+        if self.chat.docked && self.view == View::Diagram {
+            return (!self.compact && self.prefs.tree, false);
         }
         if self.view == View::Versions {
             return (!self.versions.hidden, false);
@@ -967,10 +945,10 @@ impl Editor {
     }
 
     fn set_side(&mut self, properties: bool, show: bool) {
+        if show && (properties || self.compact) {
+            self.chat.docked = false;
+        }
         if show {
-            if self.view == View::Diagram {
-                self.board.focus = false;
-            }
             self.prefs.panels.bring_to_front(properties);
         }
         if self.view == View::Versions {
@@ -1016,7 +994,6 @@ impl Editor {
     }
 
     fn open_properties(&mut self) {
-        self.board.assistant = false;
         self.set_side(true, true);
     }
     fn frame(&mut self, ctx: &Context) {
@@ -1024,9 +1001,7 @@ impl Editor {
         theme::screen_options(&self.prefs.options);
         let compact = ctx.screen_rect().width() < 1170.;
         if compact && !self.compact {
-            self.small_side = if self.board.assistant && self.prefs.inspector {
-                Some(true)
-            } else if self.prefs.tree {
+            self.small_side = if self.prefs.tree {
                 Some(false)
             } else {
                 self.prefs.inspector.then_some(true)
@@ -1101,6 +1076,11 @@ impl Editor {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            ctx.screen_rect(),
+            0.,
+            palette().board,
+        );
         if self.custom_frame {
             self.window_bar(ctx);
         }
@@ -1136,12 +1116,6 @@ impl Editor {
     }
 }
 impl eframe::App for Editor {
-    // At fractional DPI the clipped edge of a panel can expose a pixel
-    // of the native framebuffer between two neighbouring surfaces.
-    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        visuals.panel_fill.to_normalized_gamma_f32()
-    }
-
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
         self.ordered.prepare(ctx, input);
         self.tab_shortcuts(ctx, input);
@@ -1436,14 +1410,7 @@ impl eframe::App for Editor {
                         | "assistant-settings"
                         | "assistant-empty")
                 ) {
-                    if matches!(
-                        std::env::var("TAMUS_TEST_VIEW").as_deref(),
-                        Ok("assistant-mcp" | "assistant-settings")
-                    ) {
-                        assert!(matches!(self.dialog, Some(Dialog::Settings(_))));
-                    } else {
-                        assert!(self.view == View::Chat || self.board.assistant);
-                    }
+                    assert_eq!(self.view, View::Chat);
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("updates") {
                     assert!(matches!(self.dialog, Some(Dialog::Update)));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("about") {
@@ -1600,6 +1567,10 @@ mod tests {
         ] {
             app.set_ramus_keys(ramus);
             assert_eq!(Preferences::from_dir(dir.path().into()).ramus_keys, ramus);
+            for (shortcut, paper) in [(Key::Num2, 0xffffff), (Key::Num1, 0xffffeb)] {
+                key(&ctx, &mut app, shortcut, Modifiers::ALT);
+                assert_eq!(app.prefs.options.paper[0], paper);
+            }
             let before = app.prefs.grid;
             key(&ctx, &mut app, grid, Modifiers::NONE);
             assert_ne!(before, app.prefs.grid);
@@ -1832,22 +1803,21 @@ mod tests {
             (false, block),
             (true, arrow),
         ] {
-            app.board.focus = true;
             key(&ctx, &mut app, Key::F8, Modifiers { shift, ..mods });
-            assert!(app.checks.open && !app.board.focus);
+            assert!(app.checks.open);
             assert_eq!(app.doc.selected(), expected);
         }
-        let mut w = test_window::Window::new(&mut app, vec2(1250., 780.));
-        w.click(&mut app, "Провести стрелку");
+        let y = ctx.available_rect().bottom();
+        click(&ctx, &mut app, pos2(1158., y + 61.));
         assert_eq!(app.canvas.tool, Tool::Arrow);
         assert_eq!(app.doc.selected(), block);
-        w.key(&mut app, Key::Escape, mods);
+        key(&ctx, &mut app, Key::Escape, mods);
         assert_eq!(app.canvas.tool, Tool::Select);
         assert_eq!(app.doc.revision(), before);
         assert_eq!(app.doc.page(), Some(&original));
-        w.click(&mut app, "Задать имя");
+        click(&ctx, &mut app, pos2(1158., y + 90.));
         assert_eq!(app.doc.selected(), arrow);
-        w.text(&mut app, "Накладная");
+        run(&ctx, &mut app, vec![Event::Text("Накладная".into())], mods);
         assert_eq!(app.doc.page().unwrap().arrows[0].name, "Накладная");
         assert!(app.doc.undo());
         assert_eq!(app.doc.page(), Some(&original));
@@ -1872,40 +1842,48 @@ mod tests {
             }
         };
         advance(&mut app);
-        app.board.focus = true;
         let button = pos2(68., 764.);
         click(&ctx, &mut app, button);
         advance(&mut app);
-        assert!(app.checks.open && !app.board.focus);
-        let mut w = test_window::Window::new(&mut app, vec2(1250., 780.));
-        w.click(&mut app, "Блок");
+        assert!(app.checks.open);
+        let y = ctx.available_rect().bottom();
+        click(&ctx, &mut app, pos2(197., y + 61.));
         assert_eq!(app.doc.selected(), Some(Selection::Block(block)));
-        w.click(&mut app, "Стрелка");
+        click(&ctx, &mut app, pos2(197., y + 90.));
         assert_eq!(app.doc.selected(), Some(Selection::Arrow(arrow)));
-        w.click_at(&mut app, button);
+        click(&ctx, &mut app, button);
         assert!(!app.checks.open);
         assert!(app.doc.undo() && !app.doc.dirty());
     }
 
     #[test]
+    fn small_home_switches_sections_and_opens_the_first_example() {
+        let mut app = Editor::new(Preferences::default());
+        let mut window = test_window::Window::new(&mut app, vec2(820., 560.));
+        window.click(&mut app, "Закреплённые");
+        assert!(app.library == start::Library::Pinned);
+        window.accessible_button(&mut app, "Примеры");
+        assert!(app.library == start::Library::Examples);
+        assert!(window.shows("Обработка заказа"));
+        window.click(&mut app, "Недавние");
+        window.accessible_button(&mut app, "Обработка заказа");
+        assert_eq!(app.view, View::Diagram);
+    }
+
+    #[test]
     fn starter_cards_open_editable_copies_in_the_right_view() {
         use tamus::templates::Example;
-        let ctx = Context::default();
-        theme::install(&ctx);
-        for (i, (ex, view)) in [
+        for (ex, view) in [
             (Example::Order, View::Diagram),
             (Example::Helpdesk, View::Diagram),
             (Example::Team, View::Matrix),
             (Example::Cost, View::Charts),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ] {
             let mut app = Editor::new(Preferences::default());
-            for _ in 0..2 {
-                run(&ctx, &mut app, vec![], Modifiers::default());
-            }
-            click(&ctx, &mut app, pos2(220. + 268. * i as f32, 280.));
+            let mut window = test_window::Window::new(&mut app, vec2(1280., 800.));
+            window.accessible_button(&mut app, "Примеры");
+            assert!(app.library == start::Library::Examples);
+            window.accessible_button(&mut app, ex.title());
             assert_eq!(app.view, view, "{ex:?}");
             assert!(app.file.is_none() && !app.doc.dirty());
             match ex {
@@ -1944,7 +1922,7 @@ mod tests {
         assert_eq!(data.destinations[0].block, Some(receiver));
         assert_eq!(app.visible_sides(), (true, true));
         // First receiver in the fixed-size test viewport.
-        click(&ctx, &mut app, pos2(1096., 332.));
+        click(&ctx, &mut app, pos2(1096., 348.));
         assert_eq!(app.doc.page_id(), child);
         assert_eq!(app.doc.selected(), Some(Selection::Block(receiver)));
         run(&ctx, &mut app, vec![], mods);
@@ -2370,22 +2348,12 @@ mod tests {
         assert_eq!(app.doc.page().unwrap().blocks.len(), 4);
         key(&ctx, &mut app, Key::PageUp, mods);
         assert_eq!(app.doc.page_id(), root);
-        key(&ctx, &mut app, Key::Num0, Modifiers::COMMAND);
         key(&ctx, &mut app, Key::A, mods);
-        let page = app.doc.page().unwrap();
-        let rect = page.block(id).unwrap().rect;
-        let y = rect.center().y;
-        let start = app
-            .canvas
-            .screen_point(ctx.available_rect(), page, Point::new(0., y));
-        let end = app
-            .canvas
-            .screen_point(ctx.available_rect(), page, Point::new(rect.x, y));
-        click(&ctx, &mut app, start);
-        click(&ctx, &mut app, end);
+        click(&ctx, &mut app, pos2(387., 405.));
+        click(&ctx, &mut app, pos2(541., 405.));
         assert_eq!(app.doc.page().unwrap().arrows.len(), 1);
         assert_eq!(app.doc.page().unwrap().arrows[0].b.block(), Some(id));
-        click(&ctx, &mut app, pos2(815., 226.));
+        click(&ctx, &mut app, pos2(680., 550.));
         assert!(
             !ctx.wants_keyboard_input(),
             "Фокус остался после щелчка по холсту"

@@ -6,7 +6,7 @@ Tamus — настольный редактор IDEF0 и DFD. Пользоват
 
 1. Установите [инструменты сборки](RUST.md#сборка-из-исходников) и запустите `cargo run --locked` из каталога с [Cargo.toml](Cargo.toml).
 2. Выберите **Файл → Открыть пример → Обработка заказа**. На A-0 виден процесс целиком, на A0 — его этапы. Переместите блок и проследите за концами стрелок.
-3. Выполните **Файл → Пробное сохранение…**, затем сохраните отдельную копию RSF. Закройте её и откройте снова. [Проверка рабочих проектов](STATUS.md#проверка-собственного-проекта) включает отчёты, связи и вложения.
+3. Выполните **Файл → Версии и сравнение → Пробное сохранение…**, затем сохраните отдельную копию RSF. Закройте её и откройте снова. [Проверка рабочих проектов](STATUS.md#проверка-собственного-проекта) включает отчёты, связи и вложения.
 
 ## Путь от файла до экрана
 
@@ -15,19 +15,19 @@ Tamus — настольный редактор IDEF0 и DFD. Пользоват
 3. [Редактор](rust/desktop/mod.rs) на egui и eframe и [консольные команды](rust/main.rs) используют общую [библиотеку](rust/lib.rs). [История правок](rust/editing.rs) отвечает за отмену и повтор действий.
 4. [Привязка файла](rust/working.rs) проверяет исходную версию перед записью. [Сохранение](rust/persist.rs) переносит правки в базу проекта. [Формат Tamus v2](rust/native.rs) хранит эту базу целиком. Для рабочего RSF и экспорта действуют правила совместимости с Java. При изменении схемы учитывайте таблицы, которые интерфейс напрямую не редактирует. Проверяйте и открытие исходного файла, и чтение сохранённой копии.
 
+[Панели редактора](rust/desktop/panels.rs) используют общую [палитру](rust/desktop/theme.rs). Для выпадающих списков с поиском и значками используйте [OptionsMenu::choices](rust/desktop/picker.rs). Отдельные списки валют и перемещения веток сохраняют собственный поиск по кодам и номерам.
+
 ## Где вносить изменения
 
 [Экспорт в Ramus 2.0.2](rust/compatibility/ramus202.rs) преобразует надписи и оформление при записи файла. При сохранении и экспорте [модуль сессии](rust/compatibility/session.rs) добавляет в RSF команду открытия первой модели, если вкладки Ramus ещё не заданы. Внутренние снимки используют исходную схему. Для [локальной морфологии](rust/validate/lexicon.rs) в приложение встроен индекс OpenCorpora. [Скрипт генерации и версии пакетов](checks/russian_words.py) нужны только для обновления данных.
 
 | Задача | Исходники | Что проверить |
 | --- | --- | --- |
-| Геометрия листа и стрелок | [Компоновка](rust/layout.rs), [маршруты](rust/routing.rs), [сцена документа](rust/render.rs), [рабочий холст](rust/render/canvas.rs) и [кэш движения](rust/render/preview.rs) | Одинаковые привязки и маршруты, независимость печати и экспорта от темы и выделения |
-| Окно редактора | [Палитра и кнопки](rust/desktop/theme.rs), [панели](rust/desktop/panels.rs), [таблица](rust/desktop/objects.rs), [дерево](rust/desktop/objects/tree.rs), [свойства](rust/desktop/properties.rs) | Выбор через `Session`, обновление строк по листу и ревизии, переименование, повтор и отмена, восстановление размеров |
-| Настройки | [Категории и сохранение](rust/desktop/settings/mod.rs), [профили](rust/desktop/assistant/settings.rs), [настройка MCP](rust/desktop/assistant/connections.rs) | Отмена формы, доступность полей, разделение настроек и ключей |
+| Геометрия листа и стрелок | [Компоновка](rust/layout.rs), [маршруты](rust/routing.rs), [отрисовка](rust/render.rs) | Привязки при перемещении и совпадение экрана с экспортом |
 | Вложенные модели | [Декомпозиция](rust/decomposition.rs), [трассировка](rust/trace.rs), [проверки](rust/validate.rs) | Продолжения стрелок на обоих уровнях, неоднозначные связи, отмена |
 | Проверка диаграмм | [Правила](rust/validate.rs), [блоки](rust/validate/blocks.rs), [потоки](rust/validate/flows.rs), [русские названия](rust/validate/russian.rs), [панель](rust/desktop/checks.rs) | Уровни `error` и `hint`, выбор объекта, отмена и результат `check --json` |
-| Чат с ИИ | [Запрос и история](rust/desktop/assistant.rs), [переписка](rust/desktop/assistant/composer.rs), [просмотр](rust/desktop/assistant/review.rs), [транспорт](rust/assistant/provider/transport.rs) и [вызов функций](rust/assistant/provider/conversation.rs) | Ключ привязан к адресу, журнал черновика принадлежит беседе, поздний ответ после отмены игнорируется |
-| MCP | [Сервер stdio](rust/assistant/mcp.rs), [команды сеанса](rust/assistant/session.rs), [канал чата](rust/assistant/channel.rs), [план](rust/assistant/plan.rs), [операции](rust/assistant/actions.rs) и [черновик](rust/assistant/workspace.rs) | Чтение только с разрешения, проверка версии, применение просмотренного снимка одной операцией |
+| Чат с ИИ | [Вкладка, диалоги и обработка ответов](rust/desktop/assistant.rs), [профили и поиск моделей](rust/assistant/provider.rs), [цикл вызова функций](rust/assistant/provider/conversation.rs) |
+| MCP | [Сервер stdio](rust/assistant/mcp.rs), [команды сеанса](rust/assistant/session.rs), [канал чата](rust/assistant/channel.rs), [план](rust/assistant/plan.rs), [общие операции](rust/assistant/actions.rs) и [черновик](rust/assistant/workspace.rs) |
 | Обновления | [Кнопка и окно](rust/desktop/update/mod.rs), [проверка метаданных и загрузка](rust/desktop/update/release.rs), [HTTPS для GitHub и API моделей](rust/https.rs), [установка](rust/desktop/update/install.rs) и [установщик Windows](packaging/windows.nsi) |
 | Данные и расчёты | [Классификаторы](rust/catalog.rs), [формулы](rust/formula), [таблицы](rust/tabular.rs) | Пустые значения, ссылки на записи, локаль и пересчёт |
 | Отчёты | [Отчёты](rust/report), [скрипты](rust/script), [графики](rust/chart) | Значения и порядок строк на одном наборе данных |

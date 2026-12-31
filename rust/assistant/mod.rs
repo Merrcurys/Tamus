@@ -6,7 +6,10 @@ pub mod channel;
 mod session;
 mod workspace;
 pub use actions::{Function, functions};
-pub use workspace::{Snapshot, Workspace};
+pub use workspace::{Workspace, edit_open};
+pub fn inspect_open(project: &Project, page: Id, args: &Value) -> Result<Value> {
+    actions::inspect(project, Some(page), args)
+}
 pub mod mcp;
 pub mod plan;
 #[cfg(feature = "desktop")]
@@ -19,6 +22,13 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+
+/// Shared by API conversations and MCP clients before the first tool call.
+const MODELLING_RULES: &str = "Правила построения Tamus:
+IDEF0 — Р 50.1.028-2001 и ISO/IEC/IEEE 31320-1:2012. На A-0 ровно одна функция. Для декомпозиции выбирайте 3–6 работ (справочная модель ISO допускает 2–9). Вход слева, управление сверху, выход справа, механизм снизу. Проверяйте управление и выход каждой функции. На дочернем листе сохраняйте ровно по одной граничной стрелке управления на каждое управление родительского блока. Используйте interfaces в decompose_block и проверяйте controls через inspect_diagram. При замечании «Нет управления» используйте branch_control для общего регламента внутри листа. Если есть suggested_branch, проверьте применимость и передайте его arguments. Сохраните исходное подключение. Не двигайте блоки, не создавайте потоки между работами и не переназначайте управление ради устранения этого замечания. Не придумывайте новые регламенты и не добавляйте управления ради устранения замечаний. Если данных недостаточно, спросите пользователя. Линии сплошные, ортогональные, подключайте их вдали от углов.
+DFD — нотация Гейна — Сарсона. У процесса должны быть входные и выходные потоки данных. Связывайте хранилища и внешние сущности через процессы. Пересечение линий само по себе не соединяет потоки (ГОСТ 19.701-90). Проверяйте преобразование данных (ГОСТ 34332.5-2021, В.2.2, ранее ГОСТ Р 53195.5-2010).
+Называйте процессы инфинитивом с дополнением («Проверить заявку»), стрелки, сущности и хранилища — именной группой («Заявка клиента»). Избегайте пересечений блоков и наложений подписей.
+После каждой команды читайте issues и advice. В конце проверьте затронутые листы через inspect_diagram. Исправляйте ошибки в рамках задачи, не повторяйте безуспешную команду без изменений. Если требуется решение пользователя, завершите ответ вопросом. Сообщите об оставшихся замечаниях. Не утверждайте, что автоматически проверен весь стандарт или смысл диаграммы.";
 
 const LIMIT: u64 = 128 * 1024;
 const PREFIX: &str = "tamus-";
@@ -140,40 +150,6 @@ impl Proposal {
         Ok(results)
     }
 
-    /// Read a bounded summary for the inbox. Listing a proposal never
-    /// executes its commands or materializes a copy of the active project.
-    pub fn caption(&self, dir: &Path) -> Result<String> {
-        let input = self.read(dir)?;
-        let plan = if let Some(commands) = input.get("commands").and_then(Value::as_array) {
-            if !input["base"].is_null() {
-                return Ok(format!("Правки проекта · операций {}", commands.len()));
-            }
-            commands
-                .iter()
-                .find(|c| c["name"] == "create_diagram")
-                .map(|c| &c["arguments"])
-                .context("Нет команды создания модели")?
-        } else {
-            &input
-        };
-        let title = plan["title"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .context("Не указано название модели")?;
-        let notation = match plan["notation"].as_str() {
-            Some("idef0") => "IDEF0",
-            Some("dfd") => "DFD",
-            _ => anyhow::bail!("Неизвестная нотация модели"),
-        };
-        let title: String = title
-            .trim()
-            .chars()
-            .take(240)
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
-        Ok(format!("{notation} · {title}"))
-    }
-
     pub fn preview(&self, dir: &Path) -> Result<Draft> {
         Draft::preview(self.read(dir)?)
     }
@@ -196,9 +172,7 @@ impl Proposal {
             .take(LIMIT + 1)
             .read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= LIMIT as usize, "Слишком большой черновик");
-        serde_json::from_slice(&bytes).map_err(|e| {
-            anyhow::anyhow!("Ошибка JSON, строка {}, столбец {}.", e.line(), e.column())
-        })
+        Ok(serde_json::from_slice(&bytes)?)
     }
 }
 
@@ -266,11 +240,9 @@ mod tests {
         std::os::unix::fs::symlink(&path, dir.join("tamus-1234567890abcdef.json")).unwrap();
         let proposals = Proposal::list(dir).unwrap();
         assert_eq!(proposals.len(), 1);
-        assert_eq!(proposals[0].caption(dir).unwrap(), "IDEF0 · Обслуживание");
         let draft = proposals[0].preview(dir).unwrap();
         fs::write(path, vec![b' '; LIMIT as usize + 1]).unwrap();
         assert!(proposals[0].preview(dir).is_err());
-        assert!(proposals[0].caption(dir).is_err());
         let mut project = Project::demo();
         let root = draft.insert(&mut project).unwrap();
         assert_eq!(project.model(root).unwrap().name, "Обслуживание");
