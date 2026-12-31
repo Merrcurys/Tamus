@@ -44,14 +44,14 @@
 
 ## Скачать Tamus
 
-[Релиз 0.3.0 и контрольные суммы](https://github.com/Merrcurys/Tamus/releases/tag/v0.3.0) · [Последняя версия](https://github.com/Merrcurys/Tamus/releases/latest)
+[Релиз 0.4.0 и контрольные суммы](https://github.com/Merrcurys/Tamus/releases/tag/v0.4.0) · [Последняя версия](https://github.com/Merrcurys/Tamus/releases/latest)
 
 | Система | Установка | Другие варианты |
 | --- | --- | --- |
-| Windows 10 и 11, Intel или AMD | [Установщик x64](https://github.com/Merrcurys/Tamus/releases/download/v0.3.0/Tamus-0.3.0-windows-x64-setup.exe) | [ZIP x64](https://github.com/Merrcurys/Tamus/releases/download/v0.3.0/Tamus-0.3.0-windows-x64.zip) |
-| Windows 11 на ARM | [Установщик ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.3.0/Tamus-0.3.0-windows-arm64-setup.exe) | [ZIP ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.3.0/Tamus-0.3.0-windows-arm64.zip) |
-| macOS 11 и новее | [Apple Silicon](https://github.com/Merrcurys/Tamus/releases/download/v0.3.0/Tamus-0.3.0-macos-arm64.dmg) · [Intel](https://github.com/Merrcurys/Tamus/releases/download/v0.3.0/Tamus-0.3.0-macos-x86_64.dmg) | [Универсальный DMG](https://github.com/Merrcurys/Tamus/releases/download/v0.3.0/Tamus-0.3.0-macos-universal.dmg) |
-| Linux, glibc 2.35 и новее | [DEB x86_64](https://github.com/Merrcurys/Tamus/releases/download/v0.3.0/Tamus-0.3.0-linux-x86_64.deb) · [DEB ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.3.0/Tamus-0.3.0-linux-aarch64.deb) | [TAR.GZ x86_64](https://github.com/Merrcurys/Tamus/releases/download/v0.3.0/Tamus-0.3.0-linux-x86_64.tar.gz) · [TAR.GZ ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.3.0/Tamus-0.3.0-linux-aarch64.tar.gz) |
+| Windows 10 и 11, Intel или AMD | [Установщик x64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-windows-x64-setup.exe) | [ZIP x64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-windows-x64.zip) |
+| Windows 11 на ARM | [Установщик ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-windows-arm64-setup.exe) | [ZIP ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-windows-arm64.zip) |
+| macOS 11 и новее | [Apple Silicon](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-macos-arm64.dmg) · [Intel](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-macos-x86_64.dmg) | [Универсальный DMG](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-macos-universal.dmg) |
+| Linux, glibc 2.35 и новее | [DEB x86_64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-linux-x86_64.deb) · [DEB ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-linux-aarch64.deb) | [TAR.GZ x86_64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-linux-x86_64.tar.gz) · [TAR.GZ ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-linux-aarch64.tar.gz) |
 
 На macOS перетащите Tamus в «Программы». Сборки для Mac подписаны локально без нотариального заверения Apple. Для Windows пока нет подписи Authenticode. [Установка и ограничения](RUST.md#как-запустить) · [Проверка SHA-256](STATUS.md#пакеты-для-проверки).
 
