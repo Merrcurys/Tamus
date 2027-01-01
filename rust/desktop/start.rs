@@ -3,13 +3,6 @@ use super::*;
 use egui::{Align, Align2, Frame, Layout, Rect as BoxRect, ScrollArea, Sense};
 use tamus::templates::Example;
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Library {
-    Recent,
-    Pinned,
-    Examples,
-}
-
 const WIDTH: f32 = 1390.;
 fn inset(w: f32) -> f32 {
     ((w - WIDTH) / 2.).max(26.)
@@ -190,52 +183,36 @@ fn example_art(ui: &Ui, r: BoxRect, example: Example, hover: bool) {
     }
 }
 
-fn example_card(ui: &mut Ui, example: Example, h: f32) -> bool {
-    let w = ui.available_width();
-    let (r, response) = ui.allocate_exact_size(vec2(w, h + 75.), Sense::click());
-    let hover = response.hovered() || response.has_focus();
+fn example_card(ui: &mut Ui, example: Example, compact: bool) -> bool {
+    let (r, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), if compact { 76. } else { 96. }),
+        Sense::click(),
+    );
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, example.title()));
-    let p = ui.painter();
-    p.rect_filled(
-        r.translate(vec2(0., 2.)),
-        19.,
-        Color::from_black_alpha(if hover { 14 } else { 5 }),
+    let hover = response.hovered() || response.has_focus();
+    if hover {
+        ui.painter().rect_filled(r, 10., palette().select);
+    }
+    let w = (r.width() * 0.39).clamp(88., 152.);
+    let preview = BoxRect::from_center_size(
+        r.left_center() + vec2(8. + w / 2., 0.),
+        vec2(w, r.height() - 16.),
     );
-    p.rect(
-        r,
-        19.,
-        palette().paper,
-        Stroke::new(
-            if hover { 1.5_f32 } else { 1_f32 },
-            if hover {
-                palette().accent
-            } else {
-                palette().line
-            },
-        ),
-        StrokeKind::Inside,
-    );
-    example_art(
-        ui,
-        BoxRect::from_min_size(r.min + vec2(6., 6.), vec2(w - 12., h)),
-        example,
-        hover,
-    );
+    example_art(ui, preview, example, hover);
     let note = match example {
         Example::Order => "IDEF0 · Декомпозиция",
         Example::Helpdesk => "DFD · Потоки данных",
-        Example::Team => "RACI · Связи в матрице",
-        Example::Cost => "Формула и графики",
+        Example::Team => "RACI · Матрица ролей",
+        Example::Cost => "Формулы и графики",
     };
-    let compact = w < 214.;
-    let a = r.left_bottom() + vec2(if compact { 11. } else { 15. }, -43.);
+    let a = preview.right_center() + vec2(12., -11.);
     label_at(
         ui,
         a,
-        r.right() - 7.,
+        r.right() - 4.,
         example.title(),
-        if compact { 14. } else { 16. },
+        if r.width() < 310. { 13. } else { 15. },
         true,
         if hover {
             palette().accent
@@ -245,35 +222,27 @@ fn example_card(ui: &mut Ui, example: Example, h: f32) -> bool {
     );
     label_at(
         ui,
-        a + vec2(0., 22.),
-        r.right() - 6.,
+        a + vec2(0., 23.),
+        r.right() - 4.,
         note,
-        if compact { 12. } else { 13. },
+        12.,
         false,
         palette().muted,
     );
-    if hover {
-        let c = r.right_top() + vec2(-21., 21.);
-        p.circle_filled(c, 10., palette().paper);
-        p.arrow(
-            c + vec2(-4., 4.),
-            vec2(8., -8.),
-            Stroke::new(1.6_f32, palette().accent),
-        );
-    }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text("Открыть редактируемую копию")
         .clicked()
 }
 
-fn action(ui: &mut Ui, create: bool) -> bool {
+fn action(ui: &mut Ui, create: bool, compact: bool) -> bool {
     let (icon, label, key) = if create {
         (Glyph::Plus, "Создать проект", "N")
     } else {
         (Glyph::Folder, "Открыть файл", "O")
     };
-    let (r, res) = ui.allocate_exact_size(vec2(222., 43.), Sense::click());
+    let (r, res) =
+        ui.allocate_exact_size(vec2(if compact { 168. } else { 216. }, 42.), Sense::click());
     res.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     let hover = res.hovered() || res.has_focus();
     let (bg, fg, stroke) = match (create, hover) {
@@ -287,7 +256,7 @@ fn action(ui: &mut Ui, create: bool) -> bool {
         _ => (palette().paper, palette().ink, palette().line),
     };
     let p = ui.painter();
-    p.rect(r, 12., bg, Stroke::new(1_f32, stroke), StrokeKind::Inside);
+    p.rect(r, 9., bg, Stroke::new(1_f32, stroke), StrokeKind::Inside);
     let a = r.left_center();
     glyph(
         p,
@@ -295,7 +264,15 @@ fn action(ui: &mut Ui, create: bool) -> bool {
         fg,
         icon,
     );
-    label_at(ui, a + vec2(40., 0.), r.right() - 54., label, 14., true, fg);
+    label_at(
+        ui,
+        a + vec2(40., 0.),
+        r.right() - if compact { 8. } else { 54. },
+        label,
+        14.,
+        true,
+        fg,
+    );
     let shortcut = format!(
         "{}{key}",
         if cfg!(target_os = "macos") {
@@ -304,27 +281,29 @@ fn action(ui: &mut Ui, create: bool) -> bool {
             "Ctrl+"
         }
     );
-    let badge = BoxRect::from_center_size(r.right_center() - vec2(32., 0.), vec2(45., 22.));
-    p.rect_filled(
-        badge,
-        11.,
-        if create {
-            Color::from_white_alpha(34)
-        } else {
-            palette().base
-        },
-    );
-    p.text(
-        badge.center(),
-        Align2::CENTER_CENTER,
-        shortcut,
-        FontId::proportional(11.5),
-        if create {
-            Color::WHITE
-        } else {
-            palette().muted
-        },
-    );
+    if !compact {
+        let badge = BoxRect::from_center_size(r.right_center() - vec2(32., 0.), vec2(45., 22.));
+        p.rect_filled(
+            badge,
+            5.,
+            if create {
+                Color::from_white_alpha(34)
+            } else {
+                palette().base
+            },
+        );
+        p.text(
+            badge.center(),
+            Align2::CENTER_CENTER,
+            shortcut,
+            FontId::proportional(11.5),
+            if create {
+                Color::WHITE
+            } else {
+                palette().muted
+            },
+        );
+    }
     res.on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
 }
@@ -520,7 +499,7 @@ impl Editor {
             6.,
             5.,
         ));
-        let origin = r.center() - vec2(194., 0.);
+        let origin = r.center() - vec2(140., 0.);
         p.rect_filled(
             BoxRect::from_center_size(origin, Vec2::splat(58.)),
             14.,
@@ -536,7 +515,7 @@ impl Editor {
         p.text(
             a,
             Align2::LEFT_CENTER,
-            "Перетащите файл сюда или выберите его",
+            "Открыть или перетащить файл",
             bold_font(16.),
             if hover {
                 palette().accent
@@ -547,7 +526,7 @@ impl Editor {
         p.text(
             a + vec2(0., 26.),
             Align2::LEFT_CENTER,
-            "RSF, Tamus, IDL или папка с файлом project.ramus",
+            "Tamus, RSF, IDL или папка Ramus",
             FontId::proportional(13.5),
             palette().muted,
         );
@@ -563,7 +542,7 @@ impl Editor {
         let pinned = self.prefs.pinned.contains(&path);
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.), Sense::hover());
         let (left, right) = (r.left_center(), r.right_center());
-        let pin_box = BoxRect::from_center_size(right - vec2(31., 0.), Vec2::splat(36.));
+        let pin_box = BoxRect::from_center_size(right - vec2(31., 0.), Vec2::splat(40.));
         let mut area = r;
         area.max.x = pin_box.left() - 4.;
         let open = ui
@@ -585,24 +564,12 @@ impl Editor {
         pin.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, toggle));
         let p = ui.painter();
         let hover = open.hovered() || open.has_focus();
-        p.rect(
-            r,
-            16.,
-            if hover {
-                tone([240, 246, 255], [31, 51, 79])
-            } else {
-                palette().paper
-            },
-            Stroke::new(
-                1_f32,
-                if hover {
-                    palette().accent
-                } else {
-                    palette().line
-                },
-            ),
-            StrokeKind::Inside,
-        );
+        let row_fill = if hover {
+            tone([240, 246, 255], [31, 51, 79])
+        } else {
+            palette().paper
+        };
+        p.rect_filled(r, 8., row_fill);
         let ext = path
             .extension()
             .and_then(|s| s.to_str())
@@ -613,33 +580,43 @@ impl Editor {
             "RSF" => Color::from_rgb(112, 74, 194),
             _ => Color::from_rgb(9, 124, 115),
         };
-        let center = left + vec2(37., 0.);
-        let sheet = BoxRect::from_center_size(center, vec2(30., 38.));
-        p.rect_filled(sheet, 5., color);
+        let center = left + vec2(29., 0.);
+        let sheet = BoxRect::from_center_size(center, vec2(38., 42.));
         let corner = sheet.right_top();
+        let top = corner - vec2(11., 0.);
+        let side = corner + vec2(0., 11.);
+        p.rect_filled(
+            sheet,
+            egui::CornerRadius {
+                ne: 0,
+                ..egui::CornerRadius::same(5)
+            },
+            color,
+        );
         p.add(egui::Shape::convex_polygon(
-            vec![
-                corner + vec2(-10., 0.),
-                corner + vec2(0., 10.),
-                corner + vec2(-10., 10.),
-            ],
+            vec![top, corner, side],
+            row_fill,
+            Stroke::NONE,
+        ));
+        p.add(egui::Shape::convex_polygon(
+            vec![top, side, top + vec2(0., 11.)],
             Color::from_white_alpha(120),
             Stroke::NONE,
         ));
-        let tag = BoxRect::from_center_size(center + vec2(0., 6.), vec2(46., 17.));
-        p.rect_filled(tag, 4., color);
         p.text(
-            tag.center(),
+            center + vec2(0., 4.),
             Align2::CENTER_CENTER,
             if ext.len() <= 5 { &ext } else { "ФАЙЛ" },
-            bold_font(10.),
+            bold_font(if ext.len() <= 3 { 11. } else { 8.5 }),
             Color::WHITE,
         );
-        let a = left + vec2(73., -11.);
+        let a = left + vec2(60., -11.);
+        let show_time = r.width() > 495.;
+        let end = right.x - if show_time { 194. } else { 60. };
         label_at(
             ui,
             a,
-            right.x - 225.,
+            end,
             &name,
             15.,
             true,
@@ -657,19 +634,21 @@ impl Editor {
         label_at(
             ui,
             a + vec2(0., 22.),
-            right.x - 225.,
+            end,
             dir,
             12.5,
             false,
             palette().muted,
         );
-        p.text(
-            right - vec2(74., 0.),
-            Align2::RIGHT_CENTER,
-            stamp(self.prefs.opened.get(&path).copied()),
-            FontId::proportional(13.),
-            palette().muted,
-        );
+        if show_time {
+            p.text(
+                right - vec2(74., 0.),
+                Align2::RIGHT_CENTER,
+                stamp(self.prefs.opened.get(&path).copied()),
+                FontId::proportional(13.),
+                palette().muted,
+            );
+        }
         if pin.hovered() || pin.has_focus() {
             p.rect_filled(pin_box, 6., palette().select);
         }
@@ -707,217 +686,46 @@ impl Editor {
         }
     }
 
-    fn quick_actions(&mut self, ui: &mut Ui) {
-        if action(ui, true) {
-            self.dialog = Some(Dialog::model(true));
-        }
-        if action(ui, false) {
-            self.file_task(FileTask::Open);
-        }
-        let button = egui::Button::new((picker::mark(), bold("Общий проект", 14.)))
-            .min_size(vec2(222., 43.))
-            .corner_radius(12.);
-        if picker::icon_button(ui, button, Glyph::Links, false)
-            .on_hover_text("Подключиться к серверу Tamus · Ctrl+Shift+J")
-            .clicked()
-        {
-            self.open_team();
-        }
+    fn home_header(&mut self, ui: &mut Ui) {
+        let compact = ui.available_width() < 870.;
+        ui.horizontal(|ui| {
+            ui.label(bold("Проекты", if compact { 24. } else { 30. }));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 10.;
+                if action(ui, true, compact) {
+                    self.dialog = Some(Dialog::model(true));
+                }
+                if action(ui, false, compact) {
+                    self.file_task(FileTask::Open);
+                }
+                let button = egui::Button::new((picker::mark(), bold("Общий проект", 14.)))
+                    .min_size(vec2(158., 42.))
+                    .frame(false);
+                if picker::icon_button(ui, button, Glyph::Links, false)
+                    .on_hover_text("Подключиться к серверу Tamus · Ctrl+Shift+J")
+                    .clicked()
+                {
+                    self.open_team();
+                }
+            });
+        });
     }
 
-    fn library_nav(&mut self, ui: &mut Ui) {
-        ui.spacing_mut().item_spacing.y = 8.;
-        self.quick_actions(ui);
-        ui.add_space(10.);
-        ui.separator();
-        ui.add_space(6.);
-        for (page, label, icon) in [
-            (Library::Recent, "Недавние", Glyph::Folder),
-            (Library::Pinned, "Закреплённые", Glyph::Select),
-            (Library::Examples, "Примеры", Glyph::Matrix),
-        ] {
-            let (r, hit) = ui.allocate_exact_size(vec2(222., 40.), Sense::click());
-            hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-            let active = self.library == page;
-            let p = ui.painter();
-            if active || hit.hovered() || hit.has_focus() {
-                p.rect_filled(
-                    r,
-                    11.,
-                    if active {
-                        palette().select
-                    } else {
-                        palette().base
-                    },
-                );
-            }
-            let ink = if active {
-                palette().accent
-            } else {
-                palette().ink
-            };
-            let c = r.left_center() + vec2(21., 0.);
-            if page == Library::Pinned {
-                star(p, c, active, hit.hovered());
-            } else {
-                glyph(p, BoxRect::from_center_size(c, Vec2::splat(19.)), ink, icon);
-            }
-            p.text(
-                c + vec2(22., 0.),
-                Align2::LEFT_CENTER,
-                label,
-                bold_font(15.),
-                ink,
-            );
-            let count = match page {
-                Library::Recent => self.prefs.home_files().len(),
-                Library::Pinned => self.prefs.pinned.len(),
-                Library::Examples => Example::ALL.len(),
-            };
-            p.text(
-                r.right_center() - vec2(15., 0.),
-                Align2::RIGHT_CENTER,
-                count,
-                FontId::proportional(13.),
-                palette().muted,
-            );
-            if hit
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-            {
-                self.library = page;
-                self.home_filter.clear();
-            }
-        }
+    fn home_examples(&mut self, ui: &mut Ui, small: bool) {
+        ui.spacing_mut().item_spacing.y = 4.;
+        ui.label(bold("Начать с примера", 19.));
+        ui.label(subtle("Откроется редактируемая копия"));
         ui.add_space(8.);
-        ui.separator();
-        if ui.link("Указать путь к файлу…").clicked() {
-            self.path_dialog(FileTask::Open);
-        }
-    }
-
-    fn resume_card(&mut self, ui: &mut Ui, small: bool) {
-        let Some(path) = self.prefs.recent.first() else {
-            return;
-        };
-        let title = path.file_name().unwrap_or_default().to_string_lossy();
-        let (caption, action) = ("Последний проект", "Продолжить");
-        let (r, hit) = ui.allocate_exact_size(
-            vec2(ui.available_width(), if small { 132. } else { 176. }),
-            Sense::click(),
-        );
-        hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, action));
-        let p = ui.painter();
-        let blue = if hit.hovered() || hit.has_focus() {
-            Color::from_rgb(35, 91, 209)
-        } else {
-            Color::from_rgb(24, 70, 173)
-        };
-        p.rect_filled(r, 22., blue);
-        let art = r.width() > 610.;
-        let left = r.left() + 26.;
-        let end = r.right() - if art { 325. } else { 22. };
-        let pale = Color::from_rgb(198, 223, 255);
-        label_at(
-            ui,
-            pos2(left, r.top() + r.height() * 0.19),
-            end,
-            caption,
-            14.,
-            false,
-            pale,
-        );
-        label_at(
-            ui,
-            pos2(left, r.top() + r.height() * 0.42),
-            end,
-            &title,
-            if small { 22. } else { 28. },
-            true,
-            Color::WHITE,
-        );
-        let button = BoxRect::from_center_size(
-            pos2(left + 87., r.top() + r.height() * 0.76),
-            vec2(174., 36.),
-        );
-        p.rect_filled(button, 12., Color::WHITE);
-        p.text(
-            button.left_center() + vec2(14., 0.),
-            Align2::LEFT_CENTER,
-            action,
-            bold_font(14.),
-            blue,
-        );
-        glyph(
-            p,
-            BoxRect::from_center_size(button.right_center() - vec2(20., 0.), Vec2::splat(19.)),
-            blue,
-            Glyph::Arrow,
-        );
-        if art {
-            let origin = r.right_center() - vec2(303., 0.);
-            for i in 0..15 {
-                for j in -3..=3 {
-                    p.circle_filled(
-                        origin + vec2(i as f32 * 19., j as f32 * 17.),
-                        1.2,
-                        Color::from_white_alpha(50),
-                    );
-                }
+        for ex in Example::ALL {
+            if example_card(ui, ex, small) {
+                self.request(Request::Example(ex));
             }
-            let mint = Color::from_rgb(104, 238, 207);
-            let dy = r.height() * 0.21;
-            for y in [-dy, dy] {
-                p.line(
-                    vec![
-                        origin + vec2(62., 0.),
-                        origin + vec2(92., 0.),
-                        origin + vec2(92., y),
-                        origin + vec2(124., y),
-                    ],
-                    Stroke::new(2_f32, pale),
-                );
-                p.circle_filled(origin + vec2(122., y), 4., mint);
-                p.line(
-                    vec![
-                        origin + vec2(185., y),
-                        origin + vec2(212., y),
-                        origin + vec2(212., 0.),
-                        origin + vec2(247., 0.),
-                    ],
-                    Stroke::new(2_f32, pale),
-                );
-            }
-            for (x, y, fill) in [(31., 0., Color::WHITE), (154., -dy, mint), (154., dy, pale)] {
-                let b = BoxRect::from_center_size(origin + vec2(x, y), vec2(62., 38.));
-                p.rect_filled(b, 8., fill);
-                for (offset, len) in [(-4., 35.), (4., 22.)] {
-                    let a = b.left_center() + vec2(12., offset);
-                    p.line_segment([a, a + vec2(len, 0.)], Stroke::new(2.5_f32, blue));
-                }
-            }
-            let c = origin + vec2(256., 0.);
-            p.circle_filled(c, 19., mint);
-            glyph(
-                p,
-                BoxRect::from_center_size(c, Vec2::splat(23.)),
-                blue,
-                Glyph::Check,
-            );
-        }
-        if hit
-            .on_hover_text(title.as_ref())
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            self.request(Request::Open(path.clone()));
         }
     }
 
     fn library_search(&mut self, ui: &mut Ui) {
         let id = ui.make_persistent_id("library-search");
-        let (r, hit) =
-            ui.allocate_exact_size(vec2(ui.available_width().min(340.), 38.), Sense::hover());
+        let (r, hit) = ui.allocate_exact_size(vec2(ui.available_width(), 38.), Sense::hover());
         let focused = ui.memory(|m| m.has_focus(id));
         let tint = if focused || hit.hovered() {
             palette().accent
@@ -926,8 +734,8 @@ impl Editor {
         };
         ui.painter().rect(
             r,
-            13.,
-            palette().paper,
+            9.,
+            palette().base,
             Stroke::new(1_f32, if focused { tint } else { palette().line }),
             StrokeKind::Inside,
         );
@@ -962,21 +770,6 @@ impl Editor {
 
     fn start_body(&mut self, ui: &mut Ui, small: bool) {
         ui.spacing_mut().item_spacing = vec2(14., 7.);
-        if self.library == Library::Examples {
-            ui.label(bold("Примеры", 28.));
-            ui.label(subtle("Каждый пример открывается как новый проект."));
-            ui.add_space(10.);
-            for pair in Example::ALL.chunks(2) {
-                ui.columns(2, |cols| {
-                    for (col, ex) in cols.iter_mut().zip(pair) {
-                        if example_card(col, *ex, if small { 83. } else { 137. }) {
-                            self.request(Request::Example(*ex));
-                        }
-                    }
-                });
-            }
-            return;
-        }
         for entry in self.prefs.recovery.clone() {
             ui.add_space(8.);
             let time = entry
@@ -1027,69 +820,99 @@ impl Editor {
                 });
         }
         let files = self.prefs.home_files();
-        let pinned = self.library == Library::Pinned;
-        if !pinned {
-            if !self.prefs.recent.is_empty() {
-                self.resume_card(ui, small);
-                ui.add_space(8.);
-            }
-            ui.label(bold("Примеры", 21.));
-            let columns = if ui.available_width() >= 760. { 4 } else { 2 };
-            for row in Example::ALL.chunks(columns) {
-                ui.columns(columns, |cols| {
-                    for (col, ex) in cols.iter_mut().zip(row) {
-                        if example_card(col, *ex, if small { 58. } else { 91. }) {
-                            self.request(Request::Example(*ex));
-                        }
-                    }
-                });
-            }
-            ui.add_space(12.);
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.label(bold(
-                if pinned {
-                    "Закреплённые"
-                } else {
-                    "Недавние проекты"
-                },
-                23.,
-            ));
-            if !files.is_empty() {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    self.library_search(ui);
-                });
-            }
-        });
-        ui.add_space(6.);
-        if files.is_empty() && !pinned {
+        let query = self.home_filter.trim().to_lowercase();
+        if files.is_empty() {
             self.drop_area(ui, small);
-        } else {
-            let query = self.home_filter.trim().to_lowercase();
-            let mut found = false;
-            for path in files {
-                if (!pinned || self.prefs.pinned.contains(&path))
-                    && path.to_string_lossy().to_lowercase().contains(&query)
-                {
-                    found = true;
-                    self.project_row(ui, path);
-                }
-            }
-            if !found {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(if query.is_empty() {
-                        "Нажмите звезду рядом с файлом, чтобы закрепить его."
-                    } else {
-                        "Проекты не найдены."
-                    });
-                    if ui.link("Показать все").clicked() {
-                        self.home_filter.clear();
-                        self.library = Library::Recent;
-                    }
-                });
-            }
+            return;
         }
-        ui.add_space(26.);
+        let mut last_group = None;
+        for path in files {
+            if !path.to_string_lossy().to_lowercase().contains(&query) {
+                continue;
+            }
+            let pinned = self.prefs.pinned.contains(&path);
+            if last_group != Some(pinned) {
+                ui.add_space(if last_group.is_some() { 16. } else { 4. });
+                ui.label(bold(
+                    if pinned {
+                        "Закреплённые"
+                    } else {
+                        "Недавние"
+                    },
+                    17.,
+                ));
+                ui.add_space(6.);
+            } else {
+                ui.separator();
+            }
+            last_group = Some(pinned);
+            self.project_row(ui, path);
+            ui.spacing_mut().item_spacing.y = 2.;
+        }
+        if last_group.is_none() {
+            ui.add_space(20.);
+            ui.vertical_centered(|ui| {
+                ui.label(bold("Проекты не найдены", 17.));
+                ui.label(subtle("Проверьте имя файла или путь к нему."));
+                if ui.link("Сбросить поиск").clicked() {
+                    self.home_filter.clear();
+                }
+            });
+        }
+    }
+
+    fn home_column(&mut self, ui: &mut Ui, w: f32, h: f32, examples: bool) {
+        let small = h < 510.;
+        let pad = if w < 500. { 12 } else { 20 };
+        Frame::NONE
+            .fill(palette().paper)
+            .corner_radius(16.)
+            .inner_margin(pad)
+            .show(ui, |ui| {
+                ui.vertical(|ui| {
+                    let inner = w - 2. * f32::from(pad);
+                    ui.set_width(inner);
+                    ui.set_height(h - 2. * f32::from(pad));
+                    ui.spacing_mut().item_spacing = vec2(8., 8.);
+                    if !examples {
+                        ui.horizontal(|ui| {
+                            let search_width = ui.available_width() - 126.;
+                            ui.allocate_ui_with_layout(
+                                vec2(search_width, 38.),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    self.library_search(ui);
+                                },
+                            );
+                            if ui
+                                .link("Указать путь…")
+                                .on_hover_text("Открыть файл по полному пути")
+                                .clicked()
+                            {
+                                self.path_dialog(FileTask::Open);
+                            }
+                        });
+                    }
+                    let scroll = &mut ui.spacing_mut().scroll;
+                    scroll.floating = true;
+                    scroll.floating_width = 3.;
+                    scroll.bar_width = 7.;
+                    scroll.dormant_handle_opacity = 0.14;
+                    scroll.active_handle_opacity = 0.27;
+                    scroll.interact_handle_opacity = 0.65;
+                    ScrollArea::vertical()
+                        .id_salt(("home", examples))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.set_width(inner - 10.);
+                            if examples {
+                                self.home_examples(ui, small);
+                            } else {
+                                self.start_body(ui, small);
+                            }
+                        });
+                });
+            });
     }
 
     pub(super) fn home(&mut self, ctx: &Context) {
@@ -1108,33 +931,25 @@ impl Editor {
             .frame(Frame::NONE.fill(palette().board))
             .show(ctx, |ui| {
                 let x = inset(ui.available_width());
-                ui.add_space(14.);
-                let h = (ui.available_height() - 18.).max(200.);
+                let width = ui.available_width() - 2. * x;
+                ui.add_space(12.);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.;
                     ui.add_space(x);
-                    Frame::NONE
-                        .fill(palette().paper)
-                        .corner_radius(22.)
-                        .inner_margin(16)
-                        .show(ui, |ui| {
-                            ui.vertical(|ui| {
-                                ui.set_width(222.);
-                                ui.set_height(h - 32.);
-                                ScrollArea::vertical()
-                                    .id_salt("library-nav")
-                                    .show(ui, |ui| self.library_nav(ui));
-                            });
-                        });
-                    ui.add_space(22.);
-                    let width = ui.available_width() - x;
                     ui.vertical(|ui| {
                         ui.set_width(width);
-                        ui.set_height(h);
-                        ScrollArea::vertical()
-                            .id_salt("library-content")
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| self.start_body(ui, h < 570.));
+                        self.home_header(ui);
+                        ui.add_space(16.);
+                        let h = (ui.available_height() - 18.).max(200.);
+
+                        let side = (width * 0.32).clamp(310., 416.);
+                        let gap = if width < 900. { 12. } else { 20. };
+                        ui.spacing_mut().item_spacing.x = gap;
+                        ui.horizontal_top(|ui| {
+                            for (examples, w) in [(false, width - side - gap), (true, side)] {
+                                self.home_column(ui, w, h, examples);
+                            }
+                        });
                     });
                 });
             });

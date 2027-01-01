@@ -325,26 +325,30 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
             line(&[(7., 20.), (17., 20.)]);
         }
         Logo => {
-            p.rect_filled(r, r.width() / 4., LIGHT.accent);
-            p.line_segment(
-                [pt(6., 8.), pt(18., 8.)],
-                Stroke::new(2.6 * scale, LIGHT.paper),
+            // Share the window artwork across themes and rasterize once per display size.
+            let ctx = p.ctx();
+            let side = (r.width() * ctx.pixels_per_point())
+                .round()
+                .clamp(16., 256.) as usize;
+            let key = egui::Id::new(("tamus-logo", side));
+            let texture = ctx
+                .data(|d| d.get_temp::<egui::TextureHandle>(key))
+                .unwrap_or_else(|| {
+                    let pix = render::pixmap(ICON_SVG, side as f32 / 256.).expect("embedded icon");
+                    let image = egui::ColorImage::from_rgba_premultiplied(
+                        [pix.width() as usize, pix.height() as usize],
+                        pix.data(),
+                    );
+                    let handle = ctx.load_texture("Tamus", image, egui::TextureOptions::LINEAR);
+                    ctx.data_mut(|d| d.insert_temp(key, handle.clone()));
+                    handle
+                });
+            p.image(
+                texture.id(),
+                r,
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                Color::WHITE,
             );
-            p.line_segment(
-                [pt(12., 8.), pt(12., 18.)],
-                Stroke::new(2.6 * scale, LIGHT.paper),
-            );
-            for (x, y) in [(6., 8.), (18., 8.), (12., 18.)] {
-                p.circle_filled(
-                    pt(x, y),
-                    2.6 * scale,
-                    if y > 14. {
-                        Color::from_rgb(98, 239, 201)
-                    } else {
-                        LIGHT.paper
-                    },
-                );
-            }
         }
         Links => {
             for (x, y) in [(5., 5.), (19., 5.), (5., 19.), (19., 19.)] {

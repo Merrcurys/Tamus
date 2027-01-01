@@ -370,7 +370,6 @@ struct Editor {
     report: reports::ReportUi,
     charts: charts::ChartUi,
     home_filter: String,
-    library: start::Library,
     tree_filter: String,
     tree_focus: Option<Id>,
     finder: find::Finder,
@@ -422,7 +421,6 @@ impl Editor {
             report: Default::default(),
             charts: Default::default(),
             home_filter: String::new(),
-            library: start::Library::Recent,
             tree_filter: String::new(),
             tree_focus: None,
             finder: Default::default(),
@@ -1857,17 +1855,39 @@ mod tests {
     }
 
     #[test]
-    fn small_home_switches_sections_and_opens_the_first_example() {
+    fn small_home_shows_examples_without_navigation() {
         let mut app = Editor::new(Preferences::default());
         let mut window = test_window::Window::new(&mut app, vec2(820., 560.));
-        window.click(&mut app, "Закреплённые");
-        assert!(app.library == start::Library::Pinned);
-        window.accessible_button(&mut app, "Примеры");
-        assert!(app.library == start::Library::Examples);
-        assert!(window.shows("Обработка заказа"));
-        window.click(&mut app, "Недавние");
+        for label in [
+            "Создать проект",
+            "Открыть файл",
+            "Обработка заказа",
+            "Служба поддержки",
+            "Матрица ролей",
+            "Стоимость тиража",
+        ] {
+            assert!(window.shows(label), "{label}");
+        }
         window.accessible_button(&mut app, "Обработка заказа");
         assert_eq!(app.view, View::Diagram);
+    }
+
+    #[test]
+    fn home_search_filters_files_but_keeps_examples_and_can_reset() {
+        let mut app = Editor::new(Preferences::default());
+        app.prefs.pinned.push("plan.tamus".into());
+        app.prefs.recent.push("sample.rsf".into());
+        app.home_filter = "SAMPLE".into();
+        let mut window = test_window::Window::new(&mut app, vec2(820., 560.));
+        assert!(window.shows("sample.rsf") && !window.shows("plan.tamus"));
+        assert!(window.shows("Обработка заказа"));
+        app.home_filter = "unknown".into();
+        window.redraw(&mut app);
+        assert!(window.shows("Проекты не найдены"));
+        window.click(&mut app, "Сбросить поиск");
+        window.redraw(&mut app);
+        assert!(window.shows("Закреплённые") && window.shows("Недавние"));
+        assert!(window.shows("plan.tamus") && window.shows("sample.rsf"));
     }
 
     #[test]
@@ -1881,8 +1901,6 @@ mod tests {
         ] {
             let mut app = Editor::new(Preferences::default());
             let mut window = test_window::Window::new(&mut app, vec2(1280., 800.));
-            window.accessible_button(&mut app, "Примеры");
-            assert!(app.library == start::Library::Examples);
             window.accessible_button(&mut app, ex.title());
             assert_eq!(app.view, view, "{ex:?}");
             assert!(app.file.is_none() && !app.doc.dirty());
