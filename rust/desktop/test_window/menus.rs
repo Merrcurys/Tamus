@@ -9,6 +9,25 @@ fn demo(dir: &std::path::Path) -> (Editor, Window) {
 }
 
 #[test]
+fn tree_filter_can_be_cleared_without_changing_the_diagram() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, mut w) = demo(dir.path());
+    let before = app.doc.page_id();
+    app.tree_filter = "xyz-filter".into();
+    w.redraw(&mut app);
+    let cross = w
+        .visible
+        .iter()
+        .filter(|(s, _)| s == "×")
+        .min_by(|a, b| a.1.left().total_cmp(&b.1.left()))
+        .unwrap()
+        .1;
+    w.click_at(&mut app, cross.center());
+    assert!(app.tree_filter.is_empty());
+    assert_eq!(before, app.doc.page_id());
+}
+
+#[test]
 fn about_copies_build_details_only_and_cancelled_exit_keeps_the_unsaved_edit() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, mut w) = demo(dir.path());
@@ -465,4 +484,48 @@ fn properties_choose_each_standard_process_kind_and_a_sheet_status_in_the_visibl
     }
     assert_eq!(app.project().rsf().unwrap(), before);
     assert!(!app.doc.dirty());
+}
+
+#[test]
+fn layout_regression_navigator_preserves_project_width() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, mut w) = demo(dir.path());
+    let width = |w: &Window| {
+        egui::containers::panel::PanelState::load(&w.ctx, egui::Id::new("navigator"))
+            .unwrap()
+            .rect
+            .width()
+    };
+    let before = width(&w);
+    app.switch(View::Navigator);
+    for _ in 0..5 {
+        w.redraw(&mut app);
+    }
+    assert!(
+        (width(&w) - before).abs() < 1.,
+        "{} -> {}",
+        before,
+        width(&w)
+    );
+}
+
+#[test]
+fn palette_changes_only_the_chosen_block_color_and_undo_restores_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, mut w) = demo(dir.path());
+    let original = app.doc.page().unwrap().blocks[0].clone();
+    app.doc.select(Some(Selection::Block(original.id)));
+    app.open_properties();
+    w.redraw(&mut app);
+    for (label, ink) in [("Цвет текста", true), ("Заливка", false)] {
+        w.click(&mut app, label);
+        assert!(w.shows("HEX"));
+        w.accessible_button(&mut app, "#2563EB");
+        let block = app.doc.page().unwrap().block(original.id).unwrap();
+        assert_eq!(block.ink, if ink { 0x2563eb } else { original.ink });
+        assert_eq!(block.fill, if ink { original.fill } else { 0x2563eb });
+        assert!(app.doc.undo());
+        app.doc.select(Some(Selection::Block(original.id)));
+        w.redraw(&mut app);
+    }
 }

@@ -41,7 +41,9 @@ impl Picker {
     fn field(&mut self, ui: &mut Ui, n: &Navigator, hint: &str) -> bool {
         let r = ui
             .horizontal(|ui| {
-                let w = (ui.available_width() - 30.).max(60.);
+                // Include the gap and the actual button hit area in the width budget.
+                let button = ui.spacing().interact_size.x;
+                let w = (ui.available_width() - ui.spacing().item_spacing.x - button).max(40.);
                 let input = ui.add_sized(
                     vec2(w, 29.),
                     egui::TextEdit::singleline(&mut self.text)
@@ -49,7 +51,10 @@ impl Picker {
                         .margin(egui::Margin::symmetric(8, 5)),
                 );
                 if ui
-                    .add_enabled(!self.text.is_empty(), egui::Button::new("×"))
+                    .add_enabled_ui(!self.text.is_empty(), |ui| {
+                        ui.add_sized([button, 29.], egui::Button::new("×"))
+                    })
+                    .inner
                     .on_hover_text("Очистить запрос")
                     .clicked()
                 {
@@ -416,6 +421,7 @@ impl Editor {
             return;
         };
         let mut pick = None;
+        let full_map = ui.available_width() >= 764. && ui.available_height() >= 364.;
         ui.horizontal_wrapped(|ui| {
             ui.heading("Навигатор");
             ui.add_space(12.);
@@ -433,20 +439,20 @@ impl Editor {
                     state.dest.focus = true;
                 }
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary(ui, "Открыть   F4")
-                    .on_hover_text("Перейти к объекту в редакторе")
-                    .clicked()
-                {
-                    pick = Some(Pick::Open(entry.target));
-                }
-            });
-        });
-        ui.add_space(8.);
-        let result = match state.place.mode {
-            Mode::Map if ui.available_width() >= 764. && ui.available_height() >= 314. => {
-                map(ui, &state.nav, entry)
+            if state.place.mode != Mode::Map || !full_map {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary(ui, "Открыть   F4")
+                        .on_hover_text("Перейти к объекту в редакторе")
+                        .clicked()
+                    {
+                        pick = Some(Pick::Open(entry.target));
+                    }
+                });
             }
+        });
+        ui.separator();
+        let result = match state.place.mode {
+            Mode::Map if full_map && ui.available_height() >= 314. => map(ui, &state.nav, entry),
             Mode::Map => compact_map(ui, &state.nav, entry),
             Mode::List => list(ui, &state.nav, entry, &mut state.filter),
             Mode::Path => path(
@@ -606,7 +612,13 @@ fn hero(ui: &Ui, rect: egui::Rect, e: &Entry) -> Option<Pick> {
         if action(ui, button, "Путь потока", "trace", palette().accent) {
             return Some(Pick::Trace(page, arrow));
         }
-    } else if action(ui, button, "Открыть в редакторе", "open", palette().accent) {
+    } else if action(
+        ui,
+        button,
+        "Открыть в редакторе   F4",
+        "open",
+        palette().accent,
+    ) {
         return Some(Pick::Open(e.target));
     }
     None

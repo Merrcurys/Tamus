@@ -541,11 +541,12 @@ mod tests {
                         ..Default::default()
                     },
                     |ctx| {
-                        let modal = egui::Modal::new("guide-test".into()).show(ctx, |ui| {
-                            ui.set_width(420.);
-                            ui.style_mut().spacing.item_spacing.y = 9.;
-                            assert!(guide.show(ui));
-                        });
+                        let modal = crate::desktop::theme::dialog_surface(ctx, "guide-test".into())
+                            .show(ctx, |ui| {
+                                ui.set_width(420.);
+                                ui.style_mut().spacing.item_spacing.y = 9.;
+                                assert!(guide.show(ui));
+                            });
                         bounds = modal.response.rect;
                     },
                 );

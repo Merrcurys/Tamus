@@ -1086,6 +1086,7 @@ impl Editor {
         let nested = self.catalog.nested;
         ui.horizontal_wrapped(|ui| {
             ui.heading("Классификаторы");
+            ui.add_space(6.);
             if nested.is_none()
                 && !groups.is_empty()
                 && combo(ui, "catalog", &mut self.catalog.q, &groups, 225.)
@@ -1496,11 +1497,16 @@ impl Editor {
                 pick_unlinked = self.catalog.review_menu(ui);
             }
             let filtering = !self.catalog.filter.is_empty();
+            if ui.available_width() < 160. {
+                ui.end_row();
+            }
+            let filter_width = ui.available_width().clamp(150., 260.);
             if ui
                 .add(
                     TextEdit::singleline(&mut self.catalog.filter)
-                        .hint_text("Фильтр")
-                        .desired_width(140.),
+                        .hint_text("Поиск по таблице")
+                        .margin(egui::Margin::symmetric(8, 5))
+                        .desired_width(filter_width - 16.),
                 )
                 .changed()
                 && filtering
@@ -1529,7 +1535,7 @@ impl Editor {
             nested.is_none() && self.catalog.grouping.summary(ui, db, q, grouped.as_deref());
         if grouped.is_none() {
             ui.label(subtle(format!(
-                "Строк {}     Нажмите на ячейку для редактирования или на заголовок для настройки",
+                "Строк {}    ·    Ячейка — редактировать, заголовок — настроить столбец",
                 rows.len()
             )));
         }
@@ -1794,11 +1800,16 @@ impl Editor {
             }
         });
         if options.is_empty() {
-            ui.add_space(15.);
-            ui.label("Матрица показывает связи между двумя классификаторами.");
-            ui.label(subtle(
-                "Создайте атрибут «Матричная проекция» и укажите классификатор столбцов.",
-            ));
+            empty_workspace(
+                ui,
+                Glyph::Matrix,
+                "Свяжите два классификатора",
+                if groups.is_empty() {
+                    "Сначала добавьте классификаторы для строк и столбцов."
+                } else {
+                    "Нажмите «+ Матрица», выберите строки и укажите классификатор столбцов."
+                },
+            );
             return;
         }
         ui.horizontal_wrapped(|ui| {

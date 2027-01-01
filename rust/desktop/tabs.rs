@@ -481,7 +481,7 @@ impl Button {
         let mut action = None;
         egui::Frame::NONE
             .fill(fill)
-            .corner_radius(14)
+            .corner_radius(9)
             .inner_margin(egui::Margin::symmetric(5, 2))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -537,13 +537,14 @@ impl Button {
                             ui.close();
                         }
                     });
-                    let button =
-                        egui::Button::new(RichText::new("×").size(17.).color(palette().muted))
-                            .frame(false);
-                    if ui
-                        .add(button)
-                        .on_hover_text(format!("{close} · {}", self.name))
-                        .clicked()
+                    if sized_tool(
+                        ui,
+                        Glyph::Close,
+                        &format!("{close} · {}", self.name),
+                        false,
+                        24.,
+                    )
+                    .clicked()
                     {
                         action = Some(Action::Close(id, self.group));
                     }

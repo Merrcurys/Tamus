@@ -134,7 +134,16 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                 #[cfg(feature = "screenshot")]
                 if let Ok(view) = std::env::var("TAMUS_TEST_VIEW") {
                     match view.as_str() {
+                        "new-model"=>app.dialog=Some(Dialog::Model{create:true,name:String::new(),notation:Notation::Idef0,parent:-1}),
+                        "block-properties" | "grid-block" => {
+                            if view=="grid-block"{app.prefs.grid=true;}
+                            if let Some(id) = app.doc.page().and_then(|p| p.blocks.first()).map(|b| b.id) {
+                                app.doc.select(Some(Selection::Block(id)));
+                                app.open_properties();
+                            }
+                        }
                         "chat-side" => app.chat.docked=true,
+                        "chat-demo"=>{app.test_assistant("assistant");app.switch(View::Diagram);app.chat.docked=true;},
                         "console" =>app.test_console(),
                         "debugger" | "debug-stack" | "debug-start" =>app.test_debugger(&view),
                         "about" => app.dialog=Some(Dialog::About),
@@ -370,7 +379,6 @@ struct Editor {
     report: reports::ReportUi,
     charts: charts::ChartUi,
     home_filter: String,
-    library: start::Library,
     tree_filter: String,
     tree_focus: Option<Id>,
     finder: find::Finder,
@@ -422,7 +430,6 @@ impl Editor {
             report: Default::default(),
             charts: Default::default(),
             home_filter: String::new(),
-            library: start::Library::Recent,
             tree_filter: String::new(),
             tree_focus: None,
             finder: Default::default(),
@@ -1413,6 +1420,11 @@ impl eframe::App for Editor {
                     assert_eq!(self.view, View::Chat);
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("updates") {
                     assert!(matches!(self.dialog, Some(Dialog::Update)));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("new-model") {
+                    assert!(matches!(
+                        self.dialog,
+                        Some(Dialog::Model { create: true, .. })
+                    ));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("about") {
                     assert!(matches!(self.dialog, Some(Dialog::About)));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("report-table") {
@@ -1857,17 +1869,39 @@ mod tests {
     }
 
     #[test]
-    fn small_home_switches_sections_and_opens_the_first_example() {
+    fn small_home_shows_examples_without_navigation() {
         let mut app = Editor::new(Preferences::default());
         let mut window = test_window::Window::new(&mut app, vec2(820., 560.));
-        window.click(&mut app, "Закреплённые");
-        assert!(app.library == start::Library::Pinned);
-        window.accessible_button(&mut app, "Примеры");
-        assert!(app.library == start::Library::Examples);
-        assert!(window.shows("Обработка заказа"));
-        window.click(&mut app, "Недавние");
+        for label in [
+            "Создать проект",
+            "Открыть файл",
+            "Обработка заказа",
+            "Служба поддержки",
+            "Матрица ролей",
+            "Стоимость тиража",
+        ] {
+            assert!(window.shows(label), "{label}");
+        }
         window.accessible_button(&mut app, "Обработка заказа");
         assert_eq!(app.view, View::Diagram);
+    }
+
+    #[test]
+    fn home_search_filters_files_but_keeps_examples_and_can_reset() {
+        let mut app = Editor::new(Preferences::default());
+        app.prefs.pinned.push("plan.tamus".into());
+        app.prefs.recent.push("sample.rsf".into());
+        app.home_filter = "SAMPLE".into();
+        let mut window = test_window::Window::new(&mut app, vec2(820., 560.));
+        assert!(window.shows("sample.rsf") && !window.shows("plan.tamus"));
+        assert!(window.shows("Обработка заказа"));
+        app.home_filter = "unknown".into();
+        window.redraw(&mut app);
+        assert!(window.shows("Проекты не найдены"));
+        window.click(&mut app, "Сбросить поиск");
+        window.redraw(&mut app);
+        assert!(window.shows("Закреплённые") && window.shows("Недавние"));
+        assert!(window.shows("plan.tamus") && window.shows("sample.rsf"));
     }
 
     #[test]
@@ -1881,8 +1915,6 @@ mod tests {
         ] {
             let mut app = Editor::new(Preferences::default());
             let mut window = test_window::Window::new(&mut app, vec2(1280., 800.));
-            window.accessible_button(&mut app, "Примеры");
-            assert!(app.library == start::Library::Examples);
             window.accessible_button(&mut app, ex.title());
             assert_eq!(app.view, view, "{ex:?}");
             assert!(app.file.is_none() && !app.doc.dirty());

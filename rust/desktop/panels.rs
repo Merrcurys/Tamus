@@ -33,19 +33,19 @@ pub(super) fn submenu(ui: &mut Ui, name: &str, icon: Glyph, contents: impl FnOnc
 fn panel(color: Color, x: i8, y: i8) -> Frame {
     Frame::NONE
         .fill(color)
-        .corner_radius(18.)
+        .corner_radius(15.)
         .shadow(egui::epaint::Shadow {
             offset: [0, 2],
-            blur: 8,
+            blur: 5,
             spread: 0,
-            color: Color::from_black_alpha(if palette().dark { 55 } else { 18 }),
+            color: Color::from_black_alpha(if palette().dark { 36 } else { 12 }),
         })
         .inner_margin(Margin::symmetric(x, y))
         .stroke(Stroke::new(1_f32, palette().line))
 }
 fn capsule(ui: &mut Ui, buttons: impl FnOnce(&mut Ui)) {
     panel(palette().paper, 5, 5)
-        .corner_radius(22.)
+        .corner_radius(14.)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.;
@@ -360,6 +360,8 @@ impl Editor {
         }
     }
     fn model_menu(&mut self, ui: &mut Ui) {
+        ui.set_min_width(265.);
+        ui.spacing_mut().item_spacing.y = 3.;
         if menu(ui, "Добавить модель…", "", true) {
             self.dialog = Some(Dialog::model(false));
         }
@@ -452,6 +454,7 @@ impl Editor {
                 self.result(result);
             }
         });
+        ui.separator();
         if menu(ui, "Потоки проекта…", "", true) {
             self.open_register();
         }
@@ -497,6 +500,7 @@ impl Editor {
         if menu(ui, "Проверить проект", "", true) {
             self.switch(View::Issues);
         }
+        ui.separator();
         submenu(ui, "Разделы проекта", Glyph::Matrix, |ui| {
             if menu(ui, "Чат с ИИ", "", true) {
                 self.switch(View::Chat);
@@ -510,6 +514,13 @@ impl Editor {
             if menu(ui, "Матрицы", "", true) {
                 self.switch(View::Matrix);
             }
+            if menu(ui, "Отчёты", "", true) {
+                self.switch(View::Reports);
+            }
+            if menu(ui, "Графики", "", true) {
+                self.switch(View::Charts);
+            }
+            ui.separator();
             if menu(
                 ui,
                 "Ответственные по механизмам…",
@@ -530,12 +541,6 @@ impl Editor {
                 self.open_module(None);
             }
         });
-        if menu(ui, "Отчёты", "", true) {
-            self.switch(View::Reports);
-        }
-        if menu(ui, "Графики", "", true) {
-            self.switch(View::Charts);
-        }
     }
     pub(super) fn top(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
@@ -848,7 +853,7 @@ let mut keys=self.prefs.ramus_keys;
         }
         ui.spacing_mut().item_spacing.y = 3.;
         ui.horizontal(|ui| {
-            ui.label(bold("Проект", 16.));
+            ui.label(bold("Проект", 17.));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if tool(ui, Glyph::Plus, "Добавить модель", false).clicked() {
                     self.dialog = Some(Dialog::model(false));
@@ -864,10 +869,7 @@ let mut keys=self.prefs.ramus_keys;
             (View::Navigator, Glyph::Links, "Навигатор"),
         ];
         let current = sections.iter().find(|(view, _, _)| self.view == *view);
-        if let Some((_, _, name)) = current {
-            ui.label(bold(*name, 14.).color(palette().accent));
-        }
-        ui.add_space(3.);
+        ui.add_space(2.);
         ui.horizontal(|ui| {
             let count = sections.len() as f32;
             let width = ui.available_width();
@@ -886,7 +888,12 @@ let mut keys=self.prefs.ramus_keys;
                 }
             }
         });
-        ui.add_space(9.);
+        ui.add_space(4.);
+        ui.separator();
+        if let Some((_, _, name)) = current {
+            ui.label(bold(*name, 14.));
+            ui.add_space(3.);
+        }
         if self.view == View::Chat {
             self.chat.sidebar(ui);
             return;
@@ -896,11 +903,46 @@ let mut keys=self.prefs.ramus_keys;
             return;
         }
         compact_corners(ui);
-        ui.add(
+        let right = if self.tree_filter.is_empty() { 6 } else { 26 };
+        let field = ui.add(
             egui::TextEdit::singleline(&mut self.tree_filter)
                 .hint_text("Фильтр по дереву")
+                .margin(Margin {
+                    left: 28,
+                    right,
+                    top: 6,
+                    bottom: 6,
+                })
                 .desired_width(f32::INFINITY),
         );
+        let icon = egui::Rect::from_center_size(
+            field.rect.left_center() + vec2(14., 0.),
+            Vec2::splat(16.),
+        );
+        glyph(
+            ui.painter(),
+            icon,
+            if field.has_focus() {
+                palette().accent
+            } else {
+                palette().muted
+            },
+            Glyph::Search,
+        );
+        if !self.tree_filter.is_empty() {
+            let clear = egui::Rect::from_center_size(
+                field.rect.right_center() - vec2(13., 0.),
+                Vec2::splat(22.),
+            );
+            if ui
+                .put(clear, egui::Button::new("×").frame(false))
+                .on_hover_text("Сбросить фильтр")
+                .clicked()
+            {
+                self.tree_filter.clear();
+                field.request_focus();
+            }
+        }
         if self.view == View::Reports {
             self.report_tree_header(ui);
         }
@@ -1326,31 +1368,32 @@ let mut keys=self.prefs.ramus_keys;
         }
         let room = ctx.available_rect();
         if self.chat.docked && self.view == View::Diagram {
-            SidePanel::right("chat-side")
-                .resizable(true)
-                .default_width(430.)
-                .width_range(340. ..=(room.width() * 0.55).max(340.))
-                .show_separator_line(false)
-                .frame(panel(palette().paper, 12, 10).outer_margin(Margin::symmetric(7, 3)))
-                .show(ctx, |ui| {
+            quiet_side(
+                ctx,
+                SidePanel::right("chat-side")
+                    .resizable(true)
+                    .default_width(430.)
+                    .width_range(340. ..=(room.width() * 0.55).max(340.))
+                    .show_separator_line(false)
+                    .frame(panel(palette().paper, 12, 10).outer_margin(Margin::symmetric(7, 3))),
+                |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(bold("Чат с ИИ", 16.));
+                        ui.label(bold("Чат с ИИ", 17.));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.button("×").on_hover_text("Закрыть чат").clicked() {
+                            ui.spacing_mut().item_spacing.x = 6.;
+                            if tool(ui, Glyph::Close, "Закрыть чат", false).clicked() {
                                 self.chat.docked = false;
                             }
-                            if ui
-                                .button("Развернуть")
-                                .on_hover_text("История чатов и настройки")
-                                .clicked()
-                            {
+                            if tool(ui, Glyph::Maximize, "Развернуть", false).clicked() {
                                 self.switch(View::Chat);
                             }
+                            self.chat.chat_actions(ui, &self.prefs);
                         });
                     });
                     ui.separator();
                     self.chat_view(ui);
-                });
+                },
+            );
         }
         self.docked_panes(ctx);
         let margin = if self.view == View::Diagram { 0 } else { 18 };
@@ -1378,4 +1421,19 @@ let mut keys=self.prefs.ramus_keys;
             });
         self.free_panes(ctx, room);
     }
+}
+
+// SidePanel paints its resize line with the parent UI's foreground stroke.
+// Keep the resize hit area and cursor, restoring normal strokes for the contents.
+fn quiet_side(ctx: &Context, panel: SidePanel, body: impl FnOnce(&mut Ui)) {
+    let style = ctx.style();
+    ctx.style_mut(|s| {
+        s.visuals.widgets.hovered.fg_stroke = egui::Stroke::NONE;
+        s.visuals.widgets.active.fg_stroke = egui::Stroke::NONE;
+    });
+    panel.show(ctx, |ui| {
+        ctx.set_style(style.clone());
+        ui.set_style(style);
+        body(ui);
+    });
 }

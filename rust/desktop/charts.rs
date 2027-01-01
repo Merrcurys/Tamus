@@ -620,6 +620,7 @@ impl Editor {
         let count = list.iter().filter(|e| !e.set).count();
         ui.horizontal_wrapped(|ui| {
             ui.heading("Графики");
+            ui.add_space(6.);
             if ui
                 .add_enabled_ui(q.is_some(), |ui| primary(ui, "+  График"))
                 .inner
@@ -628,10 +629,11 @@ impl Editor {
             {
                 self.new_chart(q, None);
             }
-            if ui
-                .add_enabled(count > 0, egui::Button::new("+  Набор"))
-                .on_hover_text("Расположить несколько графиков на одном листе")
-                .clicked()
+            if count > 0
+                && ui
+                    .button("+  Набор")
+                    .on_hover_text("Расположить несколько графиков на одном листе")
+                    .clicked()
             {
                 let entries = chart::layout(
                     &list
@@ -657,13 +659,22 @@ impl Editor {
         });
         if list.is_empty() {
             self.charts = Default::default();
-            ui.add_space(28.);
-            ui.label(bold("Постройте первый график", 18.));
-            ui.label("Выберите названия категорий и один или несколько числовых показателей.");
-            ui.label(subtle("Можно начать с таблицы Excel или CSV. Для кругового графика нужен один показатель."));
-            if ui.button("К классификаторам").clicked() {
-                self.switch(View::Catalog);
-            }
+            empty_workspace(
+                ui,
+                Glyph::Chart,
+                "Постройте первый график",
+                if q.is_some() {
+                    "Нажмите «+ График» и выберите категории и числовые показатели."
+                } else {
+                    "Создайте классификатор или импортируйте таблицу Excel или CSV."
+                },
+            );
+            ui.vertical_centered(|ui| {
+                ui.add_space(8.);
+                if ui.button("К классификаторам").clicked() {
+                    self.switch(View::Catalog);
+                }
+            });
             return;
         }
         let current = list

@@ -1,7 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 24 24">
-  <rect x="0" y="0" width="24" height="24" rx="6" fill="#1e5ac5"/>
-  <path d="M6 8 H18 M12 8 V18" stroke="white" stroke-width="2.6"/>
-  <circle cx="6" cy="8" r="2.6" fill="white"/>
-  <circle cx="18" cy="8" r="2.6" fill="white"/>
-  <circle cx="12" cy="18" r="2.6" fill="#62efc9"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 96 96">
+  <title>Tamus</title>
+  <rect width="96" height="96" rx="24" fill="#204FD4"/>
+  <path fill="#fff" d="M17 25Q17 21 21 21H77Q81 21 81 25V30Q81 37 74 37H64Q56 37 56 45V51H40V45Q40 37 32 37H24Q17 37 17 30Z"/>
+  <circle cx="48" cy="68" r="11" fill="#69F5CB"/>
 </svg>

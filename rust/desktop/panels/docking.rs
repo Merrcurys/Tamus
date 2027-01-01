@@ -256,24 +256,27 @@ impl Editor {
         } else {
             SidePanel::right(id)
         };
-        area.resizable(true)
-            .default_width(if self.compact { small } else { normal })
-            .width_range(
-                (if grouped { 244. } else { min })..=if self.compact { narrow } else { max },
-            )
-            .show_separator_line(false)
-            .frame(panel(palette().paper, x, y).outer_margin(Margin {
-                left: if side == Dock::Left { 9 } else { 4 },
-                right: if side == Dock::Left { 4 } else { 9 },
-                top: 3,
-                bottom: 3,
-            }))
-            .show(ctx, |ui| {
+        super::quiet_side(
+            ctx,
+            area.resizable(true)
+                .default_width(if self.compact { small } else { normal })
+                .width_range(
+                    (if grouped { 244. } else { min })..=if self.compact { narrow } else { max },
+                )
+                .show_separator_line(false)
+                .frame(panel(palette().paper, x, y).outer_margin(Margin {
+                    left: if side == Dock::Left { 9 } else { 4 },
+                    right: if side == Dock::Left { 4 } else { 9 },
+                    top: 3,
+                    bottom: 3,
+                })),
+            |ui| {
                 if layout.classic {
                     self.dock_header(ui, p, grouped);
                 }
                 self.pane_contents(ui, p);
-            });
+            },
+        );
     }
     fn floating_pane(&mut self, ctx: &Context, p: Pane, room: Area) {
         let mut open = true;

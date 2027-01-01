@@ -64,6 +64,8 @@ enum Entry {
         calls: usize,
     },
     Info(String),
+    Action(String),
+    Progress(String),
     Error(String),
 }
 
@@ -108,7 +110,7 @@ impl Thread {
         let history: Vec<_> = self
             .entries
             .iter()
-            .filter(|e| !matches!(e, Entry::Info(_)))
+            .filter(|e| !matches!(e, Entry::Info(_) | Entry::Action(_) | Entry::Progress(_)))
             .collect();
         for pair in history.windows(2).rev() {
             if let [Entry::User(a), Entry::Assistant { text: b, .. }] = pair {
@@ -424,16 +426,16 @@ impl Chat {
                 match w.events.try_recv() {
                     Ok(Event::Progress(mut event)) => {
                         if event.request != w.progress.request {
-                            self.active.entries.push(Entry::Info(format!(
+                            self.active.entries.push(Entry::Progress(format!(
                                 "Шаг {} · Запрос к модели",
                                 event.request
                             )));
                         }
                         if let Some(note) = event.note.take() {
-                            self.active.entries.push(Entry::Info(note));
+                            self.active.entries.push(Entry::Progress(note));
                         }
                         if let Some(action) = &event.action {
-                            self.active.entries.push(Entry::Info(format!(
+                            self.active.entries.push(Entry::Action(format!(
                                 "Шаг {} · Действие {} · {}",
                                 event.request,
                                 event.calls,
@@ -495,7 +497,7 @@ impl Chat {
                             }
                             Err(e) => format!("Команда не выполнена · {e}"),
                         };
-                        self.active.entries.push(Entry::Info(message));
+                        self.active.entries.push(Entry::Progress(message));
                         let _ = reply.send(result);
                         ctx.request_repaint();
                         break None;
@@ -638,6 +640,10 @@ impl Editor {
         self.chat.active.entries.push(Entry::User(
             "Построй DFD приёма заявок. Клиент отправляет заявку и получает ответ.".into(),
         ));
+        self.chat
+            .active
+            .entries
+            .push(Entry::Action("Шаг 1 · Действие 1 · Просмотр листа".into()));
         let usage = Usage {
             input: 562,
             output: 174,

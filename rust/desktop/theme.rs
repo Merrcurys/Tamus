@@ -267,6 +267,8 @@ pub enum Glyph {
     Tree,
     Up,
     Down,
+    Maximize,
+    Close,
     Robot,
     Github,
     Settings,
@@ -325,26 +327,30 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
             line(&[(7., 20.), (17., 20.)]);
         }
         Logo => {
-            p.rect_filled(r, r.width() / 4., LIGHT.accent);
-            p.line_segment(
-                [pt(6., 8.), pt(18., 8.)],
-                Stroke::new(2.6 * scale, LIGHT.paper),
+            // Share the window artwork across themes and rasterize once per display size.
+            let ctx = p.ctx();
+            let side = (r.width() * ctx.pixels_per_point())
+                .round()
+                .clamp(16., 256.) as usize;
+            let key = egui::Id::new(("tamus-logo", side));
+            let texture = ctx
+                .data(|d| d.get_temp::<egui::TextureHandle>(key))
+                .unwrap_or_else(|| {
+                    let pix = render::pixmap(ICON_SVG, side as f32 / 256.).expect("embedded icon");
+                    let image = egui::ColorImage::from_rgba_premultiplied(
+                        [pix.width() as usize, pix.height() as usize],
+                        pix.data(),
+                    );
+                    let handle = ctx.load_texture("Tamus", image, egui::TextureOptions::LINEAR);
+                    ctx.data_mut(|d| d.insert_temp(key, handle.clone()));
+                    handle
+                });
+            p.image(
+                texture.id(),
+                r,
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                Color::WHITE,
             );
-            p.line_segment(
-                [pt(12., 8.), pt(12., 18.)],
-                Stroke::new(2.6 * scale, LIGHT.paper),
-            );
-            for (x, y) in [(6., 8.), (18., 8.), (12., 18.)] {
-                p.circle_filled(
-                    pt(x, y),
-                    2.6 * scale,
-                    if y > 14. {
-                        Color::from_rgb(98, 239, 201)
-                    } else {
-                        LIGHT.paper
-                    },
-                );
-            }
         }
         Links => {
             for (x, y) in [(5., 5.), (19., 5.), (5., 19.), (19., 19.)] {
@@ -475,17 +481,25 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
             line(&[(4., 12.), (12., 20.), (20., 12.)]);
             line(&[(12., 20.), (12., 3.)]);
         }
+        Close => {
+            line(&[(6., 6.), (18., 18.)]);
+            line(&[(6., 18.), (18., 6.)]);
+        }
+        Maximize => {
+            line(&[(13., 4.), (20., 4.), (20., 11.)]);
+            line(&[(20., 4.), (13., 11.)]);
+            line(&[(4., 13.), (4., 20.), (11., 20.)]);
+            line(&[(4., 20.), (11., 13.)]);
+        }
         Robot => {
-            p.rect_stroke(rect(3., 6., 18., 15.), 4., pen, StrokeKind::Middle);
-            line(&[(12., 6.), (12., 2.)]);
-            p.circle_filled(pt(12., 2.), 1.6 * scale, c);
-            for x in [8., 16.] {
-                line(&[(x, 11.), (x, 14.)]);
+            // A rounded visor with a short speech tail.
+            p.rect_stroke(rect(2., 6., 20., 14.), 6. * scale, pen, StrokeKind::Middle);
+            for x in [9., 15.] {
+                p.rect_filled(rect(x - 1.25, 10.5, 2.5, 5.), 1.25 * scale, c);
             }
-            for x in [0.8, 23.2] {
-                line(&[(x, 11.), (x, 16.)]);
-            }
-            line(&[(10., 17.), (14., 17.)]);
+            line(&[(12., 6.), (12., 3.)]);
+            p.circle_filled(pt(12., 2.5), 1.8 * scale, c);
+            line(&[(11., 20.), (7., 23.), (7., 20.)]);
         }
         Github => {
             p.circle_filled(pt(12., 12.), 11. * scale, c);
@@ -612,6 +626,18 @@ pub fn glyph(p: &egui::Painter, r: Rect, c: Color, g: Glyph) {
     }
 }
 
+pub fn empty_workspace(ui: &mut Ui, icon: Glyph, title: &str, hint: &str) {
+    ui.separator();
+    ui.add_space((ui.available_height() * 0.22).clamp(8., 145.));
+    ui.vertical_centered(|ui| {
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(44.), egui::Sense::hover());
+        glyph(ui.painter(), r, palette().accent, icon);
+        ui.add_space(8.);
+        ui.label(bold(title, 18.));
+        ui.label(subtle(hint));
+    });
+}
+
 pub fn compact_corners(ui: &mut Ui) {
     let w = &mut ui.visuals_mut().widgets;
     for v in [
@@ -646,14 +672,26 @@ pub fn tool(ui: &mut Ui, g: Glyph, help: &str, active: bool) -> egui::Response {
 pub fn sized_tool(ui: &mut Ui, g: Glyph, help: &str, active: bool, size: f32) -> egui::Response {
     let (r, response) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::click());
     let hover = response.hovered() || response.has_focus();
-    let fill = if active {
-        solid_accent()
-    } else if hover {
-        palette().select
-    } else {
-        palette().base
-    };
-    ui.painter().circle_filled(r.center(), size / 2., fill);
+    let radius = (size * 0.26).min(8.);
+    if active || hover {
+        ui.painter().rect_filled(
+            r,
+            radius,
+            if active {
+                solid_accent()
+            } else {
+                palette().select
+            },
+        );
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            r.expand(1.),
+            radius,
+            Stroke::new(1.5_f32, palette().accent),
+            egui::StrokeKind::Inside,
+        );
+    }
     let col = if active {
         Color::WHITE
     } else if hover {
@@ -661,7 +699,7 @@ pub fn sized_tool(ui: &mut Ui, g: Glyph, help: &str, active: bool, size: f32) ->
     } else {
         palette().ink
     };
-    glyph(ui.painter(), r.shrink(5.), col, g);
+    glyph(ui.painter(), r.shrink((size / 6.).min(5.)), col, g);
     response.widget_info(|| {
         let label = help.lines().next().unwrap_or(help);
         if active {
@@ -872,4 +910,23 @@ impl super::Editor {
             self.toggle_theme(ui.ctx());
         }
     }
+}
+
+pub(super) fn dialog_surface(ctx: &egui::Context, id: egui::Id) -> egui::Modal {
+    let frame = egui::Frame::window(&ctx.style())
+        .inner_margin(egui::Margin::symmetric(22, 18))
+        .corner_radius(12)
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 8],
+            blur: 28,
+            spread: 0,
+            color: Color::from_black_alpha(54),
+        });
+    egui::Modal::new(id)
+        .frame(frame)
+        .backdrop_color(Color::from_black_alpha(if ctx.style().visuals.dark_mode {
+            146
+        } else {
+            76
+        }))
 }

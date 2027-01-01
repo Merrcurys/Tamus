@@ -47,10 +47,10 @@ fn editor_tab_mcp_request_to_review_edit_and_undo() {
     assert!(!w.shows("Схема с ИИ"));
     w.accessible_button(&mut app, "Чат с ИИ");
     assert!(app.chat.docked && app.view == View::Diagram);
-    w.click(&mut app, "Развернуть");
+    w.accessible_button(&mut app, "Развернуть");
     assert_eq!(app.view, View::Chat);
-    w.click(&mut app, "Агент MCP");
-    w.click(&mut app, "Подключение MCP");
+    w.click(&mut app, "MCP");
+    w.accessible_button(&mut app, "Подключение MCP");
     w.click(&mut app, "Скопировать конфигурацию");
     let json: Value = serde_json::from_str(w.copied.last().unwrap()).unwrap();
     let config = &json["mcpServers"]["tamus"];
@@ -63,7 +63,7 @@ fn editor_tab_mcp_request_to_review_edit_and_undo() {
     assert!(app.chat.active.share);
     app.chat.active.input = "Укажи новое имя автора и статус".to_owned();
     w.redraw(&mut app);
-    w.click(&mut app, "Отправить");
+    w.accessible_button(&mut app, "Отправить");
     assert!(app.chat.busy());
     let req = &agent(&dir, Some(&channel), &[("get_chat_request", json!({}))])[0];
     assert_eq!(req["attached"], true);
@@ -86,7 +86,7 @@ fn editor_tab_mcp_request_to_review_edit_and_undo() {
     assert_eq!(app.doc.page().unwrap().author, before);
     app.chat.active.input = "Ещё укажи статус «Рекомендовано»".to_owned();
     w.redraw(&mut app);
-    w.click(&mut app, "Уточнить");
+    w.accessible_button(&mut app, "Уточнить");
     assert!(app.chat.busy());
     let progress = agent(
         &dir,
@@ -136,7 +136,7 @@ fn autonomous_mcp_inbox_can_be_rejected_or_added_in_one_action() {
     let count = app.project().models.len();
     let mut w = Window::new(&mut app, vec2(1100., 745.));
     w.submenu(&mut app, "Модель", "Разделы проекта", "Чат с ИИ");
-    w.click(&mut app, "Агент MCP");
+    w.click(&mut app, "MCP");
     w.click(&mut app, "Настроить MCP");
     agent(&dir, None, &[("propose_diagram", sample_plan())]);
     w.click(&mut app, "Обновить список");
@@ -144,7 +144,7 @@ fn autonomous_mcp_inbox_can_be_rejected_or_added_in_one_action() {
     assert!(w.shows("Приём заявок"));
     w.click(&mut app, "Отклонить");
     assert_eq!(app.project().models.len(), count);
-    w.click(&mut app, "Подключение MCP");
+    w.accessible_button(&mut app, "Подключение MCP");
     w.click(&mut app, "Предпросмотр");
     assert_eq!(app.project().models.len(), count);
     w.click(&mut app, "Добавить модель");
@@ -162,7 +162,7 @@ fn provider_profiles_keep_keys_and_conversations_out_of_preferences() {
     let mut w = Window::new(&mut app, vec2(1290., 905.));
     w.accessible_button(&mut app, "Чат с ИИ");
     assert!(app.chat.docked && app.view == View::Diagram);
-    w.click(&mut app, "Развернуть");
+    w.accessible_button(&mut app, "Развернуть");
     w.click(&mut app, "Подключить провайдера");
     w.click(&mut app, "Ollama");
     w.click(&mut app, "Можно оставить пустым для локальных моделей");
@@ -190,7 +190,7 @@ fn provider_profiles_keep_keys_and_conversations_out_of_preferences() {
         other.base_url = "http://localhost:9999".into();
         assert!(credentials::load(&prefs, &other).unwrap().is_none());
     }
-    w.click(&mut app, "Провайдеры");
+    w.accessible_button(&mut app, "Провайдеры");
     w.click(&mut app, "Удалить");
     w.click(&mut app, "Подтвердить удаление");
     assert!(app.prefs.providers.is_empty() && app.chat.keys.is_empty());
@@ -229,7 +229,15 @@ fn normal_messages_are_horizontal_in_light_and_dark_chat() {
             })),
             usage,
         );
-        let window = Window::new(&mut app, size);
+        app.chat.active.entries.insert(
+            1,
+            Entry::Action("Шаг 1 · Действие 1 · Просмотр листа".into()),
+        );
+        let mut window = Window::new(&mut app, size);
+        assert!(!window.shows("Просмотр листа"));
+        window.click(&mut app, "Действия  ·  1");
+        window.redraw(&mut app);
+        assert!(window.shows("Просмотр листа"));
         let q = window
             .text_bounds(question)
             .expect("В чате должен быть виден вопрос");
@@ -240,8 +248,10 @@ fn normal_messages_are_horizontal_in_light_and_dark_chat() {
             q.width() > 250. && a.width() > 320. && a.height() < 105. && a.top() > q.bottom(),
             "{q:?} / {a:?}"
         );
-        assert!(window.shows("Токены  736") && window.shows("Вызовы функций  1"));
-        assert!(window.shows("Токены рассуждения  32"));
+        assert!(!window.shows("Вызовы функций"));
+        window.click(&mut app, "Токены  736");
+        assert!(window.shows("Вызовы функций") && window.shows("1"));
+        assert!(window.shows("Токены рассуждения") && window.shows("32"));
     }
 }
 
@@ -260,7 +270,7 @@ fn switching_provider_does_not_forward_history_and_project_switch_disposes_mcp_c
     chat.active
         .entries
         .push(Entry::User("Первый запрос".into()));
-    chat.active.entries.push(Entry::Info("Шаг 1".into()));
+    chat.active.entries.push(Entry::Action("Шаг 1".into()));
     chat.active.entries.push(Entry::Assistant {
         label: "Модель".into(),
         text: "Конфиденциальный ответ".into(),
@@ -351,10 +361,7 @@ fn chat_api_button_sends_to_local_provider_and_applies_confirmed_functions() {
     let mut w = Window::new(&mut app, vec2(1220., 850.));
     w.accessible_button(&mut app, "Чат с ИИ");
     assert!(app.chat.docked && app.view == View::Diagram);
-    w.click(
-        &mut app,
-        "Опишите задачу…    Shift + Enter для новой строки",
-    );
+    w.click(&mut app, "Опишите задачу…");
     w.text(&mut app, "Создать схему");
     assert_eq!(app.chat.active.input, "Создать схему");
     assert_eq!(app.view, View::Diagram);
@@ -364,7 +371,7 @@ fn chat_api_button_sends_to_local_provider_and_applies_confirmed_functions() {
         w.redraw(&mut app);
     }
     w.redraw(&mut app);
-    w.click(&mut app, "Развернуть");
+    w.accessible_button(&mut app, "Развернуть");
     assert!(w.shows("Черновик подготовлен") && w.shows("Токены  198"));
     responder.join().unwrap();
     assert_eq!(app.project().models.len(), count);
@@ -381,8 +388,8 @@ fn no_preferences_directory_still_has_a_private_temporary_mcp_connection() {
     app.request(Request::Demo);
     app.switch(View::Chat);
     let mut w = Window::new(&mut app, vec2(1024., 720.));
-    w.click(&mut app, "Агент MCP");
-    w.click(&mut app, "Подключение MCP");
+    w.click(&mut app, "MCP");
+    w.accessible_button(&mut app, "Подключение MCP");
     assert!(!w.shows("Папка данных Tamus недоступна"));
     w.click(&mut app, "Скопировать конфигурацию");
     let channel = app.chat.channel.as_ref().unwrap().path().to_owned();
@@ -445,4 +452,19 @@ fn live_api_edits_the_open_sheet_before_the_final_reply_and_respects_undo() {
     assert!(result.try_recv().is_err());
     assert!(!app.chat.busy());
     assert!(app.doc.page().unwrap().blocks.is_empty());
+}
+
+#[test]
+fn layout_regression_docked_chat_controls_do_not_overlap() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut app = editing(tmp.path());
+    app.chat.docked = true;
+    app.chat.active.source = Source::Mcp;
+    let w = Window::new(&mut app, vec2(1080., 800.));
+    let mode = w.text_bounds("MCP").unwrap();
+    let setup = w.text_bounds("Чат").unwrap();
+    assert!(
+        !mode.expand(5.).intersects(setup.expand(5.)),
+        "{mode:?} {setup:?}"
+    );
 }
