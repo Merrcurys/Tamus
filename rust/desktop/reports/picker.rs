@@ -493,32 +493,34 @@ mod tests {
             picker.follow(ed.project(), "Выполняют").unwrap();
             picker.toggle("Ставка");
             for _ in 0..3 {
-                let _ = ctx.run(
-                    egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            vec2(820., 560.),
-                        )),
-                        ..Default::default()
-                    },
-                    |ctx| {
-                        let modal = egui::Modal::new("pick".into()).show(ctx, |ui| {
-                            ui.spacing_mut().item_spacing.y = 9.;
-                            ed.report_table_dialog(ui, &mut picker)
-                        });
-                        assert!(modal.inner);
-                        assert!(
-                            modal.response.rect.height() < 560.,
-                            "{:?}",
-                            modal.response.rect
-                        );
-                        assert!(
-                            modal.response.rect.width() < 820.,
-                            "{:?}",
-                            modal.response.rect
-                        );
-                    },
-                );
+                let _ =
+                    ctx.run(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                vec2(820., 560.),
+                            )),
+                            ..Default::default()
+                        },
+                        |ctx| {
+                            let modal = crate::desktop::theme::dialog_surface(ctx, "pick".into())
+                                .show(ctx, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 9.;
+                                    ed.report_table_dialog(ui, &mut picker)
+                                });
+                            assert!(modal.inner);
+                            assert!(
+                                modal.response.rect.height() < 560.,
+                                "{:?}",
+                                modal.response.rect
+                            );
+                            assert!(
+                                modal.response.rect.width() < 820.,
+                                "{:?}",
+                                modal.response.rect
+                            );
+                        },
+                    );
             }
         }
     }

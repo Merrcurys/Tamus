@@ -846,25 +846,33 @@ impl Editor {
             return;
         };
         let mut keep = true;
-        let modal=egui::Modal::new("dialog".into()).show(ctx,|ui|{
+        let modal=crate::desktop::theme::dialog_surface(ctx,"dialog".into()).show(ctx,|ui|{
             ui.set_width(420.);
             // A modal area remembers its *previous* size. A short progress
             // message or confirmation must not cap the next scroll area at
             // a single line when a larger form replaces it.
             ui.set_max_height((ctx.screen_rect().height()-40.).max(80.));
-            ui.style_mut().spacing.item_spacing.y=9.;
+            ui.spacing_mut().item_spacing=vec2(8.,10.);
+            ui.style_mut().text_styles.insert(egui::TextStyle::Heading,egui::FontId::proportional(20.));
+            ui.visuals_mut().widgets.inactive.corner_radius=5.into();
+            ui.visuals_mut().widgets.hovered.corner_radius=5.into();
+            ui.visuals_mut().widgets.active.corner_radius=5.into();
             match &mut dialog{
                 Dialog::Model{create,name,notation,parent}=>{
                     ui.heading(if *create{"Новый проект"}else{"Добавить модель"});
                     if !*create {organize::folder_picker(ui,self.project(),parent,None);}
-                    ui.label("Название модели");
+                    ui.label(subtle("Название модели"));
                     let field=ui.add(egui::TextEdit::singleline(name).hint_text("Например, обработка заказа").desired_width(f32::INFINITY));
                     if !ui.ctx().wants_keyboard_input(){field.request_focus();}
-                    ui.horizontal(|ui|{
-                        ui.label("Нотация");
-                        for n in [Notation::Idef0,Notation::Dfd,Notation::Dfds]{ui.selectable_value(notation,n,n.title());}
+                    ui.label(subtle("Нотация"));
+                    ui.columns(3,|cols|{
+                        for (ui,n) in cols.iter_mut().zip([Notation::Idef0,Notation::Dfd,Notation::Dfds]){
+                            if ui.add_sized([ui.available_width(),32.],egui::Button::new(n.title()).selected(*notation==n)).clicked(){*notation=n;}
+                        }
                     });
-                    ui.horizontal(|ui|{
+                    ui.add_space(4.);
+                    ui.separator();
+                    ui.allocate_ui_with_layout(vec2(ui.available_width(),32.),egui::Layout::right_to_left(egui::Align::Center),|ui|{
                         if primary(ui,"Создать").clicked()||ctx.input(|i|i.key_pressed(Key::Enter)){
                             let name=if name.trim().is_empty(){"Новая модель"}else{name.trim()};
                             if *create {self.request(Request::New(name.to_owned(),*notation));}
@@ -894,7 +902,7 @@ impl Editor {
                 Dialog::Confirm(request)=>{
                     ui.heading("Сохранить изменения?");
                     ui.label(format!("В проекте «{}» есть несохранённые изменения.",self.display_name()));
-                    ui.horizontal(|ui|{
+                    ui.allocate_ui_with_layout(vec2(ui.available_width(),32.),egui::Layout::right_to_left(egui::Align::Center),|ui|{
                         if primary(ui,"Сохранить").clicked(){
                             // With the fallback path modal the next action is
                             // deliberately deferred until a successful save.

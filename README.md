@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="packaging/tamus.png" width="104" height="104" alt="Логотип Tamus">
+  <img src="packaging/tamus.svg" width="104" height="104" alt="Логотип Tamus">
 </p>
 
 <h1 align="center">Tamus</h1>
@@ -18,7 +18,7 @@
 
 В **Tamus** можно описать процесс на одной схеме, разложить его на отдельные операции и проследить, как между ними передаются данные. Новые проекты сохраняются в **.tamus**. Проекты [Ramus](https://github.com/Vitaliy-Yakovchuk/ramus) можно открывать, редактировать и сохранять в исходном **.rsf**.
 
-![Лист A0 «Обработка заказа» со светлым фоном и белыми блоками в тёмном интерфейсе Tamus](docs/editor.png)
+![Декомпозиция заказа на листе A0 в светлой теме Tamus 0.5.0](docs/editor.png)
 
 ## Возможности
 
@@ -44,14 +44,14 @@
 
 ## Скачать Tamus
 
-[Релиз 0.4.0 и контрольные суммы](https://github.com/Merrcurys/Tamus/releases/tag/v0.4.0) · [Последняя версия](https://github.com/Merrcurys/Tamus/releases/latest)
+[Релиз 0.5.0 и контрольные суммы](https://github.com/Merrcurys/Tamus/releases/tag/v0.5.0) · [Последняя версия](https://github.com/Merrcurys/Tamus/releases/latest)
 
 | Система | Установка | Другие варианты |
 | --- | --- | --- |
-| Windows 10 и 11, Intel или AMD | [Установщик x64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-windows-x64-setup.exe) | [ZIP x64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-windows-x64.zip) |
-| Windows 11 на ARM | [Установщик ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-windows-arm64-setup.exe) | [ZIP ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-windows-arm64.zip) |
-| macOS 11 и новее | [Apple Silicon](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-macos-arm64.dmg) · [Intel](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-macos-x86_64.dmg) | [Универсальный DMG](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-macos-universal.dmg) |
-| Linux, glibc 2.35 и новее | [DEB x86_64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-linux-x86_64.deb) · [DEB ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-linux-aarch64.deb) | [TAR.GZ x86_64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-linux-x86_64.tar.gz) · [TAR.GZ ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.4.0/Tamus-0.4.0-linux-aarch64.tar.gz) |
+| Windows 10 и 11, Intel или AMD | [Установщик x64](https://github.com/Merrcurys/Tamus/releases/download/v0.5.0/Tamus-0.5.0-windows-x64-setup.exe) | [ZIP x64](https://github.com/Merrcurys/Tamus/releases/download/v0.5.0/Tamus-0.5.0-windows-x64.zip) |
+| Windows 11 на ARM | [Установщик ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.5.0/Tamus-0.5.0-windows-arm64-setup.exe) | [ZIP ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.5.0/Tamus-0.5.0-windows-arm64.zip) |
+| macOS 11 и новее | [Apple Silicon](https://github.com/Merrcurys/Tamus/releases/download/v0.5.0/Tamus-0.5.0-macos-arm64.dmg) · [Intel](https://github.com/Merrcurys/Tamus/releases/download/v0.5.0/Tamus-0.5.0-macos-x86_64.dmg) | [Универсальный DMG](https://github.com/Merrcurys/Tamus/releases/download/v0.5.0/Tamus-0.5.0-macos-universal.dmg) |
+| Linux, glibc 2.35 и новее | [DEB x86_64](https://github.com/Merrcurys/Tamus/releases/download/v0.5.0/Tamus-0.5.0-linux-x86_64.deb) · [DEB ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.5.0/Tamus-0.5.0-linux-aarch64.deb) | [TAR.GZ x86_64](https://github.com/Merrcurys/Tamus/releases/download/v0.5.0/Tamus-0.5.0-linux-x86_64.tar.gz) · [TAR.GZ ARM64](https://github.com/Merrcurys/Tamus/releases/download/v0.5.0/Tamus-0.5.0-linux-aarch64.tar.gz) |
 
 На macOS перетащите Tamus в «Программы». Сборки для Mac подписаны локально без нотариального заверения Apple. Для Windows пока нет подписи Authenticode. [Установка и ограничения](RUST.md#как-запустить) · [Проверка SHA-256](STATUS.md#пакеты-для-проверки).
 
@@ -71,10 +71,10 @@
 
 Откройте проект и нажмите на робота рядом с поиском. Чат откроется справа от диаграммы. Для доступа к истории нажмите **Развернуть**.
 
-- Для режима **Модель** в разделе **Провайдеры** укажите OpenAI Compatible, OpenAI Responses или Anthropic Messages. Введите адрес и ключ, загрузите список моделей и отметьте нужные. Для локального запуска есть настройки Ollama и LM Studio.
-- В режиме **Агент MCP** скопируйте конфигурацию из **Подключение MCP** в свой MCP-клиент. Внешний агент читает запросы через `get_chat_request` и присылает ответы через `reply_chat`. Для отдельной копии существующего проекта доступен `tamus mcp --project пример.tamus`.
+- На вкладке **Чат** нажмите шестерёнку **Провайдеры** и выберите OpenAI Compatible, OpenAI Responses или Anthropic Messages. Введите адрес и ключ, загрузите список моделей и отметьте нужные. Для локального запуска есть настройки Ollama и LM Studio.
+- На вкладке **MCP** скопируйте конфигурацию из **Подключение MCP** в свой MCP-клиент. Внешний агент читает запросы через `get_chat_request` и присылает ответы через `reply_chat`. Для отдельной копии существующего проекта доступен `tamus mcp --project пример.tamus`.
 
-Для изменения существующей схемы включите **Доступ к проекту**. Попросите создать дочерний лист, изменить оформление или заполнить рамку. В режиме **Модель** с доступом к проекту каждый успешный вызов сразу меняет открытый лист. Ход работы виден в чате. **Остановить** прекращает выполнение, Ctrl+Z отменяет последнее изменение. Сохраните файл вручную. В Windows кнопка **Сохранить провайдера** сохраняет API-ключ в Диспетчере учётных данных. На других платформах ключ действует до выхода. [Примеры, границы доступа и команды](RUST.md#чат-с-ии-и-mcp).
+Для изменения существующей схемы включите **Доступ к проекту**. Попросите создать дочерний лист, изменить оформление или заполнить рамку. На вкладке **Чат** с доступом к проекту каждый успешный вызов сразу меняет открытый лист. Чтобы увидеть шаги, раскройте **Действия** под запросом. **Остановить** прекращает выполнение, Ctrl+Z отменяет последнее изменение. Сохраните файл вручную. В Windows кнопка **Сохранить провайдера** сохраняет API-ключ в Диспетчере учётных данных. На других платформах ключ действует до выхода. [Примеры, границы доступа и команды](RUST.md#чат-с-ии-и-mcp).
 
 ### Попробовать на готовом проекте
 
@@ -90,15 +90,15 @@
 
 **1. Выберите модели.** На снимках показан пример настройки. Доступные модели и поддержка рассуждений зависят от провайдера.
 
-![Выбор моделей и режима рассуждения](docs/chat-030/providers.png)
+![Выбор моделей и режима рассуждения](docs/chat-050/providers.png)
 
-**2. Опишите задачу.** Под ответом видны расход токенов и количество вызовов функций. При включённом доступе к проекту следите за изменениями на диаграмме и в журнале действий.
+**2. Опишите задачу.** Нажмите на счётчик токенов под ответом, чтобы увидеть разбивку и количество вызовов функций. Значок графика рядом с моделью показывает расход за весь чат. При включённом доступе к проекту следите за изменениями на диаграмме и в журнале действий.
 
-![Чат с черновиком DFD приёма заявок](docs/chat-030/chat.png)
+![Чат с черновиком DFD приёма заявок](docs/chat-050/chat.png)
 
 **3. Проверьте результат.** Для отдельного черновика без доступа к проекту или от агента MCP подтвердите добавление модели или отклоните черновик.
 
-![Проверка диаграммы перед добавлением в проект](docs/chat-030/review.png)
+![Проверка диаграммы перед добавлением в проект](docs/chat-050/review.png)
 
 </details>
 

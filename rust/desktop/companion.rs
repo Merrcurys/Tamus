@@ -378,7 +378,7 @@ impl Editor {
         self.windows.panes = panes;
     }
     pub(super) fn window_notice(&self, ctx: &Context, owner: ViewportId) {
-        egui::Modal::new("secondary-busy".into()).show(ctx, |ui| {
+        crate::desktop::theme::dialog_surface(ctx, "secondary-busy".into()).show(ctx, |ui| {
             ui.heading("Правка в другом окне");
             if ui.button("Перейти к правке").clicked() {
                 ctx.send_viewport_cmd_to(owner, ViewportCommand::Focus);

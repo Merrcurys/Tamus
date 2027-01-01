@@ -1106,13 +1106,28 @@ impl Editor {
                 let step = 10. * (1. / f64::from(t.scale)).ceil().max(1.);
                 let start = t.doc(area.min);
                 let end = t.doc(area.max);
+                let blocks: Vec<_> = d
+                    .blocks
+                    .iter()
+                    .map(|b| t.rect(b.rect).expand(1.5))
+                    .filter(|r| r.intersects(area))
+                    .collect();
+                let mut column = Vec::new();
                 for i in (start.x / step).ceil() as i32..=(end.x / step).floor() as i32 {
+                    let x = f64::from(i) * step;
+                    let px = t.point(Point::new(x, 0.)).x;
+                    column.clear();
+                    column.extend(
+                        blocks
+                            .iter()
+                            .filter(|r| r.x_range().contains(px))
+                            .map(|r| r.y_range()),
+                    );
                     for j in (start.y / step).ceil() as i32..=(end.y / step).floor() as i32 {
-                        p.circle_filled(
-                            t.point(Point::new(f64::from(i) * step, f64::from(j) * step)),
-                            1.,
-                            Color::from_black_alpha(78),
-                        );
+                        let dot = t.point(Point::new(x, f64::from(j) * step));
+                        if !column.iter().any(|range| range.contains(dot.y)) {
+                            p.circle_filled(dot, 1., Color::from_black_alpha(58));
+                        }
                     }
                 }
             }

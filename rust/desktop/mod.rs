@@ -134,7 +134,16 @@ pub fn run(file: Option<PathBuf>) -> Result<()> {
                 #[cfg(feature = "screenshot")]
                 if let Ok(view) = std::env::var("TAMUS_TEST_VIEW") {
                     match view.as_str() {
+                        "new-model"=>app.dialog=Some(Dialog::Model{create:true,name:String::new(),notation:Notation::Idef0,parent:-1}),
+                        "block-properties" | "grid-block" => {
+                            if view=="grid-block"{app.prefs.grid=true;}
+                            if let Some(id) = app.doc.page().and_then(|p| p.blocks.first()).map(|b| b.id) {
+                                app.doc.select(Some(Selection::Block(id)));
+                                app.open_properties();
+                            }
+                        }
                         "chat-side" => app.chat.docked=true,
+                        "chat-demo"=>{app.test_assistant("assistant");app.switch(View::Diagram);app.chat.docked=true;},
                         "console" =>app.test_console(),
                         "debugger" | "debug-stack" | "debug-start" =>app.test_debugger(&view),
                         "about" => app.dialog=Some(Dialog::About),
@@ -1411,6 +1420,11 @@ impl eframe::App for Editor {
                     assert_eq!(self.view, View::Chat);
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("updates") {
                     assert!(matches!(self.dialog, Some(Dialog::Update)));
+                } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("new-model") {
+                    assert!(matches!(
+                        self.dialog,
+                        Some(Dialog::Model { create: true, .. })
+                    ));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("about") {
                     assert!(matches!(self.dialog, Some(Dialog::About)));
                 } else if std::env::var("TAMUS_TEST_VIEW").as_deref() == Ok("report-table") {

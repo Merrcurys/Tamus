@@ -358,6 +358,7 @@ impl Editor {
         let narrow = ui.available_width() < 844.;
         ui.horizontal_wrapped(|ui| {
             ui.heading("Отчёты");
+            ui.add_space(6.);
             if primary(ui, "+ Создать").clicked() {
                 self.create_report(-1);
             }
@@ -389,6 +390,8 @@ impl Editor {
             if !list.is_empty() {
                 if narrow {
                     ui.end_row();
+                } else {
+                    ui.separator();
                 }
                 ComboBox::from_id_salt("report-picker")
                     .width((ui.available_width() - 201.).clamp(105., 245.))

@@ -3,43 +3,13 @@ use crate::desktop::picker::OptionsMenu as _;
 mod dfds;
 use egui::{CollapsingHeader, ComboBox, DragValue, TextEdit};
 
-pub(super) fn color(ui: &mut Ui, label: &str, rgb: &mut u32) {
-    let mut bytes = [(*rgb >> 16) as u8, (*rgb >> 8) as u8, *rgb as u8];
-    ui.horizontal(|ui| {
-        if ui.color_edit_button_srgb(&mut bytes).changed() {
-            *rgb = u32::from_be_bytes([0, bytes[0], bytes[1], bytes[2]]);
-        }
-        ui.label(label);
-    });
-}
+mod swatches;
+pub(super) use swatches::color;
 
 pub(super) fn font(ui: &mut Ui, font: &mut model::Font, ink: &mut u32) {
     section(ui, "Текст");
-    ui.horizontal(|ui| {
-        ui.add(
-            DragValue::new(&mut font.size)
-                .range(4..=240)
-                .clamp_existing_to_range(false)
-                .suffix(" пт"),
-        );
-        if ui
-            .selectable_label(font.style & 1 != 0, bold("Ж", 14.))
-            .on_hover_text("Полужирный")
-            .clicked()
-        {
-            font.style ^= 1;
-        }
-        if ui
-            .selectable_label(font.style & 2 != 0, RichText::new("К").italics())
-            .on_hover_text("Курсив")
-            .clicked()
-        {
-            font.style ^= 2;
-        }
-        color(ui, "", ink);
-    });
     ComboBox::from_id_salt("family")
-        .width(ui.available_width().min(207.))
+        .width(ui.available_width())
         .truncate()
         .selected_text(&font.name)
         .choices(ui, crate::desktop::theme::Glyph::Note, |ui| {
@@ -55,6 +25,30 @@ pub(super) fn font(ui: &mut Ui, font: &mut model::Font, ink: &mut u32) {
                 ui.selectable_value(&mut font.name, name.into(), name);
             }
         });
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.;
+        ui.add(
+            DragValue::new(&mut font.size)
+                .range(4..=240)
+                .clamp_existing_to_range(false)
+                .suffix(" пт"),
+        );
+        if ui
+            .add(egui::Button::new(bold("Ж", 14.)).selected(font.style & 1 != 0))
+            .on_hover_text("Полужирный")
+            .clicked()
+        {
+            font.style ^= 1;
+        }
+        if ui
+            .add(egui::Button::new(RichText::new("К").italics()).selected(font.style & 2 != 0))
+            .on_hover_text("Курсив")
+            .clicked()
+        {
+            font.style ^= 2;
+        }
+    });
+    color(ui, "Цвет текста", ink);
 }
 fn arrow_stroke(ui: &mut Ui, a: &mut tamus::Arrow) {
     use tamus::line::Kind;
@@ -256,6 +250,13 @@ fn coordinates(ui: &mut Ui, r: &mut Rect, area: Rect) {
         *r = r.inside(area);
     }
 }
+fn inspector_action(ui: &mut Ui, icon: Glyph, label: &str) -> egui::Response {
+    let button = egui::Button::new((picker::mark(), label))
+        .frame(false)
+        .min_size(vec2(ui.available_width(), 28.));
+    picker::icon_button(ui, button, icon, false)
+}
+
 fn caption(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool, rows: usize) {
     ui.label(subtle(label));
     let field = if rows == 1 {
@@ -263,7 +264,10 @@ fn caption(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool, rows: 
     } else {
         TextEdit::multiline(name).desired_rows(rows)
     };
-    let output = field.desired_width(f32::INFINITY).show(ui);
+    let output = field
+        .margin(egui::Margin::symmetric(7, 5))
+        .desired_width(f32::INFINITY)
+        .show(ui);
     focus_caption(ui, name, focus, output);
 }
 
@@ -272,6 +276,7 @@ fn caption(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool, rows: 
 fn object_name(ui: &mut Ui, name: &mut String, label: &str, focus: &mut bool) {
     ui.label(subtle(label));
     let output = TextEdit::multiline(name)
+        .margin(egui::Margin::symmetric(7, 5))
         .desired_rows(1)
         .desired_width(f32::INFINITY)
         .return_key(egui::KeyboardShortcut::new(
@@ -509,15 +514,13 @@ impl Editor {
             self.change_dfds(change);
         }
         ui.add_space(5.);
-        if ui
-            .button("Карточка блока…")
+        if inspector_action(ui, Glyph::Report, "Карточка блока…")
             .on_hover_text("Открыть все атрибуты блока · F3")
             .clicked()
         {
             self.open_block_card(sheet, id);
         }
-        if ui
-            .button("Атрибуты блока…")
+        if inspector_action(ui, Glyph::Rows, "Атрибуты блока…")
             .on_hover_text("Открыть таблицу блоков этой модели")
             .clicked()
         {
@@ -718,16 +721,22 @@ impl Editor {
         let mut custom = d.other_status.clone();
         let mut page_author = d.author.clone();
         let mut notation = d.notation;
-        ui.heading("Свойства модели");
-        ui.label(subtle("Модель"));
-        let rename = ui
-            .button(&name)
-            .on_hover_text("Переименовать · F2")
-            .clicked();
+        ui.label(bold("Свойства модели", 17.));
+        let rename = picker::icon_button(
+            ui,
+            egui::Button::new((picker::mark(), bold(&name, 14.)))
+                .frame(false)
+                .truncate()
+                .min_size(vec2(ui.available_width(), 28.)),
+            Glyph::Tree,
+            false,
+        )
+        .on_hover_text(format!("{name} · Переименовать · F2"))
+        .clicked();
         caption(ui, &mut project, "Проект", &mut false, 1);
         caption(ui, &mut author, "Автор", &mut false, 1);
-        caption(ui, &mut used, "Используется в", &mut false, 1);
         CollapsingHeader::new("Описание и нумерация").show(ui, |ui| {
+            caption(ui, &mut used, "Используется в", &mut false, 1);
             caption(ui, &mut desc, "Описание", &mut false, 4);
             ui.horizontal(|ui| {
                 ui.label("Префикс");
@@ -739,39 +748,37 @@ impl Editor {
             });
         });
         ui.separator();
-        section(ui, "Лист");
-        ui.label(subtle("Цвет листа"))
-            .on_hover_text("Для всех листов на этом устройстве. Не влияет на печать и экспорт.");
-        let paper = &mut self.prefs.options.paper[0];
-        ui.horizontal_wrapped(|ui| {
-            for (rgb, name, key) in [(0xffffeb, "Жёлтый", "Alt+1"), (0xffffff, "Белый", "Alt+2")]
-            {
-                if ui
-                    .selectable_label(*paper == rgb, name)
-                    .on_hover_text(key)
-                    .clicked()
-                {
-                    *paper = rgb;
-                }
-            }
-            color(ui, "Свой", paper);
-        });
-        ui.add_space(4.);
-        ui.horizontal(|ui| {
-            ComboBox::from_id_salt("notation")
-                .width(78.)
-                .selected_text(notation.title())
-                .choices(ui, crate::desktop::theme::Glyph::Tree, |ui| {
-                    for n in [Notation::Idef0, Notation::Dfd, Notation::Dfds] {
-                        if n != Notation::Idef0 || d.blocks.iter().all(|b| b.process()) {
-                            ui.selectable_value(&mut notation, n, n.title());
-                        }
+        ui.label(bold("Лист", 15.));
+        ui.label(subtle("Нотация"));
+        ComboBox::from_id_salt("notation")
+            .width(ui.available_width())
+            .selected_text(notation.title())
+            .choices(ui, crate::desktop::theme::Glyph::Tree, |ui| {
+                for n in [Notation::Idef0, Notation::Dfd, Notation::Dfds] {
+                    if n != Notation::Idef0 || d.blocks.iter().all(|b| b.process()) {
+                        ui.selectable_value(&mut notation, n, n.title());
                     }
-                });
+                }
+            });
+        ui.horizontal(|ui| {
+            let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.;
+            for title in ["Формат", "По ширине"] {
+                ui.allocate_ui_with_layout(
+                    vec2(half, 18.),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_width(half);
+                        ui.label(subtle(title));
+                    },
+                );
+            }
+        });
+        ui.horizontal(|ui| {
+            let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.;
             let old = d.size.split_once('x').map_or(d.size.as_str(), |(s, _)| s);
             let mut base = old;
             ComboBox::from_id_salt("size")
-                .width(57.)
+                .width(half)
                 .selected_text(base)
                 .truncate()
                 .choices(ui, crate::desktop::theme::Glyph::Report, |ui| {
@@ -782,7 +789,7 @@ impl Editor {
                 .response
                 .on_hover_text("Формат листа");
             ComboBox::from_id_salt("panels")
-                .width(64.)
+                .width(half)
                 .height(350.)
                 .selected_text(format!("× {panels}"))
                 .choices(ui, crate::desktop::theme::Glyph::Grid, |ui| {
@@ -800,6 +807,8 @@ impl Editor {
                 };
             }
         });
+        color(ui, "Цвет листа", &mut self.prefs.options.paper[0]);
+        ui.separator();
         ui.label(subtle("Статус"));
         ComboBox::from_id_salt("status")
             .width(ui.available_width())
@@ -813,8 +822,8 @@ impl Editor {
             caption(ui, &mut custom, "Свой статус", &mut false, 1);
         }
         caption(ui, &mut page_author, "Автор листа", &mut false, 1);
-        let edit_dates = ui
-            .button("Даты модели и листа…")
+        ui.separator();
+        let edit_dates = inspector_action(ui, Glyph::Note, "Даты модели и листа…")
             .on_hover_text("Изменить даты создания и ревизии в рамке")
             .clicked();
         let mut edit_readers = None;
@@ -825,10 +834,23 @@ impl Editor {
             "листа"
         };
         ui.horizontal(|ui| {
-            if ui
-                .button(format!("Читатели {scope}  ·  {}", source.readers.len()))
-                .on_hover_text("Открыть все записи и даты чтения")
-                .clicked()
+            if picker::icon_button(
+                ui,
+                egui::Button::new((
+                    picker::mark(),
+                    format!("Читатели {scope}  ·  {}", source.readers.len()),
+                ))
+                .frame(false)
+                .min_size(vec2(
+                    ui.available_width() - ui.spacing().item_spacing.x - 32.,
+                    28.,
+                ))
+                .truncate(),
+                Glyph::Links,
+                false,
+            )
+            .on_hover_text("Открыть все записи и даты чтения")
+            .clicked()
             {
                 edit_readers = Some(readers::Cell::List);
             }
@@ -876,9 +898,7 @@ impl Editor {
             }
             self.result(r);
         }
-        ui.add_space(9.);
         ui.separator();
-        ui.add_space(3.);
         if notation == Notation::Dfds
             && let Some(change) = self.dfds_options(ui, None)
         {
@@ -893,10 +913,10 @@ impl Editor {
         if rename {
             self.dialog = Some(Dialog::Organize(organize::Form::Rename { key: root, name }));
         }
-        if ui.button("Таблица блоков").clicked() {
+        if inspector_action(ui, Glyph::Rows, "Таблица блоков").clicked() {
             self.open_model_table(root, -1);
         }
-        if ui.button("Проверить модель").clicked() {
+        if inspector_action(ui, Glyph::Check, "Проверить модель").clicked() {
             self.switch(View::Issues);
         }
         if self.doc.page().is_some_and(|p| !p.has_content()) {

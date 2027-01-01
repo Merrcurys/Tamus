@@ -3,24 +3,143 @@ use crate::desktop::picker::OptionsMenu as _;
 
 fn usage_label(u: Usage) -> String {
     if u.reports == 0 {
-        if u.requests == 0 {
-            "Токены  0".into()
-        } else {
-            "Провайдер не сообщил расход".into()
-        }
-    } else {
-        format!(
-            "Токены  {}{}   ·   вход {}   выход {}",
-            if u.reports < u.requests { "≥ " } else { "" },
-            u.total(),
-            u.input,
-            u.output
-        )
+        return "Нет данных".into();
+    }
+    format!(
+        "Токены  {}{}",
+        if u.reports < u.requests { "≥ " } else { "" },
+        u.total()
+    )
+}
+
+fn usage_details(ui: &mut Ui, u: Usage, calls: usize) {
+    egui::Grid::new("token-details")
+        .num_columns(2)
+        .spacing(egui::vec2(18., 5.))
+        .show(ui, |ui| {
+            for (title, value) in [
+                ("Вход", u.input.to_string()),
+                ("Выход", u.output.to_string()),
+                ("Токены рассуждения", u.reasoning.to_string()),
+                ("Вызовы функций", calls.to_string()),
+            ] {
+                ui.label(subtle(title));
+                ui.label(value);
+                ui.end_row();
+            }
+        });
+    if u.reports < u.requests {
+        ui.label(subtle(format!(
+            "Данные для {} из {} запросов",
+            u.reports, u.requests
+        )));
     }
 }
 
+fn project_access(ui: &mut Ui, share: &mut bool) -> egui::Response {
+    let button = egui::Button::new((
+        egui::Atom::custom(egui::Id::NULL, egui::vec2(31., 18.)),
+        "Доступ к проекту",
+    ))
+    .frame(false);
+    let layout = button.atom_ui(ui);
+    let mut hit = layout.response.clone();
+    if hit.clicked() {
+        *share = !*share;
+        hit.mark_changed();
+    }
+    hit.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Checkbox,
+            hit.enabled(),
+            *share,
+            "Доступ к проекту",
+        )
+    });
+    if let Some(r) = layout.rect(egui::Id::NULL) {
+        let t = ui
+            .ctx()
+            .animate_bool_with_time(hit.id.with("access"), *share, 0.15);
+        let track = palette().muted.lerp_to_gamma(solid_accent(), t);
+        ui.painter().rect_filled(r, 9., track);
+        ui.painter().circle_filled(
+            r.left_center() + egui::vec2(9. + 13. * t, 0.),
+            6.5,
+            Color::WHITE,
+        );
+    }
+    hit.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn terminal_icon(ui: &mut Ui, open: f32, hit: &egui::Response) {
+    let r = egui::Rect::from_center_size(hit.rect.center(), egui::Vec2::splat(15.));
+    let stroke = egui::Stroke::new(
+        1.3_f32,
+        palette().muted.lerp_to_gamma(palette().accent, open),
+    );
+    let p = ui.painter();
+    p.rect_stroke(r, 3., stroke, egui::StrokeKind::Inside);
+    let pt = |x, y| r.min + egui::vec2(x, y);
+    p.line(vec![pt(3.5, 5.), pt(6., 7.5), pt(3.5, 10.)], stroke);
+    p.line_segment([pt(8., 10.), pt(11., 10.)], stroke);
+}
+
+fn send_button(ui: &mut Ui, label: &str) -> egui::Response {
+    let (r, hit) = ui.allocate_exact_size(egui::Vec2::splat(32.), egui::Sense::click());
+    hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, hit.enabled(), label));
+    let hover = ui.ctx().animate_bool_with_time(
+        hit.id.with("hover"),
+        hit.hovered() || hit.has_focus(),
+        0.12,
+    );
+    let press = ui.ctx().animate_bool_with_time(
+        hit.id.with("press"),
+        hit.is_pointer_button_down_on(),
+        0.08,
+    );
+    let radius = 13. + hover - press * 2.;
+    ui.painter().circle_filled(
+        r.center(),
+        radius,
+        solid_accent().lerp_to_gamma(Color::WHITE, hover * 0.1),
+    );
+    glyph(
+        ui.painter(),
+        egui::Rect::from_center_size(r.center(), egui::Vec2::splat(radius * 1.35)),
+        Color::WHITE,
+        Glyph::Up,
+    );
+    hit.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+}
+
+fn thinking(ui: &mut Ui) {
+    let phase = (ui.input(|i| i.time) * 0.65).fract() as f32 * 11. - 2.;
+    let mut job = egui::text::LayoutJob::default();
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    for (i, c) in "Думаю".chars().enumerate() {
+        let light = (1. - (phase - i as f32).abs() / 2.).max(0.);
+        let color = palette()
+            .muted
+            .lerp_to_gamma(ui.visuals().text_color(), light);
+        job.append(
+            &c.to_string(),
+            0.,
+            egui::TextFormat::simple(font.clone(), color),
+        );
+    }
+    ui.label(job);
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(40));
+}
+
+fn is_progress(entry: &Entry) -> bool {
+    matches!(entry, Entry::Action(_) | Entry::Progress(_))
+}
+
 fn bubble(ui: &mut Ui, entry: &Entry) {
-    let (own, name, text, fill, accent) = match entry {
+    let (name, text) = match entry {
+        Entry::Action(_) | Entry::Progress(_) => return,
         Entry::Info(note) => {
             ui.label(subtle(note));
             return;
@@ -29,168 +148,203 @@ fn bubble(ui: &mut Ui, entry: &Entry) {
             ui.colored_label(palette().danger, message);
             return;
         }
-        Entry::User(text) => (true, "Вы", text, palette().select, palette().accent),
-        Entry::Assistant { label, text, .. } => (
-            false,
-            label.as_str(),
-            text,
-            palette().paper,
-            palette().ocean,
-        ),
-    };
-    let width = ui.available_width();
-    let margin = (width * 0.09).clamp(12., 100.);
-    ui.horizontal_top(|ui| {
-        if own {
-            ui.add_space(margin);
-        }
-        Frame::NONE
-            .fill(fill)
-            .corner_radius(13)
-            .inner_margin(egui::Margin::symmetric(16, 12))
-            .stroke(Stroke::new(1_f32, if own { fill } else { palette().line }))
-            .show(ui, |ui| {
-                ui.vertical(|ui| {
-                    ui.set_width((width - margin - 44.).max(40.));
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Label::new(bold(name, 13.).color(accent)).truncate())
-                            .on_hover_text(name);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button("Копировать").clicked() {
-                                ui.ctx().copy_text(text.to_owned());
+        Entry::User(text) => {
+            let width = ui.available_width() * 0.8;
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                Frame::NONE
+                    .fill(palette().select)
+                    .corner_radius(16)
+                    .inner_margin(egui::Margin::symmetric(13, 9))
+                    .show(ui, |ui| {
+                        ui.set_max_width(width);
+                        ui.add(
+                            egui::Label::new(RichText::new(text).size(15.))
+                                .halign(Align::Min)
+                                .selectable(true)
+                                .wrap(),
+                        )
+                        .context_menu(|ui| {
+                            if ui.button("Копировать").clicked() {
+                                ui.ctx().copy_text(text.clone());
+                                ui.close();
                             }
                         });
                     });
-                    ui.add_space(3.);
-                    ui.add(
-                        egui::Label::new(RichText::new(text).size(15.))
-                            .selectable(true)
-                            .wrap(),
-                    );
-                    if let Entry::Assistant { usage, calls, .. } = entry
-                        && usage.requests > 0
-                    {
-                        ui.add_space(6.);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(subtle(usage_label(*usage)));
-                            if usage.reasoning > 0 {
-                                ui.label(subtle(format!(
-                                    "·   Токены рассуждения  {}",
-                                    usage.reasoning
-                                )));
-                            }
-                            if *calls > 0 {
-                                ui.label(subtle(format!("·   Вызовы функций  {calls}")));
-                            }
-                        });
-                    }
-                });
             });
+            ui.add_space(10.);
+            return;
+        }
+        Entry::Assistant { label, text, .. } => (label, text),
+    };
+    ui.horizontal(|ui| {
+        let width = (ui.available_width() - 42.).max(20.);
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, 24.),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.set_min_width(width);
+                ui.add(egui::Label::new(subtle(name)).truncate())
+                    .on_hover_text(name);
+            },
+        );
+        if bare(ui, Glyph::Copy, "Копировать", false).clicked() {
+            ui.ctx().copy_text(text.clone());
+        }
     });
+    ui.add(
+        egui::Label::new(RichText::new(text).size(15.))
+            .selectable(true)
+            .wrap(),
+    );
+    if let Entry::Assistant { usage, calls, .. } = entry
+        && usage.requests > 0
+    {
+        ui.add_space(6.);
+        let button =
+            egui::Button::new((crate::desktop::picker::mark(), subtle(usage_label(*usage))))
+                .frame(false);
+        let hit = crate::desktop::picker::icon_button(ui, button, Glyph::Chart, false)
+            .on_hover_text("Расход за ответ");
+        egui::Popup::from_toggle_button_response(&hit).show(|ui| usage_details(ui, *usage, *calls));
+    }
     ui.add_space(8.);
 }
 
 impl Chat {
-    fn header(&mut self, ui: &mut Ui, prefs: &Preferences) {
-        let wide = ui.available_width() > 660.;
-        ui.horizontal_wrapped(|ui| {
-            if wide {
-                ui.label(bold("Чат с ИИ", 22.));
-                ui.add_space(12.);
+    pub(in crate::desktop) fn chat_actions(&mut self, ui: &mut Ui, prefs: &Preferences) {
+        if !matches!(self.screen, Screen::Chat) {
+            return;
+        }
+        ui.add_enabled_ui(!self.locked(), |ui| {
+            if tool(ui, Glyph::Settings, "Провайдеры", false).clicked() {
+                self.configure(&prefs.providers);
             }
-            ui.add_enabled_ui(!self.locked(), |ui| {
-                if ui
-                    .selectable_label(self.active.source == Source::Api, "Модель")
-                    .clicked()
-                {
-                    self.change_source(Source::Api);
-                }
-                if ui
-                    .selectable_label(self.active.source == Source::Mcp, "Агент MCP")
-                    .clicked()
-                {
-                    self.change_source(Source::Mcp);
-                }
+            if self.active.source == Source::Mcp
+                && tool(ui, Glyph::Links, "Подключение MCP", false).clicked()
+            {
+                self.connect(prefs);
+            }
+            if tool(ui, Glyph::Plus, "Новый чат", false).clicked() {
+                self.fresh(self.active.source, self.active.choice.clone());
+            }
+        });
+    }
+    fn header(&mut self, ui: &mut Ui, prefs: &Preferences, docked: bool) {
+        if !docked {
+            ui.horizontal(|ui| {
+                ui.label(bold("Чат с ИИ", 18.));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .button("+ Новый чат")
-                        .on_hover_text(
-                            "Текущий чат останется в боковой панели до закрытия проекта.",
-                        )
-                        .clicked()
-                    {
-                        self.fresh(self.active.source, self.active.choice.clone());
-                    }
-                    if self.active.source == Source::Api {
-                        if ui.button("Провайдеры").clicked() {
-                            self.configure(&prefs.providers);
-                        }
-                    } else if ui.button("Подключение MCP").clicked() {
-                        self.connect(prefs);
-                    }
+                    self.chat_actions(ui, prefs)
                 });
             });
+        }
+        ui.add_enabled_ui(!self.locked(), |ui| {
+            let width = ui.available_width();
+            let (r, _) = ui.allocate_exact_size(egui::vec2(width, 34.), egui::Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(r, 8., palette().base);
+            let t = ui.ctx().animate_bool_with_time(
+                ui.id().with("chat-mode"),
+                self.active.source == Source::Mcp,
+                0.16,
+            );
+            let half = width / 2.;
+            let cell = |x: f32| {
+                egui::Rect::from_min_size(r.min + egui::vec2(x * half, 0.), egui::vec2(half, 34.))
+            };
+            p.rect_filled(cell(t).shrink(2.), 6., palette().select);
+            for (i, (mode, label)) in [(Source::Api, "Чат"), (Source::Mcp, "MCP")]
+                .into_iter()
+                .enumerate()
+            {
+                let rect = cell(i as f32);
+                let hit = ui
+                    .interact(rect, ui.id().with(("mode", i)), egui::Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let active = self.active.source == mode;
+                hit.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::WidgetType::SelectableLabel,
+                        hit.enabled(),
+                        active,
+                        label,
+                    )
+                });
+                if hit.has_focus() {
+                    p.rect_stroke(
+                        rect.shrink(1.),
+                        7.,
+                        egui::Stroke::new(1_f32, palette().accent),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                p.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    label,
+                    egui::FontId::proportional(14.),
+                    if active {
+                        palette().accent
+                    } else if hit.hovered() {
+                        palette().ink
+                    } else {
+                        palette().muted
+                    },
+                );
+                if hit.clicked() && !active {
+                    self.change_source(mode);
+                }
+            }
         });
-        ui.add_space(8.);
-        ui.separator();
+        ui.add_space(4.);
     }
     fn welcome(&mut self, ui: &mut Ui, prefs: &Preferences) {
         let api = self.active.source == Source::Api;
-        ui.add_space((ui.available_height() * 0.13).clamp(4., 72.));
-        ui.vertical_centered(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(54., 54.), egui::Sense::hover());
-            ui.painter().rect_filled(
-                r,
-                15.,
-                if api {
-                    palette().select
-                } else {
-                    palette().mint
-                },
-            );
-            glyph(
-                ui.painter(),
-                r.shrink(12.),
-                if api {
-                    palette().accent
-                } else {
-                    palette().ocean
-                },
-                Glyph::Chat,
-            );
-            ui.add_space(13.);
+        let top = (ui.available_height() * 0.10).clamp(4., 54.);
+        ui.add_space(top);
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(32., 32.), egui::Sense::hover());
+            glyph(ui.painter(), r, palette().accent, Glyph::Robot);
             ui.label(bold(
                 if api {
-                    "Что построим?"
+                    "Чем помочь с моделью?"
                 } else {
-                    "Чат с агентом MCP"
+                    "Агент MCP"
                 },
-                23.,
+                18.,
             ));
-            ui.add_space(5.);
-            if api {
-                ui.label("Создайте диаграмму или опишите изменения на открытом листе.");
-                ui.label(subtle(
-                    "Включите доступ к проекту для правок на открытом листе. Ctrl+Z отменяет последнее действие.",
-                ));
-                if self.active.choice.is_none() {
-                    ui.add_space(12.);
-                    if primary(ui, "Подключить провайдера").clicked() {
-                        self.configure(&prefs.providers);
-                    }
+        });
+        ui.add_space(4.);
+        if api {
+            if self
+                .active
+                .choice
+                .as_ref()
+                .and_then(|c| c.resolve(&prefs.providers))
+                .is_none()
+            {
+                ui.label(subtle("Подключите модель, чтобы начать диалог."));
+                ui.add_space(5.);
+                if primary(ui, "Подключить провайдера").clicked() {
+                    self.configure(&prefs.providers);
                 }
             } else {
-                ui.label("Подключите внешний агент к Tamus через стандартный ввод и вывод.");
-                ui.label(subtle(
-                    "Агент получает сообщения через get_chat_request и отвечает через reply_chat.",
-                ));
-                ui.add_space(10.);
-                if primary(ui, "Настроить MCP").clicked() {
-                    self.connect(prefs);
-                }
+                ui.label(subtle(if self.active.share {
+                    "Изменения появятся на открытом листе. Отмена — Ctrl+Z."
+                } else {
+                    "Для изменения открытого листа включите доступ к проекту."
+                }));
             }
-        });
-        ui.add_space(24.);
+        } else {
+            ui.label(subtle(
+                "Подключите внешний агент для обмена сообщениями с Tamus.",
+            ));
+            if self.channel.is_none() && primary(ui, "Настроить MCP").clicked() {
+                self.connect(prefs);
+            }
+        }
+        ui.add_space(18.);
+        ui.label(bold("Примеры запросов", 13.).color(palette().muted));
         let examples = [
             (
                 "Новая IDEF0",
@@ -205,24 +359,22 @@ impl Chat {
                 "На текущем листе измени формат на A3 и предложи единый стиль блоков и стрелок.",
             ),
         ];
-        ui.columns(3, |columns| {
-            for (ui, (title, prompt)) in columns.iter_mut().zip(examples) {
-                if ui
-                    .add_sized(
-                        [ui.available_width(), 42.],
-                        egui::Button::new(bold(title, 13.))
-                            .fill(palette().paper)
-                            .stroke(Stroke::new(1_f32, palette().line))
-                            .corner_radius(10),
-                    )
-                    .on_hover_text(prompt)
-                    .clicked()
-                {
-                    self.active.input = prompt.to_owned();
-                    self.focus = true;
-                }
+        for ((title, prompt), icon) in
+            examples
+                .into_iter()
+                .zip([Glyph::Tree, Glyph::Arrow, Glyph::Note])
+        {
+            let button = egui::Button::new((picker::mark(), title))
+                .min_size(vec2(ui.available_width().min(480.), 36.))
+                .corner_radius(8.);
+            if picker::icon_button(ui, button, icon, false)
+                .on_hover_text(prompt)
+                .clicked()
+            {
+                self.active.input = prompt.to_owned();
+                self.focus = true;
             }
-        });
+        }
     }
     fn choose_model(&mut self, ui: &mut Ui, profiles: &[Profile]) {
         let mut choice = self.active.choice.clone();
@@ -242,7 +394,7 @@ impl Chat {
                 )
             })
             .unwrap_or_else(|| "Выбрать модель".to_owned());
-        let w = (ui.available_width() * 0.48).clamp(125., 395.);
+        let w = (ui.available_width() - ui.spacing().item_spacing.x - 30.).clamp(100., 395.);
         egui::ComboBox::from_id_salt("chat-model")
             .selected_text(&name)
             .width(w)
@@ -288,19 +440,39 @@ impl Chat {
         };
         let locked = self.locked();
         let can_message = self.can_message();
+
         card(ui, |ui| {
-            ui.horizontal(|ui|{
-                if api{
-                    ui.add_enabled_ui(!locked,|ui|self.choose_model(ui,&editor.prefs.providers));
-                    let mut usage=self.active.usage;
-                    if let Some(worker)=&self.worker{usage.add(worker.progress.usage);}
-                    ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
-                        let label=usage_label(usage);
-                        ui.add(egui::Label::new(subtle(&label)).truncate()).on_hover_text(format!("{label}\nСуммарно за этот чат, включая обращения к функциям. Данные об использовании получены для {} из {} запросов.",usage.reports,usage.requests));
-                    });
-                }else{ui.label(bold("Агент MCP",14.).color(palette().ocean));ui.label(subtle("Расход токенов учитывает внешний клиент."));}
-            });
-            ui.add_space(4.);
+            if ready || !self.active.entries.is_empty() {
+                ui.horizontal(|ui| {
+                    if api {
+                        let mut usage = self.active.usage;
+                        if let Some(worker) = &self.worker {
+                            usage.add(worker.progress.usage);
+                        }
+                        ui.add_enabled_ui(!locked, |ui| {
+                            self.choose_model(ui, &editor.prefs.providers)
+                        });
+                        if usage.requests > 0 {
+                            let hit = bare(ui, Glyph::Chart, "Расход за весь чат", false);
+                            egui::Popup::from_toggle_button_response(&hit).show(|ui| {
+                                ui.label(bold("За весь чат", 15.));
+                                ui.label(usage_label(usage));
+                                let calls = self
+                                    .active
+                                    .entries
+                                    .iter()
+                                    .filter(|e| matches!(e, Entry::Action(_)))
+                                    .count();
+                                usage_details(ui, usage, calls);
+                            });
+                        }
+                    } else {
+                        ui.label(bold("Агент MCP", 14.).color(palette().ocean));
+                        ui.label(subtle("Расход токенов учитывает внешний клиент."));
+                    }
+                });
+                ui.add_space(4.);
+            }
             let id = ui.make_persistent_id("chat-composer");
             let has_focus = ui.memory(|m| m.has_focus(id));
             if has_focus && can_message {
@@ -318,7 +490,7 @@ impl Chat {
                 .hint_text(if self.review.is_some() {
                     "Что изменить в черновике?"
                 } else {
-                    "Опишите задачу…    Shift + Enter для новой строки"
+                    "Опишите задачу…"
                 })
                 .return_key(egui::KeyboardShortcut::new(
                     egui::Modifiers::SHIFT,
@@ -329,7 +501,9 @@ impl Chat {
                 .max_height(66.)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    let r = ui.add_enabled(can_message, edit);
+                    let r = ui
+                        .add_enabled(can_message, edit)
+                        .on_hover_text("Enter — отправить · Shift+Enter — новая строка");
                     if self.focus && can_message {
                         r.request_focus();
                         self.focus = false;
@@ -340,7 +514,7 @@ impl Chat {
             ui.horizontal(|ui|{
                 let can_share=editor.doc.page().is_some();
                 let mut share=self.active.share;
-                let changed=ui.add_enabled(can_share && !locked,egui::Checkbox::new(&mut share,"Доступ к проекту"))
+                let changed=ui.add_enabled_ui(can_share && !locked,|ui|project_access(ui,&mut share)).inner
                     .on_disabled_hover_text("Откройте диаграмму и завершите текущую операцию.")
                     .on_hover_text("Данные листов и рамок, включая ФИО, могут попасть к провайдеру. Модель меняет открытый проект сразу. Сохранение файла вручную.")
                     .changed();
@@ -361,8 +535,10 @@ impl Chat {
                     }else if self.review.is_some() && !can_message{
                         if primary(ui,"Просмотреть").clicked(){self.screen=Screen::Review;}
                     }else if !ready{
-                        if primary(ui,if api{"Настроить"}else{"Подключить"}).clicked(){send=true;}
-                    }else if ui.add_enabled_ui(!self.active.input.trim().is_empty(),|ui|primary(ui,if self.review.is_some(){"Уточнить"}else{"Отправить"})).inner.clicked(){send=true;}
+                        if self.active.entries.is_empty() {
+                            ui.add_enabled_ui(false,|ui|send_button(ui,"Отправить")).inner.on_disabled_hover_text("Сначала подключите модель или агента.");
+                        } else if primary(ui,if api{"Настроить"}else{"Подключить"}).clicked(){send=true;}
+                    }else if ui.add_enabled_ui(!self.active.input.trim().is_empty(),|ui|send_button(ui,if self.review.is_some(){"Уточнить"}else{"Отправить"})).inner.clicked(){send=true;}
                 });
             });
         });
@@ -385,7 +561,11 @@ impl Chat {
         if self.active.choice.is_none() && self.active.entries.is_empty() {
             self.active.choice = Choice::first(&editor.prefs.providers);
         }
-        self.header(ui, &editor.prefs);
+        self.header(
+            ui,
+            &editor.prefs,
+            self.docked && editor.view == View::Diagram,
+        );
         egui::TopBottomPanel::bottom("composer")
             .frame(Frame::NONE.inner_margin(egui::Margin {
                 left: 0,
@@ -400,33 +580,77 @@ impl Chat {
                 }
                 self.compose(ui, editor);
             });
-        ScrollArea::vertical().id_salt(("chat-messages",self.active.id)).auto_shrink([false,false]).stick_to_bottom(true).show(ui,|ui|{
-            if self.active.entries.is_empty(){self.welcome(ui,&editor.prefs);return;}
-            ui.add_space(10.);
-            for (i,entry) in self.active.entries.iter().enumerate(){ui.push_id(i,|ui|bubble(ui,entry));}
-            if self.busy(){
-                ui.horizontal_wrapped(|ui|{
-                    ui.spinner();
-                    if let Some(w)=&self.worker{
-                        let p=&w.progress;
-                        let description=p.action.as_deref().map(action_label).unwrap_or("Модель готовит ответ");
-                        ui.label(format!("{description}   ·   Шаг {}   ·   Вызовы функций {}",p.request.max(1),p.calls));
-                    }else{ui.label("Ждём ответ внешнего агента. Запросите get_chat_request в клиенте MCP.");}
-                });
-            }
-            if let Some(review)=&self.review && !self.busy(){
-                let summary=review.summary();
-                card(ui,|ui|{
-                    ui.horizontal_wrapped(|ui|{
-                        ui.label(bold("Черновик",16.).color(palette().accent));
-                        ui.label(subtle(summary));
+        ScrollArea::vertical()
+            .id_salt(("chat-messages", self.active.id))
+            .auto_shrink([false, false])
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                if self.active.entries.is_empty() {
+                    self.welcome(ui, &editor.prefs);
+                    return;
+                }
+                ui.add_space(10.);
+                let mut index = 0;
+                for group in self
+                    .active
+                    .entries
+                    .chunk_by(|a, b| is_progress(a) && is_progress(b))
+                {
+                    if is_progress(&group[0]) {
+                        let count = group
+                            .iter()
+                            .filter(|e| matches!(e, Entry::Action(_)))
+                            .count();
+                        let title = if count == 0 {
+                            "Ход работы".to_owned()
+                        } else {
+                            format!("Действия  ·  {count}")
+                        };
+                        egui::CollapsingHeader::new(subtle(title))
+                            .icon(terminal_icon)
+                            .id_salt(("progress", self.active.id, index))
+                            .show(ui, |ui| {
+                                for e in group {
+                                    if let Entry::Action(line) | Entry::Progress(line) = e {
+                                        ui.add(
+                                            egui::Label::new(subtle(line)).selectable(true).wrap(),
+                                        );
+                                    }
+                                }
+                            });
+                    } else {
+                        ui.push_id(index, |ui| bubble(ui, &group[0]));
+                    }
+                    index += group.len();
+                }
+                if self.busy() {
+                    if self.worker.is_some() {
+                        thinking(ui);
+                    } else {
+                        ui.label(
+                            "Ждём ответ внешнего агента. Запросите get_chat_request в клиенте MCP.",
+                        );
+                    }
+                }
+                if let Some(review) = &self.review
+                    && !self.busy()
+                {
+                    let summary = review.summary();
+                    card(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(bold("Черновик", 16.).color(palette().accent));
+                            ui.label(subtle(summary));
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if primary(ui, "Проверить изменения").clicked() {
+                                self.screen = Screen::Review;
+                            }
+                            if ui.button("Отклонить").clicked() {
+                                self.reject();
+                            }
+                        });
                     });
-                    ui.horizontal_wrapped(|ui|{
-                        if primary(ui,"Проверить изменения").clicked(){self.screen=Screen::Review;}
-                        if ui.button("Отклонить").clicked(){self.reject();}
-                    });
-                });
-            }
-        });
+                }
+            });
     }
 }

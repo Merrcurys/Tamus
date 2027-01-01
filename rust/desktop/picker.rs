@@ -168,6 +168,12 @@ impl Items<'_> {
 pub(super) fn symbol(name: &str, fallback: Glyph) -> Glyph {
     use Glyph::*;
     match name {
+        "Добавить модель…" => return Plus,
+        "Копировать модель в файл…" => return Save,
+        "Вставить модель из файла…" => return Folder,
+        "Параметры проекта…" => return Settings,
+        "Чат с ИИ" => return Robot,
+        "Навигатор" => return Links,
         "Разрабатывается" => return Brush,
         "Черновик" => return Note,
         "Рекомендовано" => return Inspect,

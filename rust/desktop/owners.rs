@@ -261,10 +261,11 @@ mod tests {
                         ..Default::default()
                     },
                     |ctx| {
-                        let modal = egui::Modal::new("owners".into()).show(ctx, |ui| {
-                            ui.spacing_mut().item_spacing.y = 9.;
-                            editor.owners_dialog(ui, &mut form)
-                        });
+                        let modal = crate::desktop::theme::dialog_surface(ctx, "owners".into())
+                            .show(ctx, |ui| {
+                                ui.spacing_mut().item_spacing.y = 9.;
+                                editor.owners_dialog(ui, &mut form)
+                            });
                         assert!(modal.inner);
                         assert!(
                             modal.response.rect.height() < 560.,
